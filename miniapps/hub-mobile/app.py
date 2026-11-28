@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Mini-app: trang tải và cài app OpenTea (hub-mobile) trên điện thoại. Chỉ dùng thư viện chuẩn, không lưu dữ liệu."""
+import hmac
 import html
 import os
 import re
@@ -12,6 +13,10 @@ from urllib.parse import urlsplit
 DEFAULT_APK = "https://github.com/maiychrus25/OpenTea-DX-OS/releases/latest"
 THEMES = ("light", "dark")
 HTX = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
+# APISIX sends this app's own secret on every route (dxos writes it to the app's env). Same rule as appkit.require_gateway,
+# which this app cannot use because it is standard library only: no secret or a wrong one means 403, except /healthz.
+GATEWAY_HEADER = "X-Dxos-App-Gateway"
+GATEWAY_SECRET_ENV = "DXOS_APP_GATEWAY_SECRET"
 PAGE = """<!doctype html><html lang="vi"{theme_attr}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>OpenTea trên điện thoại</title>
 <link rel="stylesheet" href="/dxos-app.css"></head><body><main>
@@ -27,6 +32,11 @@ PAGE = """<!doctype html><html lang="vi"{theme_attr}><head><meta charset="utf-8"
 def link(name: str) -> str:
     value = os.environ.get(name, "").strip()
     return value if urlsplit(value).scheme in ("http", "https") and urlsplit(value).netloc else ""
+
+
+def from_gateway(headers) -> bool:
+    secret = os.environ.get(GATEWAY_SECRET_ENV, "")
+    return bool(secret) and hmac.compare_digest(headers.get(GATEWAY_HEADER, "").encode(), secret.encode())
 
 
 def render(theme: str) -> str:
@@ -54,6 +64,8 @@ class Handler(BaseHTTPRequestHandler):
         theme = next((v.split("=", 1)[1] for v in url.query.split("&") if v.startswith("theme=")), "")
         if url.path == "/healthz":
             return self.reply(200, "ok")
+        if not from_gateway(self.headers):
+            return self.reply(403, "Forbidden")
         # "/" is the signed-in page (the gateway checked the token); "/public/<HTX>" is the open page.
         if not parts or (parts[0] == "public" and len(parts) == 2 and HTX.match(parts[1])):
             return self.reply(200, render(theme))

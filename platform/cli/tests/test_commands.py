@@ -113,7 +113,9 @@ def test_remove_keeps_schema_without_purge(root, monkeypatch, capsys):
     assert main(["remove", "tea-tour"]) == 0
     assert FakeDatabaseStep.purged == []
     assert gateway_text(root) == base_text(root)
-    assert runtime_files(root) == {"gateway/apisix.yaml": base_text(root)}
+    # The env file (gateway secret) stays like the data does; --purge below removes it with the schema.
+    assert set(runtime_files(root)) == {"gateway/apisix.yaml", "apps/tea-tour.env"}
+    assert runtime_files(root)["gateway/apisix.yaml"] == base_text(root)
     capsys.readouterr()
     assert main(["list"]) == 0
     assert capsys.readouterr().out.strip() == "Chưa cài app nào"
@@ -296,3 +298,73 @@ def test_failed_upgrade_step_keeps_the_live_route_and_version(root, monkeypatch)
     assert (root / "docker" / "runtime" / "apps" / "tea-tour.compose.yml").exists()
     with psycopg.connect(root_db_url()) as conn:
         assert conn.execute("SELECT version FROM platform.installed_apps").fetchone() == ("0.1.0",)
+
+
+def test_install_without_a_database_still_gets_a_secret_env_file_and_matching_routes(root):
+    manifest_file = root / "miniapps" / "tea-tour" / "app.yaml"
+    manifest = yaml.safe_load(manifest_file.read_text(encoding="utf-8"))
+    del manifest["database"]
+    manifest_file.write_text(yaml.safe_dump(manifest), encoding="utf-8")
+    assert main(["prepare", app_dir(root)]) == 0
+    env = root / "docker" / "runtime" / "apps" / "tea-tour.env"
+    assert (env.stat().st_mode & 0o777) == 0o600
+    key, secret = env.read_text(encoding="utf-8").strip().split("=", 1)
+    assert key == "DXOS_APP_GATEWAY_SECRET"
+    routes = yaml.safe_load((root / "docker" / "runtime" / "gateway" / "apps" / "tea-tour.yaml").read_text(encoding="utf-8"))
+    assert routes and all(r["plugins"]["proxy-rewrite"]["headers"]["set"] == {"X-Dxos-App-Gateway": secret} for r in routes)
+    compose = yaml.safe_load((root / "docker" / "runtime" / "apps" / "tea-tour.compose.yml").read_text(encoding="utf-8"))
+    assert compose["services"]["app-tea-tour"]["env_file"] == [f"runtime/{os.environ.get('DXOS_RUNTIME_SUBDIR', 'docker')}/apps/tea-tour.env"]
+    assert not (root / "docker" / "runtime" / "apps" / "tea-tour.recreate").exists()  # a fresh install needs no recreate
+    assert main(["prepare", app_dir(root)]) == 0  # a re-run keeps the secret
+    assert env.read_text(encoding="utf-8").strip() == f"{key}={secret}"
+    assert main(["remove", "tea-tour", "--purge"]) == 0
+    assert not env.exists()
+
+
+def _without_database(root):
+    manifest_file = root / "miniapps" / "tea-tour" / "app.yaml"
+    manifest = yaml.safe_load(manifest_file.read_text(encoding="utf-8"))
+    del manifest["database"]
+    manifest_file.write_text(yaml.safe_dump(manifest), encoding="utf-8")
+
+
+def test_a_failed_install_of_an_app_without_a_database_leaves_no_env_file(root, monkeypatch):
+    # The gateway step makes the app's secret; when a later step fails, the app was never installed, so the secret goes too.
+    _without_database(root)
+
+    def fail(self):
+        raise commands.InstallError("compose hỏng")
+
+    monkeypatch.setattr(commands.ComposeStep, "apply", fail)
+    assert main(["prepare", app_dir(root)]) == 1
+    assert not (root / "docker" / "runtime" / "apps" / "tea-tour.env").exists()
+    assert not any("tea-tour" in name for name in runtime_files(root))
+
+
+def test_abort_of_an_app_without_a_database_leaves_no_env_file(root):
+    # The smoke's broken-health case: prepare succeeds, the health wait fails, and abort runs in a new process with fresh
+    # steps, so what this install made must come from the journal, not from memory.
+    _without_database(root)
+    assert main(["prepare", app_dir(root)]) == 0
+    assert (root / "docker" / "runtime" / "apps" / "tea-tour.env").exists()
+    assert main(["abort", "tea-tour"]) == 0
+    assert runtime_files(root) == {"gateway/apisix.yaml": base_text(root)}
+
+
+def test_abort_keeps_a_secret_that_existed_before_the_install(root):
+    _without_database(root)
+    env = root / "docker" / "runtime" / "apps" / "tea-tour.env"
+    env.parent.mkdir(parents=True, exist_ok=True)
+    env.write_text("DXOS_APP_GATEWAY_SECRET=kept\n", encoding="utf-8")
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["abort", "tea-tour"]) == 0
+    assert "DXOS_APP_GATEWAY_SECRET=kept" in env.read_text(encoding="utf-8")
+
+
+def test_a_failed_gateway_step_of_an_app_without_a_database_leaves_no_trace(root, capsys):
+    _without_database(root)
+    other = root / "docker" / "runtime" / "gateway" / "apps" / "other.yaml"
+    other.parent.mkdir(parents=True)
+    other.write_text("- {id: app-other-public-1, uri: /api/data/graphql}\n", encoding="utf-8")
+    assert main(["prepare", app_dir(root)]) == 1
+    assert set(runtime_files(root)) == {"gateway/apps/other.yaml"}

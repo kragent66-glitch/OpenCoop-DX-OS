@@ -11,7 +11,7 @@ from pathlib import Path
 import psycopg
 import yaml
 
-from dxos_cli import database, registry
+from dxos_cli import appenv, database, registry
 from dxos_cli.compose import render_app_compose
 from dxos_cli.gateway import app_routes, sync_gateway
 from dxos_cli.manifest import load_manifest, read_core_version, validate_manifest
@@ -106,7 +106,9 @@ class GatewayStep:
     def apply(self) -> None:
         path = fragment_path(self.root, self.app_id)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(yaml.safe_dump(app_routes(self.manifest), sort_keys=False, allow_unicode=True), encoding="utf-8")
+        secret, _ = appenv.ensure_gateway_secret(env_path(self.root, self.app_id))
+        path.write_text(yaml.safe_dump(app_routes(self.manifest, secret), sort_keys=False, allow_unicode=True),
+                        encoding="utf-8")
         try:
             sync_gateway(self.root)
         except Exception:
@@ -116,6 +118,15 @@ class GatewayStep:
 
     def undo(self) -> None:
         fragment_path(self.root, self.app_id).unlink(missing_ok=True)
+        try:
+            existed = read_journal(journal_path(self.root, self.app_id)).get("gateway_secret_existed")
+        except InstallError:
+            existed = None  # a torn journal: nothing is known, so the secret stays (the route is gone either way)
+        if existed is False:
+            # This install made the secret for an app that never ran, so it goes with the route. Prepare records the
+            # answer in the journal because abort runs in a new process. Without that entry (a remove of an installed
+            # app, an upgrade) the secret stays like the data, and --purge removes it; a database URL in the file stays.
+            appenv.remove_key(env_path(self.root, self.app_id), appenv.GATEWAY_SECRET_KEY)
         sync_gateway(self.root)
 
 
@@ -198,6 +209,9 @@ def prepare(root: Path, app_dir: Path) -> str:
         if "database" in manifest and "database" not in state:
             # Durable before anything is created; a re-run keeps the first run's answer (it now sees its own schema).
             state["database"] = database.database_state(conn, app_id)
+    if "gateway_secret_existed" not in state:
+        # Durable before the gateway step, like "database": undo removes only a secret this install made.
+        state["gateway_secret_existed"] = bool(appenv.read_env(env_path(root, app_id)).get(appenv.GATEWAY_SECRET_KEY))
     write_journal(journal, state)
     run_steps(_steps(root, app_id, manifest, rel_dir, installed), journal)
     return app_id

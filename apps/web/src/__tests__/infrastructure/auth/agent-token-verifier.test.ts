@@ -131,7 +131,9 @@ describe('KeycloakAgentTokenVerifier', () => {
 
     const valid = signJwt(kp1.privateKey, { alg: 'RS256', kid: 'kid-1' }, basePayload())
     const [h, p, s] = valid.split('.')
-    const tampered = `${h}.${p}.${s.slice(0, -2)}aa`
+    // Change the first character: it carries 6 full bits. The last base64url character carries only 2, so editing it can
+    // leave the signature bytes unchanged (about 1 run in 170 with a fresh key) and the test would pass a valid token.
+    const tampered = `${h}.${p}.${s[0] === 'A' ? 'B' : 'A'}${s.slice(1)}`
     await expect(verifier.verify(tampered)).rejects.toThrow(UnauthorizedError)
 
     await expect(
