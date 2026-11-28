@@ -809,6 +809,13 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
   - mỗi kết quả chè trả `model_version`, và web lưu nó vào báo cáo;
   - CI kiểm băm khớp sổ.
 
+### 3.37 Truy vết, thu hồi thử và gói bằng chứng (v1.25)
+
+- Thu hồi thử là mô phỏng chỉ đọc (`dry_run: true`): một lần đọc theo HTX, không ghi, không cần dòng nhật ký kiểm toán.
+- Duyệt đồ thị tối đa 4 bước, có tập đã thăm nên vòng lặp không treo. Lô cũ (chỉ có `lot_parcels`, không có `batch_sources`) được duyệt qua thửa; lô có mẻ bỏ qua `lot_parcels`, nên mỗi dòng đơn hàng chỉ tính một lần. Mục tiêu dưới 1 giây trên dữ liệu demo.
+- Vai: truy vết cho `manager`, `officer`, `accountant`; gói bằng chứng cho `manager`, `officer`. Tên khách lẻ bị che trừ `manager` và `accountant`.
+- Khoá ký bằng chứng: `DXOS_EVIDENCE_SIGNING_KEY` là PEM PKCS#8 Ed25519 (`openssl genpkey -algorithm ed25519`). Khoá tạm trong bộ nhớ chỉ có khi `NODE_ENV` khác `production`; production thiếu khoá thì gói trả 503 và `verify-key` trả 404 (khoá mất theo tiến trình thì gói không kiểm chứng được).
+
 ## 4. Security Rules
 
 ### 4.1 Authentication

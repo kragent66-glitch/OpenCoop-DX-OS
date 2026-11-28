@@ -10,6 +10,7 @@ import { QrCode, Info, Package } from 'lucide-react'
 import { PageHeader, Pill, SegmentedFilter } from '@/components/ui'
 import table from '@/components/features/dashboard/dashboard.module.css'
 import kit from '@/components/features/dashboard/page-kit.module.css'
+import { RecallDrillPanel } from '@/components/features/lineage/RecallDrillPanel'
 import { fetchJson } from '@/lib/api/fetch-json'
 import styles from './lots.module.css'
 
@@ -179,6 +180,8 @@ export default function ManagerLotsPage() {
         </aside>
       )}
       </div>
+
+      <RecallDrillPanel />
     </div>
   )
 }

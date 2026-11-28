@@ -58,6 +58,11 @@ describe('resolveAuthRedirect — unauthenticated', () => {
     expect(resolveAuthRedirect('/api/register', false, undefined)).toBe(allow)
   })
 
+  it('allows anonymous reads of the evidence verify key only', () => {
+    expect(resolveAuthRedirect('/api/public/verify-key', false, undefined)).toBe(allow)
+    expect(resolveAuthRedirect('/api/lineage/bundle', false, undefined)).toBe('UNAUTHORIZED_API')
+  })
+
   it('still refuses anonymous access to paths under /api/register', () => {
     expect(resolveAuthRedirect('/api/register/admin', false, undefined)).toBe('UNAUTHORIZED_API')
   })

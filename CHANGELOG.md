@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `/01/{gtin}/10/{lot}` checks the GTIN check digit, then redirects to `/q/{lot}`; with `Accept: application/ld+json` or `?format=epcis` it returns EPCIS 2.0 JSON-LD for lots whose QR was exported. The GTIN is not stored.
   - `GET /api/ngsi-ld/v1/entities` lists the cooperative's parcels and processing batches as NGSI-LD, read only, for manager and officer.
 - **Workshop roasting telemetry:** MQTT topic `htx/<HTX>/batch/<batch_code>/<sensor>` (`roast_temp`, `dry_temp`, `dry_humidity`) into `telemetry.batch_readings`; `/q` shows "Mẻ sao đạt chuẩn nhiệt" for a verified curve, and a flat stream never earns it. Existing stacks get the table with `make platform-up`.
+- **Lineage, recall drill and signed evidence:**
+  - `GET /api/lineage` runs a read-only recall drill from a parcel, a pesticide, a batch or a lot, down to the orders it reached.
+  - `GET /api/lineage/bundle` downloads a lot's evidence bundle, signed with Ed25519; `GET /api/public/verify-key` publishes the key that checks it.
+  - The "Truy vết và thu hồi thử" panel is on the lots pages of the head and the officer.
+  - Production needs `DXOS_EVIDENCE_SIGNING_KEY`; without it the bundle answers 503.
 - **Stage demo data for HTX Tân Cương:** `make demo-seed` (or `npm run demo-seed` in `apps/web`) runs after `seed` and builds one connected story, with no new business feature. It covers:
   - today's leaf prices;
   - recent weighing tickets;
