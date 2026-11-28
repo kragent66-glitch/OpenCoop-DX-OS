@@ -173,6 +173,8 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'GET /api/agent/app-requests/[id]/files/[name]',
   ],
   none: [
+    // Web-only officer and manager screen: the journal's open A1 verdicts, not a chat read.
+    'GET /api/journal/review-status',
     'GET /api/auth/[...nextauth]',
     'POST /api/auth/[...nextauth]',
     'POST /api/register',
