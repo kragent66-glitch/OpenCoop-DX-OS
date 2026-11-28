@@ -6,7 +6,7 @@
 
   <p><em>Ghi nhật ký đồng ruộng · cân búp và thanh toán · truy xuất lô bằng QR · một bảng điều hành cho cả HTX</em></p>
 
-  <p>🌐 <a href="https://maiychrus25.github.io/OpenTea-DX-OS/"><strong>Trang giới thiệu</strong></a> · <a href="https://maiychrus25.github.io/OpenTea-DX-OS/en/">English</a> · <a href="https://maiychrus25.github.io/OpenTea-DX-OS/docs/">Tài liệu trực tuyến</a></p>
+  <p>🌐 <a href="https://app.ahvlabs.com"><strong>Dùng thử bản demo</strong></a> · <a href="https://opentea.ahvlabs.com/"><strong>Trang giới thiệu</strong></a> · <a href="https://opentea.ahvlabs.com/en/">English</a> · <a href="https://opentea.ahvlabs.com/docs/">Tài liệu trực tuyến</a></p>
 
   <br>
 

@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The project site moved to https://opentea.ahvlabs.com and the live demo is https://app.ahvlabs.com.** The site has a "Dùng thử bản demo" button. GitHub Pages now only redirects the old `maiychrus25.github.io/OpenTea-DX-OS/<path>` links to the same path on the new site (`scripts/build-pages-redirect.sh`).
 - **`audit.events` gets an index on `(table_name, row_id, id DESC)`.** The backward lineage reads the newest event of given rows; without the index it would scan the whole append-only log. `make platform-up` adds it.
 - **The three model files left the Git tree** (about 80 MB: `leaf_disease_model.keras`, `tea_leaf_model.keras`, `vi_VN-vais1000-medium.onnx`).
   - They live on the release [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11).
