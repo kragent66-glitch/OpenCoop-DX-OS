@@ -97,6 +97,8 @@ export function WeighingForm({ onSaved }: Props) {
   const parcelOpen = typeof parcelLight === 'object' && !parcelLight.blocked
   const parcelCode = household?.parcels.find(p => p.id === parcelId)?.parcel_code ?? ''
   const preview = grossKg !== null && deductionPct !== null && price !== null ? computeTicketPreview(grossKg, deductionPct, price) : null
+  // Every grade is still unpriced today: the cashier cannot price a ticket until the manager publishes.
+  const noPriceToday = prices.length > 0 && prices.every(p => p.price_vnd_per_kg === null)
   const canSave = !!household && !!parcelId && parcelOpen && price !== null && grossKg !== null && deductionPct !== null && !saving
 
   async function save() {
@@ -139,6 +141,7 @@ export function WeighingForm({ onSaved }: Props) {
     <section className={kit.pn} aria-labelledby="weighing-form-title">
       <div className={kit.ph}><h2 id="weighing-form-title">Lập phiếu cân</h2></div>
       <div className={styles.form}>
+        {noPriceToday && <p role="status" className={kit.warn}>Chưa công bố bảng giá hôm nay — nhờ Giám đốc bấm duyệt giá ngày</p>}
         <HouseholdSearch key={formKey} label="Hộ" onSelect={pickHousehold} />
         {household && (
           <>
