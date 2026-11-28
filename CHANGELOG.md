@@ -33,8 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Mini-apps accept only requests that came through the gateway.**
   - Each installed app gets its own secret in its env file.
   - APISIX sends it as `X-Dxos-App-Gateway` on every route of that app, public routes included.
-  - The app kit and `hello` refuse anything else with 403, except `GET /healthz`. Without the secret they refuse every request.
+  - The app kit, `hello` and `hub-mobile` refuse anything else with 403, except `GET /healthz`. Without the secret they refuse every request.
   - This closes the cross-app spoofing limit on `dxos-apps-net` (R24).
+- **The app store hides `htx-dashboard` and `hub-mobile` unless `DXOS_LABS` is on**, like `leaf-purchase` and `farm-supply`, so the store matches the README and the site. They show "Đang đóng băng" and cannot be installed. The board's "Phân tích chi tiết" link still works for an HTX that already has `htx-dashboard`.
 - **README and site are rewritten for v1.23**, centred on the OSI-licensed core.
   - `n8n` (Sustainable Use License) and the Groq, OpenAI and Anthropic APIs are optional integrations.
   - They cover five roles with role switching, `dxos-zalo` in the release images, and the advertised mini-apps only: `tea-shop` 0.4.0, `tea-tour`, `custom-books` 0.3.0 and `hello`.

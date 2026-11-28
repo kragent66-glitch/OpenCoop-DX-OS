@@ -221,7 +221,7 @@ Mini-app là app cài thêm qua `app.yaml` và `./dxos`, không sửa lõi. Bả
 | `custom-books` (Sổ tự tạo) | 0.3.0 | Sổ ghi chép trưởng HTX tự tạo từ mẫu, không cần lập trình |
 | `hello` (Xin chào) | 0.1.0 | App mẫu tối giản để bắt đầu |
 
-Các app `leaf-purchase`, `farm-supply` và `htx-dashboard` đã đóng băng: vẫn nằm trong repo, không được quảng bá. Nghiệp vụ của chúng đã chuyển vào lõi.
+Các app `leaf-purchase`, `farm-supply`, `htx-dashboard` và `hub-mobile` đã đóng băng: vẫn nằm trong repo, không được quảng bá, và kho app ẩn chúng khi `DXOS_LABS` tắt. Nghiệp vụ của ba app đầu đã chuyển vào lõi; `hub-mobile` là trang tải app điện thoại, cũng đang đóng băng.
 
 **Bảo mật của app.** Mỗi app đã cài có một khoá riêng, ghi trong tệp env của app. APISIX gắn khoá đó vào header `X-Dxos-App-Gateway` trên mọi route của app. App trả 403 cho mọi yêu cầu không mang đúng khoá, trừ `/healthz` dùng cho kiểm tra sức khoẻ. Thiếu khoá thì app từ chối mọi yêu cầu (fail closed) và ghi lý do một lần vào log.
 

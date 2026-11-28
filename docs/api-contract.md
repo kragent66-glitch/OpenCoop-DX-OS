@@ -1213,7 +1213,7 @@ Tìm hộ của HTX theo tên hoặc số điện thoại, tối đa 20 hộ the
 Đối chiếu kg một lứa: tổng kg tịnh các phiếu `VALID` và tổng `fresh_leaf_kg` ở nhật ký (không tính `DRAFT`, `REJECTED`). **Vai:** `manager`, `officer`. **Response:** `{ "data": { "ticket_net_kg": 120.4, "journal_fresh_leaf_kg": 125 } }`. **Errors:** 403 `FORBIDDEN`; 404 `NOT_FOUND` (lứa của HTX khác).
 
 ### `GET /api/app-store` (thay đổi GĐ1)
-Mini-app `leaf-purchase` (và `farm-supply`) đã hợp nhất vào lõi nên bị ẩn khỏi danh sách khi `DXOS_LABS` tắt; thao tác bật chúng trả 409 `MERGED_INTO_CORE`.
+Mini-app `leaf-purchase` (và `farm-supply`) đã hợp nhất vào lõi, còn `htx-dashboard` và `hub-mobile` đang đóng băng, nên cả bốn bị ẩn khỏi danh sách khi `DXOS_LABS` tắt; thao tác bật hoặc gỡ chúng trả 409 `MERGED_INTO_CORE` (ghi chú "Đã hợp nhất vào lõi" hoặc "Đang đóng băng").
 
 ---
 

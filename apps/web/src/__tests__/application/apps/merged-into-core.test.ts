@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { AppStoreUseCase, MERGED_INTO_CORE } from '@/application/apps/app-store.usecase'
+import { AppStoreUseCase, FROZEN_APPS, MERGED_INTO_CORE } from '@/application/apps/app-store.usecase'
 import { AppStoreError, type AppStoreRepository, type AppStoreSnapshot } from '@/domain/entities/app-store'
 import type { InstalledApp } from '@/domain/entities/installed-app'
 import { loadAppNavItems } from '@/lib/apps/app-nav'
@@ -79,5 +79,35 @@ describe('labs on', () => {
     const installed = (id: string): InstalledApp => ({ id, name: id, version: '1', menu: [{ label: id, path: '/', roles: ['manager'] }], publicPrefixes: [], feed: null })
     const items = await loadAppNavItems({ list: jest.fn().mockResolvedValue([installed('leaf-purchase'), installed('tea-shop')]) }, 'manager', 'TC', undefined, true)
     expect(items.map((item) => item.href)).toEqual(['/manager/apps/leaf-purchase', '/manager/apps/tea-shop'])
+  })
+})
+
+describe('frozen apps (htx-dashboard, hub-mobile)', () => {
+  const frozenSnapshot: AppStoreSnapshot = { ...snapshot, apps: ['htx-dashboard', 'hub-mobile', 'tea-shop'].map(catalogApp), enablements: [] }
+  const frozenRepo = () => ({ ...repository(), snapshot: jest.fn().mockResolvedValue(frozenSnapshot) })
+
+  test('the frozen apps are htx-dashboard and hub-mobile', () => {
+    expect([...FROZEN_APPS]).toEqual(['htx-dashboard', 'hub-mobile'])
+  })
+
+  test('labs off: neither is listed, installable or in the menu, and the detail says frozen', async () => {
+    const repo = frozenRepo()
+    const useCase = new AppStoreUseCase(repo, undefined, () => false)
+    expect((await useCase.list('TC')).apps.map((app) => app.id)).toEqual(['tea-shop'])
+    const detail = await useCase.detail('TC', 'hub-mobile')
+    expect([detail.mergedIntoCore, detail.mergedIntoCoreNote]).toEqual([true, 'Đang đóng băng'])
+    const error = (await useCase.requestChange(tenant, 'htx-dashboard', 'ENABLE').catch((e: unknown) => e)) as AppStoreError
+    expect([error.code, error.message]).toEqual(['MERGED_INTO_CORE', 'Đang đóng băng: ứng dụng này không còn cài riêng.'])
+    expect(repo.createRequest).not.toHaveBeenCalled()
+    const installed = (id: string): InstalledApp => ({ id, name: id, version: '1', menu: [{ label: id, path: '/', roles: ['manager'] }], publicPrefixes: [], feed: null })
+    const items = await loadAppNavItems({ list: jest.fn().mockResolvedValue([installed('htx-dashboard'), installed('hub-mobile'), installed('tea-shop')]) }, 'manager', 'TC', undefined, false)
+    expect(items.map((item) => item.href)).toEqual(['/manager/apps/tea-shop'])
+  })
+
+  test('labs on: both are listed and installable', async () => {
+    const useCase = new AppStoreUseCase(frozenRepo(), undefined, () => true)
+    expect((await useCase.list('TC')).apps.map((app) => app.id)).toEqual(['htx-dashboard', 'hub-mobile', 'tea-shop'])
+    expect((await useCase.detail('TC', 'htx-dashboard')).mergedIntoCore).toBe(false)
+    await expect(useCase.requestChange(tenant, 'hub-mobile', 'ENABLE')).resolves.toBe('installing')
   })
 })

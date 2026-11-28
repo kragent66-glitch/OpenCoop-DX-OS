@@ -104,7 +104,15 @@ export interface CreatedAppsSource {
 /** Mini-apps whose job the core now does (S3 weighing station, S4 supplies). Hidden unless labs is on. */
 export const MERGED_INTO_CORE = ['leaf-purchase', 'farm-supply'] as const
 export const MERGED_INTO_CORE_NOTE = 'Đã hợp nhất vào lõi'
-export const isMergedIntoCore = (appId: string): boolean => (MERGED_INTO_CORE as readonly string[]).includes(appId)
+/** Frozen by ADR 0005 and not advertised (README, site): htx-dashboard went into the director board, hub-mobile is the
+ * mobile client's download page. Hidden unless labs is on, like the merged apps; the board still links an HTX that has
+ * htx-dashboard enabled. */
+export const FROZEN_APPS = ['htx-dashboard', 'hub-mobile'] as const
+export const FROZEN_NOTE = 'Đang đóng băng'
+const isFrozen = (appId: string): boolean => (FROZEN_APPS as readonly string[]).includes(appId)
+/** True for every app the store and the mini-app menu hide unless labs is on (merged into the core, or frozen). */
+export const isMergedIntoCore = (appId: string): boolean => (MERGED_INTO_CORE as readonly string[]).includes(appId) || isFrozen(appId)
+const hiddenNote = (appId: string): string => (isFrozen(appId) ? FROZEN_NOTE : MERGED_INTO_CORE_NOTE)
 
 const managerHref = (appId: string, path: string) => `/manager/apps/${appId}${path}`
 
@@ -168,7 +176,7 @@ export class AppStoreUseCase {
       screenshots: shots.map(shot => ({ ...shot, url: `/api/app-store/apps/${app.id}/screenshots/${shot.position}` })),
       history,
       mergedIntoCore: this.hidden(appId),
-      mergedIntoCoreNote: this.hidden(appId) ? MERGED_INTO_CORE_NOTE : null,
+      mergedIntoCoreNote: this.hidden(appId) ? hiddenNote(appId) : null,
     }
   }
 
@@ -182,7 +190,7 @@ export class AppStoreUseCase {
 
   /** Queues an install or removal for the caller's HTX; the worker does it later. */
   async requestChange(tenant: { htxCode: string; userId: string; userName: string | null }, appId: string, action: StoreAction): Promise<'installing' | 'removing'> {
-    if (this.hidden(appId)) throw new AppStoreError('MERGED_INTO_CORE', `${MERGED_INTO_CORE_NOTE}: ứng dụng này không còn cài riêng.`)
+    if (this.hidden(appId)) throw new AppStoreError('MERGED_INTO_CORE', `${hiddenNote(appId)}: ứng dụng này không còn cài riêng.`)
     const snapshot = await this.repository.snapshot(tenant.htxCode)
     if (!snapshot.apps.some(app => app.id === appId)) throw new AppStoreError('APP_NOT_FOUND', 'Không có ứng dụng này trong kho.')
     const refusal = REFUSALS[action][appStatus(appId, snapshot, tenant.htxCode).status]
