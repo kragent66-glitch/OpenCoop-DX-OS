@@ -84,3 +84,30 @@ export function toNgsiLdEntities(htxCode: string, parcels: NgsiParcelRow[], batc
     })),
   ]
 }
+
+export interface NgsiParcelTwinRow extends NgsiParcelRow {
+  centroid_lat: number | null
+  centroid_lng: number | null
+  /** Newest cycle first; only the first is used. */
+  crop_cycles: { season: string | null; sowed_at: Date | null; harvested_at: Date | null; estimated_harvest_date: Date | null }[]
+}
+export interface NgsiReading { sensor: string; value: number; ts: Date }
+
+const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null)
+/** soil_moisture -> soilMoisture: NGSI-LD attribute names are camelCase. */
+const attrName = (sensor: string) => sensor.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+
+/** The digital twin of one parcel as an NGSI-LD AgriParcel: location, current cycle and the latest value of each sensor. */
+export function toNgsiLdParcelTwin(htxCode: string, parcel: NgsiParcelTwinRow, readings: NgsiReading[]): Record<string, unknown> {
+  const [entity] = toNgsiLdEntities(htxCode, [parcel], [])
+  const twin: Record<string, unknown> = { ...entity }
+  if (parcel.centroid_lat !== null && parcel.centroid_lng !== null) {
+    twin.location = { type: 'GeoProperty', value: { type: 'Point', coordinates: [parcel.centroid_lng, parcel.centroid_lat] } }
+  }
+  const cycle = parcel.crop_cycles[0]
+  if (cycle) {
+    twin.currentCycle = prop({ season: cycle.season, sowedAt: day(cycle.sowed_at), harvestedAt: day(cycle.harvested_at), estimatedHarvestDate: day(cycle.estimated_harvest_date) })
+  }
+  for (const r of readings) twin[attrName(r.sensor)] = { type: 'Property', value: r.value, observedAt: r.ts.toISOString() }
+  return twin
+}

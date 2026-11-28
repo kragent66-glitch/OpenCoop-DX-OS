@@ -506,6 +506,9 @@ GS1 Digital Link của tem in. GTIN là số in trên nhãn, **không được l
 ### `GET /api/ngsi-ld/v1/entities?type=AgriParcel|TeaProcessingBatch`
 Chỉ đọc, `manager` và `officer`, trong phạm vi HTX của người gọi. Trả mảng thực thể ETSI NGSI-LD (`application/ld+json`): mã, diện tích, số lượng và trạng thái; không có tên người, số điện thoại hay tài khoản. `type` lạ: `400`.
 
+### `GET /api/iot/ngsi-ld/parcels/{code}`
+Bản sao số của một thửa theo ETSI NGSI-LD (`application/ld+json`), chỉ đọc, `manager` và `officer`, trong phạm vi HTX. Một thực thể `AgriParcel` (`urn:ngsi-ld:AgriParcel:<HTX>:<mã thửa>`) gồm diện tích, giống chè, trạng thái, `location` (GeoProperty điểm tâm, nếu có), `currentCycle` (lứa mới nhất) và số đo mới nhất của từng cảm biến, mỗi cảm biến một Property có `observedAt` (tên camelCase, ví dụ `soilMoisture`). Không có tên người. Thửa của HTX khác: `404`; vai trò khác: `403`. Thiếu bảng telemetry thì vẫn trả thực thể, không có số đo.
+
 ---
 
 ## Notifications (All roles)
