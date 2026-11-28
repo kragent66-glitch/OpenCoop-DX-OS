@@ -14,7 +14,7 @@ import styles from '../lots.module.css'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import Link from 'next/link'
 import { ExportQrDialog } from '@/components/features/lots/ExportQrDialog'
-import { RecallDrillPanel } from '@/components/features/lineage/RecallDrillPanel'
+import { RecallDrillPanel, RecallTraceButton } from '@/components/features/lineage/RecallDrillPanel'
 
 interface LotSummary {
   id: string
@@ -140,6 +140,7 @@ export function LotList({ labsEnabled = false }: { labsEnabled?: boolean }) {
                     Xem trang QR <ArrowRight size={18} aria-hidden="true" />
                   </a>
                 )}
+                <RecallTraceButton lotCode={lot.lot_code} />
               </div>
             </div>
             ),
