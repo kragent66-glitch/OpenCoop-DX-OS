@@ -188,6 +188,7 @@ export class PrismaProposalRepository implements ProposalRepository {
     const statuses = filter.statuses && filter.statuses.length > 0 ? filter.statuses : null
     const statusClause = statuses ? Prisma.sql`AND status = ANY(${statuses}::text[])` : Prisma.empty
     const kindClause = filter.kind ? Prisma.sql`AND kind = ${filter.kind}` : Prisma.empty
+    const agentClause = filter.agent ? Prisma.sql`AND agent = ${filter.agent}` : Prisma.empty
 
     // A proposal past its expiry no longer waits for a decision, even before the create path marks it expired.
     const rows = await prisma.$queryRaw<ProposalRow[]>`
@@ -197,7 +198,7 @@ export class PrismaProposalRepository implements ProposalRepository {
              decision_channel, decision_note, edited_payload, executed_at, result,
              shadow_auto, run_at, blocked_by, blocked_at
       FROM platform.agent_proposals
-      WHERE htx_code = ${htxCode} ${statusClause} ${kindClause}
+      WHERE htx_code = ${htxCode} ${statusClause} ${kindClause} ${agentClause}
         AND NOT (status = 'proposed' AND expires_at <= now())
       ORDER BY created_at DESC
       LIMIT ${filter.limit}

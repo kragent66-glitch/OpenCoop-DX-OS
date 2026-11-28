@@ -4,10 +4,8 @@
 import { prisma } from '@/infrastructure/db/prisma.client'
 import type { LeafGradeView, LeafPricePort, TodayPrices } from '@/domain/weighing/ports/LeafPricePort'
 
-const DAY_MS = 24 * 60 * 60 * 1000
 /** `price_date` is a Postgres DATE: a Vietnam calendar day is stored as that day at 00:00 UTC. */
 const dateOf = (day: string) => new Date(`${day}T00:00:00Z`)
-const dayBefore = (day: string) => new Date(dateOf(day).getTime() - DAY_MS)
 
 const gradeView = (g: { id: string; name: string; sort_order: number; active: boolean }): LeafGradeView => ({
   id: g.id,
@@ -38,13 +36,18 @@ export class PrismaLeafPriceRepository implements LeafPricePort {
   }
 
   async pricesFor(htxProfileId: string, day: string): Promise<TodayPrices> {
-    const [grades, today, yesterday] = await Promise.all([
+    const [grades, today, prior] = await Promise.all([
       prisma.leafGrade.findMany({ where: { htx_profile_id: htxProfileId, active: true }, orderBy: [{ sort_order: 'asc' }, { name: 'asc' }] }),
       prisma.dailyLeafPrice.findMany({ where: { htx_profile_id: htxProfileId, price_date: dateOf(day) } }),
-      prisma.dailyLeafPrice.findMany({ where: { htx_profile_id: htxProfileId, price_date: dayBefore(day) } }),
+      // Newest first, one row per grade: the latest price before today, however many idle days lie between.
+      prisma.dailyLeafPrice.findMany({
+        where: { htx_profile_id: htxProfileId, price_date: { lt: dateOf(day) } },
+        orderBy: { price_date: 'desc' },
+        distinct: ['grade_id'],
+      }),
     ])
     const todayBy = new Map(today.map((p) => [p.grade_id, p]))
-    const yesterdayBy = new Map(yesterday.map((p) => [p.grade_id, p.price_vnd_per_kg]))
+    const priorBy = new Map(prior.map((p) => [p.grade_id, p]))
     const latest = today.reduce<Date | null>((max, p) => (!max || p.published_at > max ? p.published_at : max), null)
     return {
       date: day,
@@ -53,7 +56,8 @@ export class PrismaLeafPriceRepository implements LeafPricePort {
         grade_id: g.id,
         grade_name: g.name,
         price_vnd_per_kg: todayBy.get(g.id)?.price_vnd_per_kg ?? null,
-        yesterday_vnd_per_kg: yesterdayBy.get(g.id) ?? null,
+        yesterday_vnd_per_kg: priorBy.get(g.id)?.price_vnd_per_kg ?? null,
+        prior_date: priorBy.get(g.id)?.price_date.toISOString().slice(0, 10) ?? null,
       })),
     }
   }

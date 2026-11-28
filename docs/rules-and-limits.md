@@ -535,6 +535,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 | Hạn của đề xuất app | 72 giờ |
 | Cửa sổ chặn khi tự vận hành | hành động `money: true` là loại phải mở khoá riêng, cửa sổ 2 giờ; hành động khác `risk` trung bình 15 phút |
 | Quyền duyệt | vai trò trong `approver_roles` của hành động (`officer`, `manager`) |
+| Quyền duyệt thông báo A13 (`notification.internal`) | `officer` và `manager`; các loại khác chỉ `manager` không đổi |
 | Thứ tự trong chiến dịch ngày (A9) | sau bản tin, trước các loại chưa biết |
 | Tên hành động | `^[a-z][a-z0-9_.]{2,40}$` |
 | `payload` | chỉ các từ khoá `type`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `required`, `additionalProperties: false`; tối đa 20 thuộc tính |
@@ -574,7 +575,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 Bàn cân ghi phiếu cân búp tươi (`fresh_leaf_tickets`) theo phẩm cấp và giá của ngày. Phiếu không sửa được: sai thì huỷ và cân lại.
 
 - **Phẩm cấp (`leaf_grades`).** Mỗi HTX tự đặt danh sách phẩm cấp (tên tối đa 60 ký tự, không trùng trong HTX, `sort_order` 0 đến 1000). Chỉ `manager` thêm, đổi tên hoặc ẩn (`active = false`). Phẩm cấp ẩn không cân được. Mọi vai của HTX đọc được danh sách.
-- **Giá hằng ngày (`daily_leaf_prices`).** Mỗi phẩm cấp có một giá cho mỗi ngày lịch giờ Việt Nam, số nguyên đồng/kg từ 1 đến 10.000.000. Chỉ `manager` công bố, bằng `PUT /api/leaf-prices/today`; công bố lại trong ngày thì ghi đè các dòng. Phẩm cấp phải đang dùng và thuộc HTX, nếu không cả yêu cầu bị từ chối và không ghi gì. Giá hôm qua chỉ để so sánh. Phiếu chép giá lúc ghi, nên đổi giá sau đó không đổi phiếu cũ.
+- **Giá hằng ngày (`daily_leaf_prices`).** Mỗi phẩm cấp có một giá cho mỗi ngày lịch giờ Việt Nam, số nguyên đồng/kg từ 1 đến 10.000.000. Chỉ `manager` công bố, bằng `PUT /api/leaf-prices/today`; công bố lại trong ngày thì ghi đè các dòng. Phẩm cấp phải đang dùng và thuộc HTX, nếu không cả yêu cầu bị từ chối và không ghi gì. Giá kỳ trước là giá công bố gần nhất trước hôm nay, dù cách bao nhiêu ngày (`yesterday_vnd_per_kg`, `prior_date`); nó chỉ để so sánh và để điền sẵn ô nhập, không thành giá hôm nay. Nút "Giữ nguyên giá kỳ trước cho hôm nay" chỉ công bố các phẩm cấp chưa có giá hôm nay, qua đúng `PUT /api/leaf-prices/today` (cùng kiểm tra và nhật ký); phẩm cấp chưa từng có giá để trống và được nêu tên trong xác nhận. Phiếu chép giá lúc ghi, nên đổi giá sau đó không đổi phiếu cũ.
 - **`NO_PRICE_TODAY`.** Phẩm cấp chưa có giá của ngày cân thì trả 409 `NO_PRICE_TODAY`, không tạo phiếu.
 - **Số phiếu.** `{HTX}-PC-YYYYMMDD-NNN`, ví dụ `TC-PC-20261128-001`. `YYYYMMDD` là ngày giờ Việt Nam của `weighed_at`; `NNN` đánh từ 001 theo từng HTX và từng ngày, lấy số kế tiếp dưới khoá tư vấn (advisory lock) của HTX và ngày; số phiếu duy nhất toàn bảng.
 - **Đầu vào.** `household_id`, `parcel_id`, `grade_id`, `gross_kg`, `deduction_pct`, `client_id` (tuỳ chọn, UUID). `gross_kg` lớn hơn 0 và tối đa 5000; `deduction_pct` từ 0 đến 30; cả hai tối đa một chữ số thập phân. `deduction_pct` là một ô trừ chung (mưa, tạp chất, nước); không có ô riêng cho từng lý do. Thân request không nhận khoá lạ (400 `VALIDATION_ERROR`): không có trường ngày, giờ hay cờ bỏ qua cách ly. `weighed_at` là giờ máy chủ.

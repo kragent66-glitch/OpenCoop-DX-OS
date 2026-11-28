@@ -391,6 +391,9 @@ Update entry. Only allowed when status = draft.
 ### `DELETE /api/journal/[id]`
 Delete entry. Only allowed when status = draft.
 
+### `GET /api/journal/review-status`
+Trạng thái A1 (`journal-review`) của nhật ký còn mở, một truy vấn cho cả danh sách. **Vai:** `officer`, `manager`. **Response:** `{ "data": { "<entry_id>": "pass" | "flag" } }`: `pass` là đề xuất `journal.approve` còn mở ("AI A1: Đạt quy tắc"), `flag` là đề xuất `journal.reject` còn mở ("AI A1: Cần kiểm tra"); `flag` thắng khi nhật ký có cả hai. Nhật ký không có đề xuất mở thì không có khoá. Chỉ đọc. **Errors:** 403 `FORBIDDEN` cho vai khác.
+
 ### `POST /api/journal/batch-approve`
 Batch approve multiple pending entries. **Roles:** manager.
 
@@ -1190,9 +1193,9 @@ Giá hôm nay của các phẩm cấp đang dùng. **Vai:** mọi vai của HTX.
 **Response:**
 ```json
 { "data": { "date": "2026-11-28", "published_at": "2026-11-28T01:00:00.000Z",
-  "prices": [ { "grade_id": "cuid", "grade_name": "Loại 1", "price_vnd_per_kg": 9000, "yesterday_vnd_per_kg": 8800 } ] } }
+  "prices": [ { "grade_id": "cuid", "grade_name": "Loại 1", "price_vnd_per_kg": 9000, "yesterday_vnd_per_kg": 8800, "prior_date": "2026-11-27" } ] } }
 ```
-`price_vnd_per_kg` và `yesterday_vnd_per_kg` là `null` khi chưa có giá; `published_at` là `null` khi hôm nay chưa công bố gì.
+`price_vnd_per_kg` và `yesterday_vnd_per_kg` là `null` khi chưa có giá; `published_at` là `null` khi hôm nay chưa công bố gì. `yesterday_vnd_per_kg` là giá công bố gần nhất trước hôm nay (không nhất thiết hôm qua) và `prior_date` là ngày của giá đó; cả hai là `null` khi phẩm cấp chưa từng có giá. `price_vnd_per_kg` không tự điền từ giá kỳ trước.
 
 ### `PUT /api/leaf-prices/today`
 Công bố giá hôm nay. **Vai:** `manager`. **Request:** `{ "prices": [ { "grade_id": "cuid", "price_vnd_per_kg": 9000 } ] }`: 1 đến 50 phần tử, mỗi phẩm cấp một lần, giá nguyên từ 1 đến 10.000.000. Công bố lại trong ngày thì ghi đè. **Response:** như `GET`. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND` ("Không tìm thấy phẩm cấp": một phẩm cấp không thuộc HTX hoặc đã ẩn; không ghi dòng nào).

@@ -11,6 +11,8 @@
 .priceInput { flex: 0 1 200px; width: 100%; max-width: 200px; }
 
 .publishBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; }
+.carryActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.carryConfirm { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-sunken); font-size: 14px; }
 
 .gradeRow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 12px 18px; border-bottom: 1px solid var(--color-border-row); }
 .rowActions { display: flex; flex-wrap: wrap; gap: 8px; }

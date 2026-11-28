@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The accountant gets this mode only; `market` and `technical` stay 403 for that role.
 - **H-P-D-I self-assessment card** below the six manager board blocks, with an honest empty state under 5 records and the source of every figure.
 - **Wind tunnel on the cross-check thresholds:** `GET /api/agent/settings/cross-check?preview_*` returns the alerts the last 30 days would raise now and with the previewed values. Read only.
+- **One-click handoffs between existing screens:** no schema change.
+  - Cross-check notices (A13) show their evidence in plain Vietnamese (kg, day, parcel code, household) and link to the screen where the person acts. An officer can now decide internal staff notices (A2, A9, A13) as well as a manager, and gets their Telegram prompts; notices to households stay manager-only.
+  - Price board: "Giữ nguyên giá kỳ trước cho hôm nay" publishes the latest earlier price of each grade not priced today, through the existing publish use case, after a confirmation that names the grades with no earlier price. The board shows the date of that price, and the weighing form shows a banner while nothing is published today.
+  - A finished processing batch links to "Đóng lô từ mẻ này →", which preselects the batch in the lot-from-batches form. Nothing is created until the person confirms.
+  - The farmer diagnosis result links to a new spraying entry for the parcel that was diagnosed.
+  - `/officer/journal` shows the open A1 verdict per entry ("AI A1: Đạt quy tắc" or "AI A1: Cần kiểm tra") from one batched read, `GET /api/journal/review-status`.
 - **Stage demo data for HTX Tân Cương:** `make demo-seed` (or `npm run demo-seed` in `apps/web`) runs after `seed` and builds one connected story, with no new business feature. It covers:
   - today's leaf prices;
   - recent weighing tickets;

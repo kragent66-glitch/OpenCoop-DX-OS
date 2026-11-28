@@ -72,6 +72,8 @@ export function OfficerJournalApproval({ householdId, selectedEntry, createOnOpe
   const [isCreating, setIsCreating] = useState(false)
   const [only, setOnly] = useState<JournalEntry['status'] | null>(null)
   const [total, setTotal] = useState(0)
+  // The open A1 verdict per entry; the badge is extra, so a failed read leaves the list without badges.
+  const [a1Verdicts, setA1Verdicts] = useState<Record<string, 'pass' | 'flag'>>({})
 
   // The dashboard links here with ?status=… to open on the entries it counted.
   useEffect(() => {
@@ -92,6 +94,9 @@ export function OfficerJournalApproval({ householdId, selectedEntry, createOnOpe
       setEntries(data.data || [])
       setTotal(data.meta?.total ?? data.data?.length ?? 0)
       setLoadFailed(false)
+      fetchJson<{ data?: Record<string, 'pass' | 'flag'> }>('/api/journal/review-status')
+        .then(body => setA1Verdicts(body.data ?? {}))
+        .catch(() => setA1Verdicts({}))
     } catch {
       setLoadFailed(true)
     } finally {
@@ -221,6 +226,11 @@ export function OfficerJournalApproval({ householdId, selectedEntry, createOnOpe
                     <Pill tone={e.status === 'PENDING_APPROVAL' ? 'amber' : e.status === 'APPROVED' ? 'green' : e.status === 'REJECTED' ? 'neutral' : 'blue'}>
                       {e.status === 'PENDING_APPROVAL' ? 'Chờ duyệt' : e.status === 'APPROVED' ? 'Đã duyệt' : e.status === 'REQUEST_CHANGES' ? 'Cần sửa' : 'Từ chối'}
                     </Pill>
+                    {a1Verdicts[e.id] && (
+                      <Pill tone={a1Verdicts[e.id] === 'pass' ? 'green' : 'amber'}>
+                        {a1Verdicts[e.id] === 'pass' ? 'AI A1: Đạt quy tắc' : 'AI A1: Cần kiểm tra'}
+                      </Pill>
+                    )}
                   </td>
                   <td>
                     {e.status === 'PENDING_APPROVAL' && (

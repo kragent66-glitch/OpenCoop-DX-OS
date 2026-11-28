@@ -161,6 +161,15 @@ describe('farmer diagnosis screen', () => {
     expect(screen.queryByText(/Độ tự tin thấp/)).not.toBeInTheDocument()
   })
 
+  test('the result links to a new spraying entry for the parcel that was diagnosed', async () => {
+    await diagnose({ report_id: 'r1', disease_name: 'Lá khoẻ', confidence_score: 0.988, uncertain: false })
+
+    expect(await screen.findByRole('link', { name: 'Ghi nhật ký phun cho thửa này →' })).toHaveAttribute(
+      'href',
+      '/farmer/journal/new?parcel=p1&activity=SPRAYING'
+    )
+  })
+
   test('a low-confidence result shows the warning', async () => {
     await diagnose({ report_id: 'r1', disease_name: 'Thán thư', confidence_score: 0.41, uncertain: false })
 

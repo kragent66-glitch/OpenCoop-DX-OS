@@ -12,7 +12,9 @@ export const notificationInternalAction: ActionDefinition<TemplatePayload> = {
   kind: 'notification.internal',
   titleVi: 'Thông báo nội bộ',
   risk: 'low',
-  approverRoles: ['manager'],
+  // Officers decide internal staff notices too (A2 field watch, A9 campaign, A13 cross-check): they only reach officers and
+  // managers. Notices to households (notification.households) stay manager-only.
+  approverRoles: ['manager', 'officer'],
   origins: ['agent', 'user'],
   autonomy: 'auto',
   channels: ['web', 'telegram'],

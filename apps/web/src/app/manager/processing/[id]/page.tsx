@@ -10,7 +10,7 @@ export default function ManagerProcessingBatchPage({ params }: { params: { id: s
   return (
     <div className={kit.page}>
       <PageHeader icon={<Flame size={28} />} title="Mẻ sao sấy" description="Phiếu cân trong mẻ, sản lượng theo hạng và tỷ lệ tươi : khô." />
-      <BatchDetailView batchId={params.id} listHref="/manager/processing" />
+      <BatchDetailView batchId={params.id} listHref="/manager/processing" lotsHref="/manager/lots/from-batches" />
     </div>
   )
 }

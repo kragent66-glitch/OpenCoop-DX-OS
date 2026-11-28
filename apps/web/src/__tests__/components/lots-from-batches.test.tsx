@@ -26,6 +26,7 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ url, method, body })
     if (url.startsWith('/api/dry-stock?grade=')) return ok({ data: stock })
+    if (url === '/api/dry-stock') return ok({ data: stock })
     if (url === '/api/lots/from-batches' && method === 'POST') return createResponse()
     return { ok: false, status: 404, json: async () => ({}) }
   }) as unknown as typeof fetch
@@ -109,4 +110,19 @@ test('a grade mismatch without a server message shows the text for its code', as
   await pickGrade()
   fireEvent.click(screen.getByRole('button', { name: 'Đóng lô' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Có dòng tồn không cùng hạng với lô đang đóng.')
+})
+
+test('a batch opened from its page is preselected: its grade loads, only its lines are filled, and nothing is created', async () => {
+  render(<LotFromBatchesPanel basePath="/officer" initialBatchId="b-o2" />)
+  expect(await screen.findByRole('table')).toBeInTheDocument()
+  expect(screen.getByLabelText('Hạng chè khô')).toHaveValue('DINH')
+  expect(screen.getByLabelText('Kg lấy từ TC-MS-20261128-02')).toHaveValue(30.5)
+  expect(screen.getByLabelText('Kg lấy từ TC-MS-20261128-01')).toHaveValue(null)
+  expect(calls.some(c => c.method === 'POST')).toBe(false)
+})
+
+test('a batch with no stock left says so and preselects nothing', async () => {
+  render(<LotFromBatchesPanel basePath="/officer" initialBatchId="b-missing" />)
+  expect(await screen.findByText('Mẻ này không còn tồn chè khô để đóng lô.')).toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })
