@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { proposalResultText } from '@/application/telegram/messages'
 import {
   TelegramUpdateHandler,
   type TelegramUpdateHandlerDeps,
@@ -240,6 +241,36 @@ describe('TelegramUpdateHandler', () => {
       })
     )
     expect(notifier.syncDecision).toHaveBeenCalledWith('TC', PROPOSAL_ID)
+  })
+
+  test('the pressed card becomes the result line without buttons once the approval runs', async () => {
+    const { handler, repo, decide, current } = build()
+    await linkManager(handler, repo)
+    decide.mockImplementationOnce(async () => {
+      current.value = { ...proposal(), status: 'executed', decidedByName: 'Anh An', decidedAt: NOW }
+      return { outcome: 'executed', result: { approved_count: 1 } }
+    })
+
+    const res = await handler.handle(callback(approveData))
+
+    expect(res.answer_callback).toEqual({ text: TELEGRAM_TEXT.executed, show_alert: false })
+    expect(res.replies).toEqual([
+      { op: 'edit', chat_id: TG_MANAGER_CHAT, edit_message_id: 1, text: proposalResultText(current.value!) },
+    ])
+    expect(res.replies[0]).not.toHaveProperty('buttons')
+  })
+
+  test('pressing a card of a proposal decided earlier clears its buttons, without syncing every message again', async () => {
+    const decided = { ...proposal(), status: 'executed' as const, decidedByName: 'Anh An', decidedAt: NOW }
+    const { handler, repo, notifier } = build({ proposalState: decided, outcome: { outcome: 'already_decided', by: 'Anh An', at: NOW, status: 'executed' } })
+    await linkManager(handler, repo)
+
+    for (const data of [approveData, rejectData]) {
+      const res = await handler.handle(callback(data))
+      expect(res.answer_callback?.text).toBe(TELEGRAM_TEXT.alreadyDecided('Anh An'))
+      expect(res.replies).toEqual([{ op: 'edit', chat_id: TG_MANAGER_CHAT, edit_message_id: 1, text: proposalResultText(decided) }])
+    }
+    expect(notifier.syncDecision).not.toHaveBeenCalled()
   })
 
   test('approving a staff task answers that it was sent to the staff app, not that it ran', async () => {
