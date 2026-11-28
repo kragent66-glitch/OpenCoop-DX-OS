@@ -68,7 +68,7 @@ Or stream binary audio directly (Content-Type: audio/wav).
 
 ---
 
-## Chatbot (Manager & Officer)
+## Chatbot (Manager, Officer & Accountant)
 
 ### `POST /api/chatbot`
 Send a message to the Chatbot (Ollama/Groq RAG).
@@ -84,7 +84,9 @@ Send a message to the Chatbot (Ollama/Groq RAG).
   ]
 }
 ```
-*Note: `type` can be `"market"` (Manager) or `"technical"` (Officer). Default is `"market"`.*
+*Note: `type` can be `"market"`, `"technical"` or `"cooperative"` ("Vận hành HTX"). Default is `"market"`. The accountant may use only `"cooperative"`; the other two answer 403 for that role. `GET /api/chatbot` and `GET /api/chatbot/sessions` follow the same rule through their `type` query.*
+
+*`"cooperative"`: the answer is built from the HTX's own board figures (búp tươi hôm nay, giá, phải trả xã viên, tồn chè khô, thương lái còn nợ, cảnh báo; the officer gets no money lines, the accountant no dry stock). The model's whole reply is read first, `<think>` blocks are stripped, and any sentence with a number that is in neither the figures nor the question is dropped; with nothing left, or with the model down, the reply is the figures themselves (and says so). The reply arrives as one `text` line, then the `done` line, instead of token by token.*
 
 **Response:**
 ```json
@@ -97,7 +99,7 @@ Send a message to the Chatbot (Ollama/Groq RAG).
 }
 ```
 
-**Roles:** manager, officer
+**Roles:** manager, officer; accountant for `type = cooperative` only
 
 > **AI Invariant:** Reply MUST cite sources. MUST NOT recommend actions or decisions. For Technical chatbot, MUST NOT answer market price questions.
 
@@ -1121,6 +1123,7 @@ Cấu hình AI của một HTX, gồm hạn mức USD hằng tháng. **Vai:** `p
 Ngưỡng của agent đối soát chéo, theo HTX của phiên. Quy tắc: [rules-and-limits.md](./rules-and-limits.md) mục 3.31.
 
 - **`GET`** (`manager`, `officer`): `{ "data": { "thresholds": { "grace_days": 10, "fresh_norm_kg_per_ha_flush": 1800, "norm_tolerance": 1.35, "realert_extra": 0.2 }, "can_edit": bool } }`; `can_edit` chỉ `true` với `manager`. Khoá chưa lưu trả giá trị mặc định.
+  - **Chạy thử (wind tunnel):** `?preview_grace_days=…&preview_norm=…&preview_tolerance=…` (một phần bất kỳ; cùng khoảng với `PUT`, ngoài khoảng trả 400) thêm `wind_tunnel_30d: { "current_alerts", "simulated_alerts", "delta" }`: số cảnh báo R1 và R2 mà dữ liệu 30 ngày gần nhất của HTX sinh ra với ngưỡng đang lưu và với ngưỡng thử. Chỉ đọc, không lưu gì. Con số là số việc đang sai hôm nay, không trừ cảnh báo đã gửi.
 - **`PUT`** (`manager`): một phần bất kỳ của bốn khoá (ít nhất một), khoá lạ bị từ chối. Khoảng: `grace_days` nguyên 3–30, `fresh_norm_kg_per_ha_flush` nguyên 300–6000, `norm_tolerance` 1.00–3.00 (tối đa 2 chữ số thập phân), `realert_extra` 0.05–1.00. Trả `{ "data": { "thresholds", "can_edit": true } }`. Thay đổi được kiểm toán với tác nhân `user:<id>`.
 
 **Errors:** 400 `VALIDATION_ERROR`; 401 `UNAUTHORIZED`; 403 `FORBIDDEN`.

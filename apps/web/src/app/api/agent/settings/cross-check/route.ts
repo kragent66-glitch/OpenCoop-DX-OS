@@ -2,17 +2,23 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { NextResponse } from 'next/server'
-import { CrossCheckSettingsUseCase, crossCheckThresholdsSchema } from '@/application/agent/cross-check-settings'
+import { CrossCheckSettingsUseCase, crossCheckPreviewSchema, crossCheckThresholdsSchema } from '@/application/agent/cross-check-settings'
 import { ForbiddenError } from '@/domain/errors'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
 /** Managers and officers read the cross-check thresholds; only the manager changes them. */
-async function getCrossCheckSettings() {
+async function getCrossCheckSettings(request: Request) {
   const tenant = await requireTenant()
   if (tenant.role !== 'manager' && tenant.role !== 'officer') throw new ForbiddenError('Forbidden')
-  const thresholds = await new CrossCheckSettingsUseCase().read(tenant.htxCode)
-  return NextResponse.json({ data: { thresholds, can_edit: tenant.role === 'manager' } })
+  const useCase = new CrossCheckSettingsUseCase()
+  const thresholds = await useCase.read(tenant.htxCode)
+  const params = Object.fromEntries(new URL(request.url).searchParams)
+  const wantsPreview = Object.keys(params).some((key) => key.startsWith('preview_'))
+  const wind_tunnel_30d = wantsPreview
+    ? await useCase.windTunnel(tenant.htxCode, tenant.htxProfileId, new Date(), crossCheckPreviewSchema.parse(params))
+    : undefined
+  return NextResponse.json({ data: { thresholds, can_edit: tenant.role === 'manager', ...(wind_tunnel_30d && { wind_tunnel_30d }) } })
 }
 
 async function putCrossCheckSettings(request: Request) {

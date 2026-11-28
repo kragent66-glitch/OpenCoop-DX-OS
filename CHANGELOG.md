@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Chat mode "Vận hành HTX" (`type: cooperative`)** for the manager, officer and accountant, with a new `/accountant/chat` page.
+  - It answers from the HTX's own board figures; a sentence with a number outside them is dropped, and with the model down the figures themselves answer.
+  - The accountant gets this mode only; `market` and `technical` stay 403 for that role.
+- **H-P-D-I self-assessment card** below the six manager board blocks, with an honest empty state under 5 records and the source of every figure.
+- **Wind tunnel on the cross-check thresholds:** `GET /api/agent/settings/cross-check?preview_*` returns the alerts the last 30 days would raise now and with the previewed values. Read only.
+
 - **Stage demo data for HTX Tân Cương:** `make demo-seed` (or `npm run demo-seed` in `apps/web`) runs after `seed` and builds one connected story, with no new business feature. It covers:
   - today's leaf prices;
   - recent weighing tickets;
@@ -30,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The autopilot probation is a hard block:** a kind is opened and runs on its own only with at least 10 human decisions in 30 days and a match rate of 90% or more. Before, 90% was only a warning.
 - **Mini-apps accept only requests that came through the gateway.**
   - Each installed app gets its own secret in its env file.
   - APISIX sends it as `X-Dxos-App-Gateway` on every route of that app, public routes included.

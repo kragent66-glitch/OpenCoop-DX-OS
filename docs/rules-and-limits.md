@@ -439,7 +439,7 @@ Trong cửa sổ, bất kỳ người duyệt nào cũng chặn được bằng 
 
 **Dừng:** nút `Dừng ngay` trên web, lệnh `/dung` trên Telegram (quản lý hoặc cán bộ), hoặc một phanh. Mọi cửa sổ đang chờ được xoá, đề xuất ở lại `proposed` cho người duyệt, và mọi quản lý, cán bộ đã liên kết nhận tin. Bật lại chỉ làm được trên web.
 
-**Bật:** chỉ quản lý, và phải đăng nhập lại trong 5 phút gần nhất. Màn hình bật hiện tỉ lệ khớp 30 ngày của từng loại (cảnh báo dưới 90%); nội dung màn hình được lưu trong sự kiện audit `autopilot.enabled`. Ở chế độ thường, mỗi đề xuất vẫn ghi `shadow_auto` (nó có tự chạy nếu chế độ bật hay không) mà không đổi đường đi của đề xuất.
+**Bật:** chỉ quản lý, và phải đăng nhập lại trong 5 phút gần nhất. Màn hình bật hiện tỉ lệ khớp 30 ngày của từng loại. **Thử việc (chặn cứng):** một loại chỉ được mở và chỉ tự chạy khi có ít nhất 10 quyết định của người trong 30 ngày (không tính đề xuất hết hạn, không tính lần tự chạy) và khớp từ 90%; chưa đủ thì bật báo `VALIDATION_ERROR`, còn đề xuất đã hẹn giờ của loại đó quay về cho người duyệt. Loại `never` vẫn không bao giờ tự chạy. Chế độ này vẫn chỉ có trong labs; nội dung màn hình được lưu trong sự kiện audit `autopilot.enabled`. Ở chế độ thường, mỗi đề xuất vẫn ghi `shadow_auto` (nó có tự chạy nếu chế độ bật hay không) mà không đổi đường đi của đề xuất.
 
 **Giám sát:** tin `Sẽ tự chạy lúc <HH:mm>` kèm nút `Chặn` và `Xem`; `/tuvanhanh` cho trạng thái và số liệu hôm nay; tin chiến dịch 06:00 bắt đầu bằng `Chiến dịch hôm nay sẽ tự chạy`; báo cáo 18:00 có mục `Tự vận hành`.
 
@@ -1084,3 +1084,9 @@ export async function POST(req: Request) {
 | Keycloak session timeout configuration | Trước final production |
 | robots.txt + sitemap.xml | Trước go-live |
 | HTTPS / SSL termination | Trước public deployment |
+
+### Chỉ số H-P-D-I trên bảng điều hành (v1.25)
+
+- Thẻ "Mức trưởng thành H-P-D-I" nằm dưới sáu khối của bảng, chỉ cho `manager`, mang nhãn "Chỉ số tự đánh giá, tính từ dữ liệu của HTX" (không phải thang chính thức).
+- Dưới 5 bản ghi (nhật ký cộng phiếu cân) thẻ báo "Chưa đủ dữ liệu để tính", không tính điểm.
+- Điểm mỗi không gian là trung bình các chỉ số con có dữ liệu, mỗi chỉ số con hiện số liệu nguồn: H = hộ có tài khoản; P = mẻ sao xong trong khoảng chuẩn (30 ngày) và nhật ký đã được cán bộ xem; D = phiếu cân hợp lệ gắn lứa và phiếu không bị huỷ (30 ngày); I = tỉ lệ khớp quyết định của người với AI (30 ngày, cần ít nhất 10 quyết định).
