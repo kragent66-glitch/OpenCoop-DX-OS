@@ -535,7 +535,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 | Hạn của đề xuất app | 72 giờ |
 | Cửa sổ chặn khi tự vận hành | hành động `money: true` là loại phải mở khoá riêng, cửa sổ 2 giờ; hành động khác `risk` trung bình 15 phút |
 | Quyền duyệt | vai trò trong `approver_roles` của hành động (`officer`, `manager`) |
-| Quyền duyệt thông báo A13 (`notification.internal`) | `officer` và `manager`; các loại khác chỉ `manager` không đổi |
+| Quyền duyệt thông báo nội bộ (`notification.internal`, của A2, A9 và A13) | `officer` và `manager`, vì thông báo này chỉ gửi tới cán bộ và trưởng HTX; thông báo tới hộ (`notification.households`) và các loại khác vẫn chỉ `manager` |
 | Thứ tự trong chiến dịch ngày (A9) | sau bản tin, trước các loại chưa biết |
 | Tên hành động | `^[a-z][a-z0-9_.]{2,40}$` |
 | `payload` | chỉ các từ khoá `type`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `required`, `additionalProperties: false`; tối đa 20 thuộc tính |
