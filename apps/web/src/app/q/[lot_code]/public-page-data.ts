@@ -12,18 +12,22 @@ import { PrismaLotTraceRepository } from '@/infrastructure/db/repositories/prism
 import { PrismaLotVerificationRepository } from '@/infrastructure/db/repositories/prisma-lot-verification-repository'
 import { publicView } from '@/domain/lot/public-view'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { loadBatchRoasting } from '@/infrastructure/db/processing/batch-roasting'
+import type { RoastingCurveSummary } from '@/domain/processing/roasting-curve'
 
 export interface PublicPageData {
   trace: LotTraceData
   /** Vietnam day, for the certificate status words. */
   today: string
   verification: string[]
+  /** Roasting summary per batch code; only batches with readings. */
+  roasting: Record<string, RoastingCurveSummary>
 }
 
-/** Whether the lot's cooperative shows names on the public page. Unknown means hidden. */
-async function showNamesFor(code: string): Promise<boolean> {
-  const lot = await prisma.lot.findUnique({ where: { lot_code: code }, select: { htx_profile: { select: { public_show_names: true } } } })
-  return lot?.htx_profile?.public_show_names ?? false
+/** The lot's cooperative: whether it shows names on the public page (unknown means hidden) and its code. */
+async function htxOf(code: string): Promise<{ showNames: boolean; htxCode?: string }> {
+  const lot = await prisma.lot.findUnique({ where: { lot_code: code }, select: { htx_profile: { select: { public_show_names: true, htx_code: true } } } })
+  return { showNames: lot?.htx_profile?.public_show_names ?? false, htxCode: lot?.htx_profile?.htx_code }
 }
 
 /** The audit verification line never fails the page: a lookup error shows no line and is logged. Cached 5 minutes, as on /lot. */
@@ -49,9 +53,11 @@ export async function loadPublicPageData(code: string): Promise<PublicPageData |
     if (e instanceof NotFoundError) return null
     throw e
   }
+  const { showNames, htxCode } = await htxOf(code)
   return {
-    trace: publicView(trace, await showNamesFor(code)),
+    trace: publicView(trace, showNames),
     today: localDay(new Date()),
     verification: await verificationLines(code),
+    roasting: htxCode ? await loadBatchRoasting(htxCode, (trace.batches ?? []).map(b => b.batch_code)) : {},
   }
 }
