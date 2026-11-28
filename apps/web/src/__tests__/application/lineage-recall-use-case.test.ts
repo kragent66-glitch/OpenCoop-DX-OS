@@ -13,6 +13,9 @@ const data = {
 }
 const reader: LineageReader = {
   load: jest.fn(async () => data),
+  loadBackward: jest.fn(async (_h, code) => (code === 'TC-L1'
+    ? { lot: { id: 'l1', code: 'TC-L1', batch_ids: [], legacy_links: [{ parcel_id: 'p1', cycle_id: null }] }, batches: [], tickets: [], parcels: [{ id: 'p1', code: 'TC-A1' }], cycles: [], entries: [], proofs: { 'lots:l1': { event_id: '3', hash: 'ab'.repeat(32) } } }
+    : null)),
   lotExists: jest.fn(async (_h, code) => code === 'TC-L1'),
   auditChainHead: jest.fn(async () => ({ seq: 7, hash: 'cd'.repeat(32) })),
 }
@@ -32,6 +35,13 @@ describe('LineageRecallUseCase', () => {
     await expect(uc.drill(caller('manager'), { kind: 'lot', code: 'NOPE' })).rejects.toThrow('Không tìm thấy')
     await expect(uc.bundle(caller('manager'), 'OTHER-HTX-LOT')).rejects.toThrow('Không tìm thấy')
     expect(traces.getLotByCode).not.toHaveBeenCalled()
+  })
+
+  it('traces a lot backward with the audit count, and answers not found for a lot of another cooperative', async () => {
+    const t = await uc.backward(caller('officer'), 'TC-L1')
+    expect(t).toMatchObject({ lot_code: 'TC-L1', audit: { with_proof: 1, total: 2 } })
+    expect(reader.loadBackward).toHaveBeenCalledWith('h1', 'TC-L1')
+    await expect(uc.backward(caller('manager'), 'OTHER')).rejects.toThrow('Không tìm thấy')
   })
 
   it('signs a bundle with the chain head', async () => {

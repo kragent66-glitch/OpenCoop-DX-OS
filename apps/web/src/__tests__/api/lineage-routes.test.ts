@@ -13,6 +13,9 @@ jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
 jest.mock('@/infrastructure/db/lineage/PrismaLineageRepository', () => ({
   PrismaLineageRepository: jest.fn(() => ({
     load: async () => ({ parcels: [{ id: 'p1', code: 'TC-A1' }], tickets: [], batches: [], lots: [], order_lines: [], sprays: [] }),
+    loadBackward: async (_h: string, code: string) => (code === 'TC-L1'
+      ? { lot: { id: 'l1', code: 'TC-L1', batch_ids: [], legacy_links: [] }, batches: [], tickets: [], parcels: [], cycles: [], entries: [], proofs: {} }
+      : null),
     lotExists: async () => true,
     auditChainHead: async () => null,
   })),
@@ -40,6 +43,24 @@ describe('GET /api/lineage', () => {
     signIn('manager')
     expect((await get(lineage.GET, 'kind=nope&code=x')).status).toBe(400)
     expect((await get(lineage.GET, 'kind=parcel&code=ZZZ')).status).toBe(404)
+  })
+})
+
+describe('GET /api/lineage direction=backward', () => {
+  it.each(['manager', 'officer', 'accountant'])('lets %s trace a lot back', async role => {
+    signIn(role)
+    const res = await get(lineage.GET, 'kind=lot&code=TC-L1&direction=backward')
+    expect(res.status).toBe(200)
+    expect((await res.json()).data).toMatchObject({ lot_code: 'TC-L1', root: { kind: 'lot' }, audit: { total: 1 } })
+  })
+  it('refuses a farmer, a non-lot kind and an unknown lot; the default stays the forward drill', async () => {
+    signIn('farmer')
+    expect((await get(lineage.GET, 'kind=lot&code=TC-L1&direction=backward')).status).toBe(403)
+    signIn('manager')
+    expect((await get(lineage.GET, 'kind=parcel&code=TC-A1&direction=backward')).status).toBe(400)
+    expect((await get(lineage.GET, 'kind=lot&code=TC-L1&direction=sideways')).status).toBe(400)
+    expect((await get(lineage.GET, 'kind=lot&code=NOPE&direction=backward')).status).toBe(404)
+    expect((await get(lineage.GET, 'kind=parcel&code=TC-A1&direction=forward')).status).toBe(200)
   })
 })
 
