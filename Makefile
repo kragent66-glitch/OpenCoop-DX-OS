@@ -12,7 +12,7 @@ export DXOS_GATEWAY_FILE := ../$(RUNTIME)/gateway/apisix.yaml
 # keycloak on every platform-up. Without the attestation the same inputs give the same ID, so nothing is recreated.
 export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 
-.PHONY: demo-seed builder-image gateway-sync web-up gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
+.PHONY: demo-seed demo-base-seed demo-up builder-image gateway-sync web-up gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
 
 # APISIX mounts $(RUNTIME)/gateway/apisix.yaml; create it before any container starts, or Docker makes it a directory.
 gateway-sync:
@@ -56,6 +56,32 @@ DEMO_SEED_SCRIPT = set -e; export DATABASE_URL="$$(node /app/database-url.js)"; 
 	npm ci --no-audit --no-fund --loglevel=error && npx prisma generate >/dev/null && npm run demo-seed
 demo-seed:
 	$(COMPOSE) --profile tools run --rm --build -v "$(CURDIR)/apps/web:/web:ro" --entrypoint sh migrate -c '$(DEMO_SEED_SCRIPT)'
+
+# The base sample data of seed.ts (HTX, households, parcels, grades), for a fresh database only: seed.ts clears the journal
+# entries and lots of its own parcels, so demo-up runs this only when HTX TC does not exist yet.
+demo-base-seed:
+	$(COMPOSE) --profile tools run --rm --build -v "$(CURDIR)/apps/web:/web:ro" --entrypoint sh migrate -c '$(subst npm run demo-seed,npm run seed,$(DEMO_SEED_SCRIPT))'
+
+# One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
+# README order ("Bản phát hành"), the five demo accounts and the TC demo story. Prebuilt images only.
+#   make demo-up OPENTEA_VERSION=1.25.0 [DEMO_PASSWORD=...]
+# docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.
+RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml
+RELEASE_IMAGES := web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-agent dxos-telegram dxos-zalo
+demo-up: gateway-sync
+	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.25.0" >&2; exit 1; }
+	@[ -f docker/.env.local ] || { echo "Thiếu docker/.env.local: cp docker/.env.local.example docker/.env.local rồi điền secret (README, mục Bản phát hành)" >&2; exit 1; }
+	bash download-model.sh
+	$(RELEASE_COMPOSE) pull $(RELEASE_IMAGES)
+	$(RELEASE_COMPOSE) up -d --wait postgres
+	$(RELEASE_COMPOSE) run --rm platform-init
+	$(RELEASE_COMPOSE) --profile tools run --rm migrate
+	$(RELEASE_COMPOSE) run --rm platform-init
+	$(RELEASE_COMPOSE) up -d --no-build
+	$(RELEASE_COMPOSE) --profile tools run --rm ollama-init
+	@if [ "$$($(RELEASE_COMPOSE) exec -T postgres psql -U agrimarket -d agrimarket -tAc "select count(*) from htx_profiles where htx_code='TC'")" = 0 ]; then $(MAKE) demo-base-seed; fi
+	./dxos demo accounts $(if $(DEMO_PASSWORD),--password '$(DEMO_PASSWORD)')
+	$(MAKE) demo-seed
 
 # Rebuild or start web (and the disease service) on the generated route file, so apisix is not recreated on the base one.
 web-up: gateway-sync

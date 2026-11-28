@@ -454,3 +454,21 @@ def test_platform_up_recreates_the_apps_gateway_sync_flagged():
     # The image is built again: an app installed before v1.24 runs code that ignores the secret, so recreating it would leave it open.
     assert "up -d --build --force-recreate" in target
     assert ".PHONY" in makefile and "apps-recreate" in makefile.split("\n.PHONY:", 1)[1].split("\n", 1)[0]
+
+
+def test_demo_up_starts_a_release_in_the_readme_order_then_the_demo():
+    # One command for a stage demo from the published images (README "Bản phát hành"), never from a source build.
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "demo-up" in makefile.split("\n.PHONY:", 1)[1].split("\n", 1)[0]
+    recipe = makefile.split("\ndemo-up:", 1)[1].split("\n\n", 1)[0]
+    steps = ["OPENTEA_VERSION", "docker/.env.local", "bash download-model.sh", "pull", "up -d --wait postgres", "run --rm platform-init",
+             "run --rm migrate", "run --rm platform-init", "up -d --no-build", "ollama-init", "htx_code='TC'", "./dxos demo accounts",
+             "$(MAKE) demo-seed"]
+    at = 0
+    for step in steps:
+        found = recipe.find(step, at)
+        assert found >= 0, f"demo-up: '{step}' missing or out of order"
+        at = found + len(step)
+    assert "docker-compose.release.yml" in makefile.split("\nRELEASE_COMPOSE", 1)[1].split("\n", 1)[0]
+    assert "--build" not in recipe  # the release runs prebuilt images only
+    assert "olp2026" not in makefile  # the demo password comes from DEMO_PASSWORD, never from the repository
