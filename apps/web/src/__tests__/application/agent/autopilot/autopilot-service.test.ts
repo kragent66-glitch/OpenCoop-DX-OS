@@ -73,9 +73,27 @@ describe('AutopilotService.view', () => {
   })
 })
 
+describe('AutopilotService.enable probation', () => {
+  test.each([
+    ['no sample', []],
+    ['9 decisions', [{ kind: 'miniapp.install', sample: 9, matched: 9 }]],
+    ['a rate under 90%', [{ kind: 'miniapp.install', sample: 10, matched: 8 }]],
+  ])('refuses to open a kind with %s and writes nothing', async (_name, rates) => {
+    const { service, repo } = build(disabledConfig('TC'), rates)
+    await expect(service.enable(enableInput)).rejects.toBeInstanceOf(ValidationError)
+    expect(repo.enable).not.toHaveBeenCalled()
+  })
+
+  test('the view says which kinds passed the probation', async () => {
+    const view = await build(disabledConfig('TC'), [{ kind: 'journal.reject', sample: 10, matched: 9 }, { kind: 'bulletin.publish', sample: 9, matched: 9 }]).service.view('TC')
+    expect(view.kinds.find((k) => k.kind === 'journal.reject')!.probation_passed).toBe(true)
+    expect(view.kinds.find((k) => k.kind === 'bulletin.publish')!.probation_passed).toBe(false)
+  })
+})
+
 describe('AutopilotService.enable', () => {
   test('turns the mode on with the screen as a snapshot and tells the notifier', async () => {
-    const { service, repo, notifier } = build(disabledConfig('TC'), [{ kind: 'miniapp.install', sample: 10, matched: 7 }])
+    const { service, repo, notifier } = build(disabledConfig('TC'), [{ kind: 'miniapp.install', sample: 10, matched: 9 }])
     await service.enable(enableInput)
     expect(repo.enable).toHaveBeenCalledWith('TC', {
       userId: 'mgr-1',
@@ -85,7 +103,7 @@ describe('AutopilotService.enable', () => {
       snapshot: expect.objectContaining({ daily_cap: 20, acknowledged: true }),
     })
     const snapshot = (repo.enable.mock.calls[0] as unknown as [string, { snapshot: { kinds: { kind: string; unlocked: boolean; match_rate: number | null; warning: boolean }[] } }])[1].snapshot
-    expect(snapshot.kinds.find((k) => k.kind === 'miniapp.install')).toMatchObject({ unlocked: true, match_rate: 0.7, warning: true })
+    expect(snapshot.kinds.find((k) => k.kind === 'miniapp.install')).toMatchObject({ unlocked: true, match_rate: 0.9, warning: false, probation_passed: true })
     expect(snapshot.kinds.find((k) => k.kind === 'miniapp.remove')!.unlocked).toBe(false)
     expect(notifier.enabled).toHaveBeenCalledWith('TC', 'Lan', ['miniapp.install'], 20)
   })
@@ -112,7 +130,7 @@ describe('AutopilotService.enable', () => {
 
   test('a failed Telegram notice does not undo the change', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined)
-    const { service, notifier } = build()
+    const { service, notifier } = build(disabledConfig('TC'), [{ kind: 'miniapp.install', sample: 10, matched: 10 }])
     notifier.enabled.mockRejectedValueOnce(new Error('outbox down'))
     await expect(service.enable(enableInput)).resolves.toBeDefined()
   })

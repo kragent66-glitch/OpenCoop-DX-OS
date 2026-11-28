@@ -21,6 +21,7 @@ interface KindView {
   match_rate: number | null
   sample: number
   warning: boolean
+  probation_passed?: boolean
 }
 
 interface AutopilotResponse {
@@ -60,11 +61,12 @@ function windowLabel(minutes: number): string {
 }
 
 function RateLine({ kind }: { kind: KindView }) {
-  if (kind.match_rate === null) return <span className={styles.rate}>Chưa có dữ liệu so sánh</span>
+  const probation = kind.probation_passed === false && kind.autonomy !== 'never' ? '. Chưa đủ thử việc: cần ít nhất 10 quyết định của người, khớp từ 90%, mới tự chạy.' : ''
+  if (kind.match_rate === null) return <span className={styles.rate}>Chưa có dữ liệu so sánh{probation}</span>
   const percent = Math.round(kind.match_rate * 100)
   return (
     <span className={kind.warning ? styles.rateWarning : styles.rate}>
-      Khớp {percent}% ({kind.sample} đề xuất 30 ngày){kind.warning ? '. Dưới 90%: người thường quyết định khác AI' : ''}
+      Khớp {percent}% ({kind.sample} đề xuất 30 ngày){kind.warning ? '. Dưới 90%: người thường quyết định khác AI' : ''}{probation}
     </span>
   )
 }
@@ -222,7 +224,7 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
                       return (
                         <li key={k.kind} className={styles.row}>
                           <label htmlFor={id} className={styles.check}>
-                            <input id={id} type="checkbox" checked={opened.includes(k.kind)} onChange={() => toggle(k.kind)} />
+                            <input id={id} type="checkbox" checked={opened.includes(k.kind)} disabled={k.probation_passed === false} onChange={() => toggle(k.kind)} />
                             <span className={styles.kindTitle}>{k.title_vi}</span>
                           </label>
                           <span className={styles.meta}>{windowLabel(k.window_minutes)}</span>
