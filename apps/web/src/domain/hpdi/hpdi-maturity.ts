@@ -21,6 +21,15 @@ export interface HpdiRawMetrics {
   /** A person's decisions on AI proposals in 30 days, and how many matched what the AI would have done. */
   aiSample: number
   aiMatched: number
+  /** Leaf tickets weighed in the 30 days, and those whose parcel had no withdrawal running at weighing time. */
+  phiTickets30d: number
+  phiPassed30d: number
+  /** Parcels that ever sent a sensor reading, and those that sent one in the last 24 hours. */
+  sensorParcels: number
+  sensorParcelsFresh24h: number
+  /** Proposals a person decided in 30 days, and those a person approved. */
+  proposalsDecided30d: number
+  proposalsApproved30d: number
 }
 
 export interface HpdiMetric {
@@ -38,13 +47,29 @@ export interface HpdiSpaceScore {
   metrics: HpdiMetric[]
 }
 
+/** One space's share of the work done, with the counts it came from. */
+export interface HpdiShare {
+  space: 'H' | 'P' | 'D' | 'I'
+  nameVi: string
+  /** Percent, one decimal; the four shares sum to 100. */
+  percent: number
+  numerator: number | null
+  denominator: number | null
+  sourceVi: string
+}
+
 export interface HpdiMaturityView {
   ready: boolean
   overall: number | null
   spaces: HpdiSpaceScore[]
+  /** Null until there are enough records. */
+  shares: HpdiShare[] | null
   nextStepVi: string
   basisRecordCount: number
 }
+
+/** P, D and I each take at most this many points of the 100; H keeps the rest. */
+export const SHARE_CAP = 30
 
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null)
 
@@ -57,6 +82,25 @@ function metric(labelVi: string, part: number, whole: number, unitVi: string, no
   return { labelVi, value: percent(part, whole), basisVi: whole > 0 ? `${part}/${whole} ${unitVi}` : noDataVi }
 }
 
+const oneDecimal = (n: number) => Math.round(n * 10) / 10
+
+/** P, D and I are SHARE_CAP times their evidence ratio (0 with no denominator); H = 100 minus the three. */
+export function computeHpdiShares(raw: HpdiRawMetrics): HpdiShare[] {
+  const axis = (space: 'P' | 'D' | 'I', nameVi: string, part: number, whole: number, sourceVi: string, noneVi: string): HpdiShare =>
+    ({ space, nameVi, percent: whole > 0 ? oneDecimal((SHARE_CAP * part) / whole) : 0, numerator: part, denominator: whole, sourceVi: whole > 0 ? sourceVi : noneVi })
+  const p = axis('P', 'Quy trình', raw.phiPassed30d, raw.phiTickets30d,
+    `${raw.phiPassed30d}/${raw.phiTickets30d} phiếu cân 30 ngày trên nương đã hết thời gian cách ly lúc cân`, 'Chưa có phiếu cân trong 30 ngày')
+  const d = axis('D', 'Dữ liệu', raw.sensorParcelsFresh24h, raw.sensorParcels,
+    `${raw.sensorParcelsFresh24h}/${raw.sensorParcels} thửa có cảm biến gửi số đo trong 24 giờ qua`, 'Không tính được: chưa có thửa nào gắn cảm biến')
+  const i = axis('I', 'Trí tuệ', raw.proposalsApproved30d, raw.proposalsDecided30d,
+    `${raw.proposalsApproved30d}/${raw.proposalsDecided30d} đề xuất của AI được người duyệt trong 30 ngày`, 'Chưa có đề xuất nào được người quyết định trong 30 ngày')
+  const h: HpdiShare = {
+    space: 'H', nameVi: 'Con người', percent: oneDecimal(100 - p.percent - d.percent - i.percent), numerator: null, denominator: null,
+    sourceVi: 'Phần còn lại: 100% trừ phần của P, D và I',
+  }
+  return [h, p, d, i]
+}
+
 /**
  * A self-assessment from the cooperative's own records, not an official scale. Each space is the mean of the
  * sub-metrics that have data; below MIN_OPERATING_RECORDS nothing is scored (no records is not "100 points").
@@ -65,7 +109,7 @@ export function computeHpdiMaturity(raw: HpdiRawMetrics): HpdiMaturityView {
   const basisRecordCount = raw.journalTotal + raw.ticketTotal
   if (basisRecordCount < MIN_OPERATING_RECORDS) {
     return {
-      ready: false, overall: null, spaces: [], basisRecordCount,
+      ready: false, overall: null, spaces: [], shares: null, basisRecordCount,
       nextStepVi: `Chưa đủ dữ liệu để tính: cần ít nhất ${MIN_OPERATING_RECORDS} nhật ký và phiếu cân (hiện có ${basisRecordCount}).`,
     }
   }
@@ -96,6 +140,7 @@ export function computeHpdiMaturity(raw: HpdiRawMetrics): HpdiMaturityView {
     ready: true,
     overall: mean(spaces.map(s => s.score)),
     spaces,
+    shares: computeHpdiShares(raw),
     basisRecordCount,
     nextStepVi: weakest ? `Nên cải thiện trước: ${weakest.nameVi} (${weakest.score}/100).` : '',
   }

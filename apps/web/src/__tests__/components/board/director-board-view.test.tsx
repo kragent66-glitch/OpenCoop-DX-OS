@@ -161,6 +161,12 @@ describe('forecast on the dry stock block', () => {
 describe('H-P-D-I card', () => {
   const ready = {
     ready: true, overall: 79, basisRecordCount: 50, nextStepVi: 'Nên cải thiện trước: Con người (50/100).',
+    shares: [
+      { space: 'H' as const, nameVi: 'Con người', percent: 28, numerator: null, denominator: null, sourceVi: 'Phần còn lại: 100% trừ phần của P, D và I' },
+      { space: 'P' as const, nameVi: 'Quy trình', percent: 27, numerator: 9, denominator: 10, sourceVi: '9/10 phiếu cân 30 ngày trên nương đã hết thời gian cách ly lúc cân' },
+      { space: 'D' as const, nameVi: 'Dữ liệu', percent: 0, numerator: 0, denominator: 0, sourceVi: 'Không tính được: chưa có thửa nào gắn cảm biến' },
+      { space: 'I' as const, nameVi: 'Trí tuệ', percent: 22.5, numerator: 6, denominator: 8, sourceVi: '6/8 đề xuất của AI được người duyệt trong 30 ngày' },
+    ],
     spaces: [{ space: 'H' as const, nameVi: 'Con người', score: 50, metrics: [{ labelVi: 'Hộ có tài khoản', value: 50, basisVi: '10/20 hộ đã có tài khoản đăng nhập' }] }],
   }
   test('sits after the six blocks and says what it is computed from', () => {
@@ -171,8 +177,17 @@ describe('H-P-D-I card', () => {
     expect(screen.getByText('Chỉ số tự đánh giá, tính từ dữ liệu của HTX')).toBeInTheDocument()
     expect(screen.getByText(/10\/20 hộ đã có tài khoản/)).toBeInTheDocument()
   })
+  test('draws a radar of the four shares with a text alternative, the evidence and the caption', () => {
+    render(<DirectorBoardView board={full} role="manager" hpdi={ready} />)
+    const radar = screen.getByRole('img', { name: /H 28%, P 27%, D 0%, I 22,5%/ })
+    expect(radar.tagName.toLowerCase()).toBe('svg')
+    expect(radar.querySelectorAll('polygon').length).toBeGreaterThan(0)
+    expect(screen.getByText(/9\/10 phiếu cân 30 ngày trên nương đã hết thời gian cách ly/)).toBeInTheDocument()
+    expect(screen.getByText(/chưa có thửa nào gắn cảm biến/)).toBeInTheDocument()
+    expect(screen.getByText('Cơ cấu H-P-D-I tính từ dữ liệu thật (P, D, I tối đa 30% mỗi trục; H là phần còn lại)')).toBeInTheDocument()
+  })
   test('shows the empty state below the minimum and an error state when it failed', () => {
-    const { unmount } = render(<DirectorBoardView board={full} role="manager" hpdi={{ ready: false, overall: null, spaces: [], basisRecordCount: 2, nextStepVi: 'Chưa đủ dữ liệu để tính: cần ít nhất 5.' }} />)
+    const { unmount } = render(<DirectorBoardView board={full} role="manager" hpdi={{ ready: false, overall: null, spaces: [], shares: null, basisRecordCount: 2, nextStepVi: 'Chưa đủ dữ liệu để tính: cần ít nhất 5.' }} />)
     expect(screen.getByText('Chưa đủ dữ liệu để tính: cần ít nhất 5.')).toBeInTheDocument()
     unmount()
     render(<DirectorBoardView board={full} role="manager" hpdi={null} />)

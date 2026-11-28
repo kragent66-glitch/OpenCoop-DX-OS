@@ -6,6 +6,7 @@ import { computeHpdiMaturity, MIN_OPERATING_RECORDS, type HpdiRawMetrics } from 
 const empty: HpdiRawMetrics = {
   journalTotal: 0, journalReviewed: 0, ticketTotal: 0, tickets30d: 0, tickets30dValid: 0, tickets30dWithCycle: 0,
   householdTotal: 0, householdLinked: 0, batchesFinished30d: 0, batchesInBand30d: 0, aiSample: 0, aiMatched: 0,
+  phiPassed30d: 0, phiTickets30d: 0, sensorParcels: 0, sensorParcelsFresh24h: 0, proposalsDecided30d: 0, proposalsApproved30d: 0,
 }
 
 describe('computeHpdiMaturity', () => {
@@ -39,5 +40,39 @@ describe('computeHpdiMaturity', () => {
     expect(res.spaces.find(s => s.space === 'I')!.score).toBeNull()
     expect(res.spaces.find(s => s.space === 'H')!.score).toBeNull()
     expect(res.overall).toBe(100) // only P has data
+  })
+})
+
+describe('H-P-D-I shares', () => {
+  const ready = { ...empty, journalTotal: 5, ticketTotal: 5 }
+  const shareOf = (raw: HpdiRawMetrics, space: string) => computeHpdiMaturity(raw).shares!.find(x => x.space === space)!
+
+  it('is absent below the minimum records', () => {
+    expect(computeHpdiMaturity({ ...empty, journalTotal: 1 }).shares).toBeNull()
+  })
+
+  it('takes 30 x each ratio for P, D and I and leaves the rest to H, summing to 100', () => {
+    const raw = { ...ready, phiPassed30d: 9, phiTickets30d: 10, sensorParcels: 4, sensorParcelsFresh24h: 3, proposalsDecided30d: 8, proposalsApproved30d: 6 }
+    const shares = computeHpdiMaturity(raw).shares!
+    expect(shares.map(x => x.space)).toEqual(['H', 'P', 'D', 'I'])
+    expect(shareOf(raw, 'P')).toMatchObject({ percent: 27, numerator: 9, denominator: 10 })
+    expect(shareOf(raw, 'D')).toMatchObject({ percent: 22.5, numerator: 3, denominator: 4 })
+    expect(shareOf(raw, 'I')).toMatchObject({ percent: 22.5, numerator: 6, denominator: 8 })
+    expect(shareOf(raw, 'H').percent).toBe(28)
+    expect(Math.round(shares.reduce((n, x) => n + x.percent, 0) * 10) / 10).toBe(100)
+    expect(shares.every(x => x.sourceVi.length > 0)).toBe(true)
+  })
+
+  it('caps P, D and I at 30 so H is never below 10', () => {
+    const raw = { ...ready, phiPassed30d: 10, phiTickets30d: 10, sensorParcels: 2, sensorParcelsFresh24h: 2, proposalsDecided30d: 5, proposalsApproved30d: 5 }
+    expect(shareOf(raw, 'P').percent).toBe(30)
+    expect(shareOf(raw, 'H').percent).toBe(10)
+  })
+
+  it('gives zero for a zero denominator and states why', () => {
+    const shares = computeHpdiMaturity(ready).shares!
+    expect(shares.map(x => x.percent)).toEqual([100, 0, 0, 0])
+    expect(shareOf(ready, 'D').sourceVi).toContain('chưa có thửa nào gắn cảm biến')
+    expect(shareOf(ready, 'D').denominator).toBe(0)
   })
 })
