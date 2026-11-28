@@ -27,7 +27,7 @@ import { DecideProposalUseCase } from '@/application/agent/DecideProposalUseCase
 import { getAction } from '@/application/agent/action-catalog'
 import { renderNotification } from '@/application/agent/actions/message-templates'
 import { evidenceDigest } from '@/domain/agent/evidence'
-import { ValidationError } from '@/domain/errors'
+import { ForbiddenError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
@@ -35,6 +35,7 @@ const notifier = jest.requireMock('@/infrastructure/db/notification/prisma-notif
 const findParcels = prisma.parcel.findMany as jest.Mock
 
 const manager: Tenant = { userId: 'user-mgr', role: 'manager', htxCode: 'TC', htxProfileId: 'htx-tc' }
+const officer: Tenant = { userId: 'user-off', role: 'officer', htxCode: 'TC', htxProfileId: 'htx-tc' }
 const emptyEvidence = { rows: [], sha256: evidenceDigest([]) }
 
 beforeEach(() => {
@@ -236,4 +237,64 @@ describe('notification actions', () => {
       expect.arrayContaining(['mgr-1', 'off-1'])
     )
   })
+})
+
+describe('A13 cross-check notices: an officer decides them, other manager-only kinds stay with the manager', () => {
+  const repoFor = (proposal: Record<string, unknown>) => ({
+    findById: jest.fn(async () => proposal),
+    claim: jest.fn(async () => proposal),
+    markRejected: jest.fn(),
+    markStale: jest.fn(),
+    markExpired: jest.fn(),
+    markExecuted: jest.fn(async () => undefined),
+    markFailed: jest.fn(async () => undefined),
+  })
+  const crossCheckProposal = {
+    id: '4f0c2b1e-9d3a-4c7b-8e21-2a6f5d9c1b01',
+    htxCode: 'TC',
+    kind: 'notification.internal',
+    agent: 'cross-check',
+    payload: {
+      template: 'advance_without_spraying',
+      slots: { household_id: 'hh1', parcel_codes: ['TC-A1'], advanced_on: '2026-11-10', grace_days: 10 },
+      subjects: ['cross-check:advance:adv1'],
+    },
+    evidence: emptyEvidence,
+    expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+    status: 'proposed',
+    decidedByName: null,
+    decidedAt: null,
+  }
+
+  test('an officer approves an A13 notice and it is sent to officers and managers', async () => {
+    const repo = repoFor(crossCheckProposal)
+    const outcome = await new DecideProposalUseCase(repo as never).execute({
+      proposalId: crossCheckProposal.id,
+      tenant: officer,
+      userName: 'Cán bộ',
+      decision: 'approve',
+      channel: 'web',
+      now: new Date('2026-11-25T03:00:00.000Z'),
+    })
+
+    expect(outcome.outcome).toBe('executed')
+    expect(notifier.broadcastAnnouncement).toHaveBeenCalledWith(
+      'Ứng thuốc chưa ghi nhật ký phun',
+      expect.stringContaining('Hộ có thửa TC-A1'),
+      'user-off',
+      expect.arrayContaining(['mgr-1', 'off-1'])
+    )
+  })
+
+  test.each(['staff.task.create', 'bulletin.publish', 'harvest.approve', 'notification.households'])(
+    'an officer cannot decide %s, and nothing is claimed',
+    async (kind) => {
+      const proposal = { ...crossCheckProposal, kind, agent: 'staff-tasks' }
+      const repo = repoFor(proposal)
+      await expect(
+        new DecideProposalUseCase(repo as never).execute({ proposalId: proposal.id, tenant: officer, userName: 'Cán bộ', decision: 'approve', channel: 'web' })
+      ).rejects.toThrow(ForbiddenError)
+      expect(repo.claim).not.toHaveBeenCalled()
+    }
+  )
 })

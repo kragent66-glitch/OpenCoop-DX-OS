@@ -12,7 +12,8 @@ export const notificationInternalAction: ActionDefinition<TemplatePayload> = {
   kind: 'notification.internal',
   titleVi: 'Thông báo nội bộ',
   risk: 'low',
-  approverRoles: ['manager'],
+  // Officers may decide this kind (the A13 cross-check notices); the other manager-only kinds are unchanged.
+  approverRoles: ['manager', 'officer'],
   origins: ['agent', 'user'],
   autonomy: 'auto',
   channels: ['web', 'telegram'],

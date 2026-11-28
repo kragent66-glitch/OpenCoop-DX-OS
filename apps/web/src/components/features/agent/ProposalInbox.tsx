@@ -18,6 +18,7 @@ import {
 import { DISEASE_LABEL_VI } from '@/application/agent/actions/disease-labels'
 import type { DecisionChannel, Evidence, ProposalStatus, Risk } from '@/domain/agent/proposal'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
+import { dayMonthYear } from '@/lib/weighing/format'
 import { CAMPAIGN_CHANGED_EVENT } from './CampaignPanel'
 import styles from './ProposalInbox.module.css'
 
@@ -130,6 +131,20 @@ function evidenceLink(role: 'manager' | 'officer', table: string): { href: strin
   }
   if (table === 'parcel_crop_cycles') {
     return { href: role === 'manager' ? '/manager/farm-zones' : '/officer/farm-zones', label: 'Mở bản đồ thửa' }
+  }
+  return null
+}
+
+/** Where a person acts on a cross-check notice (A13); roles without that screen get no link. */
+function noticeLink(role: 'manager' | 'officer', payload: Record<string, unknown>): { href: string; label: string } | null {
+  const slots = (payload.slots ?? {}) as Record<string, unknown>
+  if (payload.template === 'advance_without_spraying') {
+    if (role === 'manager') return { href: '/manager/inputs', label: 'Mở vật tư ứng' }
+    const household = asText(slots.household_id)
+    return household ? { href: `/officer/households/${household}`, label: 'Mở hồ sơ hộ' } : null
+  }
+  if (payload.template === 'weighing_over_norm' && role === 'manager') {
+    return { href: '/manager/leaf-tickets', label: 'Mở phiếu cân' }
   }
   return null
 }
@@ -293,9 +308,38 @@ function marketView(values: Record<string, unknown>): EvidenceView {
   }
 }
 
-function evidenceView(row: Evidence['rows'][number], subject?: JournalSubject): EvidenceView {
+/** A cross-check advance: the quantity advanced and the day, the stock status. */
+function advanceView(values: Record<string, unknown>): EvidenceView {
+  const day = asText(values.advanced_on)
+  const voided = asText(values.status) === 'VOIDED'
+  return {
+    title: day ? `Ứng vật tư · ${dayMonthYear(day)}` : 'Ứng vật tư',
+    lines: [
+      `Số lượng ứng: ${milliText(values.quantity_milli, '')} (theo đơn vị của vật tư)`,
+      `Trạng thái: ${voided ? 'Đã huỷ' : 'Hợp lệ'}${asText(values.settlement_id) ? ' · đã vào quyết toán' : ''}`,
+    ],
+  }
+}
+
+/** A cross-check weighing ticket: the parcel code from the notice, the net kg, the day and the household. */
+function ticketView(values: Record<string, unknown>, payload: Record<string, unknown>): EvidenceView {
+  const parcel = asText((payload.slots as Record<string, unknown> | undefined)?.parcel_code)
+  const weighed = formatVnDate(asText(values.weighed_at))
+  return {
+    title: parcel ? `Phiếu cân · thửa ${parcel}` : 'Phiếu cân búp',
+    lines: [
+      `Khối lượng: ${milliText(values.net_kg_milli, 'kg')}`,
+      `Ngày cân: ${weighed ?? '—'}`,
+      `Hộ: ${asText(values.household_id) ?? '—'}`,
+    ],
+  }
+}
+
+function evidenceView(row: Evidence['rows'][number], subject?: JournalSubject, payload: Record<string, unknown> = {}): EvidenceView {
   const values = row.values ?? {}
   if (row.table === 'journal_entries') return journalEntryView(values, subject)
+  if (row.table === 'input_advances') return advanceView(values)
+  if (row.table === 'fresh_leaf_tickets') return ticketView(values, payload)
   if (row.table === 'parcel_crop_cycles') return cropCycleView(values)
   if (row.table === 'parcels') return parcelView(values)
   if (row.table === 'disease_reports') return diseaseReportView(values)
@@ -595,6 +639,7 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
         <div className={styles.list}>
           {visible.map((item) => {
             const statusInfo = STATUS_LABEL[item.status]
+            const notice = item.kind === 'notification.internal' ? noticeLink(role, item.payload) : null
             const subjectById = new Map((item.subjects ?? []).map((s) => [s.id, s]))
 
             return (
@@ -641,7 +686,7 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
                   <h3 className={styles.sectionTitle}>Bằng chứng</h3>
                   <ul className={styles.evidenceList}>
                     {(item.evidence?.rows ?? []).map((row, idx) => {
-                      const view = evidenceView(row, subjectById.get(row.id))
+                      const view = evidenceView(row, subjectById.get(row.id), item.payload)
                       const link = evidenceLink(role, row.table)
                       return (
                         <li key={`${row.table}-${row.id}-${idx}`} className={styles.evidenceItem}>
@@ -671,6 +716,11 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
                       )
                     })}
                   </ul>
+                  {notice && (
+                    <Link href={notice.href} className={styles.inlineLink}>
+                      {notice.label}
+                    </Link>
+                  )}
                 </div>
 
                 {view === 'history' && (
