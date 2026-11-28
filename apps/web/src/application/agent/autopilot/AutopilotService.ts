@@ -4,14 +4,13 @@
 import { ACTION_CATALOG, type ActionDefinition } from '@/application/agent/action-catalog'
 import { vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
 import type { AutopilotConfig, KindMatchRate, StopReason } from '@/domain/agent/autopilot'
-import { MAX_DAILY_CAP, REAUTH_MAX_AGE_SECONDS } from '@/domain/agent/autopilot'
+import { MATCH_WINDOW_MS, MAX_DAILY_CAP, MIN_PROBATION_DECISIONS, MIN_PROBATION_MATCH_RATE, REAUTH_MAX_AGE_SECONDS, probationPassed } from '@/domain/agent/autopilot'
 import type { AutopilotRepository } from '@/domain/agent/ports/AutopilotRepository'
 import { ValidationError } from '@/domain/errors'
 import { windowFor } from './eligibility'
 
-/** The match rate below which the enable screen warns (spec §11.3). */
-export const MATCH_RATE_WARNING = 0.9
-const MATCH_WINDOW_MS = 30 * 24 * 60 * 60_000
+/** The match rate below which the enable screen warns (spec §11.3); the same line is now the probation block. */
+export const MATCH_RATE_WARNING = MIN_PROBATION_MATCH_RATE
 
 /** The session's sign-in is older than five minutes (or unknown): the web sends the person through sign-in again. */
 export class ReauthRequiredError extends Error {
@@ -31,6 +30,8 @@ export interface AutopilotKindView {
   match_rate: number | null
   sample: number
   warning: boolean
+  /** At least 10 decisions and a match rate of at least 90%: the kind may run on its own. */
+  probation_passed: boolean
   unlocked: boolean
 }
 
@@ -77,6 +78,7 @@ function kindViews(config: AutopilotConfig, rates: KindMatchRate[], unlocked: re
       match_rate: share,
       sample: rate?.sample ?? 0,
       warning: share !== null && share < MATCH_RATE_WARNING,
+      probation_passed: probationPassed(rate),
       unlocked: unlocked.includes(definition.kind) && definition.autonomy === 'unlockable' && config.enabled,
     }
   })
@@ -126,9 +128,14 @@ export class AutopilotService {
       throw new ReauthRequiredError()
     }
 
+    const rates = await this.deps.autopilot.matchRates(input.htxCode, new Date(now.getTime() - MATCH_WINDOW_MS))
+    for (const kind of opened) {
+      if (!probationPassed(rates.find((r) => r.kind === kind))) {
+        throw new ValidationError(`Loại ${kind} chưa qua thử việc: cần ít nhất ${MIN_PROBATION_DECISIONS} quyết định của người và khớp từ ${MIN_PROBATION_MATCH_RATE * 100}%`)
+      }
+    }
     // The screen as the manager saw it: the kinds, their rates and the caps. It is saved whole in the audit event.
     const config = await this.deps.autopilot.get(input.htxCode)
-    const rates = await this.deps.autopilot.matchRates(input.htxCode, new Date(now.getTime() - MATCH_WINDOW_MS))
     const snapshot = {
       kinds: kindViews(config, rates, opened).map((k) => ({ ...k, unlocked: opened.includes(k.kind) })),
       daily_cap: input.dailyCap,

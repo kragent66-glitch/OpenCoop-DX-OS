@@ -5,7 +5,7 @@ import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
-import { Home, Bell, User, Scale, Receipt, Boxes, Wallet, ShoppingCart, FileText } from 'lucide-react'
+import { Home, Bell, User, Scale, Receipt, Boxes, Wallet, ShoppingCart, FileText, MessageCircle } from 'lucide-react'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
 
@@ -26,6 +26,7 @@ export default async function AccountantLayout({ children }: { children: React.R
     { label: 'Quyết toán', href: '/accountant/settlements', icon: <Wallet size={20} />, group: 'Vận hành' },
     { label: 'Bán hàng', href: '/accountant/sales', icon: <ShoppingCart size={20} />, group: 'Vận hành' },
     { label: 'Báo cáo vụ/năm', href: '/accountant/reports', icon: <FileText size={20} />, group: 'Vận hành' },
+    { label: 'Chatbot', href: '/accountant/chat', icon: <MessageCircle size={20} />, group: 'Vận hành' },
     { label: 'Thông báo', href: '/accountant/notifications', icon: <Bell size={20} />, group: 'Cá nhân' },
     { label: 'Tài khoản', href: '/accountant/profile', icon: <User size={20} />, group: 'Cá nhân' },
   ]

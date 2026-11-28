@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `GET /api/lineage/bundle` downloads a lot's evidence bundle, signed with Ed25519; `GET /api/public/verify-key` publishes the key that checks it.
   - The "Truy vết và thu hồi thử" panel is on the lots pages of the head and the officer.
   - Production needs `DXOS_EVIDENCE_SIGNING_KEY`; without it the bundle answers 503.
+- **Chat mode "Vận hành HTX" (`type: cooperative`)** for the manager, officer and accountant, with a new `/accountant/chat` page.
+  - It answers from the HTX's own board figures; a sentence with a number outside them is dropped, and with the model down the figures themselves answer.
+  - The accountant gets this mode only; `market` and `technical` stay 403 for that role.
+- **H-P-D-I self-assessment card** below the six manager board blocks, with an honest empty state under 5 records and the source of every figure.
+- **Wind tunnel on the cross-check thresholds:** `GET /api/agent/settings/cross-check?preview_*` returns the alerts the last 30 days would raise now and with the previewed values. Read only.
 - **Stage demo data for HTX Tân Cương:** `make demo-seed` (or `npm run demo-seed` in `apps/web`) runs after `seed` and builds one connected story, with no new business feature. It covers:
   - today's leaf prices;
   - recent weighing tickets;
@@ -39,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The autopilot probation is a hard block:** a kind is opened and runs on its own only with at least 10 human decisions in 30 days and a match rate of 90% or more. Before, 90% was only a warning.
 - **Mini-apps accept only requests that came through the gateway.**
   - Each installed app gets its own secret in its env file.
   - APISIX sends it as `X-Dxos-App-Gateway` on every route of that app, public routes included.

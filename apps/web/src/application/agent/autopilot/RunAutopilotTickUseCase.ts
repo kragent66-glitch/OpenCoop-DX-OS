@@ -4,8 +4,8 @@
 import { ensureAppActions, getAction } from '@/application/agent/action-catalog'
 import { vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
 import type { DecideProposalInput, DecideProposalOutcome } from '@/application/agent/DecideProposalUseCase'
-import type { AutopilotConfig, StopReason } from '@/domain/agent/autopilot'
-import { HOUSEHOLD_DAILY_MESSAGE_CAP } from '@/domain/agent/autopilot'
+import type { AutopilotConfig, KindMatchRate, StopReason } from '@/domain/agent/autopilot'
+import { HOUSEHOLD_DAILY_MESSAGE_CAP, MATCH_WINDOW_MS, probationPassed } from '@/domain/agent/autopilot'
 import type { AutopilotRepository } from '@/domain/agent/ports/AutopilotRepository'
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import { DomainError } from '@/domain/errors'
@@ -76,6 +76,8 @@ export class RunAutopilotTickUseCase {
     const room = Math.max(0, config.dailyCap - counts.autoRuns)
     const due = await this.deps.autopilot.claimDue(htxCode, Math.min(MAX_RUNS_PER_TICK, room))
 
+    // A kind that has not passed the probation never runs on its own, whatever was opened or scheduled.
+    const rates = due.length ? await this.deps.autopilot.matchRates(htxCode, new Date(this.now().getTime() - MATCH_WINDOW_MS)) : []
     for (const item of due) {
       // A stop or a block that landed after the claim wins: the live config is read before every run.
       const live = await this.deps.autopilot.get(htxCode)
@@ -84,7 +86,7 @@ export class RunAutopilotTickUseCase {
         result.returned++
         continue
       }
-      const outcome = await this.runOne(live, htxProfileId, item.id, dayStart)
+      const outcome = await this.runOne(live, htxProfileId, item.id, dayStart, rates)
       if (outcome === 'ran') result.ran++
       else if (outcome === 'failed') result.failed++
       else if (outcome === 'returned') result.returned++
@@ -135,13 +137,16 @@ export class RunAutopilotTickUseCase {
     config: AutopilotConfig,
     htxProfileId: string,
     proposalId: string,
-    dayStart: Date
+    dayStart: Date,
+    rates: KindMatchRate[]
   ): Promise<'ran' | 'failed' | 'returned' | 'skipped'> {
     const { htxCode } = config
     const proposal = await this.deps.proposals.findById(htxCode, proposalId)
     if (proposal) await ensureAppActions(proposal.kind)
     const definition = proposal ? getAction(proposal.kind, htxCode) : undefined
     if (!proposal || !definition || proposal.status !== 'proposed') return 'skipped'
+
+    if (!probationPassed(rates.find((r) => r.kind === proposal.kind))) return this.giveBack(htxCode, proposalId)
 
     // The conditions of scheduling may have changed (unlock closed, kind no longer eligible): back to normal approval.
     // A settings change is judged against the stored values, not its evidence, so a loosening never runs (test 31).

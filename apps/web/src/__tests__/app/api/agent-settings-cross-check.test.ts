@@ -25,6 +25,11 @@ jest.mock('@/infrastructure/db/agent/PrismaAgentSettingsRepository', () => ({
   })),
 }))
 
+const loadCrossCheckData = jest.fn()
+jest.mock('@/infrastructure/db/agent/PrismaCrossCheckSource', () => ({
+  PrismaCrossCheckSource: jest.fn().mockImplementation(() => ({ load: loadCrossCheckData })),
+}))
+
 const DEFAULTS = { grace_days: 10, fresh_norm_kg_per_ha_flush: 1800, norm_tolerance: 1.35, realert_extra: 0.2 }
 const tenant = (role: string) => (requireTenant as jest.Mock).mockResolvedValue({ userId: 'u1', role, htxCode: 'TC', htxProfileId: 'p1' })
 const put = (body: unknown) =>
@@ -34,6 +39,29 @@ beforeEach(() => {
   jest.clearAllMocks()
   findMock.mockResolvedValue(null)
   upsertMock.mockResolvedValue(undefined)
+})
+
+describe('GET /api/agent/settings/cross-check wind tunnel', () => {
+  const data = {
+    today: '2026-11-29', pesticideItems: [{ id: 'i1', productId: null }], parcels: [{ id: 'p', householdId: 'h', areaHa: 1 }],
+    advances: [{ id: 'a', householdId: 'h', itemId: 'i1', advancedOn: '2026-11-15' }], sprayings: [], tickets: [],
+  }
+  const get = (query: string) => GET(new Request(`http://web/api/agent/settings/cross-check${query}`), {})
+
+  test('previews a longer grace period without saving anything', async () => {
+    tenant('manager')
+    loadCrossCheckData.mockResolvedValue(data)
+    const response = await get('?preview_grace_days=20')
+    expect((await response.json()).data.wind_tunnel_30d).toEqual({ current_alerts: 1, simulated_alerts: 0, delta: -1 })
+    expect(upsertMock).not.toHaveBeenCalled()
+  })
+
+  test('answers as before without a preview parameter, and rejects a bad one', async () => {
+    tenant('officer')
+    expect((await (await get('')).json()).data).not.toHaveProperty('wind_tunnel_30d')
+    expect(loadCrossCheckData).not.toHaveBeenCalled()
+    expect((await get('?preview_grace_days=99')).status).toBe(400)
+  })
 })
 
 describe('GET /api/agent/settings/cross-check', () => {

@@ -95,7 +95,11 @@ class FakeAutopilot implements AutopilotRepository {
   async dayCounts() { return this.counts }
   async countPending() { return 0 }
   async volumeSpike() { return this.spike }
-  async matchRates() { return [] }
+  /** Null: every kind in the rows has passed the probation. */
+  rates: { kind: string; sample: number; matched: number }[] | null = null
+  async matchRates() {
+    return this.rates ?? Array.from(new Set(Array.from(this.rows.values()).map((r) => r.proposal.kind))).map((kind) => ({ kind, sample: 10, matched: 10 }))
+  }
   async householdMessageCounts() { return this.householdCounts }
   async householdsOfParcels() { return this.householdsOf }
   async daySummary() { return { wasOn: true, ran: 0, blocked: 0, brakes: 0, costUsd: 0 } }
@@ -197,6 +201,25 @@ describe('RunAutopilotTickUseCase', () => {
     fake.add({ agent: 'improvement', kind: 'agent.settings.update', risk: 'medium', payload: { agent: 'field-watch', thresholds: { silent_hours: 4 } } })
     expect((await tick.execute(HTX)).ran).toBe(1)
     expect(decide).toHaveBeenCalledTimes(1)
+  })
+
+  test.each([
+    ['too few decisions', { sample: 9, matched: 9 }],
+    ['a match rate under 90%', { sample: 20, matched: 17 }],
+  ])('probation: %s goes back to a person', async (_name, rate) => {
+    const { fake, tick, decide } = setup()
+    fake.rates = [{ kind: 'notification.internal', ...rate }]
+    const id = fake.add()
+    expect(await tick.execute(HTX)).toEqual({ ran: 0, failed: 0, returned: 1, stopped: null })
+    expect(decide).not.toHaveBeenCalled()
+    expect(fake.rows.get(id)!.proposal.runAt).toBeNull()
+  })
+
+  test('probation: exactly 10 decisions at 90% runs', async () => {
+    const { fake, tick } = setup()
+    fake.rates = [{ kind: 'notification.internal', sample: 10, matched: 9 }]
+    fake.add()
+    expect((await tick.execute(HTX)).ran).toBe(1)
   })
 
   test('a window that has not ended is not run', async () => {

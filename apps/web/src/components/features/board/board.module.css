@@ -32,6 +32,9 @@
 .linkRow { display: flex; flex-wrap: wrap; gap: 10px; }
 .linkChip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--color-border-input); background: var(--color-surface-card); color: var(--color-ink-primary); font-size: 14px; font-weight: 600; text-decoration: none; }
 .linkChip:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.wide { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; }
+.hpdiSpace { display: flex; flex-direction: column; gap: 2px; }
+.hpdiMetrics { margin: 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 2px; }
 
 @media (max-width: 480px) {
   .block { padding: 14px; }

@@ -36,6 +36,10 @@
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .headerActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .headerButton { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--color-border-default); border-radius: 9999px; background: var(--color-surface-card); color: var(--color-ink-primary); font-size: 13px !important; }
+.modeTabs { display: flex; flex-wrap: wrap; gap: 4px; margin-right: auto; }
+.modeTab { min-height: 36px; padding: 6px 14px; border: 1px solid transparent; border-radius: 9999px; background: transparent; color: var(--color-ink-secondary, var(--color-ink-primary)); font-size: 13px !important; }
+.modeTab[aria-pressed='true'] { border-color: var(--color-border-default); background: var(--color-surface-card); color: var(--color-ink-primary); font-weight: 600; }
+.modeTab:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .headerButton:hover { background: var(--muted); }
 .iconButton, .copyButton {
   width: 40px;

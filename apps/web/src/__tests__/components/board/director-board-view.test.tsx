@@ -157,3 +157,29 @@ describe('forecast on the dry stock block', () => {
     expect(screen.queryByText(/Dự kiến 14 ngày tới/)).not.toBeInTheDocument()
   })
 })
+
+describe('H-P-D-I card', () => {
+  const ready = {
+    ready: true, overall: 79, basisRecordCount: 50, nextStepVi: 'Nên cải thiện trước: Con người (50/100).',
+    spaces: [{ space: 'H' as const, nameVi: 'Con người', score: 50, metrics: [{ labelVi: 'Hộ có tài khoản', value: 50, basisVi: '10/20 hộ đã có tài khoản đăng nhập' }] }],
+  }
+  test('sits after the six blocks and says what it is computed from', () => {
+    render(<DirectorBoardView board={full} role="manager" hpdi={ready} />)
+    const titles = screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)
+    expect(titles.slice(0, 6)).toEqual(['Búp thu hôm nay', 'Giá thu mua hôm nay', 'Phải trả xã viên', 'Tồn chè khô', 'Thương lái còn nợ', 'Có gì đỏ'])
+    expect(titles[6]).toBe('Mức trưởng thành H-P-D-I')
+    expect(screen.getByText('Chỉ số tự đánh giá, tính từ dữ liệu của HTX')).toBeInTheDocument()
+    expect(screen.getByText(/10\/20 hộ đã có tài khoản/)).toBeInTheDocument()
+  })
+  test('shows the empty state below the minimum and an error state when it failed', () => {
+    const { unmount } = render(<DirectorBoardView board={full} role="manager" hpdi={{ ready: false, overall: null, spaces: [], basisRecordCount: 2, nextStepVi: 'Chưa đủ dữ liệu để tính: cần ít nhất 5.' }} />)
+    expect(screen.getByText('Chưa đủ dữ liệu để tính: cần ít nhất 5.')).toBeInTheDocument()
+    unmount()
+    render(<DirectorBoardView board={full} role="manager" hpdi={null} />)
+    expect(screen.getByText('Chưa tải được chỉ số trưởng thành.')).toBeInTheDocument()
+  })
+  test('is left out for the accountant and when not given', () => {
+    render(<DirectorBoardView board={full} role="accountant" hpdi={ready} />)
+    expect(screen.queryByText('Mức trưởng thành H-P-D-I')).not.toBeInTheDocument()
+  })
+})
