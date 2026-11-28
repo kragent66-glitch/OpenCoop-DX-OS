@@ -28,6 +28,7 @@ services:
       - ../platform/postgres/init/10-zalo.sql:/docker-entrypoint-initdb.d/10-zalo.sql
       - ../platform/postgres/init/11-hasura-agent-metrics.sql:/docker-entrypoint-initdb.d/11-hasura-agent-metrics.sql
       - ../platform/postgres/init/12-batch-telemetry.sql:/docker-entrypoint-initdb.d/12-batch-telemetry.sql
+      - ../platform/postgres/init/13-registered-assets.sql:/docker-entrypoint-initdb.d/13-registered-assets.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U agrimarket"]
       interval: 5s

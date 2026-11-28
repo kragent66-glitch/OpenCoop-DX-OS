@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Headless Tier 1:**
+  - `make up-headless` starts the platform without `web` or any UI;
+  - MQTT ingest now checks `telemetry.registered_assets`, a platform view over the new `telemetry.assets` table (any domain registers assets there) and the tea parcels and batches, so it no longer reads tea tables;
+  - existing stacks get both with `make platform-up`.
+- **Non-tea book template:** `custom-books` gains `craftlog`, a production log for a bamboo and rattan craft village.
 - **`make demo-up OPENTEA_VERSION=X.Y.Z [DEMO_PASSWORD=...]`:** one command for a stage demo from the published images. It fetches and checks the model files, pulls the release, starts the stack in the README order, seeds the base sample data on a fresh database only, prepares the five demo accounts and loads the TC demo story.
 - **REUSE 3.3 compliance:**
   - `REUSE.toml` and `LICENSES/` (MIT, Apache-2.0, CC-BY-4.0, OFL-1.1) cover every file;

@@ -12,7 +12,7 @@ export DXOS_GATEWAY_FILE := ../$(RUNTIME)/gateway/apisix.yaml
 # keycloak on every platform-up. Without the attestation the same inputs give the same ID, so nothing is recreated.
 export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 
-.PHONY: demo-seed demo-base-seed demo-up builder-image gateway-sync web-up gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
+.PHONY: demo-seed demo-base-seed demo-up builder-image gateway-sync web-up gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
 
 # APISIX mounts $(RUNTIME)/gateway/apisix.yaml; create it before any container starts, or Docker makes it a directory.
 gateway-sync:
@@ -90,6 +90,16 @@ web-up: gateway-sync
 # Put the gateway back on the generated route file after a hand-typed compose command recreated it on the base one.
 gateway-up: gateway-sync
 	$(COMPOSE) up -d --no-deps apisix
+
+# Tier 1 only: no web and no UI. The database is initialised and migrated like platform-up (init, migrate, init), then
+# the platform services start; a first start has nothing to restart, so there is no restart step.
+HEADLESS := keycloak seaweedfs hasura apisix mosquitto dxos-ingest dxos-lifecycle
+up-headless: gateway-sync
+	$(COMPOSE) up -d --build --wait postgres
+	$(COMPOSE) run --rm platform-init
+	$(COMPOSE) --profile tools run --rm --build migrate
+	$(COMPOSE) run --rm platform-init
+	$(COMPOSE) up -d --build --wait $(HEADLESS)
 
 # A smaller stack. up-core: sign-in, dashboards, App Store and installed mini-apps (run `make platform-up` once first: it
 # initialises and migrates the database). --no-deps with the services in start order: none of them depends on an optional one.

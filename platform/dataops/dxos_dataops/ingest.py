@@ -17,16 +17,10 @@ TOPIC_FILTERS = ("htx/+/plot/+/+", "htx/+/batch/+/+")
 HEARTBEAT_SECONDS = 30
 MAX_REJECT_PAYLOAD = 256
 
-PARCEL_SQL = """
-SELECT 1 FROM public.parcels p
-JOIN public.households h ON h.id = p.household_id
-JOIN public.htx_profiles x ON x.id = h.htx_profile_id
-WHERE p.parcel_code = %s AND x.htx_code = %s
-LIMIT 1"""
-BATCH_SQL = """
-SELECT 1 FROM public.processing_batches b
-JOIN public.htx_profiles x ON x.id = b.htx_profile_id
-WHERE b.batch_code = %s AND x.htx_code = %s
+# One platform view; tea tables are an implementation detail of the view (platform/postgres/init/13-registered-assets.sql).
+ASSET_SQL = """
+SELECT 1 FROM telemetry.registered_assets
+WHERE asset_kind = %s AND asset_code = %s AND tenant_code = %s
 LIMIT 1"""
 INSERT_SQL = """
 INSERT INTO telemetry.sensor_readings (htx_code, parcel_code, sensor, ts, value)
@@ -44,7 +38,7 @@ def handle_message(db, topic: str, payload: bytes, now: datetime) -> str:
     try:
         reading = parse_message(topic, payload, now)
         is_batch = reading.kind == "batch"
-        if db.execute(BATCH_SQL if is_batch else PARCEL_SQL, (reading.parcel_code, reading.htx_code)).fetchone() is None:
+        if db.execute(ASSET_SQL, (reading.kind, reading.parcel_code, reading.htx_code)).fetchone() is None:
             raise Rejected("unknown_batch" if is_batch else "unknown_parcel", reading.htx_code)
     except Rejected as rej:
         db.execute(REJECT_SQL, (topic, payload[:MAX_REJECT_PAYLOAD], rej.reason, rej.htx_code))
