@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`docker/docker-compose.public.yml`** for a public host behind a reverse proxy. It pins every published port to `127.0.0.1`, because Docker's ports bypass the host firewall, and it sets Keycloak's public URL from `KC_PUBLIC_URL` with forwarded headers. A test fails when a new published port is not pinned.
 - **H-P-D-I share radar on the manager board:** the maturity card now splits 100% into H, P, D and I from real records (P from weighings that passed the withdrawal gate, D from sensor parcels with a reading in 24 hours, I from AI proposals a person approved; each capped at 30%, H is the rest) and draws it as a plain SVG radar with the evidence under it.
 - **Headless Tier 1:**
   - `make up-headless` starts the platform without `web` or any UI;

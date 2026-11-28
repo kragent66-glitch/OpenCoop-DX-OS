@@ -505,3 +505,35 @@ def test_demo_up_starts_a_release_in_the_readme_order_then_the_demo():
     assert "docker-compose.release.yml" in makefile.split("\nRELEASE_COMPOSE", 1)[1].split("\n", 1)[0]
     assert "--build" not in recipe  # the release runs prebuilt images only
     assert "olp2026" not in makefile  # the demo password comes from DEMO_PASSWORD, never from the repository
+
+
+class _OverrideLoader(yaml.SafeLoader):
+    """Like ComposeLoader, but a tagged node keeps its value (!override [..] is the list that replaces the base one)."""
+
+
+def _tagged(loader, suffix, node):
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node)
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node)
+    return loader.construct_scalar(node)
+
+
+_OverrideLoader.add_multi_constructor("!", _tagged)
+
+
+def test_the_public_override_keeps_every_published_port_on_localhost():
+    # Behind a reverse proxy on a shared host, Docker's published ports bypass the host firewall: none may listen publicly.
+    base = yaml.safe_load((ROOT / "docker" / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    text = (ROOT / "docker" / "docker-compose.public.yml").read_text(encoding="utf-8")
+    public = yaml.load(text, Loader=_OverrideLoader)["services"]
+    published = {name for name, svc in base.items()
+                 if any(not str(p).startswith("127.0.0.1:") for p in svc.get("ports", []))}
+    assert published, "the base file publishes ports; this test must see them"
+    for name in published:
+        ports = public.get(name, {}).get("ports")
+        assert ports, f"{name}: published in docker-compose.yml but not pinned to 127.0.0.1 in docker-compose.public.yml"
+        assert all(str(p).startswith("127.0.0.1:") for p in ports), f"{name}: {ports}"
+    assert "ports: !override" in text
+    env = public["keycloak"]["environment"]
+    assert env["KC_HOSTNAME_URL"].startswith("${KC_PUBLIC_URL:?") and env["KC_PROXY_HEADERS"] == "xforwarded"

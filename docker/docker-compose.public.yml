@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+#
+# Public host behind a reverse proxy (nginx, Caddy) that terminates HTTPS. Docker publishes ports through its own
+# iptables rules, past the host firewall, so every port the stack publishes is pinned to 127.0.0.1 here and the proxy is
+# the only public entry. Add it after docker-compose.yml (and docker-compose.release.yml for prebuilt images):
+#   docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml \
+#     -f docker/docker-compose.public.yml up -d --no-build
+# docker/.env.local also sets the public URLs the web reads: AUTH_URL (https://<web host>), KC_PUBLIC_ISSUER
+# (https://<auth host>/realms/agrimarket), MINIO_PUBLIC_ENDPOINT (https://<s3 host>) and KC_PUBLIC_URL below.
+# The proxy forwards X-Forwarded-Proto/Host/For; keep Keycloak's /admin off the public host (the web uses the admin API
+# inside Docker). Requires Docker Compose >= 2.24 for the !override tag.
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:5432:5432"
+  keycloak:
+    ports: !override
+      - "127.0.0.1:8080:8080"
+    environment:
+      # The browser-facing URL of Keycloak: the issuer of every token and the base of its login pages.
+      KC_HOSTNAME_URL: ${KC_PUBLIC_URL:?Set KC_PUBLIC_URL in docker/.env.local to the public HTTPS URL of Keycloak}
+      KC_HOSTNAME_ADMIN_URL: ${KC_PUBLIC_URL}
+      KC_PROXY_HEADERS: xforwarded
+  apisix:
+    ports: !override
+      - "127.0.0.1:9080:9080"
+  web:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+  n8n:
+    ports: !override
+      - "127.0.0.1:5678:5678"
+  piper:
+    ports: !override
+      - "127.0.0.1:5500:10200"
+  seaweedfs:
+    ports: !override
+      - "127.0.0.1:9000:9000"
