@@ -21,7 +21,8 @@ test('a bad check digit is 400', async () => {
 test('a browser is redirected 307 to the public page', async () => {
   const res = await call(GTIN, 'TC-CHE-A3-001', { accept: 'text/html' })
   expect(res.status).toBe(307)
-  expect(res.headers.get('location')).toBe('http://dx.test/q/TC-CHE-A3-001')
+  // Relative: behind the gateway the server's own URL is its bind address (0.0.0.0:3000), not the host the phone used.
+  expect(res.headers.get('location')).toBe('/q/TC-CHE-A3-001')
 })
 
 test('EPCIS JSON-LD on Accept or ?format=epcis, for an exported lot only', async () => {
