@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
 import { test, expect } from '@playwright/test'
 
 test.describe('Profile Page (Manager View)', () => {

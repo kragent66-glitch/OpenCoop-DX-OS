@@ -539,8 +539,10 @@ def selftest():
         got = links.resolve(href, src_dir, None)
         assert got == want, (href, got, want)
     assert "miniapps/leaf-purchase/store/manager-period.png" in links.assets
+    # REUSE-IgnoreStart
     assert clean("<!-- SPDX-License-Identifier: MIT -->\nBody") == "\nBody"
     assert "SPDX" not in clean("# SPDX-License-Identifier: MIT\n# Title")
+    # REUSE-IgnoreEnd
     print("selftest ok")
 
 
