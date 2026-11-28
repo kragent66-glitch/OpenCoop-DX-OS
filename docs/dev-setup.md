@@ -73,6 +73,29 @@ TOTP là tuỳ chọn: tài khoản mới không bị ép cấu hình. Người 
 kcadm.sh update users/<user-id> -r agrimarket -s 'requiredActions=[]'
 ```
 
+### Tài khoản admin Keycloak cho web
+
+Web dùng tài khoản admin Keycloak để mời thành viên và để tìm cán bộ, Trưởng HTX nhận tin khi một đề xuất "Thông báo nội bộ" được duyệt. Đặt hai biến này trong `docker/.env.local`, trùng với tài khoản admin của dịch vụ `keycloak`:
+
+```
+KEYCLOAK_ADMIN=admin
+KEYCLOAK_ADMIN_PASSWORD=<mật khẩu admin Keycloak>
+```
+
+Thiếu hai biến thì đề xuất vẫn được duyệt, nhưng bước thực hiện báo "Không thể thực hiện đề xuất". Log của web khi đó ghi `Keycloak admin credentials are not configured`. Đặt xong, chạy `make web-up` để web nhận cấu hình mới.
+
+### Telegram
+
+1. Tạo bot với @BotFather (`/newbot`). BotFather trả về một token và username của bot.
+2. Đặt hai biến vào **hai tệp khác nhau**:
+   - `TELEGRAM_BOT_TOKEN=<token>` vào `docker/.env`. Đây là tệp compose đọc để điền biến cho `dxos-telegram`. Relay không nạp `docker/.env.local`, nên đặt token ở đó thì relay vẫn báo `TELEGRAM_BOT_TOKEN is not set`.
+   - `TELEGRAM_BOT_USERNAME=<username, không có @>` vào `docker/.env.local`. Web nạp tệp này để dựng nút "Kết nối Telegram" ở trang Hồ sơ. Thiếu biến này thì trang Hồ sơ ghi "Telegram chưa được cấu hình".
+
+   `./dxos` đọc token ở `docker/.env.local` để làm khoá cho Mini App, nên khi cần Mini App thì đặt token ở cả hai tệp.
+3. `./dxos telegram enable` tạo các client dịch vụ trong Keycloak. Sau đó `make up-agent` (tạo lại `dxos-telegram`) và `make web-up` (tạo lại web). Lệnh `enable` chỉ khởi động lại relay, nên relay chưa nhận biến mới cho tới bước này.
+4. Đăng nhập web, vào **Hồ sơ → Kết nối Telegram**, bấm nút để mở bot rồi bấm Start. Mở bot thẳng trong Telegram thì bot trả lời "Vui lòng mở liên kết từ trang Hồ sơ…", vì `/start` không kèm mã liên kết.
+5. Không có HTTPS thì relay ghi "Mini App needs an HTTPS web address" và bỏ qua nút Mini App. Chat với bot vẫn chạy đủ.
+
 ## Bước 4: Kiểm tra Sức khỏe Hệ thống (Smoke Test)
 
 Chạy script kiểm thử tự động để đảm bảo môi trường đã sẵn sàng:

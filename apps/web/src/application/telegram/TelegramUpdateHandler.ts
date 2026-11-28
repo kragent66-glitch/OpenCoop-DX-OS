@@ -26,7 +26,7 @@ import type { BulletinSpeech } from './chat/speech'
 import type { ChatAction, ChatTool, ChatUser, PhotoStore } from './chat/types'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
 import { isLabsEnabled } from '@/lib/labs'
-import { autopilotStatusText, TELEGRAM_TEXT, type AutopilotStatusFigures } from './messages'
+import { autopilotStatusText, proposalResultText, TELEGRAM_TEXT, type AutopilotStatusFigures } from './messages'
 
 export interface TelegramMessageInput {
   message_id?: number
@@ -401,7 +401,7 @@ export class TelegramUpdateHandler {
       const access = await this.approverAccess(link, parsed.proposalId)
       if ('refusal' in access) return answer(access.refusal, true)
       if (access.proposal.status !== 'proposed') {
-        return answer(TELEGRAM_TEXT.alreadyDecided(access.proposal.decidedByName))
+        return this.withDecidedCard(answer(TELEGRAM_TEXT.alreadyDecided(access.proposal.decidedByName)), link, parsed.proposalId, callback.message)
       }
       await this.chat.discard(telegramUserId)
       await this.deps.repo.setConversation({
@@ -416,7 +416,25 @@ export class TelegramUpdateHandler {
     }
 
     const result = await this.decideAs(link, parsed.proposalId, 'approve')
-    return answer(result.text, result.showAlert)
+    return this.withDecidedCard(answer(result.text, result.showAlert), link, parsed.proposalId, callback.message)
+  }
+
+  /**
+   * The pressed card itself shows the result once its proposal is no longer open: the result line with no buttons. A card
+   * sent as a chat reply (the "Việc cần duyệt" list) is not one of the proposal's tracked messages, so syncDecision never
+   * edits it, and its Duyệt/Từ chối would stay. Each card carries one proposal, so editing it touches no other one.
+   */
+  private async withDecidedCard(
+    response: UpdateResponse,
+    link: TelegramLink,
+    proposalId: string,
+    message: { message_id?: number; chat: { id: number } }
+  ): Promise<UpdateResponse> {
+    if (!message.message_id) return response
+    const proposal = await this.deps.proposals.findById(link.htxCode, proposalId)
+    const text = proposal && proposal.status !== 'proposed' ? proposalResultText(proposal) : null
+    if (!text) return response
+    return { ...response, replies: [...response.replies, { op: 'edit', chat_id: message.chat.id, edit_message_id: message.message_id, text }] }
   }
 
   /** A manager's press or message keeps the autonomous mode from stopping for inactivity (cheap: one write a minute at most). */
