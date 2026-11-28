@@ -329,6 +329,10 @@ jobs:
         run: |
           cp .env.example .env.local
           cp docker/.env.local.example docker/.env.local
+
+      # disease-api mounts ai-models; the model files are on the models-2026.11 release, not in Git (checked by SHA-256).
+      - name: Download model files
+        run: bash download-model.sh
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -400,6 +404,10 @@ jobs:
         run: |
           cp .env.example .env.local
           cp docker/.env.local.example docker/.env.local
+
+      # disease-api mounts ai-models; the model files are on the models-2026.11 release, not in Git (checked by SHA-256).
+      - name: Download model files
+        run: bash download-model.sh
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -631,6 +639,10 @@ jobs:
         run: |
           cp .env.example .env.local
           cp docker/.env.local.example docker/.env.local
+
+      # disease-api mounts ai-models; the model files are on the models-2026.11 release, not in Git (checked by SHA-256).
+      - name: Download model files
+        run: bash download-model.sh
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
