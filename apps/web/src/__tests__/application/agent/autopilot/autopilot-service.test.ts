@@ -109,7 +109,7 @@ describe('AutopilotService.enable', () => {
   })
 
   test('a sign-in older than five minutes, or unknown, needs a fresh one and writes nothing', async () => {
-    const { service, repo } = build()
+    const { service, repo } = build(disabledConfig('TC'), [{ kind: 'miniapp.install', sample: 10, matched: 10 }])
     await expect(service.enable({ ...enableInput, authTime: nowSeconds - 301 })).rejects.toBeInstanceOf(ReauthRequiredError)
     await expect(service.enable({ ...enableInput, authTime: undefined })).rejects.toBeInstanceOf(ReauthRequiredError)
     expect(repo.enable).not.toHaveBeenCalled()
