@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`make demo-up OPENTEA_VERSION=X.Y.Z [DEMO_PASSWORD=...]`:** one command for a stage demo from the published images. It fetches and checks the model files, pulls the release, starts the stack in the README order, seeds the base sample data on a fresh database only, prepares the five demo accounts and loads the TC demo story.
+- **REUSE 3.3 compliance:**
+  - `REUSE.toml` and `LICENSES/` (MIT, Apache-2.0, CC-BY-4.0, OFL-1.1) cover every file;
+  - third-party material is named: the ICTU-OpenAgri model, the Piper voice, the Be Vietnam Pro font and the Gradle wrapper;
+  - CI runs `reuse lint` and a gitleaks scan of the whole history.
 - **GS1 Digital Link, EPCIS 2.0 and NGSI-LD:**
   - `/01/{gtin}/10/{lot}` checks the GTIN check digit, then redirects to `/q/{lot}`; with `Accept: application/ld+json` or `?format=epcis` it returns EPCIS 2.0 JSON-LD for lots whose QR was exported. The GTIN is not stored.
   - `GET /api/ngsi-ld/v1/entities` lists the cooperative's parcels and processing batches as NGSI-LD, read only, for manager and officer.
@@ -50,6 +55,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The three model files left the Git tree** (about 80 MB: `leaf_disease_model.keras`, `tea_leaf_model.keras`, `vi_VN-vais1000-medium.onnx`).
+  - They live on the release [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11).
+  - `download-model.sh` and `download-model.ps1` fetch them and check each SHA-256 against `models.sha256`.
+  - A file that is already in place with another hash is reported and kept.
+  - The release bundle drops from about 80 MB to under 1 MB.
+- **Seven scratch scripts were removed from `apps/web`.** They held a hard-coded Keycloak `admin/admin` login and test phone numbers.
 - **The autopilot probation is a hard block:** a kind is opened and runs on its own only with at least 10 human decisions in 30 days and a match rate of 90% or more. Before, 90% was only a warning.
 - **Mini-apps accept only requests that came through the gateway.**
   - Each installed app gets its own secret in its env file.
@@ -71,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- After pulling, run `bash download-model.sh` (Windows: `.\download-model.ps1`). Git removes the three model files from your working tree when you pull, because they are no longer tracked; until you run it, `disease-api` and `piper` have no model.
 - Run `make platform-up` after pulling. It creates a gateway secret for every installed mini-app, then rebuilds and recreates those apps so they check it. Until it runs, an app installed before this release still accepts requests that did not come through the gateway.
 - Demo stage:
   1. `./dxos demo accounts` (add `--reset-otp` if an account still asks for TOTP);

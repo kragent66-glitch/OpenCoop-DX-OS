@@ -118,6 +118,7 @@ ImageNet weights it downloads are credited in `ai-models/ATTRIBUTION.md`.
 | Piper TTS | `rhasspy/wyoming-piper:2.5.2` | MIT | Text-to-Speech engine |
 | whisper.cpp server | `ghcr.io/ggml-org/whisper.cpp:main-bd9e1a12352fa57e448bdea6a0649aa9c24c64aa` (built 2026-11-10, linux/amd64 only) | MIT | Speech-to-text for Telegram voice messages (`dxos-stt`, no host port; the image also runs `stt-init`) |
 | Whisper ggml models | `ggml-small.bin` (default), `ggml-base.bin`, `ggml-medium.bin` from `ggerganov/whisper.cpp` at commit `5359861c739e955e79d9a303bcbc70fb988958b1`, downloaded by `stt-init` and checked by SHA-256 | MIT | Speech-recognition model weights (not bundled in any image) |
+| Model files | release [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11), SHA-256 pinned in `models.sha256`, fetched by `download-model.sh` / `download-model.ps1` | MIT (`leaf_disease_model.keras`, ICTU-OpenAgri; `tea_leaf_model.keras`, OpenTea), CC-BY-4.0 (`vi_VN-vais1000-medium.onnx`, rhasspy/piper-voices, VAIS-1000 corpus) | Not kept in Git; licences and attribution in `REUSE.toml` and `ai-models/ATTRIBUTION.md` |
 | Mattermost | `mattermost/mattermost-team-edition:12.1.0` | MIT (Team Edition) | Team communication |
 
 ### File scanner (`platform/scanner`)
@@ -310,3 +311,11 @@ affect the project's MIT licensing.
 | xUnit, Microsoft.NET.Test.Sdk, coverlet (test) | 2.9.3 / 17.14.1 / 6.0.4 | Apache-2.0 / MIT / MIT | Unit tests |
 
 Full lists with notes: `apps/staff-desktop/DEPENDENCIES.md` and `apps/staff-mobile/DEPENDENCIES.md`.
+## CI checks (`.github/workflows/ci.yml`, job "REUSE & Secret Scan")
+
+Run in CI only; nothing here ships in an image or the release bundle.
+
+| Tool | Version | License | Purpose |
+|------|---------|---------|---------|
+| [fsfe/reuse-action](https://github.com/fsfe/reuse-action) | v6.0.0, pinned by commit `9a55738c6490d015afe69ad187520395d2b7a1fa` | GPL-3.0-or-later | `reuse lint` (REUSE 3.3): every file has copyright and licence information |
+| [gitleaks](https://github.com/gitleaks/gitleaks) | `zricethezav/gitleaks:v8.30.1` | MIT | Secret scan of every commit; `.gitleaksignore` lists the old findings reviewed on 2026-11-29 |

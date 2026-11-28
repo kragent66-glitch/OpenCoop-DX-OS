@@ -161,6 +161,11 @@ Danh sách đầy đủ, kèm phiên bản và giấy phép từng gói, nằm t
    ```
    Thay mọi mật khẩu và secret mặc định trong `docker/.env.local` trước khi dùng cho dữ liệu thật.
 
+   Tải ba tệp model (nhận diện bệnh lá, mô hình chè, giọng đọc tiếng Việt). Chúng không nằm trong Git mà ở bản [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11); script kiểm SHA-256 của từng tệp theo `models.sha256`:
+   ```bash
+   bash download-model.sh          # Windows: .\download-model.ps1
+   ```
+
 2. **Khởi tạo nền tảng và gateway** (một lần đầu, chạy lại khi có migration mới):
    ```bash
    make platform-up      # postgres, platform-init, migrate, gateway với các route của app đã cài
@@ -255,11 +260,20 @@ Các tính năng thử nghiệm (mini-app factory, autopilot, agent chiến lư�
   | `…-telegram` | `dxos-telegram` |
   | `…-zalo` | `dxos-zalo` |
 
+**Dựng demo từ bản phát hành bằng một lệnh** (từ bản clone mã nguồn, chạy image dựng sẵn; điền secret trong `docker/.env.local` trước):
+
+```bash
+make demo-up OPENTEA_VERSION=X.Y.Z DEMO_PASSWORD='<mật khẩu demo>'
+```
+
+Lệnh này tải và kiểm model, kéo image của bản `X.Y.Z`, dựng stack theo đúng thứ tự bên dưới, seed dữ liệu mẫu nếu database còn trống, chuẩn bị năm tài khoản demo và nạp câu chuyện demo của HTX Tân Cương.
+
 **Triển khai một bản phát hành:**
 
 ```bash
 tar -xzf opentea-dx-os-X.Y.Z.tar.gz && cd opentea-dx-os-X.Y.Z
 cp .env.example .env.local && cp docker/.env.local.example docker/.env.local   # rồi điền secret production
+bash download-model.sh                     # model không nằm trong gói: tải từ bản models-2026.11, kiểm SHA-256
 export OPENTEA_VERSION=X.Y.Z
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE pull web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-agent dxos-telegram dxos-zalo
@@ -339,6 +353,7 @@ OpenTea-DX-OS/
 ## 📜 Giấy phép và thành phần OSI
 
 - Mã nguồn của dự án theo giấy phép **[MIT](./LICENSE)**.
+- Repo đạt chuẩn [REUSE 3.3](https://reuse.software/): mọi tệp có thông tin bản quyền và giấy phép (header SPDX, hoặc `REUSE.toml` cho tệp không ghi được header), văn bản giấy phép nằm trong `LICENSES/`. CI chạy `reuse lint` và quét bí mật bằng gitleaks trên toàn bộ lịch sử.
 - Các thành phần lõi đều có giấy phép OSI (MIT, Apache-2.0, PostgreSQL License, BSD, GPL): PostgreSQL với PostGIS và pgvector, Keycloak, APISIX, Hasura, SeaweedFS, Ollama với `qwen2.5:0.5b`, Piper, whisper.cpp, và các dịch vụ `dxos-agent`, `dxos-telegram`, `dxos-zalo`.
 - **Không phải OSI và không bắt buộc:** n8n (Sustainable Use License). Groq, OpenAI và Anthropic là tích hợp HTTP tuỳ chọn, cần khoá API riêng.
 - Giấy phép từng gói, kèm phiên bản: [DEPENDENCIES.md](./DEPENDENCIES.md).
