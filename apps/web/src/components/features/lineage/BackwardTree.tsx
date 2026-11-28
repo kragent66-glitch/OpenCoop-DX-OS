@@ -5,9 +5,12 @@
 
 import React from 'react'
 import type { BackwardTrace, TraceKind, TraceNode } from '@/domain/lineage/backward-trace'
+import { ACTIVITY_TYPES } from '@/app/farmer/journal/_components/journal-prefill'
 import styles from './recall-drill.module.css'
 
 const KIND_LABELS: Record<TraceKind, string> = { lot: 'Lô', batch: 'Mẻ', ticket: 'Phiếu cân', cycle: 'Lứa', entry: 'Nhật ký' }
+/** A journal entry's stored activity code (SPRAYING) shown as its Vietnamese name. */
+const activityName = (code: string) => ACTIVITY_TYPES.find(t => t.value === code)?.label ?? code
 
 /** First eight hex digits; the full SHA-256 is the hover text and what a click copies. */
 function ProofHash({ hash }: { hash: string }) {
@@ -24,7 +27,7 @@ function Level({ nodes }: { nodes: TraceNode[] }) {
       {nodes.map(n => (
         <li key={`${n.kind}:${n.id}`}>
           <span className={styles.kind}>{KIND_LABELS[n.kind]}</span>
-          <span className={styles.node}>{n.kind === 'cycle' || n.kind === 'entry' ? n.label : n.code}</span>
+          <span className={styles.node}>{n.kind === 'entry' ? activityName(n.label) : n.kind === 'cycle' ? n.label : n.code}</span>
           {n.kind === 'entry' && <span className={styles.note}> {n.code}</span>}
           {n.kind === 'ticket' && <span className={styles.note}> {n.label}</span>}
           {n.detail && <span className={styles.note}> — {n.detail}</span>}
