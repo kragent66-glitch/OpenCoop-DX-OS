@@ -52,14 +52,14 @@ const posts = (suffix: string) => calls.filter(c => c.url.endsWith(suffix) && c.
 
 test('a batch shows its ratio on the band light', async () => {
   detail = detailFor({}, { recovery_ratio: 4.2, out_of_band: true })
-  render(<BatchDetailView batchId="b1" listHref="/officer/processing" />)
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
   expect(await screen.findByText(/Lệch khoảng chuẩn 4,50–5,00 : 1/)).toBeInTheDocument()
   expect(screen.getByText('4,20 : 1')).toBeInTheDocument()
 })
 
 test('an out-of-band batch will not finish without a note of at least ten characters, and the note box is focused', async () => {
   detail = detailFor({}, { recovery_ratio: 4.2, out_of_band: true })
-  render(<BatchDetailView batchId="b1" listHref="/officer/processing" />)
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Hoàn thành mẻ' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Nhập giải trình ít nhất 10 ký tự')
   expect(screen.getByLabelText('Giải trình khi lệch khoảng chuẩn')).toHaveFocus()
@@ -71,7 +71,7 @@ test('an out-of-band batch will not finish without a note of at least ten charac
 })
 
 test('an in-band batch finishes without a note', async () => {
-  render(<BatchDetailView batchId="b1" listHref="/officer/processing" />)
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Hoàn thành mẻ' }))
   await waitFor(() => expect(posts('/finish')).toHaveLength(1))
   expect(posts('/finish')[0].body).toEqual({})
@@ -82,7 +82,7 @@ test('a server refusal for the deviation note shows its message, or the text for
   responder = (url, method) => (url.endsWith('/finish') && method === 'POST'
     ? { ok: false, status: 422, json: async () => ({ error: { code: 'DEVIATION_NOTE_REQUIRED', recovery_ratio: 4.2 } }) }
     : null)
-  render(<BatchDetailView batchId="b1" listHref="/officer/processing" />)
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
   fireEvent.change(await screen.findByLabelText('Giải trình khi lệch khoảng chuẩn'), { target: { value: 'Lá non nhiều' } })
   fireEvent.click(screen.getByRole('button', { name: 'Hoàn thành mẻ' }))
   // The server sent only the code, so the text comes from the code table.
@@ -90,7 +90,7 @@ test('a server refusal for the deviation note shows its message, or the text for
 })
 
 test('picked tickets are added to the batch with their ids', async () => {
-  render(<BatchDetailView batchId="b1" listHref="/officer/processing" />)
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Tải phiếu chọn được' }))
   fireEvent.click(await screen.findByRole('checkbox'))
   expect(screen.getByText(/Đã chọn 1 phiếu, 40,0 kg tịnh/)).toBeInTheDocument()
@@ -103,7 +103,7 @@ test('a ticket voided meanwhile shows the TICKETS_CHANGED text and reloads the p
   responder = (url, method) => (url.endsWith('/tickets') && method === 'POST'
     ? { ok: false, status: 409, json: async () => ({ error: { code: 'TICKETS_CHANGED' } }) }
     : null)
-  render(<BatchDetailView batchId="b1" listHref="/officer/processing" />)
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Tải phiếu chọn được' }))
   fireEvent.click(await screen.findByRole('checkbox'))
   fireEvent.click(screen.getByRole('button', { name: 'Thêm 1 phiếu vào mẻ' }))
@@ -112,7 +112,7 @@ test('a ticket voided meanwhile shows the TICKETS_CHANGED text and reloads the p
 })
 
 test('outputs are saved one decimal at a time, and a grade left empty is not sent', async () => {
-  render(<BatchDetailView batchId="b1" listHref="/officer/processing" />)
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
   const dinh = await screen.findByLabelText('Đinh (kg)')
   fireEvent.change(dinh, { target: { value: '19.5' } })
   fireEvent.click(screen.getByRole('button', { name: 'Lưu sản lượng' }))
@@ -122,7 +122,7 @@ test('outputs are saved one decimal at a time, and a grade left empty is not sen
 
 test('a finished batch is read-only and shows its deviation note', async () => {
   detail = detailFor({ status: 'FINISHED', finished_at: '2026-11-28T08:00:00Z', out_of_band: true, deviation_note: 'Lá non nhiều' }, { out_of_band: true, recovery_ratio: 4.2 })
-  render(<BatchDetailView batchId="b1" listHref="/officer/processing" />)
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
   expect(await screen.findByText('Giải trình lệch chuẩn: Lá non nhiều')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Hoàn thành mẻ' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Huỷ mẻ' })).not.toBeInTheDocument()
@@ -132,7 +132,7 @@ test('a finished batch is read-only and shows its deviation note', async () => {
 })
 
 test('cancelling needs a reason of three to two hundred characters', async () => {
-  render(<BatchDetailView batchId="b1" listHref="/officer/processing" />)
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Huỷ mẻ' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Nhập lý do huỷ từ 3 đến 200 ký tự.')
   expect(posts('/cancel')).toHaveLength(0)
@@ -144,6 +144,18 @@ test('cancelling needs a reason of three to two hundred characters', async () =>
 
 test('an unknown batch shows the not-found text', async () => {
   responder = (url, method) => (url === '/api/processing-batches/b1' && method === 'GET' ? { ok: false, status: 404, json: async () => ({}) } : null)
-  render(<BatchDetailView batchId="b1" listHref="/officer/processing" />)
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
   expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy mẻ này.')
+})
+
+test('a finished batch offers the lot CTA with its id, an open batch does not', async () => {
+  detail = detailFor({ status: 'FINISHED', finished_at: '2026-11-28T10:00:00Z' })
+  const { unmount } = render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
+  expect(await screen.findByRole('link', { name: 'Đóng lô từ mẻ này →' })).toHaveAttribute('href', '/officer/lots/from-batches?batchId=b1')
+  unmount()
+
+  detail = detailFor({ status: 'OPEN' })
+  render(<BatchDetailView batchId="b1" listHref="/officer/processing" lotsHref="/officer/lots/from-batches" />)
+  await screen.findByRole('button', { name: 'Hoàn thành mẻ' })
+  expect(screen.queryByRole('link', { name: 'Đóng lô từ mẻ này →' })).not.toBeInTheDocument()
 })

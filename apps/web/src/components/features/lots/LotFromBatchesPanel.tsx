@@ -4,7 +4,7 @@
 'use client'
 
 import Link from 'next/link'
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { DRY_TEA_GRADES, DRY_TEA_GRADE_LABELS, type DryTeaGrade } from '@/domain/processing/grades'
@@ -22,10 +22,12 @@ const parseKg = (text: string) => (/^\d{1,6}(\.\d)?$/.test(text) && Number(text)
 interface Props {
   /** "/officer" or "/manager": the lot links point into the caller's own area. */
   basePath: string
+  /** A finished batch opened from its page: its stock lines are filled in, and nothing is created until "Đóng lô". */
+  initialBatchId?: string
 }
 
 /** Đóng lô từ mẻ: pick a grade, take kg from the dry stock lines, add the packaging, and create the lot. */
-export function LotFromBatchesPanel({ basePath }: Props) {
+export function LotFromBatchesPanel({ basePath, initialBatchId }: Props) {
   const [grade, setGrade] = useState<DryTeaGrade | ''>('')
   const [stock, setStock] = useState<DryStockRow[] | null>(null)
   const [stockError, setStockError] = useState('')
@@ -42,6 +44,24 @@ export function LotFromBatchesPanel({ basePath }: Props) {
     setStock(rows)
     setDraft(Object.fromEntries(rows.map(r => [r.output_id, String(r.remaining_kg)])))
   }
+
+  // Preselect: find the batch's grade in the whole stock, then fill only that batch's lines with what is left.
+  useEffect(() => {
+    if (!initialBatchId) return
+    let cancelled = false
+    fetchJson<{ data: DryStockRow[] }>('/api/dry-stock')
+      .then(body => {
+        if (cancelled) return
+        const own = body.data.find(r => r.batch_id === initialBatchId)
+        if (!own) { setStockError('Mẻ này không còn tồn chè khô để đóng lô.'); return }
+        const rows = body.data.filter(r => r.grade === own.grade)
+        setGrade(own.grade)
+        setStock(rows)
+        setDraft(Object.fromEntries(rows.map(r => [r.output_id, r.batch_id === initialBatchId ? String(r.remaining_kg) : ''])))
+      })
+      .catch(() => { if (!cancelled) setStockError('Không tải được tồn chè khô. Vui lòng thử lại.') })
+    return () => { cancelled = true }
+  }, [initialBatchId])
 
   /** Loads the stock of one grade; keeps any notice on screen. */
   async function loadStock(next: DryTeaGrade) {
