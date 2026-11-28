@@ -76,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`GET /api/seed-farmer` answers 404 in production.** It is a development helper that let any signed-in user create a household linked to their own account.
 - **Telegram:** once a proposal is decided from its card, the card turns into the result and loses the Duyệt and Từ chối buttons.
 - **`make apps-recreate` rebuilds the app image.** It only recreated the container, so an app installed before v1.24 kept its old image, whose code ignores the gateway secret, and still answered direct requests on `dxos-apps-net`.
 - **The cross-check agent (A13) never reached Hasura (since 1.22.0).** It declared its spraying and ticket filters as `timestamptz`, while `journal_entries.entry_date` and `fresh_leaf_tickets.weighed_at` are `timestamp` columns. Hasura refused the query, and the run only logged an error. The filters now use `timestamp`, from Vietnam midnight written in UTC. Its read of its own earlier proposals also filtered on a column the agent role cannot see; the Hasura permission already limits it to cross-check proposals. A test now checks every field it reads against the agent role's columns.
