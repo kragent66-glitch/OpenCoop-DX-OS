@@ -456,6 +456,39 @@ def test_platform_up_recreates_the_apps_gateway_sync_flagged():
     assert ".PHONY" in makefile and "apps-recreate" in makefile.split("\n.PHONY:", 1)[1].split("\n", 1)[0]
 
 
+def test_up_headless_starts_tier_one_without_the_web():
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "up-headless" in makefile.split("\n.PHONY:", 1)[1].split("\n", 1)[0]
+    assert "up-headless: gateway-sync" in makefile
+    recipe = makefile.split("\nup-headless:", 1)[1].split("\n\n", 1)[0]
+    # Same database order as platform-up: init before and after the migrations.
+    steps = ["up -d --build --wait postgres", "run --rm platform-init", "run --rm --build migrate", "run --rm platform-init", "$(HEADLESS)"]
+    at = 0
+    for step in steps:
+        found = recipe.find(step, at)
+        assert found >= 0, f"up-headless: '{step}' missing or out of order"
+        at = found + len(step)
+    services = makefile.split("\nHEADLESS :=", 1)[1].split("\n", 1)[0].split()
+    assert services == ["keycloak", "seaweedfs", "hasura", "apisix", "mosquitto", "dxos-ingest", "dxos-lifecycle"]
+    compose = load_compose(COMPOSE)
+    needed, todo = set(), ["postgres", *services]
+    while todo:  # a service the target starts must not pull the web in through depends_on
+        name = todo.pop()
+        if name not in needed:
+            needed.add(name)
+            todo += list(compose[name].get("depends_on", {}))
+    assert "web" not in needed and "web" not in recipe
+
+
+def test_the_registered_assets_view_is_made_before_and_after_the_tea_tables():
+    sql = (ROOT / "platform" / "postgres" / "init" / "13-registered-assets.sql").read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS telemetry.assets" in sql and "PRIMARY KEY (tenant_code, asset_kind, asset_code)" in sql
+    head = sql.split("DO $$", 1)[1]
+    # The tea part is added only when both tables exist, so the first platform-init run (before the migrations) works.
+    assert "to_regclass('public.parcels') IS NOT NULL AND to_regclass('public.processing_batches') IS NOT NULL" in head
+    assert "CREATE OR REPLACE VIEW telemetry.registered_assets" in head
+
+
 def test_demo_up_starts_a_release_in_the_readme_order_then_the_demo():
     # One command for a stage demo from the published images (README "Bản phát hành"), never from a source build.
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")

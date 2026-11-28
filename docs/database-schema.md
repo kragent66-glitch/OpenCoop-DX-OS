@@ -859,6 +859,10 @@ Kênh tin nhắn Zalo cấp nền tảng: web giữ mọi logic, relay `dxos-zal
 
 Tạo bởi `platform/postgres/init/12-batch-telemetry.sql` (idempotent, không qua Prisma). Cột: `htx_code`, `batch_code`, `sensor` (`roast_temp`, `dry_temp`, `dry_humidity`), `ts`, `value`, `ingested_at`; khoá chính `(htx_code, batch_code, sensor, ts)`. Không có khoá ngoại tới `processing_batches` (cùng lý do với `sensor_readings`). Tin sai (mẻ không thuộc HTX, ngoài khoảng giá trị, sai JSON) vào `telemetry.ingest_rejects` với lý do `unknown_batch`, `out_of_range`... Stack cũ nhận bảng khi chạy `make platform-up` (`platform-init`).
 
+### Tài sản đã đăng ký (`telemetry.assets`, view `telemetry.registered_assets`, v1.25.0)
+
+Tạo bởi `platform/postgres/init/13-registered-assets.sql` (idempotent, không qua Prisma). `telemetry.assets (tenant_code, asset_kind, asset_code)`, khoá chính cả ba cột; `asset_kind` là `plot` hoặc `batch`. View `telemetry.registered_assets` có cùng ba cột: bảng `assets` hợp với `parcels` (qua `households` tới `htx_profiles.htx_code`, loại `plot`) và `processing_batches` (loại `batch`). Phần chè chỉ có khi cả hai bảng đã tồn tại, nên `platform-init` chạy trước migrate chỉ tạo view từ bảng `assets`, chạy sau migrate thay bằng bản đủ. Ingest MQTT chỉ đọc view này.
+
 ## Indexing Strategy
 
 Index và khoá duy nhất khai báo bằng `@@index` và `@@unique` trong `schema.prisma`, liệt kê dưới từng bảng ở trên; không có index viết tay ngoài Prisma. Các truy vấn nóng: nhật ký chờ duyệt theo lứa (`journal_entries.cycle_id`), thông báo chưa đọc (`notifications (recipient_id, is_read)`), tra lô theo mã QR (`lots.lot_code` duy nhất), bản tin mới nhất (`bulletins (commodity, is_latest)`), thời tiết theo thửa (`weather_cache (parcel_id, recorded_at)` duy nhất).

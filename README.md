@@ -215,6 +215,27 @@ make stop-extras     # dừng (không xoá) các nhóm tuỳ chọn; dữ liệu
 
 Số RAM đo bằng `docker stats` trên máy phát triển, thay đổi theo tải.
 
+### Chạy không giao diện (`make up-headless`)
+
+Chỉ dựng Tầng 1 (nền tảng), không có `web` và không có giao diện: postgres và `platform-init` (chạy trước và sau migrate, như `platform-up`), keycloak, apisix, hasura, seaweedfs, mosquitto, dxos-ingest, dxos-lifecycle. Cơ sở dữ liệu vẫn nhận các bảng của ứng dụng chè, vì migrate chạy như thường.
+
+Thử bằng ba bước, không cần bảng chè. `ACME` là một mã tenant có tài khoản thiết bị trong `DXOS_MQTT_DEVICES` (dạng `ACME:mật_khẩu`):
+
+```bash
+make up-headless
+# 1. Đăng ký một tài sản: tenant, loại (plot hoặc batch), mã
+docker compose -f docker/docker-compose.yml exec -T postgres psql -U agrimarket -d agrimarket \
+  -c "INSERT INTO telemetry.assets VALUES ('ACME', 'plot', 'FIELD-1')"
+# 2. Gửi một số đo qua MQTT
+docker compose -f docker/docker-compose.yml exec -T mosquitto mosquitto_pub -u ACME -P '<mật_khẩu>' \
+  -t htx/ACME/plot/FIELD-1/soil_moisture -m '{"ts":"2026-11-29T08:00:00Z","value":23.4}'
+# 3. Xem số đo
+docker compose -f docker/docker-compose.yml exec -T postgres psql -U agrimarket -d agrimarket \
+  -c "SELECT * FROM telemetry.sensor_readings WHERE htx_code = 'ACME'"
+```
+
+Tài sản chưa đăng ký thì số đo vào `telemetry.ingest_rejects`. Nhận số đo tra `telemetry.registered_assets`, không tra bảng chè.
+
 ## 🧩 Mini-app
 
 Mini-app là app cài thêm qua `app.yaml` và `./dxos`, không sửa lõi. Bản đang được quảng bá trong v1.24.0:
