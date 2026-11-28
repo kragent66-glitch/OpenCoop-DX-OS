@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`audit.events` gets an index on `(table_name, row_id, id DESC)`.** The backward lineage reads the newest event of given rows; without the index it would scan the whole append-only log. `make platform-up` adds it.
 - **The three model files left the Git tree** (about 80 MB: `leaf_disease_model.keras`, `tea_leaf_model.keras`, `vi_VN-vais1000-medium.onnx`).
   - They live on the release [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11).
   - `download-model.sh` and `download-model.ps1` fetch them and check each SHA-256 against `models.sha256`.

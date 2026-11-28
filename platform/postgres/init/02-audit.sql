@@ -155,3 +155,6 @@ END $$;
 CREATE OR REPLACE TRIGGER dxos_audit_head_advance_only
   BEFORE UPDATE ON audit.chain_head
   FOR EACH ROW EXECUTE FUNCTION audit.reject_head_rewind();
+
+-- Lineage reads the newest event of given rows (apps/web PrismaLineageRepository); without this it would scan the whole log.
+CREATE INDEX IF NOT EXISTS events_table_row_idx ON audit.events (table_name, row_id, id DESC);
