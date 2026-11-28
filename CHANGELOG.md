@@ -43,6 +43,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A finished processing batch links to "Đóng lô từ mẻ này →", which preselects the batch in the lot-from-batches form. Nothing is created until the person confirms.
   - The farmer diagnosis result links to a new spraying entry for the parcel that was diagnosed.
   - `/officer/journal` shows the open A1 verdict per entry ("AI A1: Đạt quy tắc" or "AI A1: Cần kiểm tra") from one batched read, `GET /api/journal/review-status`.
+
+### Changed
+
+- **CI: the 56-minute platform job is four parallel jobs.**
+  - Platform Unit Tests (about 5 min) needs no stack.
+  - Platform Smoke Test (smokes and agentic), Browser Smoke (stories and screens) and Mini-app Smoke (`make apps-smoke`) each start their own stack.
+  - The slowest job, about 27 min, now sets the wall time.
+- **The project site moved to https://opentea.ahvlabs.com and the live demo is https://app.ahvlabs.com.** The site has a "Dùng thử bản demo" button. GitHub Pages now only redirects the old `maiychrus25.github.io/OpenTea-DX-OS/<path>` links to the same path on the new site (`scripts/build-pages-redirect.sh`).
+- **`audit.events` gets an index on `(table_name, row_id, id DESC)`.** The backward lineage reads the newest event of given rows; without the index it would scan the whole append-only log. `make platform-up` adds it.
+- **The three model files left the Git tree** (about 80 MB: `leaf_disease_model.keras`, `tea_leaf_model.keras`, `vi_VN-vais1000-medium.onnx`).
+  - They live on the release [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11).
+  - `download-model.sh` and `download-model.ps1` fetch them and check each SHA-256 against `models.sha256`.
+  - A file that is already in place with another hash is reported and kept.
+  - The release bundle drops from about 80 MB to under 1 MB.
+- **Seven scratch scripts were removed from `apps/web`.** They held a hard-coded Keycloak `admin/admin` login and test phone numbers.
+- **The autopilot probation is a hard block:** a kind is opened and runs on its own only with at least 10 human decisions in 30 days and a match rate of 90% or more. Before, 90% was only a warning.
+
+### Fixed
+
+- **`GET /api/seed-farmer` answers 404 in production.** It is a development helper that let any signed-in user create a household linked to their own account.
+- **Telegram:** once a proposal is decided from its card, the card turns into the result and loses the Duyệt and Từ chối buttons.
+
+### Upgrade notes
+
+- After pulling, run `bash download-model.sh` (Windows: `.\download-model.ps1`). Git removes the three model files from your working tree when you pull, because they are no longer tracked; until you run it, `disease-api` and `piper` have no model.
+
+
+## [1.24.0] - 2026-11-29
+
+### Added
+
 - **Stage demo data for HTX Tân Cương:** `make demo-seed` (or `npm run demo-seed` in `apps/web`) runs after `seed` and builds one connected story, with no new business feature. It covers:
   - today's leaf prices;
   - recent weighing tickets;
@@ -64,19 +95,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **CI: the 56-minute platform job is four parallel jobs.**
-  - Platform Unit Tests (about 5 min) needs no stack.
-  - Platform Smoke Test (smokes and agentic), Browser Smoke (stories and screens) and Mini-app Smoke (`make apps-smoke`) each start their own stack.
-  - The slowest job, about 27 min, now sets the wall time.
-- **The project site moved to https://opentea.ahvlabs.com and the live demo is https://app.ahvlabs.com.** The site has a "Dùng thử bản demo" button. GitHub Pages now only redirects the old `maiychrus25.github.io/OpenTea-DX-OS/<path>` links to the same path on the new site (`scripts/build-pages-redirect.sh`).
-- **`audit.events` gets an index on `(table_name, row_id, id DESC)`.** The backward lineage reads the newest event of given rows; without the index it would scan the whole append-only log. `make platform-up` adds it.
-- **The three model files left the Git tree** (about 80 MB: `leaf_disease_model.keras`, `tea_leaf_model.keras`, `vi_VN-vais1000-medium.onnx`).
-  - They live on the release [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11).
-  - `download-model.sh` and `download-model.ps1` fetch them and check each SHA-256 against `models.sha256`.
-  - A file that is already in place with another hash is reported and kept.
-  - The release bundle drops from about 80 MB to under 1 MB.
-- **Seven scratch scripts were removed from `apps/web`.** They held a hard-coded Keycloak `admin/admin` login and test phone numbers.
-- **The autopilot probation is a hard block:** a kind is opened and runs on its own only with at least 10 human decisions in 30 days and a match rate of 90% or more. Before, 90% was only a warning.
 - **Mini-apps accept only requests that came through the gateway.**
   - Each installed app gets its own secret in its env file.
   - APISIX sends it as `X-Dxos-App-Gateway` on every route of that app, public routes included.
@@ -91,14 +109,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`GET /api/seed-farmer` answers 404 in production.** It is a development helper that let any signed-in user create a household linked to their own account.
-- **Telegram:** once a proposal is decided from its card, the card turns into the result and loses the Duyệt and Từ chối buttons.
 - **`make apps-recreate` rebuilds the app image.** It only recreated the container, so an app installed before v1.24 kept its old image, whose code ignores the gateway secret, and still answered direct requests on `dxos-apps-net`.
 - **The cross-check agent (A13) never reached Hasura (since 1.22.0).** It declared its spraying and ticket filters as `timestamptz`, while `journal_entries.entry_date` and `fresh_leaf_tickets.weighed_at` are `timestamp` columns. Hasura refused the query, and the run only logged an error. The filters now use `timestamp`, from Vietnam midnight written in UTC. Its read of its own earlier proposals also filtered on a column the agent role cannot see; the Hasura permission already limits it to cross-check proposals. A test now checks every field it reads against the agent role's columns.
 
 ### Upgrade notes
 
-- After pulling, run `bash download-model.sh` (Windows: `.\download-model.ps1`). Git removes the three model files from your working tree when you pull, because they are no longer tracked; until you run it, `disease-api` and `piper` have no model.
 - Run `make platform-up` after pulling. It creates a gateway secret for every installed mini-app, then rebuilds and recreates those apps so they check it. Until it runs, an app installed before this release still accepts requests that did not come through the gateway.
 - Demo stage:
   1. `./dxos demo accounts` (add `--reset-otp` if an account still asks for TOTP);
