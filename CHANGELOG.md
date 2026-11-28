@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **One-click handoffs between existing screens (v1.25 U2):** no schema change.
+  - Cross-check notices (A13) show their evidence in plain Vietnamese (kg, day, parcel code, household) and link to the screen where the person acts. An officer can decide them as well as a manager; the other manager-only kinds are unchanged.
+  - Price board: "Giữ nguyên giá kỳ trước cho hôm nay" publishes the latest earlier price of each grade not priced today, through the existing publish use case, after a confirmation that names the grades with no earlier price. The board shows the date of that price, and the weighing form shows a banner while nothing is published today.
+  - A finished processing batch links to "Đóng lô từ mẻ này →", which preselects the batch in the lot-from-batches form. Nothing is created until the person confirms.
+  - The farmer diagnosis result links to a new spraying entry for the parcel that was diagnosed.
+  - `/officer/journal` shows the open A1 verdict per entry ("AI A1: Đạt quy tắc" or "AI A1: Cần kiểm tra") from one batched read, `GET /api/journal/review-status`.
+
 - **Stage demo data for HTX Tân Cương:** `make demo-seed` (or `npm run demo-seed` in `apps/web`) runs after `seed` and builds one connected story, with no new business feature. It covers:
   - today's leaf prices;
   - recent weighing tickets;
