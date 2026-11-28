@@ -12,7 +12,7 @@ from custom_books import book_templates, main, store
 from custom_books.fields import MAX_BOOKS
 
 CREATE = "/agent/actions/book-create"
-TEMPLATES = ("cashbook", "meeting", "handover", "visitors", "blank")
+TEMPLATES = ("cashbook", "meeting", "handover", "visitors", "craftlog", "blank")
 
 
 @pytest.fixture
