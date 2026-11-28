@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **GS1 Digital Link, EPCIS 2.0 and NGSI-LD:**
+  - `/01/{gtin}/10/{lot}` checks the GTIN check digit, then redirects to `/q/{lot}`; with `Accept: application/ld+json` or `?format=epcis` it returns EPCIS 2.0 JSON-LD for lots whose QR was exported. The GTIN is not stored.
+  - `GET /api/ngsi-ld/v1/entities` lists the cooperative's parcels and processing batches as NGSI-LD, read only, for manager and officer.
+- **Workshop roasting telemetry:** MQTT topic `htx/<HTX>/batch/<batch_code>/<sensor>` (`roast_temp`, `dry_temp`, `dry_humidity`) into `telemetry.batch_readings`; `/q` shows "Mẻ sao đạt chuẩn nhiệt" for a verified curve, and a flat stream never earns it. Existing stacks get the table with `make platform-up`.
 - **Stage demo data for HTX Tân Cương:** `make demo-seed` (or `npm run demo-seed` in `apps/web`) runs after `seed` and builds one connected story, with no new business feature. It covers:
   - today's leaf prices;
   - recent weighing tickets;

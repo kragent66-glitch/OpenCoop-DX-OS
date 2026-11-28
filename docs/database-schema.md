@@ -855,6 +855,10 @@ Kênh tin nhắn Zalo cấp nền tảng: web giữ mọi logic, relay `dxos-zal
 
 ---
 
+### Số đo xưởng sao sấy (`telemetry.batch_readings`, v1.25.0)
+
+Tạo bởi `platform/postgres/init/12-batch-telemetry.sql` (idempotent, không qua Prisma). Cột: `htx_code`, `batch_code`, `sensor` (`roast_temp`, `dry_temp`, `dry_humidity`), `ts`, `value`, `ingested_at`; khoá chính `(htx_code, batch_code, sensor, ts)`. Không có khoá ngoại tới `processing_batches` (cùng lý do với `sensor_readings`). Tin sai (mẻ không thuộc HTX, ngoài khoảng giá trị, sai JSON) vào `telemetry.ingest_rejects` với lý do `unknown_batch`, `out_of_range`... Stack cũ nhận bảng khi chạy `make platform-up` (`platform-init`).
+
 ## Indexing Strategy
 
 Index và khoá duy nhất khai báo bằng `@@index` và `@@unique` trong `schema.prisma`, liệt kê dưới từng bảng ở trên; không có index viết tay ngoài Prisma. Các truy vấn nóng: nhật ký chờ duyệt theo lứa (`journal_entries.cycle_id`), thông báo chưa đọc (`notifications (recipient_id, is_read)`), tra lô theo mã QR (`lots.lot_code` duy nhất), bản tin mới nhất (`bulletins (commodity, is_latest)`), thời tiết theo thửa (`weather_cache (parcel_id, recorded_at)` duy nhất).

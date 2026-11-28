@@ -2,8 +2,9 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import React from 'react'
-import { Check, Info, Lock, ShieldCheck, X } from 'lucide-react'
+import { Check, Flame, Info, Lock, ShieldCheck, X } from 'lucide-react'
 import type { LotTraceData } from '@/domain/entities/lot-trace-data'
+import type { RoastingCurveSummary } from '@/domain/processing/roasting-curve'
 import { DRY_TEA_GRADE_LABELS, RECOVERY_BAND, type DryTeaGrade } from '@/domain/processing/grades'
 import { BRAND_NAME } from '@/lib/brand'
 import { dayMonthYear } from '@/lib/weighing/format'
@@ -37,12 +38,14 @@ function certificateWords(state: CertificateState, expiresOn: string): string {
 interface Props {
   trace: LotTraceData
   verification: string[]
+  /** Roasting summary per batch code. The badge shows only for a batch with readings and `verified`. */
+  roasting?: Record<string, RoastingCurveSummary>
   /** Validity of each certificate at view time (phase 2 B1 rule, supplied by the page). */
   certificateState: (c: NonNullable<LotTraceData['certificates']>[number]) => CertificateState
 }
 
 /** The public trace page: four layers in order (origin, safety, processing batch, certificates); empty layers are left out. */
-export function PublicTrace({ trace, verification, certificateState }: Props) {
+export function PublicTrace({ trace, verification, roasting = {}, certificateState }: Props) {
   const batches = trace.batches ?? []
   const intake = trace.intake ?? []
   const certificates = trace.certificates ?? []
@@ -146,6 +149,9 @@ export function PublicTrace({ trace, verification, certificateState }: Props) {
                   <span className={outOfBand ? styles.fail : styles.pass}>
                     Tỷ lệ {ratio(b.recovery_ratio)} : 1{outOfBand ? ` (ngoài khoảng ${RECOVERY_BAND.min.toFixed(2).replace('.', ',')}–${RECOVERY_BAND.max.toFixed(2).replace('.', ',')}, có giải trình)` : ''}
                   </span>
+                  {roasting[b.batch_code]?.verified && (
+                    <span className={styles.pass}><Flame size={16} aria-hidden="true" /> Mẻ sao đạt chuẩn nhiệt</span>
+                  )}
                   <span className={styles.muted}>{kg(b.kg_in_lot)} kg vào lô{b.master_name ? ` · Nghệ nhân ${b.master_name}` : ''}</span>
                 </li>
               )

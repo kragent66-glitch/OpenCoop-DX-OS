@@ -52,6 +52,7 @@ export default async function QrTracePage({ params }: PageProps) {
       <PublicTrace
         trace={data.trace}
         verification={data.verification}
+        roasting={data.roasting}
         certificateState={c => certificateStatus({ revoked_at: c.revoked_at ? new Date(c.revoked_at) : null, expires_on: c.expires_on }, data.today)}
       />
     </main>

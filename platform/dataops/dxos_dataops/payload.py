@@ -13,6 +13,13 @@ SENSORS: dict[str, tuple[float, float]] = {
     "rainfall": (0, 500),
 }
 
+# Workshop sensors on htx/<HTX>/batch/<batch_code>/<sensor> (roasting pan, drying room).
+BATCH_SENSORS: dict[str, tuple[float, float]] = {
+    "roast_temp": (0, 400),
+    "dry_temp": (0, 200),
+    "dry_humidity": (0, 100),
+}
+
 MAX_FUTURE = timedelta(minutes=5)
 
 
@@ -30,14 +37,15 @@ class Reading:
     sensor: str
     ts: datetime
     value: float
+    kind: str = "plot"  # "batch": parcel_code holds the processing batch code
 
 
 def parse_message(topic: str, payload: bytes, now: datetime) -> Reading:
     """Validate one MQTT message in spec 4.3 order; raise Rejected on the first failure."""
     parts = topic.split("/")
-    if len(parts) != 5 or parts[0] != "htx" or parts[2] != "plot" or not (parts[1] and parts[3] and parts[4]):
+    if len(parts) != 5 or parts[0] != "htx" or parts[2] not in ("plot", "batch") or not (parts[1] and parts[3] and parts[4]):
         raise Rejected("bad_topic")
-    _, htx, _, parcel, sensor = parts
+    _, htx, kind, parcel, sensor = parts
 
     try:
         body = json.loads(payload)
@@ -58,9 +66,9 @@ def parse_message(topic: str, payload: bytes, now: datetime) -> Reading:
     if ts - now > MAX_FUTURE:
         raise Rejected("future_ts", htx)
 
-    bounds = SENSORS.get(sensor)
+    bounds = (BATCH_SENSORS if kind == "batch" else SENSORS).get(sensor)
     if bounds is None:
         raise Rejected("unknown_sensor", htx)
     if not bounds[0] <= value <= bounds[1]:  # false for NaN
         raise Rejected("out_of_range", htx)
-    return Reading(htx, parcel, sensor, ts, float(value))
+    return Reading(htx, parcel, sensor, ts, float(value), kind)

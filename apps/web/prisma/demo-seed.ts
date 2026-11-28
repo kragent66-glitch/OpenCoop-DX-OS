@@ -245,6 +245,25 @@ export async function runDemoSeed({ storage, now = new Date() }: DemoDeps): Prom
   await prisma.lot.update({ where: { id: lot.id }, data: { dry_grade: 'DINH', public_page_data: JSON.parse(JSON.stringify(snapshot)) as Prisma.InputJsonValue } })
   say(`Lô ${LOT_CODE}: đủ bốn lớp (vùng trồng, cách ly, mẻ sao ${batch.batch_code}, chứng nhận ${CERTIFICATE_NUMBER})`)
 
+  // 4b. Workshop roasting curve for the batch (telemetry.batch_readings is made by platform/postgres/init/12-batch-telemetry.sql, not Prisma).
+  const [{ present }] = await prisma.$queryRaw<{ present: boolean }[]>`SELECT to_regclass('telemetry.batch_readings') IS NOT NULL AS present`
+  if (!present) {
+    say('Đường cong sao: bỏ qua, chưa có bảng telemetry.batch_readings (chạy `make platform-up` để áp dụng 12-batch-telemetry.sql rồi chạy lại)')
+  } else {
+    const start = new Date(`${vnDayOf(batch.processed_on)}T08:00:00+07:00`).getTime()
+    const curve: [string, number, number][] = [
+      ...[110, 190, 245, 262, 268, 266, 255, 200].map((v, i): [string, number, number] => ['roast_temp', i * 2, v]),
+      ...[93.5, 95, 96, 94.5].map((v, i): [string, number, number] => ['dry_temp', i * 4, v]),
+    ]
+    let added = 0
+    for (const [sensor, minute, value] of curve) {
+      added += await prisma.$executeRaw`
+        INSERT INTO telemetry.batch_readings (htx_code, batch_code, sensor, ts, value)
+        VALUES (${HTX_CODE}, ${batch.batch_code}, ${sensor}, ${new Date(start + minute * 60_000)}, ${value}) ON CONFLICT DO NOTHING`
+    }
+    say(added > 0 ? `Đường cong sao ${batch.batch_code}: thêm ${added} số đo (đỉnh 268 °C, đạt chuẩn nhiệt)` : `Đường cong sao ${batch.batch_code}: đã có, giữ nguyên`)
+  }
+
   // 5. Bank fields (demo values, a visible DEMO name) so the slip shows a VietQR for the farmer account.
   await prisma.household.update({
     where: { id: household('TC-A1').id },

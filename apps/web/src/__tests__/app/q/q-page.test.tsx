@@ -97,3 +97,21 @@ test('a certificate revoked after export reads "Đã thu hồi" even before its 
   expect(screen.getByText('Đã thu hồi')).toBeInTheDocument()
   expect(screen.queryByText('Còn hiệu lực đến 01/01/2027')).not.toBeInTheDocument()
 })
+
+const curve = { readings_count: 12, peak_roast_c: 268, hold_minutes_240c: 8, heat_work_c_min: 1000, peak_dry_c: 96, synthetic_flatline: false, verified: true }
+
+test('the roasting badge shows only for a verified curve', async () => {
+  load({ trace: base, today: '2026-11-28', verification: [], roasting: { 'TC-MS-20261128-01': curve } })
+  const { unmount } = render(await pageFor('TC-CHE-20261128-001'))
+  expect(screen.getByText('Mẻ sao đạt chuẩn nhiệt')).toBeInTheDocument()
+  unmount()
+
+  load({ trace: base, today: '2026-11-28', verification: [], roasting: { 'TC-MS-20261128-01': { ...curve, verified: false, synthetic_flatline: true } } })
+  const second = render(await pageFor('TC-CHE-20261128-001'))
+  expect(screen.queryByText('Mẻ sao đạt chuẩn nhiệt')).toBeNull()
+  second.unmount()
+
+  load({ trace: base, today: '2026-11-28', verification: [], roasting: {} })
+  render(await pageFor('TC-CHE-20261128-001'))
+  expect(screen.queryByText('Mẻ sao đạt chuẩn nhiệt')).toBeNull()
+})
