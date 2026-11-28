@@ -341,6 +341,26 @@ def test_a_failed_install_of_an_app_without_a_database_leaves_no_env_file(root, 
     assert not any("tea-tour" in name for name in runtime_files(root))
 
 
+def test_abort_of_an_app_without_a_database_leaves_no_env_file(root):
+    # The smoke's broken-health case: prepare succeeds, the health wait fails, and abort runs in a new process with fresh
+    # steps, so what this install made must come from the journal, not from memory.
+    _without_database(root)
+    assert main(["prepare", app_dir(root)]) == 0
+    assert (root / "docker" / "runtime" / "apps" / "tea-tour.env").exists()
+    assert main(["abort", "tea-tour"]) == 0
+    assert runtime_files(root) == {"gateway/apisix.yaml": base_text(root)}
+
+
+def test_abort_keeps_a_secret_that_existed_before_the_install(root):
+    _without_database(root)
+    env = root / "docker" / "runtime" / "apps" / "tea-tour.env"
+    env.parent.mkdir(parents=True, exist_ok=True)
+    env.write_text("DXOS_APP_GATEWAY_SECRET=kept\n", encoding="utf-8")
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["abort", "tea-tour"]) == 0
+    assert "DXOS_APP_GATEWAY_SECRET=kept" in env.read_text(encoding="utf-8")
+
+
 def test_a_failed_gateway_step_of_an_app_without_a_database_leaves_no_trace(root, capsys):
     _without_database(root)
     other = root / "docker" / "runtime" / "gateway" / "apps" / "other.yaml"

@@ -451,4 +451,6 @@ def test_platform_up_recreates_the_apps_gateway_sync_flagged():
     assert "$(MAKE) apps-recreate" in recipe
     target = makefile.split("\napps-recreate:", 1)[1].split("\n\n", 1)[0]
     assert "$(RUNTIME)/apps/*.recreate" in target and "--force-recreate --no-deps --wait" in target
+    # The image is built again: an app installed before v1.24 runs code that ignores the secret, so recreating it would leave it open.
+    assert "up -d --build --force-recreate" in target
     assert ".PHONY" in makefile and "apps-recreate" in makefile.split("\n.PHONY:", 1)[1].split("\n", 1)[0]

@@ -40,11 +40,12 @@ platform-up: gateway-sync
 	$(MAKE) apps-recreate
 
 # gateway-sync flags an installed app (<id>.recreate) when it just made the app's gateway secret or added env_file to its
-# compose file; a restart would not re-read the env file, so the container is recreated, then the flag is cleared.
+# compose file; a restart would not re-read the env file, so the container is recreated, then the flag is cleared. The image is built
+# again too: an app installed before v1.24 runs an image whose code ignores the secret.
 apps-recreate:
 	@for flag in $(RUNTIME)/apps/*.recreate; do \
 		[ -e "$$flag" ] || continue; id="$$(basename "$$flag" .recreate)"; \
-		$(COMPOSE) -f $(RUNTIME)/apps/$$id.compose.yml up -d --force-recreate --no-deps --wait app-$$id && rm -f "$$flag" || exit 1; \
+		$(COMPOSE) -f $(RUNTIME)/apps/$$id.compose.yml up -d --build --force-recreate --no-deps --wait app-$$id && rm -f "$$flag" || exit 1; \
 	done
 
 # Closed stage-demo data for TC, on top of `seed` (docs/dev-setup.md, "Demo sân khấu 10 phút"). Runs in the migrate tools image, so no host
