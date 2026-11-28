@@ -34,6 +34,10 @@
 .linkChip:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 .wide { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; }
 .hpdiSpace { display: flex; flex-direction: column; gap: 2px; }
+.radar { width: 100%; max-width: 260px; height: auto; align-self: center; }
+.radarRing { fill: none; stroke: var(--color-border); stroke-width: 1; }
+.radarShape { fill: var(--color-primary); fill-opacity: 0.25; stroke: var(--color-primary); stroke-width: 2; }
+.radarLabel { fill: var(--color-ink-secondary); font-size: 12px; font-weight: 600; }
 .hpdiMetrics { margin: 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 2px; }
 
 @media (max-width: 480px) {

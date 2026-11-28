@@ -50,7 +50,7 @@ jest.mock('@/application/useCases/GetHtxProfileUseCase', () => ({
 // TODO(integration): the board comes from DirectorBoardUseCase; these tests mock the local data step.
 jest.mock('@/lib/board/director-board-data', () => ({ loadDirectorBoard: jest.fn() }))
 jest.mock('@/lib/board/hpdi-data', () => ({
-  loadHpdiMaturity: jest.fn(async () => ({ ready: false, overall: null, spaces: [], basisRecordCount: 0, nextStepVi: 'Chưa đủ dữ liệu để tính' })),
+  loadHpdiMaturity: jest.fn(async () => ({ ready: false, overall: null, spaces: [], shares: null, basisRecordCount: 0, nextStepVi: 'Chưa đủ dữ liệu để tính' })),
 }))
 
 jest.mock('@/components/features/dashboard/NoticesAndWeather', () => ({
