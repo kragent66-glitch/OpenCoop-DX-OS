@@ -4,7 +4,9 @@
 import OpenAI from 'openai'
 // TODO(issue-239): Done replacing Prisma with Ports
 import { MarketDataPort } from '@/domain/ports/market-data-port'
-import { ChatHistoryPort } from '@/domain/ports/chat-history-port'
+import { ChatHistoryPort, type ChatMode } from '@/domain/ports/chat-history-port'
+import type { CooperativeSnapshotPort } from '@/domain/chatbot/ports/CooperativeSnapshotPort'
+import { sanitizeGroundedReply } from '@/domain/chatbot/grounding'
 import { logger } from '@/lib/logger'
 import { CoreUnauthorizedError } from '@/domain/errors'
 
@@ -42,6 +44,15 @@ QUY TẮC BẮT BUỘC:
 Trả lời bằng tiếng Việt. Cuối mỗi câu trả lời, liệt kê nguồn tham khảo trong dòng riêng với prefix "Nguồn:".
 Nếu không có dữ liệu trong tài liệu, nói rõ "Tài liệu kỹ thuật hiện tại không đề cập đến vấn đề này."`
 
+const COOPERATIVE_SYSTEM_PROMPT = `Bạn là trợ lý vận hành của Hợp tác xã chè.
+
+QUY TẮC BẮT BUỘC:
+1. CHỈ dùng số liệu trong phần "SỐ LIỆU HTX" bên dưới; không tự nghĩ ra con số.
+2. KHÔNG ra quyết định thay HTX, KHÔNG thao tác tiền hay an toàn thực phẩm.
+3. Không có số liệu thì nói rõ "HTX chưa có số liệu này."
+
+Trả lời ngắn gọn bằng tiếng Việt.`
+
 import { DocumentStoragePort, DocumentItem } from '@/domain/document/ports/document-storage.port'
 import { documentRoot } from '@/domain/document/document-namespace'
 import { hasAiOptOut, selectPassages, type PassageDoc } from './passages'
@@ -67,7 +78,8 @@ export class ChatbotUseCase {
     private getToken?: () => Promise<string>,
     private htxCode?: string,
     /** Text of a PDF (null when it cannot be read); given whether its `.txt` sidecar already exists. */
-    private readPdf?: (key: string, sidecarExists: boolean) => Promise<string | null>
+    private readPdf?: (key: string, sidecarExists: boolean) => Promise<string | null>,
+    private snapshots?: CooperativeSnapshotPort
   ) {
     const groqApiKey = process.env.GROQ_API_KEY
     this.model = process.env.OLLAMA_MODEL || 'qwen2.5:0.5b'
@@ -100,7 +112,7 @@ export class ChatbotUseCase {
     history: ChatMessage[],
     userId?: string,
     sessionId?: string,
-    chatType: 'market' | 'technical' = 'market'
+    chatType: ChatMode = 'market'
   ): Promise<ReadableStream> {
     const client = await this.resolveClient()
     const encoder = new TextEncoder()
@@ -109,6 +121,7 @@ export class ChatbotUseCase {
     if (userId && sessionId && this.chatHistory) {
       await this.chatHistory.persistMessage(sessionId, userId, 'user', message, chatType)
     }
+    if (chatType === 'cooperative') return this.executeCooperative(client, message, history, userId, sessionId)
 
     // Fetch RAG context
     let ragContextStr = ''
@@ -235,6 +248,46 @@ export class ChatbotUseCase {
     }
   }
 
+  /**
+   * The model's whole answer is read first, so that think blocks and invented numbers never reach the screen;
+   * with the model down the snapshot itself is the answer.
+   */
+  private async executeCooperative(client: OpenAI, message: string, history: ChatMessage[], userId?: string, sessionId?: string): Promise<ReadableStream> {
+    const snapshot = this.htxCode && this.snapshots ? await this.snapshots.loadSnapshot(this.htxCode, new Date()) : null
+    if (!snapshot) return this.unavailableStream('HTX chưa có số liệu để trả lời.')
+    let reply: string
+    try {
+      const completion = await client.chat.completions.create({
+        model: this.model,
+        messages: [
+          { role: 'system', content: `${COOPERATIVE_SYSTEM_PROMPT}\n\n--- SỐ LIỆU HTX (${snapshot.asOfVi}) ---\n${snapshot.summaryTextVi}\n--- HẾT SỐ LIỆU ---` },
+          ...history.slice(-10).map(m => ({ role: m.role, content: m.content })),
+          { role: 'user', content: message },
+        ],
+        stream: false,
+        max_tokens: 1500,
+        temperature: 0.2,
+      })
+      reply = sanitizeGroundedReply(completion.choices[0]?.message?.content ?? '', snapshot.summaryTextVi, snapshot.summaryTextVi, message).reply
+    } catch (error) {
+      if (!this.client && error instanceof OpenAI.APIError && error.status === 401) throw new CoreUnauthorizedError()
+      logger.error('Cooperative chat model failed', { error: error instanceof OpenAI.APIError ? error.status : error })
+      reply = `Mô hình AI hiện không khả dụng. Đây là số liệu tóm tắt của HTX:\n${snapshot.summaryTextVi}`
+    }
+    if (userId && sessionId && this.chatHistory) {
+      this.chatHistory.persistMessage(sessionId, userId, 'assistant', reply, 'cooperative', snapshot.sources)
+        .catch((err: unknown) => logger.error('Failed to persist chat reply', { error: err }))
+    }
+    const encoder = new TextEncoder()
+    const lines = [{ text: reply }, { done: true, sources: snapshot.sources, model: this.model }]
+    return new ReadableStream({
+      start(controller) {
+        for (const line of lines) controller.enqueue(encoder.encode(JSON.stringify(line) + '\n'))
+        controller.close()
+      },
+    })
+  }
+
   /** The passages that match the question, from the HTX's Resources and Areas, plus a note for each unreadable PDF. */
   private async technicalContext(question: string, storage: DocumentStoragePort, root: string): Promise<{ text: string; sources: string[] }> {
     const folders = await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0)))
@@ -308,14 +361,14 @@ export class ChatbotUseCase {
     return sourceLines.map(l => l.replace(/^[-*]\s*/, '').replace(/^nguồn( tham khảo)?:\s*/i, '').trim()).filter(Boolean)
   }
 
-  async getHistory(userId: string, sessionId: string, chatType: 'market' | 'technical' = 'market'): Promise<ChatMessage[]> {
+  async getHistory(userId: string, sessionId: string, chatType: ChatMode = 'market'): Promise<ChatMessage[]> {
     if (this.chatHistory) {
       return this.chatHistory.getHistory(userId, sessionId, chatType)
     }
     return []
   }
 
-  async getSessions(userId: string, chatType: 'market' | 'technical' = 'market') {
+  async getSessions(userId: string, chatType: ChatMode = 'market') {
     if (this.chatHistory) {
       return this.chatHistory.getSessions(userId, chatType)
     }

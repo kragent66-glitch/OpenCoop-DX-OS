@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { redirectToLogin } from '@/lib/api/redirect-to-login'
 import { readChatStream, stripThinking } from './chat-stream'
 
-export type ChatType = 'market' | 'technical'
+export type ChatType = 'market' | 'technical' | 'cooperative'
 export interface ChatSession { session_id: string; title: string; updated_at?: string }
 export interface ChatMessage {
   id: string
@@ -19,7 +19,7 @@ export interface ChatMessage {
 }
 const unavailable = 'Dịch vụ AI hiện không khả dụng. Vui lòng thử lại sau.'
 const connectionError = 'Không thể kết nối tới AI. Vui lòng kiểm tra kết nối và thử lại.'
-// The chatbot API serves managers and officers only; say so rather than blame the connection.
+// The chatbot API serves managers, officers and the accountant's cooperative mode only; say so rather than blame the connection.
 const notOpen = 'Trợ lý AI chưa mở cho tài khoản này.'
 const newId = () => `chat-${crypto.randomUUID()}`
 

@@ -66,6 +66,22 @@ describe('ChatInterface', () => {
     expect(screen.getByText('Hôm nay bạn đang nghĩ gì?')).toBeInTheDocument()
   })
 
+  it('adds the cooperative tab to the manager and officer and sends that mode', async () => {
+    render(<ChatInterface role="manager" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Vận hành HTX' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Trợ lý Vận hành HTX' })).toBeInTheDocument()
+    send('Hôm nay cân bao nhiêu?')
+    await screen.findByText('Trả lời mẫu')
+    const post = (fetch as jest.Mock).mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(post[1].body).type).toBe('cooperative')
+  })
+
+  it('gives the accountant the cooperative mode without tabs', () => {
+    render(<ChatInterface role="accountant" />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Trợ lý Vận hành HTX' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Chế độ trợ lý' })).not.toBeInTheDocument()
+  })
+
   it('filters past titles locally in the history panel', async () => {
     render(<ChatInterface role="manager" />)
     const panel = await openHistory()

@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { ChatbotUseCase } from '@/application/chatbot/ChatbotUseCase'
+import { canUseChatMode, parseChatMode } from '@/domain/chatbot/chat-access'
 import { PrismaChatHistoryRepository } from '@/infrastructure/db/chat/prisma-chat-history-repository'
 import { PrismaMarketDataRepository } from '@/infrastructure/db/market/prisma-market-data-repository'
 
@@ -14,12 +15,11 @@ async function getChatSessions(request: Request) {
     return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } }, { status: 401 })
   }
   const role = (session.user as { role?: string }).role
-  if (role !== 'manager' && role !== 'officer') {
+  const { searchParams } = new URL(request.url)
+  const chatType = parseChatMode(searchParams.get('type'))
+  if (!canUseChatMode(role, chatType)) {
     return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 })
   }
-
-  const { searchParams } = new URL(request.url)
-  const chatType = (searchParams.get('type') as 'market' | 'technical') || 'market'
 
   const chatHistoryRepo = new PrismaChatHistoryRepository()
   const marketDataRepo = new PrismaMarketDataRepository()
