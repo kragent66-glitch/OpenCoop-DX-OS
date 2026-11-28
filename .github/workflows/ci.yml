@@ -258,78 +258,44 @@ jobs:
         run: docker compose -f docker/docker-compose.yml logs
 
   # ─── Tier 1 platform: gateway, identity, data API ───────────────────
-  platform-smoke:
-    name: Platform Smoke Test
+  # ─── Platform checks, in four parallel jobs (2026-11-29) ───────────
+  # One job used to run all of this in sequence for about 56 min. Each stack job now starts its own throwaway stack, so the
+  # slowest one (the mini-app smoke, about 27 min) sets the wall time. Every stack job seeds and runs platform-smoke first:
+  # apps-smoke needs its fixtures (hh_tc_1 guides the tea-tour) and the browser specs need the seeded demo data.
+  platform-units:
+    name: Platform Unit Tests
     runs-on: ubuntu-latest
-    # About 16 min before the A3 story; disease-api's image, the seed and the two browser specs add roughly 10.
-    # The tea-tour image, its story and apps-smoke (another platform-up and platform-smoke) add roughly 8.
-    # The store and the three business apps add about 7: locally the worker, the two stories, the screens and the installs take
-    # about 3.5 min, the three image builds 13 s each (cold runners: more), and the new pytest suites need their own pip installs.
-    # That is about 41 min, too close to the old 45 for a runner a little slower; a timeout would lose the release gate.
-    # The agentic smokes (about 12 min) and the newer browser specs bring the job to 57-60 min: a run of the integration
-    # branch was cancelled at 60 min in its last step with every step before it green. 90 gives the margin back.
-    timeout-minutes: 90
+    # Python unit tests of the platform services, the CLI and the mini-apps: no stack, about 5 min.
+    timeout-minutes: 20
     needs: [lint]
-    # As in the Makefile: the raw compose and docker build steps below must not make a new image ID per build either.
-    env:
-      BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
-      # The smokes of this job exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
-      DXOS_LABS: '1'
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: apps/web/package-lock.json
-
-      - name: Install dependencies
-        working-directory: apps/web
-        run: npm install --no-audit --no-fund
-
-      - name: Prepare Environments
-        run: |
-          cp .env.example .env.local
-          cp docker/.env.local.example docker/.env.local
-
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
       - name: Scanner Unit Tests
         run: cd platform/scanner && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
-
       - name: Dataops Unit Tests
         run: cd platform/dataops && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
-
       - name: Agent Unit Tests
         run: cd platform/agent && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
-
       - name: Telegram Unit Tests
         run: cd platform/telegram && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
-
       - name: Zalo Unit Tests
         run: cd platform/zalo && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
-
       # The registry tests start a throwaway Postgres from this image; Start Platform reuses its build cache.
       - name: DXOS CLI Unit Tests
         run: |
           docker build -q -t opentea-dx-os/postgres:local platform/postgres
           cd platform/cli && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
-
       - name: Validate Mini-app Manifests
         # The repo root is the working directory: validate reads the core version from apps/web/package.json.
         run: PYTHONPATH=platform/cli python -m dxos_cli validate miniapps/*
-
       - name: Mini-app Kit Check
         run: bash scripts/appkit-sync.sh --check
-
       - name: Mini-app Kit Unit Tests
         run: cd platform/appkit && python -m pip install -r ../../miniapps/tea-shop/requirements-dev.txt && python -m pytest tests -q -W error
-
       - name: Mini-app Unit Tests
         run: |
           (cd miniapps/hello && python -m unittest -v)
@@ -338,19 +304,45 @@ jobs:
             (cd "miniapps/$app" && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error)
           done
 
+  platform-smoke:
+    name: Platform Smoke Test
+    runs-on: ubuntu-latest
+    # Stack, realm policy, platform smoke, the web, then the agentic smokes (about 12 min): about 24 min.
+    timeout-minutes: 45
+    needs: [lint]
+    env:
+      BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
+      # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
+      DXOS_LABS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        working-directory: apps/web
+        run: npm install --no-audit --no-fund
+      - name: Prepare Environments
+        run: |
+          cp .env.example .env.local
+          cp docker/.env.local.example docker/.env.local
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       # The Ollama image alone unpacks to several GB; the runner's preinstalled SDKs leave too little disk for the full stack.
       - name: Free Runner Disk
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
-
       - name: Start Platform
         run: make platform-up
-
       - name: Realm Policy Test
         run: python3 platform/tests/test_realm_policy.py
-
       # Demo data for the A3 story and the screens; the smoke test passes with or without it.
       - name: Seed Demo Data
         working-directory: apps/web
@@ -359,25 +351,86 @@ jobs:
         run: |
           npx prisma generate
           npm run seed
-
       - name: Platform Smoke Test
         run: make platform-smoke
-
       - name: Start Web
         # make web-up uses the same gateway file as make platform-up, so starting web does not recreate apisix on the base file.
         env:
           # Every browser spec comes from one IP, so a Playwright retry must not hit the public 10/min limit.
           DXOS_APP_PUBLIC_LIMIT: "1000"
         run: make web-up
-
       - name: Agentic Smoke With Web
         # Platform Smoke runs before the web starts, so it skips the agent and Telegram web checks; run them now.
         run: bash platform/tests/smoke-agentic.sh
+      - name: Docker Logs on Failure
+        if: failure()
+        run: |
+          df -h /
+          cat "$RUNNER_TEMP/worker.log" 2>/dev/null || true
+          # Mini-app containers are not services of docker-compose.yml, so compose logs leaves them out.
+          for name in $(docker ps -a --filter "name=-app-" --format '{{.Names}}'); do
+            echo "== $name"
+            docker logs --tail 200 "$name" 2>&1 || true
+          done
+          docker compose -f docker/docker-compose.yml logs
 
+  browser-smoke:
+    name: Browser Smoke
+    runs-on: ubuntu-latest
+    # Stack and web, then the browser stories and screens in their original order (tea-tour, store, business apps,
+    # custom books, htx-dashboard): about 24 min.
+    timeout-minutes: 45
+    needs: [lint]
+    env:
+      BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
+      # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
+      DXOS_LABS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        working-directory: apps/web
+        run: npm install --no-audit --no-fund
+      - name: Prepare Environments
+        run: |
+          cp .env.example .env.local
+          cp docker/.env.local.example docker/.env.local
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The Ollama image alone unpacks to several GB; the runner's preinstalled SDKs leave too little disk for the full stack.
+      - name: Free Runner Disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Start Platform
+        run: make platform-up
+      # Demo data for the A3 story and the screens; the smoke test passes with or without it.
+      - name: Seed Demo Data
+        working-directory: apps/web
+        env:
+          DATABASE_URL: postgresql://agrimarket:your_password_here@localhost:5432/agrimarket
+        run: |
+          npx prisma generate
+          npm run seed
+      - name: Platform Smoke Test
+        run: make platform-smoke
+      - name: Start Web
+        # make web-up uses the same gateway file as make platform-up, so starting web does not recreate apisix on the base file.
+        env:
+          # Every browser spec comes from one IP, so a Playwright retry must not hit the public 10/min limit.
+          DXOS_APP_PUBLIC_LIMIT: "1000"
+        run: make web-up
       - name: Install Chromium
         working-directory: apps/web
         run: npx playwright install --with-deps chromium
-
       - name: Core Tenant Browser Test
         working-directory: apps/web
         env:
@@ -386,17 +439,14 @@ jobs:
         run: |
           curl -sf --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null "$E2E_BASE_URL/login"
           npx playwright test tests/e2e/tenant/core-tenant.spec.ts --project=chromium --no-deps --reporter=list
-
       - name: A3 Story Browser Test
         working-directory: apps/web
         env:
           E2E_CORE: "1"
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/tea-a3.spec.ts --project=chromium --no-deps --reporter=list
-
       - name: Install Tea Tour App
         run: ./dxos install miniapps/tea-tour
-
       - name: Tea Tour Story Browser Test
         working-directory: apps/web
         env:
@@ -404,7 +454,6 @@ jobs:
           E2E_TEA_TOUR: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/tea-tour.spec.ts --project=chromium --no-deps --reporter=list
-
       # Sample data through the app, then the kit in the shell: lists in two pages, CSV download, print page and the way back.
       - name: App Kit Tea Tour Browser Test
         working-directory: apps/web
@@ -413,7 +462,6 @@ jobs:
           E2E_APP_KIT: tea-tour
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/app-kit.spec.ts --project=chromium --no-deps --reporter=list
-
       # After the tea tour story, so the tea-tour pages hold a tour.
       - name: Priority Screens Browser Test
         working-directory: apps/web
@@ -422,10 +470,8 @@ jobs:
           E2E_TEA_TOUR: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/visual/screens.spec.ts --project=chromium --no-deps --reporter=list
-
       - name: Remove Tea Tour App
         run: ./dxos remove tea-tour
-
       - name: Tea Tour Removal Browser Test
         working-directory: apps/web
         env:
@@ -433,7 +479,6 @@ jobs:
           E2E_TEA_TOUR: removed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/tea-tour.spec.ts --project=chromium --no-deps --reporter=list
-
       # The store stories press Cài and Gỡ, which only queue requests: ./dxos worker does the work. It runs in the background
       # until the stories and screens are done; apps-smoke starts a worker of its own, and a second one would be refused.
       - name: Start App Store Worker
@@ -443,7 +488,6 @@ jobs:
           for _ in $(seq 1 60); do grep -q 'worker started' "$RUNNER_TEMP/worker.log" && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/worker.log"
           exit 1
-
       # Installs tea-shop for TC from the page, so the screens below find it.
       - name: App Store Story Browser Test
         working-directory: apps/web
@@ -452,12 +496,10 @@ jobs:
           E2E_APP_STORE: "1"
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/app-store.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
-
       - name: Install Business Apps
         run: |
           ./dxos install miniapps/leaf-purchase
           ./dxos install miniapps/farm-supply
-
       - name: Business Apps Story Browser Test
         working-directory: apps/web
         env:
@@ -465,7 +507,6 @@ jobs:
           E2E_BUSINESS_APPS: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/business-apps.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
-
       - name: App Kit Business Apps Browser Test
         working-directory: apps/web
         env:
@@ -473,7 +514,6 @@ jobs:
           E2E_APP_KIT: business
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/app-kit.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
-
       # Only the screens of the store and the three apps; Priority Screens above ran the rest.
       - name: Business Apps Screens Browser Test
         working-directory: apps/web
@@ -482,7 +522,6 @@ jobs:
           E2E_BUSINESS_APPS: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/visual/screens.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure --grep 'app-store|leaf-purchase|tea-shop|farm-supply'
-
       # Installs custom-books from the page (the worker runs), designs and publishes a book and follows it through the roles.
       - name: Custom Books Story Browser Test
         working-directory: apps/web
@@ -491,7 +530,6 @@ jobs:
           E2E_CUSTOM_BOOKS: "1"
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/custom-books.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
-
       - name: Custom Books Screens Browser Test
         working-directory: apps/web
         env:
@@ -499,7 +537,6 @@ jobs:
           E2E_CUSTOM_BOOKS: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/visual/screens.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure --grep 'custom-books'
-
       # With the app's container stopped the shell must still render with its static menu.
       - name: Custom Books Feed Down Browser Test
         working-directory: apps/web
@@ -513,13 +550,11 @@ jobs:
           npx playwright test tests/e2e/story/custom-books.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure || rc=$?
           docker ps -aq --filter label=com.docker.compose.service=app-custom-books | xargs docker start
           exit "$rc"
-
       # A read-only app with no database of its own: the readings it shows are inserted by the seed file, which the apps-smoke block reuses.
       - name: Install HTX Dashboard App
         run: |
           ./dxos install miniapps/htx-dashboard
           docker compose -f docker/docker-compose.yml exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -q < platform/tests/fixtures/htx-dashboard-readings.sql
-
       - name: HTX Dashboard Story Browser Test
         working-directory: apps/web
         env:
@@ -527,7 +562,6 @@ jobs:
           E2E_HTX_DASHBOARD: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/htx-dashboard.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
-
       - name: HTX Dashboard Screens Browser Test
         working-directory: apps/web
         env:
@@ -535,7 +569,6 @@ jobs:
           E2E_HTX_DASHBOARD: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/visual/screens.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure --grep 'htx-dashboard'
-
       - name: Upload Screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -544,7 +577,6 @@ jobs:
           path: apps/web/test-results/screens/
           if-no-files-found: ignore
           retention-days: 14
-
       # Traces hold the page, its requests and the session of a throwaway CI stack.
       - name: Upload Browser Failure Results
         if: failure()
@@ -554,7 +586,6 @@ jobs:
           path: apps/web/test-results/
           if-no-files-found: ignore
           retention-days: 14
-
       - name: Stop App Store Worker
         if: always()
         run: |
@@ -563,23 +594,75 @@ jobs:
           for _ in $(seq 1 40); do kill -0 "$(cat "$RUNNER_TEMP/worker.pid")" 2>/dev/null || exit 0; sleep 1; done
           echo "worker did not stop within 40 s" >&2
           exit 1
-
-      # apps-smoke installs htx-dashboard itself and refuses to start while it is installed.
-      - name: Remove HTX Dashboard App
+      - name: Docker Logs on Failure
+        if: failure()
         run: |
-          ./dxos remove htx-dashboard
-          docker compose -f docker/docker-compose.yml exec -T postgres psql -U agrimarket -d agrimarket -c "delete from telemetry.sensor_readings where parcel_code in ('TC-A1','TC-B1','TC-B2','LB-A1')"
+          df -h /
+          cat "$RUNNER_TEMP/worker.log" 2>/dev/null || true
+          # Mini-app containers are not services of docker-compose.yml, so compose logs leaves them out.
+          for name in $(docker ps -a --filter "name=-app-" --format '{{.Names}}'); do
+            echo "== $name"
+            docker logs --tail 200 "$name" 2>&1 || true
+          done
+          docker compose -f docker/docker-compose.yml logs
 
-      # apps-smoke purges these apps and refuses to start while one is installed.
-      - name: Remove Business Apps
+  apps-smoke:
+    name: Mini-app Smoke
+    runs-on: ubuntu-latest
+    # Stack and web (apps-smoke checks the web proxy only when the web runs), then make apps-smoke: about 27 min.
+    timeout-minutes: 45
+    needs: [lint]
+    env:
+      BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
+      # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
+      DXOS_LABS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        working-directory: apps/web
+        run: npm install --no-audit --no-fund
+      - name: Prepare Environments
         run: |
-          for app in tea-shop leaf-purchase farm-supply custom-books; do ./dxos remove "$app"; done
-
+          cp .env.example .env.local
+          cp docker/.env.local.example docker/.env.local
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The Ollama image alone unpacks to several GB; the runner's preinstalled SDKs leave too little disk for the full stack.
+      - name: Free Runner Disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Start Platform
+        run: make platform-up
+      # Demo data for the A3 story and the screens; the smoke test passes with or without it.
+      - name: Seed Demo Data
+        working-directory: apps/web
+        env:
+          DATABASE_URL: postgresql://agrimarket:your_password_here@localhost:5432/agrimarket
+        run: |
+          npx prisma generate
+          npm run seed
+      - name: Platform Smoke Test
+        run: make platform-smoke
+      - name: Start Web
+        # make web-up uses the same gateway file as make platform-up, so starting web does not recreate apisix on the base file.
+        env:
+          # Every browser spec comes from one IP, so a Playwright retry must not hit the public 10/min limit.
+          DXOS_APP_PUBLIC_LIMIT: "1000"
+        run: make web-up
       # Installs hello, tea-tour, htx-dashboard, the three business apps and the CLI fixtures, runs the store queue with a worker of its own,
       # re-runs platform-up, removes them all, then runs platform-smoke.
       - name: Mini-app Smoke Test
         run: make apps-smoke
-
       - name: Docker Logs on Failure
         if: failure()
         run: |

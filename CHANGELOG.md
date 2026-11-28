@@ -64,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CI: the 56-minute platform job is four parallel jobs.**
+  - Platform Unit Tests (about 5 min) needs no stack.
+  - Platform Smoke Test (smokes and agentic), Browser Smoke (stories and screens) and Mini-app Smoke (`make apps-smoke`) each start their own stack.
+  - The slowest job, about 27 min, now sets the wall time.
 - **The project site moved to https://opentea.ahvlabs.com and the live demo is https://app.ahvlabs.com.** The site has a "Dùng thử bản demo" button. GitHub Pages now only redirects the old `maiychrus25.github.io/OpenTea-DX-OS/<path>` links to the same path on the new site (`scripts/build-pages-redirect.sh`).
 - **`audit.events` gets an index on `(table_name, row_id, id DESC)`.** The backward lineage reads the newest event of given rows; without the index it would scan the whole append-only log. `make platform-up` adds it.
 - **The three model files left the Git tree** (about 80 MB: `leaf_disease_model.keras`, `tea_leaf_model.keras`, `vi_VN-vais1000-medium.onnx`).
