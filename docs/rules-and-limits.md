@@ -943,6 +943,13 @@ Rule: Pre-signed read URL expires: 60 minutes
 
 > Bảng cũ liệt kê thêm bucket `agrimarket-public` (thư mục `qr-codes/`) và các thư mục `disease-photos/`, `documents/`, `journal-photos/`. Mã hiện không dùng bucket công khai nào và không ghi vào các thư mục đó: chỉ có `agrimarket-private` với khoá `para/<htx>/...`; trang `/q` và `/htx` công khai đọc dữ liệu qua máy chủ chứ không đọc thẳng từ bucket.
 
+### 3.14 Số đo xưởng sao sấy (v1.25.0)
+
+- Chủ đề MQTT `htx/<HTX>/batch/<batch_code>/<sensor>`; tài khoản thiết bị chỉ được ghi dưới HTX của mình (cùng ACL với chủ đề `plot`).
+- Cảm biến và khoảng hợp lệ: `roast_temp` 0 đến 400 °C, `dry_temp` 0 đến 200 °C, `dry_humidity` 0 đến 100 %. Mã mẻ phải thuộc đúng HTX, nếu không bị ghi vào `telemetry.ingest_rejects` lý do `unknown_batch`.
+- Huy hiệu "Mẻ sao đạt chuẩn nhiệt" trên `/q`: đỉnh nhiệt chảo 240 đến 310 °C, giữ trong dải 240 đến 300 °C ít nhất 2 phút, và không bị đánh dấu `synthetic_flatline` (5 số đo trở lên của một cảm biến nhiệt mà không đổi giá trị). Không có số đo thì không hiện gì.
+- GTIN in trên tem không được lưu; `/01/{gtin}/10/{lot}` chỉ kiểm tra độ dài và số kiểm tra.
+
 ---
 
 ## 5. Code Quality Rules
