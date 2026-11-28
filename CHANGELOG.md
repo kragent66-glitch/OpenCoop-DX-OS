@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - MQTT ingest now checks `telemetry.registered_assets`, a platform view over the new `telemetry.assets` table (any domain registers assets there) and the tea parcels and batches, so it no longer reads tea tables;
   - existing stacks get both with `make platform-up`.
 - **Non-tea book template:** `custom-books` gains `craftlog`, a production log for a bamboo and rattan craft village.
+- **One-click backward lineage from a lot:** `GET /api/lineage?kind=lot&code=...&direction=backward` walks lot, processing batches, fresh leaf tickets, crop cycles and journal entries (legacy lots go parcel to cycle to journal), each node with the SHA-256 of its latest audit row, in one batched read per level. A "Truy hồi" button on every lot row on `/manager/lots` and `/officer/lots` opens the recall panel with the trace and the line "Chuỗi kiểm toán: N/M bản ghi có dấu SHA-256". The default forward drill and the signed evidence bundle are unchanged.
 - **`make demo-up OPENTEA_VERSION=X.Y.Z [DEMO_PASSWORD=...]`:** one command for a stage demo from the published images. It fetches and checks the model files, pulls the release, starts the stack in the README order, seeds the base sample data on a fresh database only, prepares the five demo accounts and loads the TC demo story.
 - **REUSE 3.3 compliance:**
   - `REUSE.toml` and `LICENSES/` (MIT, Apache-2.0, CC-BY-4.0, OFL-1.1) cover every file;

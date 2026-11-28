@@ -3,11 +3,25 @@
 
 'use client'
 
-import React, { useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { GitBranch } from 'lucide-react'
 import kit from '@/components/features/dashboard/page-kit.module.css'
 import type { LineageEdge, LineageNode, RecallDrillReport } from '@/domain/lineage/lineage-graph'
+import type { BackwardTrace } from '@/domain/lineage/backward-trace'
+import { BackwardTree } from './BackwardTree'
 import styles from './recall-drill.module.css'
+
+const OPEN_EVENT = 'dxos:recall-trace'
+type BackwardView = BackwardTrace & { audit: { with_proof: number; total: number } }
+
+/** One click from a lot row: opens the panel below with that lot's backward trace. */
+export function RecallTraceButton({ lotCode }: { lotCode: string }) {
+  return (
+    <button type="button" className={styles.traceBtn} aria-label={`Truy hồi lô ${lotCode}`} onClick={e => { e.stopPropagation(); window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: lotCode })) }}>
+      Truy hồi
+    </button>
+  )
+}
 
 const ROOT_LABELS = { lot: 'Lô hàng', parcel: 'Thửa', batch: 'Mẻ sao', pesticide: 'Thuốc BVTV' } as const
 const KIND_LABELS: Record<LineageNode['kind'], string> = { lot: 'Lô', parcel: 'Thửa', batch: 'Mẻ', pesticide: 'Thuốc', order: 'Đơn hàng' }
@@ -55,25 +69,48 @@ export function RecallDrillPanel() {
   const [kind, setKind] = useState<RootKind>('lot')
   const [code, setCode] = useState('')
   const [report, setReport] = useState<RecallDrillReport | null>(null)
+  const [backward, setBackward] = useState<BackwardView | null>(null)
+  const [open, setOpen] = useState(false)
+  const panelRef = useRef<HTMLDetailsElement>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const run = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!code.trim()) return
+  const trace = useCallback(async (rootKind: RootKind, rootCode: string, direction: 'forward' | 'backward') => {
     setLoading(true)
     setError(null)
     setReport(null)
+    setBackward(null)
     try {
-      const res = await fetch(`/api/lineage?${new URLSearchParams({ kind, code: code.trim() })}`)
+      const params: Record<string, string> = direction === 'backward' ? { kind: rootKind, code: rootCode, direction } : { kind: rootKind, code: rootCode }
+      const res = await fetch(`/api/lineage?${new URLSearchParams(params)}`)
       const body = await res.json().catch(() => null)
       if (!res.ok) throw new Error(messageOf(body, 'Không thể truy vết lúc này. Vui lòng thử lại sau.'))
-      setReport(body.data)
+      if (direction === 'backward') setBackward(body.data)
+      else setReport(body.data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể truy vết lúc này. Vui lòng thử lại sau.')
     } finally {
       setLoading(false)
     }
+  }, [])
+
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const lotCode = String((e as CustomEvent).detail ?? '').trim()
+      if (!lotCode) return
+      setOpen(true)
+      panelRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+      setKind('lot')
+      setCode(lotCode)
+      void trace('lot', lotCode, 'backward')
+    }
+    window.addEventListener(OPEN_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_EVENT, onOpen)
+  }, [trace])
+
+  const run = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (code.trim()) void trace(kind, code.trim(), 'forward')
   }
 
   const download = async (lotCode: string) => {
@@ -94,7 +131,7 @@ export function RecallDrillPanel() {
 
   const radius = report?.blast_radius
   return (
-    <details className={`${kit.card} ${styles.panel}`}>
+    <details ref={panelRef} className={`${kit.card} ${styles.panel}`} open={open} onToggle={e => setOpen(e.currentTarget.open)}>
       <summary><GitBranch size={18} aria-hidden="true" /> Truy vết và thu hồi thử</summary>
       <div className={styles.body}>
         <p className={styles.hint}>Chạy thử xem một thửa, thuốc, mẻ hoặc lô ảnh hưởng đến đâu. Chỉ xem, không thay đổi dữ liệu nào.</p>
@@ -104,8 +141,10 @@ export function RecallDrillPanel() {
           </select>
           <input aria-label="Mã cần truy vết" placeholder={PLACEHOLDERS[kind]} value={code} onChange={e => setCode(e.target.value)} />
           <button type="submit" className={kit.primary} disabled={loading || !code.trim()}>{loading ? 'Đang truy vết...' : 'Chạy thử thu hồi'}</button>
+          {kind === 'lot' && <button type="button" className={styles.traceBtn} disabled={loading || !code.trim()} onClick={() => void trace('lot', code.trim(), 'backward')}>Truy hồi nguồn gốc</button>}
         </form>
         {error && <p className={styles.error} role="alert">{error}</p>}
+        {backward && <BackwardTree trace={backward} />}
         {report && radius && (
           <>
             <p className={styles.summary}>
