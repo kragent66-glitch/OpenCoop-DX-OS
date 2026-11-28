@@ -166,6 +166,20 @@ Delete partner. **Roles:** manager only.
 - **`POST /api/members/invite`**, **`/api/members/[id]`** và **`PUT /api/members/[id]/roles`**: chỉ `manager`. Chi tiết ở mục "Nhiều vai và quản trị nền tảng (GĐ1 S2)".
 - Liên kết trong kết quả tìm kiếm theo vai của người tìm.
 
+## Truy vết, thu hồi thử và gói bằng chứng (v1.25)
+
+- **`GET /api/lineage?kind=parcel|pesticide|batch|lot&code=...`**: `manager`, `officer`, `accountant`. Chạy thử thu hồi, **chỉ đọc**: không ghi gì, không đổi lô hay đơn hàng. Trả `{ data: RecallDrillReport }` gồm `dry_run: true`, `elapsed_ms`, `nodes`, `edges` và `blast_radius` (`parcel_codes`, `ticket_count`, `batch_codes`, `lot_codes`, `affected_orders`, `remaining_stock_g`). `pesticide` khớp theo tên thuốc (không phân biệt hoa thường). 400 `VALIDATION_ERROR` khi thiếu hoặc sai `kind`/`code`; 404 khi không có mã đó trong HTX. Tên khách lẻ hiện thành "Khách lẻ (tea-shop)" trừ khi người gọi là `manager` hoặc `accountant`.
+- **`GET /api/lineage/bundle?lot=<lot_code>`**: `manager`, `officer`. Tải về `application/json` là `SignedLotEvidenceBundle` (`schema: "opentea.evidence.v1"`) gồm vết truy xuất của lô, đầu chuỗi nhật ký kiểm toán (`audit_chain_head`: `seq`, `hash`, hoặc `null`), `payload_sha256`, chữ ký Ed25519 (`signature_ed25519`, base64) và `public_key_spki_pem`. 404 khi lô không thuộc HTX; **503** "Chưa cấu hình khoá ký bằng chứng" khi chạy production mà chưa đặt `DXOS_EVIDENCE_SIGNING_KEY`. Gói dành cho cán bộ nên giữ nguyên vết truy xuất đầy đủ, gồm tên hộ.
+- **`GET /api/public/verify-key`** (công khai): `{ public_key_spki_pem }`, khoá công khai đang ký gói. 404 khi production chưa có khoá.
+
+### Kiểm tra độc lập
+
+Chữ ký tính trên JSON chuẩn hoá (khoá sắp xếp ở mọi cấp, không khoảng trắng) của các trường `schema`, `generated_at`, `htx_code`, `lot_code`, `audit_chain_head`, `trace`. Kiểm tra tệp đã tải mà không cần cơ sở dữ liệu (in `true` nếu đúng), rồi so `public_key_spki_pem` với `/api/public/verify-key`:
+
+```bash
+node -e "const c=require('crypto'),b=JSON.parse(require('fs').readFileSync(process.argv[1]));const k=v=>v&&typeof v==='object'?Array.isArray(v)?'['+v.map(k).join()+']':'{'+Object.keys(v).sort().map(x=>JSON.stringify(x)+':'+k(v[x])).join()+'}':JSON.stringify(v);const {payload_sha256,signature_ed25519,public_key_spki_pem,...p}=b;console.log(c.verify(null,Buffer.from(k(p)),c.createPublicKey(public_key_spki_pem),Buffer.from(signature_ed25519,'base64')))" evidence-TC-CHE-A3-001.json
+```
+
 ## Route đóng băng (ADR 0005)
 
 Các route sau trả 404 `NOT_FOUND` ("Tính năng này chưa mở.") khi `DXOS_LABS` không phải `1` hoặc `true` (mặc định), kiểm tra lúc gọi, không cần dựng lại web:

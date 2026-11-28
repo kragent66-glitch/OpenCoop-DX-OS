@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Truy vết hai chiều, thu hồi thử và gói bằng chứng ký số:** `GET /api/lineage` chạy thử thu hồi chỉ đọc từ một thửa, thuốc, mẻ hoặc lô; `GET /api/lineage/bundle` tải gói bằng chứng của lô ký Ed25519; `GET /api/public/verify-key` công khai khoá kiểm tra. Bảng "Truy vết và thu hồi thử" nằm trên trang lô của Trưởng HTX và Cán bộ. Cần `DXOS_EVIDENCE_SIGNING_KEY` ở production, thiếu thì gói trả 503.
 - **Stage demo data for HTX Tân Cương:** `make demo-seed` (or `npm run demo-seed` in `apps/web`) runs after `seed` and builds one connected story, with no new business feature. It covers:
   - today's leaf prices;
   - recent weighing tickets;
