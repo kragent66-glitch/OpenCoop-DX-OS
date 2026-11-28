@@ -10,7 +10,8 @@ export function isPublicResourcePath(pathname: string): boolean {
   // Normalize: strip trailing slash, NFC, lower-case via i flag
   const normalized = pathname.replace(/\/+$/, '')
   if (!normalized || normalized.length > 200) return false
-  return /^\/(?:lot|htx|q)\/[^/]+$/i.test(normalized)
+  // /01/<gtin>/10/<lot> is the GS1 Digital Link of a printed tag; the route validates the GTIN.
+  return /^\/(?:lot|htx|q)\/[^/]+$/i.test(normalized) || /^\/01\/\d{8,14}\/10\/[^/]+$/.test(normalized)
 }
 
 export function isPublicApiPath(pathname: string): boolean {

@@ -476,6 +476,19 @@ Data served from `lots.public_page_data` (JSONB snapshot, populated at QR export
 
 ---
 
+## GS1 Digital Link, EPCIS 2.0 và NGSI-LD (v1.25.0)
+
+### `GET /01/[gtin]/10/[lot_code]` (công khai, không cần đăng nhập)
+GS1 Digital Link của tem in. GTIN là số in trên nhãn, **không được lưu** (không có cột GTIN).
+- GTIN phải dài 8, 12, 13 hoặc 14 chữ số và đúng số kiểm tra GS1, nếu không: `400 INVALID_GTIN`.
+- Mặc định: `307` chuyển hướng tới `/q/{lot_code}`.
+- `Accept: application/ld+json` hoặc `?format=epcis`: trả EPCIS 2.0 JSON-LD (`Content-Type: application/ld+json`), gồm một `ObjectEvent` của lô và một `TransformationEvent` cho mỗi mẻ sao. Chỉ lô đã xuất QR (`QR_EXPORTED`) và cùng dữ liệu công khai, cùng quy tắc ẩn tên như `/q`; ngược lại `404`.
+
+### `GET /api/ngsi-ld/v1/entities?type=AgriParcel|TeaProcessingBatch`
+Chỉ đọc, `manager` và `officer`, trong phạm vi HTX của người gọi. Trả mảng thực thể ETSI NGSI-LD (`application/ld+json`): mã, diện tích, số lượng và trạng thái; không có tên người, số điện thoại hay tài khoản. `type` lạ: `400`.
+
+---
+
 ## Notifications (All roles)
 
 ### `GET /api/notifications`
