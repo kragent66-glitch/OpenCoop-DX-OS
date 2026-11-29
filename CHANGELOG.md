@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pages and app frames no longer hang after a few idle seconds.** The web server closed an idle connection after 5 s (Node's default). A browser that reused the connection at that moment, through Docker's port proxy, got no answer and no reset, so a few requests of one page never finished (seen as a failed browser test in two release runs). The web container now sets `KEEP_ALIVE_TIMEOUT` to 310 s, longer than a browser keeps an idle connection.
+
 ## [1.27.0] - 2026-11-30
 
 ### Added

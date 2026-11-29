@@ -544,3 +544,12 @@ def test_every_container_is_named_opentea():
     services = yaml.safe_load((ROOT / "docker" / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
     names = {svc["container_name"] for svc in services.values() if "container_name" in svc}
     assert names and all(n.startswith("opentea-") for n in names), sorted(n for n in names if not n.startswith("opentea-"))
+
+
+def test_web_keeps_idle_connections_longer_than_a_browser_does():
+    # Node closes an idle keep-alive connection after 5 s by default. A browser that reuses the connection at that moment,
+    # through Docker's port proxy, gets no answer and no reset: three requests of one page hung in two release runs.
+    # Chrome drops an idle connection after 300 s, so the server must wait longer than that.
+    web = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["web"]
+    assert int(web["environment"]["KEEP_ALIVE_TIMEOUT"]) > 300_000
+
