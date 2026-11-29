@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+package main
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"os"
+	"sync"
+	"testing"
+	"time"
+)
+
+// Runs the pgx store against a throwaway PostgreSQL that already has the schema app_shrimp_farm with
+// migrations/001_init.sql applied, and only when SHRIMP_TEST_DB_URL is set (CI and the normal run have no database):
+//
+//	SHRIMP_TEST_DB_URL=postgresql://user:password@127.0.0.1:5432/db go test -run PG ./...
+//
+// It writes rows for the cooperatives "PGA" and "PGB" and never cleans up, so use a database you throw away.
+func pgStore(t *testing.T) *PgStore {
+	t.Helper()
+	raw := os.Getenv("SHRIMP_TEST_DB_URL")
+	if raw == "" {
+		t.Skip("SHRIMP_TEST_DB_URL is not set")
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Hostname() != "127.0.0.1" && parsed.Hostname() != "localhost") {
+		t.Fatal("SHRIMP_TEST_DB_URL must point at 127.0.0.1 or localhost: this test writes rows")
+	}
+	store, err := NewPgStore(context.Background(), raw, dbSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	return store
+}
+
+func TestPGPondsFeedingsAndHarvests(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	suffix := time.Now().Format("150405")
+	a, b := "PGA"+suffix, "PGB"+suffix
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	check(store.SavePond(ctx, a, Pond{Code: "A1", Name: "Ao 1", AreaM2: 1200}))
+	check(store.SavePond(ctx, a, Pond{Code: "A1", Name: "Ao 1 sửa", AreaM2: 1300}))
+	check(store.SavePond(ctx, b, Pond{Code: "A1", Name: "Ao của HTX khác", AreaM2: 1}))
+	if p, ok, err := store.GetPond(ctx, a, "A1"); err != nil || !ok || p.Name != "Ao 1 sửa" || p.AreaM2 != 1300 || !p.Active {
+		t.Fatalf("pond = %+v, %v, %v", p, ok, err)
+	}
+	if ponds, err := store.ListPonds(ctx, a); err != nil || len(ponds) != 1 {
+		t.Fatalf("ponds = %+v, %v", ponds, err)
+	}
+	check(store.DeactivatePond(ctx, a, "A1"))
+	if p, _, _ := store.GetPond(ctx, a, "A1"); p.Active {
+		t.Error("the pond is still active")
+	}
+	if p, _, _ := store.GetPond(ctx, b, "A1"); !p.Active {
+		t.Error("the other cooperative's pond was stopped")
+	}
+	check(store.SavePond(ctx, a, Pond{Code: "A1", Name: "Ao 1", AreaM2: 1200})) // saving brings a stopped pond back
+
+	written := time.Date(2026, 11, 30, 3, 0, 0, 0, time.UTC)
+	for _, fedOn := range []time.Time{day(2026, 11, 28), day(2026, 11, 29), day(2026, 10, 1)} {
+		check(store.AddFeeding(ctx, a, Feeding{PondCode: "A1", FedOn: fedOn, Feed: "Cám", AmountKg: 10, RecordedBySub: "u1", RecordedByName: "N", CreatedAt: written}))
+	}
+	lines, err := store.ListFeedings(ctx, a, "", 10)
+	if err != nil || len(lines) != 3 || lines[0].FedOn != day(2026, 11, 29) || lines[0].CorrectsID != "" {
+		t.Fatalf("feedings = %+v, %v", lines, err)
+	}
+	if other, _ := store.ListFeedings(ctx, b, "", 10); len(other) != 0 {
+		t.Errorf("the other cooperative sees %d feedings", len(other))
+	}
+	first := lines[0]
+	check(store.AddFeeding(ctx, a, Feeding{PondCode: "A1", FedOn: first.FedOn, Feed: "Cám đúng", AmountKg: 7, RecordedBySub: "u1", RecordedByName: "N", CreatedAt: written, CorrectsID: first.ID, Note: "Cân lại"}))
+	trace, err := store.LotFeedings(ctx, a, "A1", day(2026, 11, 1), day(2026, 11, 30))
+	if err != nil || len(trace) != 2 { // 28 Nov, and the correction of 29 Nov; the corrected line and 1 Oct are left out
+		t.Fatalf("trace feedings = %+v, %v", trace, err)
+	}
+	// A line is corrected once: the unique index refuses a second correction of the same line.
+	if err := store.AddFeeding(ctx, a, Feeding{PondCode: "A1", FedOn: first.FedOn, Feed: "Lại", AmountKg: 3, RecordedBySub: "u2", RecordedByName: "M", CreatedAt: written, CorrectsID: first.ID}); !errors.Is(err, errAlreadyCorrected) {
+		t.Fatalf("a second correction: err = %v, want errAlreadyCorrected", err)
+	}
+	if ok, err := store.UpdateFeeding(ctx, a, Feeding{ID: first.ID, FedOn: first.FedOn, Feed: "Cám 2", AmountKg: 11}); err != nil || !ok {
+		t.Fatalf("update = %v, %v", ok, err)
+	}
+	if ok, _ := store.UpdateFeeding(ctx, b, Feeding{ID: first.ID, FedOn: first.FedOn, Feed: "x", AmountKg: 1}); ok {
+		t.Error("another cooperative updated the line")
+	}
+	if got, ok, _ := store.GetFeeding(ctx, a, first.ID); !ok || got.Feed != "Cám 2" || !got.Corrected {
+		t.Errorf("feeding = %+v, %v", got, ok)
+	}
+	if _, ok, _ := store.GetFeeding(ctx, b, first.ID); ok {
+		t.Error("another cooperative reads the line")
+	}
+
+	// A lot is saved only when record succeeds: after a failure nothing is left and the number is free again.
+	boom := errors.New("audit failed")
+	if _, err := store.CreateHarvest(ctx, a, Harvest{PondCode: "A1", HarvestedOn: day(2026, 9, 15), WeightKg: 1, SizePerKg: 1}, func(Harvest) error { return boom }); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the error of record", err)
+	}
+	if _, ok, _ := store.GetHarvest(ctx, a, a+"-20260915-1"); ok {
+		t.Fatal("a lot was kept although record failed")
+	}
+	kept, err := store.CreateHarvest(ctx, a, Harvest{PondCode: "A1", HarvestedOn: day(2026, 9, 15), WeightKg: 1, SizePerKg: 1}, func(Harvest) error { return nil })
+	if err != nil || kept.LotCode != a+"-20260915-1" {
+		t.Fatalf("lot = %+v, %v", kept, err)
+	}
+
+	// Five lots of one day created at once get five different numbers.
+	var wait sync.WaitGroup
+	codes := make(chan string, 5)
+	for i := 0; i < 5; i++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			lot, err := store.CreateHarvest(ctx, a, Harvest{PondCode: "A1", HarvestedOn: day(2026, 11, 30), WeightKg: 100, SizePerKg: 50}, func(Harvest) error { return nil })
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			codes <- lot.LotCode
+		}()
+	}
+	wait.Wait()
+	close(codes)
+	seen := map[string]bool{}
+	for code := range codes {
+		seen[code] = true
+	}
+	if len(seen) != 5 {
+		t.Errorf("lot codes = %v", seen)
+	}
+	if lot, ok, err := store.GetHarvest(ctx, a, a+"-20261130-1"); err != nil || !ok || lot.WeightKg != 100 || lot.SizePerKg != 50 || lot.HarvestedOn != day(2026, 11, 30) {
+		t.Errorf("lot = %+v, %v, %v", lot, ok, err)
+	}
+	if _, ok, _ := store.GetHarvest(ctx, b, a+"-20261130-1"); ok {
+		t.Error("another cooperative reads the lot")
+	}
+	if lots, kg, err := store.HarvestTotals(ctx, a, day(2026, 11, 1), day(2026, 12, 1)); err != nil || lots != 5 || kg != 500 {
+		t.Errorf("totals = %d, %v, %v", lots, kg, err)
+	}
+	if has, err := store.HasData(ctx, a); err != nil || !has {
+		t.Errorf("HasData = %v, %v", has, err)
+	}
+	if has, _ := store.HasData(ctx, "PGZ"+suffix); has {
+		t.Error("an unknown cooperative has data")
+	}
+}
