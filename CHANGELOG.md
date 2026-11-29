@@ -39,6 +39,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The sidebar keeps the same width and menu spacing when switching between manager overview, harvest schedule and journal approval.
 
+## [1.26.3] - 2026-11-29
+
+The 1.26.2 fixes, released. The v1.26.2 tag stays, but its release gate failed and nothing was published under it.
+
+### Fixed
+
+- **The platform smoke waits 180 s for the agent's first TC journal-review run.** Credentials load in sorted order, so LB's agents call the CPU Ollama before TC runs; one slow LB round kept TC past the old 90 s and failed the v1.26.2 release gate twice.
+
+## [1.26.2] - 2026-11-29
+
+### Fixed
+
+- **The cooperative chat answers the dry tea stock with the right number.** The snapshot the model reads listed all five grades, most at "0,0 kg", and the small local model answered with the first zero. It now gives one total and only the grades in stock, or says none is left.
+- **A fresh install without a Groq key has a working chat.** Both example env files set `OLLAMA_MODEL=openai/gpt-oss-20b`, a Groq model; without `GROQ_API_KEY` the chat went to the local Ollama, which answered 404, and showed "Dịch vụ AI hiện không khả dụng". The default is now `qwen2.5:0.5b`, the model the platform pulls; the comments say to name a Groq model only with a Groq key.
+
+## [1.26.1] - 2026-11-29
+
+### Fixed
+
+- **The PWA service worker no longer caches API calls or page data requests.** Cached `/api/*` calls and Next.js router data requests (RSC) could hold the browser's six connections per host, so pages and mini-app frames hung. They now go straight to the network; static assets and HTML pages keep their cache, and the offline journal queue (IndexedDB) is unchanged.
+- **Browser tests block the PWA service worker.** Two CI runs hung on a mini-app frame while `sw.js` and other requests stayed pending: the service worker can hold the browser's six connections per host. No spec tests the service worker.
+- **After signing in, a person lands on their role's home, not the public lookup page.** The home page `/` is prerendered, so Next.js served a bare `/` without running the middleware's role redirect. Auth.js now returns to `/?from=auth`, which the middleware sends to the role home (`src/lib/auth/sign-in-redirect.ts`).
 - **The platform smoke no longer stops silently after the concurrent audit writers.** Its watchdog cleanup failed under `set -e` when the watchdog had already exited, which ended the smoke with no FAIL line (a flake since 2026-11-08, hit by the v1.26.0 release gate).
 
 ## [1.26.0] - 2026-11-29
