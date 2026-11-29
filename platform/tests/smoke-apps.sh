@@ -868,11 +868,10 @@ assert_eq "$(hello_container)" "$CID" "restarted worker kept the container of th
 wait_http 200 "hello still answers after the worker restart" -- -H "Authorization: Bearer $TM" "$APP_GW/apps/hello/"
 stop_worker
 ./dxos remove hello >/dev/null && pass "hello removed after the upgrade checks" || fail "remove hello after the upgrade checks"
-OUT=$(make platform-smoke 2>&1) || { tail -20 <<<"$OUT" >&2; fail "make platform-smoke after remove"; }
-# 131 before the agentic layer; its agent checks add 26 and the Telegram checks 14 (the web is up when this runs). The Zalo
-# smoke closes today's TC settlement once per database and skips on a re-run: on a stack where it already ran (the agentic
-# smoke before this one) the count is 176, on a fresh stack its 15 checks make 191.
-APPS_WANT=176; grep -q "SKIP: zalo smoke already closed" <<<"$OUT" || APPS_WANT=191
-assert_eq "$(grep -c '^PASS' <<<"$OUT")" "$APPS_WANT" "platform smoke still gives $APPS_WANT PASS without apps"
+# The platform without the apps, minus the checks that go through the web (agent, Telegram and Zalo: 42 checks), which
+# the CI job "Platform Smoke Test" runs with the web up. An address nothing listens on makes them skip, so the count is
+# fixed whatever ran before on this database and the step takes about 3 min instead of 6.
+OUT=$(WEB=http://127.0.0.1:9 make platform-smoke 2>&1) || { tail -20 <<<"$OUT" >&2; fail "make platform-smoke after remove"; }
+assert_eq "$(grep -c '^PASS' <<<"$OUT")" 149 "platform smoke still gives 149 PASS without apps (web checks skipped)"
 
 echo "apps smoke: all checks passed"

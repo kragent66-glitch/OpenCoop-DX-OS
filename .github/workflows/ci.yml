@@ -378,12 +378,11 @@ jobs:
           done
           docker compose -f docker/docker-compose.yml logs
 
-  browser-smoke:
-    name: Browser Smoke
+  browser-core:
+    name: Browser Smoke (Core)
     runs-on: ubuntu-latest
-    # Stack and web, then the browser stories and screens in their original order (tea-tour, store, business apps,
-    # custom books, htx-dashboard): about 24 min.
-    timeout-minutes: 45
+    # Stack and web, then the core stories and screens: tenant, A3, the tea-tour story and the priority screens.
+    timeout-minutes: 40
     needs: [lint]
     env:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
@@ -404,7 +403,6 @@ jobs:
         run: |
           cp .env.example .env.local
           cp docker/.env.local.example docker/.env.local
-
       # disease-api mounts ai-models; the model files are on the models-2026.11 release, not in Git (checked by SHA-256).
       - name: Download model files
         run: bash download-model.sh
@@ -489,6 +487,94 @@ jobs:
         run: npx playwright test tests/e2e/story/tea-tour.spec.ts --project=chromium --no-deps --reporter=list
       # The store stories press Cài and Gỡ, which only queue requests: ./dxos worker does the work. It runs in the background
       # until the stories and screens are done; apps-smoke starts a worker of its own, and a second one would be refused.
+      - name: Upload Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: priority-screens
+          path: apps/web/test-results/screens/
+          if-no-files-found: ignore
+          retention-days: 14
+      # Traces hold the page, its requests and the session of a throwaway CI stack.
+      - name: Upload Browser Failure Results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failure-results-core
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Docker Logs on Failure
+        if: failure()
+        run: |
+          df -h /
+          cat "$RUNNER_TEMP/worker.log" 2>/dev/null || true
+          # Mini-app containers are not services of docker-compose.yml, so compose logs leaves them out.
+          for name in $(docker ps -a --filter "name=-app-" --format '{{.Names}}'); do
+            echo "== $name"
+            docker logs --tail 200 "$name" 2>&1 || true
+          done
+          docker compose -f docker/docker-compose.yml logs
+
+  browser-store:
+    name: Browser Smoke (Store & Apps)
+    runs-on: ubuntu-latest
+    # Stack and web, then the store queue with its worker, the business apps, custom books and htx-dashboard.
+    timeout-minutes: 40
+    needs: [lint]
+    env:
+      BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
+      # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
+      DXOS_LABS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        working-directory: apps/web
+        run: npm install --no-audit --no-fund
+      - name: Prepare Environments
+        run: |
+          cp .env.example .env.local
+          cp docker/.env.local.example docker/.env.local
+      # disease-api mounts ai-models; the model files are on the models-2026.11 release, not in Git (checked by SHA-256).
+      - name: Download model files
+        run: bash download-model.sh
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The Ollama image alone unpacks to several GB; the runner's preinstalled SDKs leave too little disk for the full stack.
+      - name: Free Runner Disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Start Platform
+        run: make platform-up
+      # Demo data for the A3 story and the screens; the smoke test passes with or without it.
+      - name: Seed Demo Data
+        working-directory: apps/web
+        env:
+          DATABASE_URL: postgresql://agrimarket:your_password_here@localhost:5432/agrimarket
+        run: |
+          npx prisma generate
+          npm run seed
+      - name: Platform Smoke Test
+        run: make platform-smoke
+      - name: Start Web
+        # make web-up uses the same gateway file as make platform-up, so starting web does not recreate apisix on the base file.
+        env:
+          # Every browser spec comes from one IP, so a Playwright retry must not hit the public 10/min limit.
+          DXOS_APP_PUBLIC_LIMIT: "1000"
+        run: make web-up
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
       - name: Start App Store Worker
         run: |
           nohup ./dxos worker > "$RUNNER_TEMP/worker.log" 2>&1 &
@@ -581,7 +667,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: priority-screens
+          name: priority-screens-apps
           path: apps/web/test-results/screens/
           if-no-files-found: ignore
           retention-days: 14
@@ -590,7 +676,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-failure-results
+          name: browser-failure-results-apps
           path: apps/web/test-results/
           if-no-files-found: ignore
           retention-days: 14
