@@ -468,3 +468,13 @@ def test_zalo_smoke_uses_the_contract_routes_stub_port_and_tables():
     for needle in ("127.0.0.1:8084", "/api/internal/zalo/tick", "/api/internal/zalo/outbox", "platform.zalo_outbox",
                    "platform.zalo_consents", "./dxos zalo enable", "./dxos zalo disable", "--profile zalo-test", "fail-next"):
         assert needle in text, needle
+
+
+def test_no_smoke_ends_on_a_watchdog_that_already_exited():
+    # Under set -e, `kill "$WD"` or `pkill -P "$WD"` fails when the watchdog is already gone and ends the whole smoke
+    # without a FAIL line (seen in the v1.26.0 release gate). Every such cleanup must tolerate it.
+    import re
+    for script in sorted((ROOT / "platform" / "tests").glob("*.sh")):
+        for line in script.read_text(encoding="utf-8").splitlines():
+            for call in re.findall(r'(?:pkill -P|kill) "\$WD"[^;|]*(?:\|\| true)?', line):
+                assert call.endswith("|| true"), f"{script.name}: {line.strip()}"
