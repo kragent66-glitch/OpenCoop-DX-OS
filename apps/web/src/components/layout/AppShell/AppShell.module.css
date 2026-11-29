@@ -98,7 +98,7 @@
 }
 
 .shell[data-manager-page] { --topbar-height: 56px; }
-.shell[data-manager-page='/manager/dashboard'] { isolation: isolate; }
+.shell:is([data-manager-page='/manager/dashboard'], [data-manager-page='/manager/farm-zones']) { isolation: isolate; }
 .shell[data-manager-page] .content > header {
   background-color: color-mix(in srgb, var(--color-surface-card) 72%, transparent);
   backdrop-filter: blur(10px);
@@ -117,6 +117,10 @@
 }
 
 @media (min-width: 1024px) {
+  .shell[data-manager-page='/manager/farm-zones'] .pageContent {
+    max-width: 1320px;
+    padding: 8px clamp(24px, 2.5vw, 45px) 60px;
+  }
   .shell[data-manager-page='/manager/schedule'] .pageContent {
     max-width: 1390px;
     padding: 9px clamp(24px, 3vw, 54px) 64px clamp(24px, 2.5vw, 45px);
@@ -161,6 +165,11 @@
   .shell[data-manager-page='/manager/journal-approve']:not([data-collapsed])::after {
     aspect-ratio: 400 / 380;
     background-image: url('../../../app/manager/journal-approve/_components/journal-reviewer.webp');
+    clip-path: none;
+  }
+  .shell[data-manager-page='/manager/farm-zones']:not([data-collapsed])::after {
+    aspect-ratio: 320 / 370;
+    background-image: url('../../../app/manager/farm-zones/_components/zone-picker.webp');
     clip-path: none;
   }
   :global(body:has(dialog[open], [role='dialog'])) .shell[data-manager-page]::after { display: none; }
