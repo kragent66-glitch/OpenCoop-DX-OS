@@ -21,7 +21,12 @@ export function formatCooperativeSnapshot(board: DirectorBoard, role: SnapshotRo
   }
   if (money && board.payable) lines.push(`Phải trả xã viên: ${vnd(board.payable.total_vnd)}.`)
   if (role !== 'accountant' && board.dry_stock) {
-    lines.push(`Tồn chè khô: ${board.dry_stock.grades.map(g => `${DRY_TEA_GRADE_LABELS[g.grade]}: ${kg(g.kg)}`).join('; ')}.`)
+    // One total and only the grades in stock: a small model took the first of several "0,0 kg" lines as the answer.
+    const inStock = board.dry_stock.grades.filter(g => g.kg > 0)
+    const total = inStock.reduce((sum, g) => sum + g.kg, 0)
+    lines.push(inStock.length
+      ? `Tồn chè khô: tổng ${kg(total)} (${inStock.map(g => `${DRY_TEA_GRADE_LABELS[g.grade]}: ${kg(g.kg)}`).join('; ')}).`
+      : `Tồn chè khô: không còn (${kg(0)}).`)
   }
   if (money && board.receivables) lines.push(`Khách nợ HTX: ${vnd(board.receivables.outstanding_vnd)}, ${board.receivables.overdue_count} đơn quá hạn.`)
   const alerts = (board.alerts ?? []).filter(a => money || !MONEY_ALERTS.includes(a.kind))

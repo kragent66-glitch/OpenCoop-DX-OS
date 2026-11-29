@@ -12,6 +12,8 @@ Các app mẫu trong repo:
 - [`miniapps/hub-mobile`](../miniapps/hub-mobile/README.md): trang tải app OpenTea trên điện thoại (APK Android, thêm bản web vào màn hình chính trên iPhone); chỉ hiển thị liên kết, không lưu dữ liệu.
 - [`miniapps/tea-tour`](../miniapps/tea-tour/): FastAPI và Jinja2, có database, route công khai và route theo vai trò.
 - Ba app nghiệp vụ cùng khuôn với `tea-tour` (mỗi app có README riêng): [`miniapps/leaf-purchase`](../miniapps/leaf-purchase/README.md) (thu mua búp tươi, route theo ba vai trò, đọc nông hộ qua Hasura bằng token của người gọi), [`miniapps/tea-shop`](../miniapps/tea-shop/README.md) (cửa hàng, đặt hàng công khai, tồn kho; từ 0.4.0 bán gói chè từ lô thật của HTX và xác nhận đơn qua lõi, xem "Ghi vào lõi" ở mục 3) và [`miniapps/farm-supply`](../miniapps/farm-supply/README.md) (đợt mua chung vật tư).
+- [`miniapps/ocop-dossier`](../miniapps/ocop-dossier/README.md) (hồ sơ OCOP: gom giấy tờ minh chứng, tự chấm điểm ba phần A–B–C, xuất bản tóm tắt nộp Hội đồng; chỉ đọc số liệu HTX từ lõi bằng token của người gọi).
+- [`miniapps/tea-cupping`](../miniapps/tea-cupping/README.md): sổ thử nếm trà theo TCVN 3218 (nhiều người chấm, chấm mù, chốt phiên, phiếu kết quả công khai kèm mã QR, biểu đồ xu hướng); đọc lô qua Hasura bằng token của người gọi, có database và route công khai.
 - [`miniapps/workshop-hygiene`](../miniapps/workshop-hygiene/README.md): sổ vệ sinh xưởng theo ca, kiểm tra nhanh và hiệu chuẩn bàn cân, bảo dưỡng máy sao vò; sổ chỉ thêm không sửa (sửa sai bằng bản sửa), in A4 cho đoàn kiểm tra, có khối `agent` giao việc nhắc hạn. Cùng khuôn với `leaf-purchase`.
 - [`miniapps/htx-dashboard`](../miniapps/htx-dashboard/README.md): app chỉ đọc, **không có database** (xem "App chỉ đọc không database" ở §5): đọc số liệu của HTX từ lõi qua Hasura bằng token của người gọi và vẽ biểu đồ bằng SVG dựng ở server.
 
@@ -57,7 +59,7 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `version` | có | SemVer, ví dụ `0.1.0` |
 | `license` | có | thuộc danh sách OSI của CLI: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` |
 | `publisher` | có | 1–80 ký tự |
-| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.26.1`) |
+| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.26.3`) |
 | `runtime.build` / `runtime.image` | đúng một trong hai | `build`: thư mục tương đối trong thư mục app (thường là `.`). `image`: phải ghim digest, dạng `<ref>@sha256:<64 ký tự hex>` |
 | `runtime.port` | có | 1–65535, cổng app nghe trong container |
 | `runtime.health` | có | đường dẫn health check (đã cắt tiền tố), ví dụ `/healthz`, phải trả 2xx |

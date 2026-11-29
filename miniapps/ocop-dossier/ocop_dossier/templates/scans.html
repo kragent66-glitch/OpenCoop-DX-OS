@@ -1,0 +1,37 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{#- The scans of one Block B document (r: a doc row) and, while the dossier is open, the upload form. -#}
+<div class="scans" id="scan-{{ r.type.key }}">
+  <h3>Bản scan ({{ r.scans | length }}/{{ scan_max }})</h3>
+  {% if r.scans %}
+  <ul class="scan-list">
+  {% for sc in r.scans %}
+    <li>
+      {% if sc.file_type == "jpeg" %}
+      <a href="{{ prefix }}/dossiers/{{ d.id }}/scans/{{ sc.id }}" target="_blank" rel="noopener"><img src="{{ prefix }}/dossiers/{{ d.id }}/scans/{{ sc.id }}" loading="lazy" width="160" height="{{ (160 * sc.height / sc.width) | round | int }}" alt="Bản scan {{ r.type.label }}"></a>
+      {% else %}
+      <a href="{{ prefix }}/dossiers/{{ d.id }}/scans/{{ sc.id }}">Tải tệp PDF</a>
+      {% endif %}
+      <span class="note-small">{{ sc.filename or ("Ảnh" if sc.file_type == "jpeg" else "PDF") }} · {{ [1, (sc.size / 1024) | round | int] | max }} KB · {{ sc.created_at | vn_time }}</span>
+      {% if sc.read_status == "pending" %}<span class="pill neutral">Đang đọc chữ</span> <a href="{{ href('/dossiers/' ~ d.id ~ '/evidence', theme, doc=r.type.key) }}#doc-{{ r.type.key }}">Tải lại trang</a>{% elif sc.read_status == "found" %}<span class="pill">Đã đọc chữ</span>{% elif sc.read_status == "none" %}<span class="pill neutral">Không thấy số, ngày</span>{% elif sc.read_status == "failed" %}<span class="pill warn">Chưa đọc được</span>{% endif %}
+      {% if editable %}
+      <span class="actions"><form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/scans/' ~ sc.id ~ '/read', theme) }}"><button class="secondary" type="submit">{{ "Đọc lại" if sc.read_status else "Đọc chữ" }}</button></form></span>
+      <span class="actions"><form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/scans/' ~ sc.id ~ '/delete', theme) }}"><button class="secondary" type="submit">Xoá</button></form></span>
+      {% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+  {% else %}
+  <p class="note-small">Chưa có bản scan.</p>
+  {% endif %}
+  {% if r.scan_error %}<div class="error" role="alert">{{ r.scan_error }}</div>{% endif %}
+  {% if editable and r.scans | length < scan_max %}
+  <form method="post" enctype="multipart/form-data" action="{{ href('/dossiers/' ~ d.id ~ '/documents/' ~ r.type.key ~ '/scans', theme) }}">
+    <label>Chụp hoặc chọn bản scan (ảnh JPEG, PNG, WebP tối đa 8 MB, hoặc PDF tối đa 5 MB)
+      <input type="file" name="scan" accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" required>
+    </label>
+    <p class="note-small">Ảnh được thu nhỏ và xoá thông tin vị trí trước khi lưu. Sau khi tải lên, app đọc chữ trên giấy và điền sẵn số giấy, ngày cấp, ngày hết hạn để anh/chị kiểm tra. Chụp thẳng, đủ sáng, chữ rõ thì đọc đúng hơn.</p>
+    <button class="secondary" type="submit">Tải bản scan lên</button>
+  </form>
+  {% endif %}
+</div>

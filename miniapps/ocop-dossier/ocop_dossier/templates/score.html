@@ -1,0 +1,60 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Tự chấm điểm · {{ d.product_name }}{% endblock %}
+{% block head %}{% include "dossier_head.html" %}{% endblock %}
+{% block main %}
+<p class="notice">{{ disclaimer }}</p>
+<p><span class="pill warn">Mẫu</span> {{ sample_note }}</p>
+{% if d.finalised %}<p class="notice">Hồ sơ đã hoàn tất, chỉ xem.</p>
+{% elif d.locked %}<p class="notice">Bảng điểm đã chốt{% if d.score_locked_at %} lúc {{ d.score_locked_at | vn_time }}{% endif %}. Muốn sửa điểm, trưởng HTX cần mở lại.</p>{% endif %}
+<p>Gợi ý điểm dựa trên {{ "ảnh số liệu đã chốt" if using_snapshot else "số liệu hiện tại từ lõi" }} và giấy tờ đã nhập. Gợi ý chỉ để tham khảo: điểm do HTX tự xác nhận. Ô điểm để “—” là chưa chấm.</p>
+{% set editable = not d.locked %}
+{% for part in parts %}
+<h2 id="part-{{ part.code }}">{{ part.title }}: {{ part.got }}/{{ part.max }}</h2>
+{# .disclosure lifts the kit's narrow max-width off a form, so the part table keeps the full page width. #}
+<div class="disclosure">
+{% if editable %}<form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/score/part/' ~ part.code, theme) }}">{% endif %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Tiêu chí</th><th role="columnheader">Gợi ý</th><th role="columnheader">Minh chứng</th><th role="columnheader">Điểm</th><th role="columnheader">Ghi chú</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in part.rows %}
+    {% set c = r.c %}
+    {% set typed = forms.get(c.code) %}
+    <tr role="row" id="criterion-{{ c.code }}">
+      <td role="cell" data-label="Tiêu chí"><strong>{{ c.code }}</strong> {{ c.title }} · tối đa {{ c.max }}</td>
+      <td role="cell" data-label="Gợi ý">{% if r.suggested is not none %}<strong>{{ r.suggested }}</strong> điểm · {{ r.reason }}{% else %}{{ r.reason }}{% endif %}</td>
+      <td role="cell" data-label="Minh chứng"><span class="{{ pill(r.evidence) }}">{{ r.evidence }}</span></td>
+      {% if editable %}
+        {% set chosen = typed.points if typed else (r.score.points | string if r.score else "") %}
+        {% set note = typed.note if typed else (r.score.note if r.score else "") %}
+      <td role="cell" data-label="Điểm">
+        <select name="points_{{ c.code }}" aria-label="Điểm {{ c.code }}"{% if errors.get(c.code) %} aria-invalid="true"{% endif %}>
+          <option value=""{% if chosen == "" %} selected{% endif %}>—</option>
+          {% for level in c.levels %}<option value="{{ level }}"{% if chosen == level | string %} selected{% endif %}>{{ level }}</option>{% endfor %}
+        </select>
+        {{ kit.field_error(errors, c.code) }}
+      </td>
+      <td role="cell" data-label="Ghi chú"><input name="note_{{ c.code }}" maxlength="1000" value="{{ note }}" placeholder="Ghi chú giải trình" aria-label="Ghi chú giải trình {{ c.code }}"></td>
+      {% else %}
+      <td role="cell" data-label="Điểm">{% if r.score %}<strong>{{ r.score.points }}</strong>{% else %}Chưa chấm{% endif %}</td>
+      <td role="cell" data-label="Ghi chú">{{ r.score.note if r.score else "" }}</td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if editable %}<button type="submit">Lưu phần {{ part.code }}</button></form>{% endif %}
+</div>
+{% endfor %}
+
+<h2>Tổng điểm: {{ o.total }}/100 · {{ o.star }}</h2>
+{% if d.finalised %}
+{% elif is_manager and d.locked %}
+<form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/unlock', theme) }}"><button class="secondary" type="submit">Mở lại để sửa</button></form>
+{% elif is_manager %}
+<form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/lock', theme) }}"><button type="submit">Chốt bảng tự chấm</button></form>
+{% else %}
+<p>Chỉ trưởng HTX chốt được bảng điểm.</p>
+{% endif %}
+{% endblock %}
