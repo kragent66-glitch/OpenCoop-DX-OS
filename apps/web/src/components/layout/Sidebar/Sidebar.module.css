@@ -538,3 +538,16 @@ div.popupItem {
   :global([data-manager-page='/manager/dashboard']) .sidebar:not(.rail) .coop { margin-block: 6px 2px; padding-block: 5px; }
   :global([data-manager-page='/manager/dashboard']) .sidebar:not(.rail) .groupTitle { padding-block: 4px 2px; letter-spacing: .04em; }
 }
+
+
+@media (min-width: 1024px) {
+  :global([data-manager-page='/manager/journal-approve']) .sidebar:not(.rail) .coop {
+    min-height: 62px;
+    border-color: color-mix(in srgb, var(--sidebar-foreground) 26%, transparent);
+    background: linear-gradient(100deg, var(--color-sidebar-deep) 47%, transparent), url('../../features/schedule/harvest-hills.webp') right bottom / 80% auto no-repeat, var(--color-sidebar-deep);
+  }
+  :global([data-manager-page='/manager/journal-approve']) .sidebar:not(.rail) .profile {
+    padding: 10px 8px;
+    border: 1px solid color-mix(in srgb, var(--sidebar-foreground) 30%, transparent);
+  }
+}

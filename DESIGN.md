@@ -355,6 +355,10 @@ Bo góc vừa phải: 6px cho điều khiển nhỏ, 10px cho nút và ô nhập
 
 Trang `/manager/schedule` dùng tranh đồi chè sáng với mây và lá trà ở hai mép, giảm sáng theo giao diện tối. Lịch tháng và chi tiết ngày nằm cạnh nhau trên màn rộng, xếp dọc trên điện thoại. Ảnh giỏ chè chỉ trang trí trạng thái ngày trống. Các nhãn cách ly và cảnh báo ngày hái vẫn đi kèm số liệu thật.
 
+## Manager journal approval
+
+Trang `/manager/journal-approve` có bốn thẻ lọc trạng thái tương tác, tiếp đến là bộ lọc hoạt động, nông hộ, khoảng ngày và bảng nhật ký. Nút xuất CSV và duyệt nằm cạnh tiêu đề trên desktop. Nền đồi chè và cậu bé cầm bảng kê đứng cố định ở chân màn hình; bảng dữ liệu cuộn ngang trong khung trên điện thoại.
+
 ## Officer overview
 
 - `/officer/dashboard` follows `design-handoff/officer-web/overview-target.png`: greeting/weather, four linked figures, urgent queue, journal plus disease/harvest lists, schematic plus activity chart, households plus sample shop/tours. Body is 13px, 10–12px gaps, compact panels; two-column groups stack below 1200px. Narrow tables scroll inside their panel, not the page. Existing colour/background tokens are unchanged; all new styles are local to this dashboard.

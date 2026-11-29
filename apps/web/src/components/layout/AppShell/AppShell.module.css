@@ -126,3 +126,25 @@
     padding: 9px clamp(24px, 3vw, 54px) 64px clamp(24px, 2.5vw, 45px);
   }
 }
+
+
+.shell[data-manager-page='/manager/journal-approve'] { isolation: isolate; }
+.shell[data-manager-page='/manager/journal-approve']::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 90%, transparent)), light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 70%, transparent))),
+    var(--color-surface-page) url('../../../app/manager/journal-approve/_components/journal-landscape.webp') center bottom / cover no-repeat;
+}
+
+@media (min-width: 1024px) {
+  .shell[data-manager-page='/manager/journal-approve']:not([data-collapsed]) { --sidebar-width: 270px; }
+  .shell[data-manager-page='/manager/journal-approve']::before { left: var(--sidebar-width); background-position: left bottom; }
+  .shell[data-manager-page='/manager/journal-approve'] .pageContent {
+    max-width: 1428px;
+    padding: 18px clamp(24px, 3.7vw, 66px) 64px;
+  }
+}
