@@ -392,3 +392,53 @@ def test_generated_app_cannot_declare_services(valid):
     requires = {"core": ">=1.27.0", "services": ["audit"]}
     errs = errors(mutated(valid, id="gen-abc", generated=True, requires=requires), core="1.27.0")
     assert any("requires.services" in e and "generated" in e for e in errs)
+
+
+TANK = {"kind": "sample_tank", "label_vi": "Bể mẫu", "ngsi_type": "Tank",
+        "sensors": [{"name": "level", "unit": "cm", "min": 0, "max": 300},
+                    {"name": "water_temp", "unit": "°C", "min": 0, "max": 50}]}
+
+
+def with_types(valid, types, core=">=1.27.0", **extra):
+    return mutated(valid, requires={"core": core}, telemetry={"asset_types": types}, **extra)
+
+
+def test_asset_types_accepts_the_sample_tank(valid):
+    assert errors(with_types(valid, [TANK]), core="1.27.0") == []
+
+
+def tank(**changes):
+    return {**TANK, **changes}
+
+
+def sensor(**changes):
+    return {"name": "level", "unit": "cm", "min": 0, "max": 300, **changes}
+
+
+@pytest.mark.parametrize("bad", [
+    tank(kind="plot"), tank(kind="batch"), tank(kind="Tank"), tank(kind="a"), tank(label_vi=""), tank(label_vi="x" * 61),
+    tank(ngsi_type="tank"), tank(sensors=[]), tank(sensors=[sensor(name=f"s_{n:02d}") for n in range(13)]),
+    tank(sensors=[sensor(min=5, max=5)]), tank(sensors=[sensor(min=300, max=0)]), tank(sensors=[sensor(min=float("nan"))]),
+    tank(sensors=[sensor(max=float("inf"))]), tank(sensors=[sensor(), sensor()]), tank(sensors=[sensor(unit="")]),
+    tank(sensors=[sensor(name="Level")]),
+], ids=lambda t: str(t)[:60])
+def test_asset_types_rejects_a_bad_type(valid, bad):
+    assert any("telemetry" in e for e in errors(with_types(valid, [bad]), core="1.27.0"))
+
+
+def test_asset_types_rejects_six_kinds(valid):
+    types = [tank(kind=f"kind_{n}") for n in range(6)]
+    assert any("telemetry" in e for e in errors(with_types(valid, types), core="1.27.0"))
+
+
+def test_asset_types_rejects_a_duplicate_kind(valid):
+    assert any("sample_tank" in e for e in errors(with_types(valid, [TANK, TANK]), core="1.27.0"))
+
+
+def test_asset_types_need_core_1_27(valid):
+    assert any("1.27.0" in e for e in errors(with_types(valid, [TANK], core=">=1.26.0"), core="1.27.0"))
+
+
+def test_generated_app_cannot_declare_telemetry(valid):
+    errs = errors(with_types(valid, [TANK], id="gen-abc", generated=True), core="1.27.0")
+    assert any("telemetry" in e and "generated" in e for e in errs)

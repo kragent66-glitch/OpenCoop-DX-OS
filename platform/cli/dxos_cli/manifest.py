@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Manifest app.yaml: nạp, kiểm schema và các luật ngữ nghĩa (spec §4)."""
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -154,10 +155,38 @@ def _agent_errors(data: dict, routes: dict) -> list[str]:
     return out
 
 
+def _asset_type_errors(data: dict) -> list[str]:
+    """What the schema cannot say: unique kinds and sensors, finite bounds with min < max."""
+    telemetry = data.get("telemetry")
+    types = telemetry.get("asset_types") if isinstance(telemetry, dict) else None
+    out, kinds = [], set()
+    for n, item in enumerate(types if isinstance(types, list) else []):
+        if not isinstance(item, dict):
+            continue
+        where = f"telemetry.asset_types.{n}"
+        if item.get("kind") in kinds:
+            out.append(f"'{where}.kind': loại '{item['kind']}' bị khai hai lần")
+        kinds.add(item.get("kind"))
+        names = set()
+        for m, spec in enumerate(item.get("sensors") if isinstance(item.get("sensors"), list) else []):
+            if not isinstance(spec, dict):
+                continue
+            if spec.get("name") in names:
+                out.append(f"'{where}.sensors.{m}.name': cảm biến '{spec['name']}' bị khai hai lần")
+            names.add(spec.get("name"))
+            low, high = spec.get("min"), spec.get("max")
+            if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (low, high)):
+                if not (math.isfinite(low) and math.isfinite(high)):
+                    out.append(f"'{where}.sensors.{m}': 'min' và 'max' phải là số hữu hạn")
+                elif low >= high:
+                    out.append(f"'{where}.sensors.{m}': 'min' phải nhỏ hơn 'max'")
+    return out
+
+
 def _new_key_errors(data: dict) -> list[str]:
     """Rules for the keys added in 1.27.0 (requires.services, ...): they need that core and no generated app may use them."""
     requires = data.get("requires") if isinstance(data.get("requires"), dict) else {}
-    used = [key for key, present in (("requires.services", "services" in requires),) if present]
+    used = [key for key, present in (("requires.services", "services" in requires), ("telemetry", "telemetry" in data)) if present]
     if not used:
         return []
     needed = ".".join(map(str, NEW_KEYS_CORE))
@@ -205,7 +234,7 @@ def validate_manifest(data: dict, core_version: str, installed_ids: set[str]) ->
         errors.append("'generated': app do AI xây phải có id dạng gen-<tên> (gen-, rồi 3 đến 30 ký tự a-z, 0-9, -)")
     elif is_gen_id and data.get("generated") is not True:
         errors.append("'id': id bắt đầu bằng gen- chỉ dành cho app do AI xây, cần 'generated: true'")
-    errors += _new_key_errors(data)
+    errors += _asset_type_errors(data) + _new_key_errors(data)
     requires = data.get("requires")
     core = requires.get("core") if isinstance(requires, dict) else None
     match = _CORE_RE.match(core) if isinstance(core, str) else None
