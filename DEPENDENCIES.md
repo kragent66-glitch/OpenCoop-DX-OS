@@ -176,6 +176,13 @@ Same pins as `leaf-purchase`, plus:
 |---------|---------|---------|---------|
 | [Pillow](https://github.com/python-pillow/Pillow) | 13.0.0 | MIT-CMU | Reads uploaded document scans, shrinks them and re-encodes them as JPEG without metadata (drops the phone's GPS position) |
 
+Debian bookworm packages installed in the app image (`apt-get`, version fixed by the pinned base image's release):
+
+| Package | License | Purpose |
+|---------|---------|---------|
+| [tesseract-ocr](https://github.com/tesseract-ocr/tesseract), `tesseract-ocr-vie` | Apache-2.0 | Reads the text of document scans (Vietnamese data), run as a separate program |
+| [poppler-utils](https://poppler.freedesktop.org/) | GPL-2.0 or GPL-3.0 | `pdftotext` and `pdftoppm` for PDF scans, run as separate programs (not linked) |
+
 ## Project site (`site/`)
 
 | Component | Version | License | Purpose |
