@@ -1,0 +1,28 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Thu hoạch</h1>
+{{with .Data}}{{if .Harvests}}<table>
+<thead><tr><th>Mã lô</th><th>Ao</th><th>Ngày thu</th><th>Khối lượng (kg)</th><th>Cỡ (con/kg)</th><th>Truy xuất</th></tr></thead>
+<tbody>
+{{range .Harvests}}<tr>
+<td data-label="Mã lô">{{.LotCode}}</td>
+<td data-label="Ao">{{.PondCode}}</td>
+<td data-label="Ngày thu">{{day .HarvestedOn}}</td>
+<td data-label="Khối lượng (kg)">{{number .WeightKg}}</td>
+<td data-label="Cỡ (con/kg)">{{.SizePerKg}}</td>
+<td data-label="Truy xuất"><a href="{{$.PublicHref $.Data.Htx .LotCode}}" target="_top">Trang công khai</a></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có lô thu hoạch nào.</p>
+{{end}}{{if .Ponds}}<h2>Tạo lô thu hoạch</h2>
+<p>Mỗi lô được ghi vào chuỗi kiểm toán và có trang truy xuất công khai.</p>
+<form method="post" action="{{$.Action "/harvests"}}">
+<label>Ao <select name="pond_code" required>{{range .Ponds}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Ngày thu hoạch <input name="harvested_on" type="date" value="{{.Today}}" max="{{.Today}}" required></label>
+<label>Khối lượng (kg) <input name="weight_kg" type="number" min="0.1" step="0.1" required></label>
+<label>Cỡ tôm (con mỗi kg) <input name="size_per_kg" type="number" min="1" max="1000" step="1" required></label>
+<button type="submit">Tạo lô</button>
+</form>
+{{else}}<p class="notice">Chưa có ao đang nuôi để tạo lô.</p>
+{{end}}{{end}}{{end}}

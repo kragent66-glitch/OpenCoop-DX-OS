@@ -1,0 +1,26 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<h1>Dòng nhật ký cho ăn</h1>
+<p>Ao {{.Line.PondCode}}, ngày {{day .Line.FedOn}}: {{.Line.Feed}}, {{number .Line.AmountKg}} kg. Người ghi: {{.Line.RecordedByName}}.{{if .Line.CorrectsID}} Đính chính cho dòng {{slice .Line.CorrectsID 0 8}}.{{end}}{{if .Line.Note}} Ghi chú: {{.Line.Note}}{{end}}</p>
+{{if .Editable}}<h2>Sửa dòng này</h2>
+<p>Dòng chỉ sửa được trong ngày ghi. Sang ngày khác, hãy thêm dòng đính chính.</p>
+<form method="post" action="{{$.Action (printf "/feedings/%s" .Line.ID)}}">
+<label>Ngày <input name="fed_on" type="date" value="{{day2 .Line.FedOn}}" required></label>
+<label>Thức ăn hoặc chế phẩm <input name="feed" maxlength="80" value="{{.Line.Feed}}" required></label>
+<label>Khối lượng (kg) <input name="amount_kg" type="number" min="0.1" step="0.1" value="{{.Line.AmountKg}}" required></label>
+<label>Ghi chú <input name="note" maxlength="200" value="{{.Line.Note}}"></label>
+<button type="submit">Lưu</button>
+</form>
+{{else}}<h2>Thêm dòng đính chính</h2>
+<p>Dòng này đã qua ngày ghi nên không sửa được. Dòng đính chính thay cho nó khi tính số liệu.</p>
+<form method="post" action="{{$.Action "/feedings"}}">
+<input type="hidden" name="corrects" value="{{.Line.ID}}">
+<input type="hidden" name="pond_code" value="{{.Line.PondCode}}">
+<label>Ngày <input name="fed_on" type="date" value="{{day2 .Line.FedOn}}" required></label>
+<label>Thức ăn hoặc chế phẩm <input name="feed" maxlength="80" value="{{.Line.Feed}}" required></label>
+<label>Khối lượng (kg) <input name="amount_kg" type="number" min="0.1" step="0.1" value="{{.Line.AmountKg}}" required></label>
+<label>Lý do đính chính <input name="note" maxlength="200"></label>
+<button type="submit">Thêm dòng đính chính</button>
+</form>
+{{end}}<p><a href="{{$.Href "/feedings"}}">Về nhật ký cho ăn</a></p>
+{{end}}{{end}}

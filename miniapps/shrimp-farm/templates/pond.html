@@ -1,0 +1,32 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<h1>Ao {{.Pond.Code}}: {{.Pond.Name}}</h1>
+<p><span class="pill">{{.StatusLabel}}</span>{{if not .Pond.Active}} Ao đã ngừng.{{end}} Diện tích {{.Pond.AreaM2}} m².</p>
+<h2>Số đo nước 24 giờ qua</h2>
+<table>
+<thead><tr><th>Cảm biến</th><th>Mới nhất</th><th>Thấp nhất</th><th>Trung bình</th><th>Cao nhất</th><th>Số lần đo</th></tr></thead>
+<tbody>
+{{range .Sensors}}<tr>
+<td data-label="Cảm biến">{{.Label}}{{if .Unit}} ({{.Unit}}){{end}}</td>
+{{if .Failed}}<td data-label="Mới nhất" colspan="5">Chưa lấy được số đo từ lõi.</td>
+{{else if eq .Summary.Count 0}}<td data-label="Mới nhất" colspan="5">Chưa có số đo.</td>
+{{else}}<td data-label="Mới nhất">{{number .Summary.Latest}}</td>
+<td data-label="Thấp nhất">{{number .Summary.Min}}</td>
+<td data-label="Trung bình">{{number .Summary.Avg}}</td>
+<td data-label="Cao nhất">{{number .Summary.Max}}</td>
+<td data-label="Số lần đo">{{.Summary.Count}}</td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+<p><a href="{{$.Href (printf "/feedings?pond=%s" .Pond.Code)}}">Nhật ký cho ăn của ao này</a> · <a href="{{$.Href "/ponds"}}">Về danh sách ao</a></p>
+{{if .CanEdit}}<h2>Sửa ao</h2>
+<form method="post" action="{{$.Action "/ponds"}}">
+<input type="hidden" name="code" value="{{.Pond.Code}}">
+<label>Tên ao <input name="name" maxlength="80" value="{{.Pond.Name}}" required></label>
+<label>Diện tích (m²) <input name="area_m2" type="number" min="0" step="1" value="{{.Pond.AreaM2}}" required></label>
+<button type="submit">Lưu</button>
+</form>
+{{if .Pond.Active}}<form method="post" action="{{$.Action (printf "/ponds/%s/deactivate" .Pond.Code)}}">
+<button type="submit" class="secondary">Ngừng ao này</button>
+</form>
+{{end}}{{end}}{{end}}{{end}}

@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// The core client of the plugin (docs/miniapps.md, section 10). Standard library only.
+
+const (
+	corePath    = "/api/internal/apps/core"
+	coreTimeout = 5 * time.Second
+	pondKind    = "pond"
+	maxCoreBody = 1 << 20
+)
+
+var errInvalidPondCode = errors.New("invalid pond code")
+
+// Caller says on whose behalf the core is called: exactly one of the two fields is set.
+type Caller struct {
+	Authorization string // user mode: the user's "Bearer ..." header, unchanged; the core takes the cooperative from the token
+	Htx           string // app mode (background work, the agent): the cooperative named in X-Dxos-Htx
+}
+
+// CoreError is a core answer that is not 2xx.
+type CoreError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *CoreError) Error() string {
+	return fmt.Sprintf("core answered %d %s", e.Status, e.Code)
+}
+
+// Reading is one sensor value of a pond.
+type Reading struct {
+	Sensor string    `json:"sensor"`
+	TS     time.Time `json:"ts"`
+	Value  float64   `json:"value"`
+}
+
+// Latest holds the newest value of each water sensor of a pond; a nil value means no reading yet.
+type Latest struct {
+	DissolvedOxygen *float64
+	PH              *float64
+	Salinity        *float64
+	WaterTemp       *float64
+}
+
+// AuditEvent is one event of the audit chain as the core returns it.
+type AuditEvent struct {
+	Op         string    `json:"op"`
+	Subject    string    `json:"subject"`
+	EventHash  string    `json:"event_hash"`
+	RecordedAt time.Time `json:"recorded_at"`
+}
+
+// AuditResult is the events of one subject, newest first, and the verdict on the chain.
+type AuditResult struct {
+	Events      []AuditEvent `json:"events"`
+	ChainIntact bool         `json:"chain_intact"`
+}
+
+// Notification is the body of POST /notifications; the app sets the audience, the link and the channels.
+type Notification struct {
+	Roles []string
+	Title string
+	Body  string
+	Link  string
+}
+
+// Core is what the plugin uses of the core; tests replace it with a fake.
+type Core interface {
+	RegisterPond(ctx context.Context, who Caller, code, name string, areaM2 int) error
+	RetirePond(ctx context.Context, who Caller, code string) error
+	LatestByPond(ctx context.Context, who Caller) (map[string]Latest, error)
+	PondReadings(ctx context.Context, who Caller, code, sensor string, since time.Time) ([]Reading, error)
+	RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error
+	AuditEvents(ctx context.Context, who Caller, subject string) (AuditResult, error)
+	Notify(ctx context.Context, who Caller, n Notification) error
+}
+
+// CoreClient calls the core through the gateway with the app's own key.
+type CoreClient struct {
+	BaseURL string // default http://apisix:9081
+	Secret  string // DXOS_APP_GATEWAY_SECRET: never logged, never put in an error
+	HTTP    *http.Client
+}
+
+// NewCoreClient builds the client; it does not follow redirects, so the key never goes where a redirect points.
+func NewCoreClient(baseURL, secret string) *CoreClient {
+	if baseURL == "" {
+		baseURL = "http://apisix:9081"
+	}
+	return &CoreClient{
+		BaseURL: strings.TrimRight(baseURL, "/"),
+		Secret:  secret,
+		HTTP: &http.Client{
+			Timeout:       coreTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
+}
+
+// do sends one request and decodes a 2xx JSON answer into out (nil to ignore it).
+func (c *CoreClient) do(ctx context.Context, who Caller, method, path string, body any, out any) error {
+	if (who.Authorization == "") == (who.Htx == "") {
+		return errors.New("a core call needs exactly one of Authorization (user mode) or Htx (app mode)")
+	}
+	if c.Secret == "" {
+		return errors.New("DXOS_APP_GATEWAY_SECRET is not set")
+	}
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+corePath+path, reader)
+	if err != nil {
+		return errors.New("could not build the core request") // the URL error would repeat the path, which can hold a code
+	}
+	req.Header.Set("X-Dxos-App-Gateway", c.Secret) // tells the gateway which app this is
+	if who.Authorization != "" {
+		req.Header.Set("Authorization", who.Authorization)
+	} else {
+		req.Header.Set("X-Dxos-Htx", who.Htx)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return errors.New("the core did not answer") // never wrap err: it can carry the request URL
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxCoreBody))
+	if err != nil {
+		return errors.New("the core answer could not be read")
+	}
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		var failure struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		_ = json.Unmarshal(data, &failure) // a body that is not the error shape leaves the fields empty
+		return &CoreError{Status: res.StatusCode, Code: failure.Error.Code, Message: failure.Error.Message}
+	}
+	if out == nil || len(data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+func pondPath(code string) (string, error) {
+	if !ValidPondCode(code) {
+		return "", errInvalidPondCode
+	}
+	return "/assets/" + pondKind + "/" + url.PathEscape(code), nil
+}
+
+// RegisterPond makes the pond an entity of the core, so its sensors can publish over MQTT.
+func (c *CoreClient) RegisterPond(ctx context.Context, who Caller, code, name string, areaM2 int) error {
+	path, err := pondPath(code)
+	if err != nil {
+		return err
+	}
+	body := map[string]any{"name_vi": name, "attributes": map[string]any{"area_m2": areaM2}}
+	return c.do(ctx, who, http.MethodPut, path, body, nil)
+}
+
+// RetirePond stops the entity; the core keeps its readings.
+func (c *CoreClient) RetirePond(ctx context.Context, who Caller, code string) error {
+	path, err := pondPath(code)
+	if err != nil {
+		return err
+	}
+	err = c.do(ctx, who, http.MethodDelete, path, nil, nil)
+	var failure *CoreError
+	if errors.As(err, &failure) && failure.Status == http.StatusNotFound {
+		return nil // it was never registered, nothing to stop
+	}
+	return err
+}
+
+// LatestByPond returns the newest value of each sensor for every active pond, keyed by pond code (NGSI-LD, one call).
+func (c *CoreClient) LatestByPond(ctx context.Context, who Caller) (map[string]Latest, error) {
+	type property struct {
+		Value *float64 `json:"value"`
+	}
+	var entities []struct {
+		ID   string    `json:"id"` // urn:ngsi-ld:<type>:<htx>:<code>
+		DO   *property `json:"dissolvedOxygen"`
+		PH   *property `json:"ph"`
+		Sal  *property `json:"salinity"`
+		Temp *property `json:"waterTemp"`
+	}
+	if err := c.do(ctx, who, http.MethodGet, "/ngsi-ld/entities?type=FishContainment", nil, &entities); err != nil {
+		return nil, err
+	}
+	latest := make(map[string]Latest, len(entities))
+	value := func(p *property) *float64 {
+		if p == nil {
+			return nil
+		}
+		return p.Value
+	}
+	for _, e := range entities {
+		code := e.ID[strings.LastIndex(e.ID, ":")+1:]
+		latest[code] = Latest{DissolvedOxygen: value(e.DO), PH: value(e.PH), Salinity: value(e.Sal), WaterTemp: value(e.Temp)}
+	}
+	return latest, nil
+}
+
+// PondReadings returns the readings of one sensor since the given time, newest first.
+func (c *CoreClient) PondReadings(ctx context.Context, who Caller, code, sensor string, since time.Time) ([]Reading, error) {
+	path, err := pondPath(code)
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{"sensor": {sensor}, "from": {since.UTC().Format(time.RFC3339)}}
+	var answer struct {
+		Readings []Reading `json:"readings"`
+	}
+	if err := c.do(ctx, who, http.MethodGet, path+"/readings?"+query.Encode(), nil, &answer); err != nil {
+		return nil, err
+	}
+	return answer.Readings, nil
+}
+
+// RecordAudit writes one event into the audit chain; the core adds the cooperative and the source.
+func (c *CoreClient) RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error {
+	body := map[string]any{"op": op, "subject": subject, "details": details}
+	return c.do(ctx, who, http.MethodPost, "/audit/events", body, nil)
+}
+
+// AuditEvents reads back this app's events of one subject, newest first, with the verdict on the chain.
+func (c *CoreClient) AuditEvents(ctx context.Context, who Caller, subject string) (AuditResult, error) {
+	var answer struct {
+		Data AuditResult `json:"data"`
+	}
+	err := c.do(ctx, who, http.MethodGet, "/audit/events?"+url.Values{"subject": {subject}, "limit": {"20"}}.Encode(), nil, &answer)
+	return answer.Data, err
+}
+
+// Notify sends an in-app notification to the roles of the cooperative.
+func (c *CoreClient) Notify(ctx context.Context, who Caller, n Notification) error {
+	body := map[string]any{
+		"audience": map[string]any{"roles": n.Roles},
+		"title_vi": n.Title,
+		"body_vi":  n.Body,
+		"link":     n.Link,
+		"channels": []string{"in_app", "telegram"},
+	}
+	return c.do(ctx, who, http.MethodPost, "/notifications", body, nil)
+}
