@@ -4,6 +4,7 @@
 export interface HtxProfile {
   id: string
   name: string
+  enabledPacks?: string[]
   // Add other fields as needed
 }
 

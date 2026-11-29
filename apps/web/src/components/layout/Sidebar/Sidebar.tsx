@@ -24,6 +24,8 @@ export interface NavItem {
   match?: string[]
   /** Not listed in the menu, only used to name its page. */
   hidden?: boolean
+  /** The industry pack this entry belongs to; empty for a core entry. */
+  pack?: string
 }
 
 export interface SidebarProps {
@@ -169,7 +171,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Link href={role === 'platform_admin' ? '/platform/account' : `/${role || 'farmer'}/profile`} className={styles.popupItem} onClick={() => setProfileOpen(false)}>
                 <User size={17} aria-hidden="true" />Tài khoản của tôi
               </Link>
-              {role === 'farmer' && (
+              {role === 'farmer' && navItems.some((item) => item.pack === 'tea-core') && (
                 <Link href="/farmer/profile" className={styles.popupItem} onClick={() => setProfileOpen(false)}>
                   <Map size={17} aria-hidden="true" />Thửa chè của tôi
                 </Link>

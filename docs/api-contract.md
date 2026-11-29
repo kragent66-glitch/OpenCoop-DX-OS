@@ -1145,6 +1145,18 @@ Tạo HTX và tài khoản Trưởng HTX đầu tiên. **Vai:** `platform_admin`
 
 **Errors:** 400 `VALIDATION_ERROR`; 401 `UNAUTHORIZED`; 403 `FORBIDDEN`; 409 `CONFLICT` ("Mã HTX này đã tồn tại", hoặc tài khoản Trưởng HTX bị từ chối vì trùng).
 
+### `PUT /api/platform/htx/[code]/packs`
+Đặt danh sách gói ngành của một HTX. **Vai:** `platform_admin`. Tắt gói không xoá dữ liệu nào; thay đổi để lại sự kiện kiểm toán của `htx_profiles`.
+
+**Request:** `{ "packs": ["tea-core"] }` (`[]` tắt mọi gói). Mỗi gói phải có trong danh mục (giai đoạn 1: `tea-core`) và không lặp.
+
+**Response:** 200 `{ "data": { "htx_code": "TC", "packs": ["tea-core"] } }`.
+
+**Errors:** 400 `VALIDATION_ERROR` (gói không có trong danh mục, nêu tên gói; gói lặp; `packs` không phải danh sách; thân không phải đối tượng); 401 `UNAUTHORIZED`; 403 `FORBIDDEN`; 404 `NOT_FOUND` (mã HTX không có).
+
+### Lỗi `PACK_NOT_ENABLED` (giai đoạn 1)
+API của gói chè (`/api/leaf-tickets`, `/api/journal`, `/api/lots`, `/api/settlements`, `/api/households`, ... danh sách ở `TEA_API` trong `domain/packs/pack-paths.ts`) trả 403 `PACK_NOT_ENABLED` cho HTX không bật `tea-core`. Kiểm tra nằm trong `requireTenant`, đọc gói từ dòng HTX đã tải (không thêm truy vấn) và đường dẫn từ header nội bộ `x-dxos-pathname` do middleware gắn (ghi đè mọi giá trị client gửi). Route nội bộ, nền tảng, công khai và route lõi (`/api/notifications`, `/api/members`, `/api/apps`, ...) không thuộc gói nào. Trang của gói chè mở bởi HTX không bật gói chuyển về `/<vai trò>/dashboard`.
+
 ### `GET /api/platform/htx/[code]/agent-settings` và `PUT`
 Cấu hình AI của một HTX, gồm hạn mức USD hằng tháng. **Vai:** `platform_admin`. Thân `PUT` và dạng dữ liệu như `PUT /api/agent/settings` trước đây (`agents`, `report_time`, `monthly_limit_usd`); nhà cung cấp `openai` cần `model`. `GET` trả `{ "data": { ...cấu hình, "providers": [...], "can_edit": true } }`; `PUT` trả `{ "data": <cấu hình đã lưu> }`.
 

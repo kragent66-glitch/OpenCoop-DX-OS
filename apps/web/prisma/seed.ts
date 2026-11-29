@@ -308,6 +308,7 @@ async function seedCooperatives() {
         address: h.address,
         contact_phone: h.phone,
         crop_types: ['Chè Trung du', 'Chè LDP1', 'Chè Kim Tuyên'],
+        enabled_packs: ['tea-core'],
         season_label: A3_CURRENT_ROUND,
         total_area_ha: Math.round(h.households.flatMap((hh) => hh.parcels).reduce((sum, p) => sum + p.area, 0) * 100) / 100,
       }

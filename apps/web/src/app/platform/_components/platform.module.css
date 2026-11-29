@@ -10,3 +10,7 @@
 .actions { display: flex; justify-content: flex-end; gap: 10px; }
 .days { width: 84px; height: 36px; padding: 0 8px; border: 1px solid var(--color-border-input); border-radius: var(--radius-button); background: var(--color-surface-card); color: var(--color-ink-primary); font: inherit; }
 .days:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 1px; }
+.packs { display: flex; flex-direction: column; gap: 6px; }
+.pack { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13px; color: var(--color-ink-primary); white-space: nowrap; }
+.pack input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-primary); }
+.pack input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }

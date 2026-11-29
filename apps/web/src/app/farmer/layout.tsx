@@ -5,10 +5,12 @@ import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
-import { Home, FileText, ShieldCheck, User, Bell, Calendar, BookOpen, Newspaper, Wallet } from 'lucide-react'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
+import { menuFor } from '@/lib/navigation/role-menus'
+import { toNavItems } from '@/lib/navigation/nav-items'
+import { redirectIfPackMissing } from '@/lib/navigation/pack-guard'
 import { loadAppNavItems } from '@/lib/apps/app-nav'
 import { loadAppFeed } from '@/lib/apps/feed-loader'
 
@@ -20,6 +22,8 @@ export default async function FarmerLayout({ children }: { children: React.React
   const profileRepo = new PrismaHtxProfileRepository(prisma)
   // Without an HTX the pages would only show empty data; the shell stays so sign-out is reachable.
   const htxProfile = session.user.htxCode ? await profileRepo.getProfile(session.user.htxCode) : null
+  const packs = htxProfile?.enabledPacks ?? []
+  if (htxProfile) redirectIfPackMissing('farmer', packs)
 
   // Menu counts and the phone under the name. The menu still renders when they cannot be read.
   let phone: string | undefined
@@ -41,16 +45,7 @@ export default async function FarmerLayout({ children }: { children: React.React
   }
 
   const navItems = [
-    { label: 'Tổng quan', href: '/farmer/dashboard', icon: <Home size={20} />, group: 'Canh tác' },
-    { label: 'Lịch thu hái', href: '/farmer/schedule', icon: <Calendar size={20} />, group: 'Canh tác' },
-    { label: 'Nhật ký', href: '/farmer/journal', icon: <FileText size={20} />, group: 'Canh tác', badge: pendingJournals || undefined },
-    { label: 'Sổ tiền', href: '/farmer/ledger', icon: <Wallet size={20} />, group: 'Canh tác' },
-    { label: 'Chẩn đoán', href: '/farmer/diagnosis', icon: <ShieldCheck size={20} />, group: 'Canh tác', badge: pendingReports || undefined },
-    { label: 'Cẩm nang', href: '/farmer/handbook', icon: <BookOpen size={20} />, group: 'Hỗ trợ' },
-    { label: 'Bản tin', href: '/farmer/bulletin', icon: <Newspaper size={20} />, group: 'Hỗ trợ' },
-    { label: 'Thông báo', href: '/farmer/notifications', icon: <Bell size={20} />, group: 'Cá nhân', badge: unread || undefined },
-    // reached from the account menu; kept here so the breadcrumb can name the page
-    { label: 'Tài khoản', href: '/farmer/profile', icon: <User size={20} />, group: 'Cá nhân', hidden: true },
+    ...toNavItems(menuFor('farmer', packs), { '/farmer/journal': pendingJournals, '/farmer/diagnosis': pendingReports, '/farmer/notifications': unread }),
     ...(await loadAppNavItems(new PrismaInstalledAppRepository(), 'farmer', session.user.htxCode ?? null, loadAppFeed)).map((item) => ({ ...item, group: 'Ứng dụng' })),
   ]
 
