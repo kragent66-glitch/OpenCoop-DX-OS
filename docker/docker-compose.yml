@@ -172,6 +172,9 @@ services:
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080/realms/agrimarket
       KEYCLOAK_ISSUER: ${KC_PUBLIC_ISSUER:-http://localhost:8080/realms/agrimarket}
       CORE_GATEWAY_URL: http://apisix:9081
+      # Node closes an idle keep-alive connection after 5 s by default. A browser that reuses one at that moment, through
+      # Docker's port proxy, gets neither an answer nor a reset. Chrome keeps an idle connection 300 s, so wait longer.
+      KEEP_ALIVE_TIMEOUT: "310000"
       DXOS_INTERNAL_GATEWAY_SECRET: ${DXOS_INTERNAL_GATEWAY_SECRET:-dev-internal-gateway-secret}
       # Without it the login redirect_uri is built from HOSTNAME (0.0.0.0) and Keycloak refuses it.
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}

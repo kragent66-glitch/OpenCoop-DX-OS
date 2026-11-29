@@ -5,11 +5,13 @@ import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
-import { Home, Map, FileText, PackageCheck, Stethoscope, FolderOpen, MessageCircle, User, Users, Bell, Calendar, Sparkles, FlaskConical, Flame, Award } from 'lucide-react'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
+import { menuFor } from '@/lib/navigation/role-menus'
+import { toNavItems } from '@/lib/navigation/nav-items'
+import { redirectIfPackMissing } from '@/lib/navigation/pack-guard'
 import { loadAppNavItems } from '@/lib/apps/app-nav'
 import { loadAppFeed } from '@/lib/apps/feed-loader'
 
@@ -21,25 +23,13 @@ export default async function OfficerLayout({ children }: { children: React.Reac
   const profileRepo = new PrismaHtxProfileRepository(prisma)
   // Without an HTX the pages would only show empty data; the shell stays so sign-out is reachable.
   const htxProfile = session.user.htxCode ? await profileRepo.getProfile(session.user.htxCode) : null
+  const packs = htxProfile?.enabledPacks ?? []
+  if (htxProfile) redirectIfPackMissing('officer', packs)
 
   const openProposals = session.user.htxCode ? await new PrismaProposalRepository().countOpen(session.user.htxCode) : 0
 
   const navItems = [
-    { label: 'Tổng quan', href: '/officer/dashboard', icon: <Home size={20} />, group: 'Vận hành' },
-    { label: 'Lịch thu hái', href: '/officer/schedule', icon: <Calendar size={20} />, group: 'Vận hành' },
-    { label: 'Bản đồ', href: '/officer/farm-zones', icon: <Map size={20} />, group: 'Vận hành' },
-    { label: 'Nông hộ', href: '/officer/households', icon: <Users size={20} />, group: 'Vận hành' },
-    { label: 'Nhật ký', href: '/officer/journal', icon: <FileText size={20} />, group: 'Vận hành' },
-    { label: 'Xưởng sao sấy', href: '/officer/processing', icon: <Flame size={20} />, group: 'Vận hành' },
-    { label: 'Chứng nhận', href: '/officer/certificates', icon: <Award size={20} />, group: 'Vận hành' },
-    { label: 'Lô hàng', href: '/officer/lots', icon: <PackageCheck size={20} />, group: 'Vận hành' },
-    { label: 'Nhật ký bệnh', href: '/officer/diseases', icon: <Stethoscope size={20} />, group: 'Vận hành' },
-    { label: 'Danh mục thuốc', href: '/officer/pesticides', icon: <FlaskConical size={20} />, group: 'Vận hành' },
-    { label: 'Tài liệu', href: '/officer/documents', icon: <FolderOpen size={20} />, group: 'Tài nguyên' },
-    { label: 'Chatbot', href: '/officer/chat', icon: <MessageCircle size={20} />, group: 'Tài nguyên' },
-    { label: 'Đề xuất AI', href: '/officer/ai', icon: <Sparkles size={20} />, badge: openProposals || undefined, group: 'Tài nguyên' },
-    { label: 'Thông báo', href: '/officer/notifications', icon: <Bell size={20} />, group: 'Cá nhân' },
-    { label: 'Tài khoản', href: '/officer/profile', icon: <User size={20} />, group: 'Cá nhân' },
+    ...toNavItems(menuFor('officer', packs), { '/officer/ai': openProposals }),
     ...(await loadAppNavItems(new PrismaInstalledAppRepository(), 'officer', session.user.htxCode ?? null, loadAppFeed)).map((item) => ({ ...item, group: 'Ứng dụng' })),
   ]
 

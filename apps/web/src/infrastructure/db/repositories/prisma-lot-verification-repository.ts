@@ -58,4 +58,12 @@ export class PrismaLotVerificationRepository implements LotVerificationRepositor
     `
     return rows[0]?.intact === true
   }
+
+  /** The first event the hash chain breaks at (audit.verify_chain), or null when the whole chain is intact. */
+  async firstBrokenEventId(): Promise<string | null> {
+    const rows = await prisma.$queryRaw<{ first_bad_id: string | null }[]>`
+      SELECT first_bad_id::text AS first_bad_id FROM audit.verify_chain()
+    `
+    return rows[0]?.first_bad_id ?? null
+  }
 }

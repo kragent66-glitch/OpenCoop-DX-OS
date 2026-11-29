@@ -204,3 +204,9 @@ Trang truy xuất công khai đi qua web như mọi route công khai của app. 
 7. **`shrimp-farm` dùng thư viện `pgx`** để nói chuyện với Postgres bằng truy vấn có tham số. Đây là phụ thuộc Go đầu tiên của kho mã.
 8. **Bản đồ đối tác và Thông báo Zalo xếp vào gói chè** ở giai đoạn 1, vì nội dung hiện tại của chúng là của chè.
 9. **Phiên bản phát hành là `1.29.0`.**
+
+## Ghi chú sau triển khai
+
+- (a) Route đổi gói là `PUT /api/platform/htx/[code]/packs`. Đoạn động được đặt tên `code`, như các route anh em đã đặt (`[code]/agent-settings`), vì Next.js không cho hai tên khác nhau ở cùng một cấp.
+- (b) Nhiệm vụ 4. `limit` của `GET .../audit/events` mặc định 20. Kết quả kiểm chuỗi được nhớ 30 giây vì `audit.verify_chain()` đọc cả bảng. Danh sách rỗng trả `chain_intact: true` và không chứng minh gì về `subject` đó. `./dxos install --htx` với app đã cài đi qua lệnh con mới `enable` của `dxos-cli`, và từ chối HTX không có trong `htx_profiles` (không bật HTX nào trong danh sách).
+- (c) `AppShell.tsx` giữ danh sách đường dẫn chè chính xác: đó là móc CSS, không hiện chữ và không là liên kết. Bảng tiền tố của gói chè được viết tay và được kiểm thử hai chiều với menu và với cây thư mục thật, thay vì sinh từ menu. Việc chuyển trang về tổng quan chạy khi tải trang đầy đủ; điều hướng phía client tới trang chè trong ứng dụng không bị chuyển, và API của trang đó trả 403 `PACK_NOT_ENABLED`; vì vậy kết quả tìm kiếm và menu không bao giờ dẫn HTX không có gói tới trang chè.

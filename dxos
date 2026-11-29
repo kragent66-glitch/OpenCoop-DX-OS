@@ -17,7 +17,7 @@ ID_RE='^[a-z][a-z0-9-]{1,30}$'  # same as "id" in platform/apps/manifest.schema.
 HTX_RE='^[A-Z0-9_-]{1,20}$'
 
 usage() {
-  echo "Dùng: ./dxos install <dir> | upgrade <dir> | remove <id> [--purge] | list | validate <dir>... | worker | builder [--once] | agent <enable|disable> <HTX> | staff <enable|disable> <HTX> | telegram <enable|disable> | zalo <enable|disable> | apps actor enable | para seed <HTX> [--dry-run] | demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]" >&2
+  echo "Dùng: ./dxos install <dir> [--htx HTX[,HTX...]] | upgrade <dir> | remove <id> [--purge] | list | validate <dir>... | worker | builder [--once] | agent <enable|disable> <HTX> | staff <enable|disable> <HTX> | telegram <enable|disable> | zalo <enable|disable> | apps actor enable | para seed <HTX> [--dry-run] | demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]" >&2
   exit 2
 }
 
@@ -161,16 +161,31 @@ undo_install() {  # <id> <exit code>
   exit "$2"
 }
 
-install() {  # <dir> [all|htx]: "htx" leaves enabling to the store worker, "all" (default) enables for every HTX
+# Refuses a value that is not cooperative codes separated by single commas (no space, newline or other character),
+# before anything is prepared. One anchored pattern over the whole value, so nothing can split into extra arguments.
+check_htx_list() {  # <CODE[,CODE...]>
+  local pattern='^[A-Z0-9_-]{1,20}(,[A-Z0-9_-]{1,20})*$' code codes
+  [[ "$1" != *$'\n'* && "$1" =~ $pattern ]] && return 0  # a regex $ may match before a newline on some systems
+  IFS=, read -ra codes <<<"${1%%$'\n'*}"  # name the first bad code; split without globbing
+  for code in ${codes[@]+"${codes[@]}"}; do  # empty for an empty value
+    [[ "$code" =~ $HTX_RE ]] || { echo "Mã HTX '$code' không hợp lệ (chỉ gồm A-Z, 0-9, _ và -, tối đa 20 ký tự)" >&2; return 1; }
+  done
+  echo "Danh sách HTX không hợp lệ: các mã cách nhau bằng một dấu phẩy, không có khoảng trắng hay xuống dòng" >&2
+  return 1
+}
+
+install() {  # <dir> [all|htx] [HTX,...]: "htx" leaves enabling to the store worker, "all" (default) enables for every HTX; a list enables only those
   gateway_guard
-  local dir="$1" mode="${2:-all}" id listing flag=""
+  local dir="$1" mode="${2:-all}" htx_only="${3:-}" id listing flag=""
   [ "$mode" != htx ] || flag=--no-enable-all
+  [ -z "$htx_only" ] || flag=--enable-for  # its value, "$htx_only", follows as one quoted word
   id="$(cli manifest-id "$dir")" || exit 1  # validated by dxos-cli, so safe in a path and in the traps below
   listing="$(cli list)"  # captured, not piped: grep -q closing the pipe early would fail it under pipefail
   if grep -qxF "$id" <<<"$(cut -f1 <<<"$listing")"; then
     echo "$id đã được cài; chỉ bảo đảm container đang chạy"
     app "$id" up -d --wait "app-$id"
     gen_network_connect "$id"
+    [ -z "$htx_only" ] || cli enable "$id" "$htx_only"
     return
   fi
   # Ctrl-C (or TERM) from here to commit must not leave a journal, route, schema or container behind. Set before
@@ -183,8 +198,7 @@ install() {  # <dir> [all|htx]: "htx" leaves enabling to the store worker, "all"
   progress prepare
   cli prepare "$dir" || { cli abort "$id" || true; exit 1; }
   progress build
-  # shellcheck disable=SC2086  # flag is empty or one option
-  if app "$id" up -d --build --wait "app-$id" && { gen_network_connect "$id"; n8n_apply "$id" && progress register && cli commit "$id" $flag; }; then
+  if app "$id" up -d --build --wait "app-$id" && { gen_network_connect "$id"; n8n_apply "$id" && progress register && cli commit "$id" ${flag:+"$flag"} ${htx_only:+"$htx_only"}; }; then
     trap - INT TERM
     echo "Đã cài $id"
     return
@@ -813,8 +827,9 @@ demo_accounts() {  # [--reset-otp] [--password <password>] [<username>...]
 cmd="$1"; shift
 case "$cmd" in
   install)
-    [ $# -eq 1 ] || usage
-    dir="$(to_container "$1")"; cd "$ROOT"; install "$dir" ;;
+    only=""
+    [ $# -eq 1 ] || { [ $# -eq 3 ] && [ "$2" = --htx ] && only="$3" && check_htx_list "$only"; } || usage
+    dir="$(to_container "$1")"; cd "$ROOT"; install "$dir" all "$only" ;;
   upgrade)
     [ $# -eq 1 ] || usage
     dir="$(to_container "$1")"; cd "$ROOT"; upgrade "$dir" ;;

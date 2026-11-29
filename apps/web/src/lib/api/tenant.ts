@@ -4,6 +4,9 @@
 import { auth } from '@/auth'
 import { ForbiddenError, NoHtxError, UnauthorizedError } from '@/domain/errors'
 import { heldRoles, type HumanRole } from '@/lib/auth/roles'
+import { hasPack } from '@/domain/packs/packs'
+import { packForPath } from '@/domain/packs/pack-paths'
+import { requestPathname } from '@/lib/navigation/request-pathname'
 import { PrismaMembershipRepository } from '@/infrastructure/db/auth/PrismaMembershipRepository'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
 
@@ -15,6 +18,8 @@ export type Tenant = {
   htxProfileId: string
   /** Display name from the session, copied onto records that show who acted (a settlement period). */
   userName?: string
+  /** Packs of the cooperative row already loaded for this request. */
+  enabledPacks?: string[]
 }
 
 /** The signed-in user and their HTX. Throws rather than ever falling back to another HTX. */
@@ -28,8 +33,13 @@ export async function requireTenant(): Promise<Tenant> {
   const htx = await new PrismaHtxProfileRepository().findByCode(user.htxCode)
   if (!htx) throw new NoHtxError()
 
+  // Product scope, not a security layer: a cooperative without the pack that owns this API gets 403 (the packs come from the row just loaded).
+  const pathname = requestPathname()
+  const pack = pathname ? packForPath(pathname) : null
+  if (pack && !hasPack(htx.enabledPacks ?? [], pack)) throw new ForbiddenError('Gói ngành chưa được bật cho HTX này', 'PACK_NOT_ENABLED')
+
   // Keeps htx_memberships in line with the token's roles; it never throws and never blocks the request.
   await new PrismaMembershipRepository().sync(user.id, htx.id, heldRoles(user))
 
-  return { userId: user.id, role: user.role, htxCode: user.htxCode, htxProfileId: htx.id, userName: user.name ?? undefined }
+  return { userId: user.id, role: user.role, htxCode: user.htxCode, htxProfileId: htx.id, userName: user.name ?? undefined, enabledPacks: htx.enabledPacks }
 }

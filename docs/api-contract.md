@@ -1145,6 +1145,18 @@ Tạo HTX và tài khoản Trưởng HTX đầu tiên. **Vai:** `platform_admin`
 
 **Errors:** 400 `VALIDATION_ERROR`; 401 `UNAUTHORIZED`; 403 `FORBIDDEN`; 409 `CONFLICT` ("Mã HTX này đã tồn tại", hoặc tài khoản Trưởng HTX bị từ chối vì trùng).
 
+### `PUT /api/platform/htx/[code]/packs`
+Đặt danh sách gói ngành của một HTX. **Vai:** `platform_admin`. Tắt gói không xoá dữ liệu nào; thay đổi để lại sự kiện kiểm toán của `htx_profiles`.
+
+**Request:** `{ "packs": ["tea-core"] }` (`[]` tắt mọi gói). Mỗi gói phải có trong danh mục (giai đoạn 1: `tea-core`) và không lặp.
+
+**Response:** 200 `{ "data": { "htx_code": "TC", "packs": ["tea-core"] } }`.
+
+**Errors:** 400 `VALIDATION_ERROR` (gói không có trong danh mục, nêu tên gói; gói lặp; `packs` không phải danh sách; thân không phải đối tượng); 401 `UNAUTHORIZED`; 403 `FORBIDDEN`; 404 `NOT_FOUND` (mã HTX không có).
+
+### Lỗi `PACK_NOT_ENABLED` (giai đoạn 1)
+API của gói chè (`/api/leaf-tickets`, `/api/journal`, `/api/lots`, `/api/settlements`, `/api/households`, ... danh sách ở `TEA_API` trong `domain/packs/pack-paths.ts`) trả 403 `PACK_NOT_ENABLED` cho HTX không bật `tea-core`. Kiểm tra nằm trong `requireTenant`, đọc gói từ dòng HTX đã tải (không thêm truy vấn) và đường dẫn từ header nội bộ `x-dxos-pathname` do middleware gắn (ghi đè mọi giá trị client gửi). Route nội bộ, nền tảng, công khai và route lõi (`/api/notifications`, `/api/members`, `/api/apps`, ...) không thuộc gói nào. Trang của gói chè mở bởi HTX không bật gói chuyển về `/<vai trò>/dashboard`.
+
 ### `GET /api/platform/htx/[code]/agent-settings` và `PUT`
 Cấu hình AI của một HTX, gồm hạn mức USD hằng tháng. **Vai:** `platform_admin`. Thân `PUT` và dạng dữ liệu như `PUT /api/agent/settings` trước đây (`agents`, `report_time`, `monthly_limit_usd`); nhà cung cấp `openai` cần `model`. `GET` trả `{ "data": { ...cấu hình, "providers": [...], "can_edit": true } }`; `PUT` trả `{ "data": <cấu hình đã lưu> }`.
 
@@ -1596,6 +1608,11 @@ Mini-app không gọi đường dẫn này trực tiếp: nó gọi `/api/intern
 Cần dịch vụ `audit`. **Request:** `{ "op": "TANK_CLEANED", "subject": "sample_tank:T1", "details": { "by": "ca sáng" } }`. `op` khớp `^[A-Z][A-Z0-9_]{2,39}$`; `subject` 1 đến 200 ký tự; `details` là object (tuỳ chọn, mặc định `{}`), tối đa 8 KB sau khi tuần tự hoá. Khoá lạ ở cấp ngoài bị bỏ. Lõi gọi `audit.record_event('app:<appId>', op, subject, {"htx_code": <HTX của ngữ cảnh>, "details": <details>})` với `dxos.actor` là `user:<sub>` (chế độ người dùng) hoặc `app:<appId>` (chế độ app); `htx_code` do lõi ghi, `details.htx_code` của app chỉ nằm trong `details`.
 
 **Response:** 201 `{ "event_id": "41", "event_hash": "<64 ký tự hex>", "recorded_at": "<ISO 8601>" }`. **Errors:** 400 `VALIDATION_ERROR` (thân sai khuôn) hoặc `HTX_REQUIRED`; 401 `UNAUTHORIZED`; 403 `INTERNAL_GATEWAY_REQUIRED`, `HTX_MISMATCH`, `APP_NOT_ENABLED`, `SERVICE_NOT_DECLARED`; 404 `NOT_FOUND`; 429 từ gateway (300 yêu cầu mỗi phút cho mỗi app).
+
+#### `GET /api/internal/app-core/[appId]/audit/events?subject=<chuỗi>&limit=<n>`
+Cần dịch vụ `audit`. Đọc lại các sự kiện app đã ghi và cho biết chuỗi băm còn nguyên không. `subject` bắt buộc (1 đến 200 ký tự); `limit` nguyên từ 1 đến 100, mặc định 20. Chỉ trả sự kiện có nguồn `app:<appId>` của chính app, có `htx_code` đã ghi bằng HTX của ngữ cảnh, và `subject` khớp nguyên văn (`audit.events.row_id`); app khác, HTX khác không thấy gì. App và HTX chỉ lấy từ ngữ cảnh, không đọc từ tham số nào khác. `subject` và `limit` là tham số ràng buộc của câu SQL.
+
+**Response:** 200 `{ "data": { "events": [{ "event_id": "41", "op": "TANK_CLEANED", "subject": "sample_tank:T1", "details": { ... }, "actor": "user:<sub>" | "app:<appId>", "recorded_at": "<ISO 8601>", "event_hash": "<64 hex>", "prev_hash": "<64 hex>" }], "chain_intact": true } }`, mới nhất trước. `chain_intact` là kết quả của `audit.verify_chain()` (cùng hàm trang truy xuất công khai của lô dùng): `true` khi chuỗi từ đầu tới sự kiện mới nhất trong danh sách còn nguyên; kết quả kiểm được nhớ 30 giây (chuỗi là chung, không khoá theo gì khác), nên một sự cố chuỗi có thể chậm tối đa 30 giây mới hiện; danh sách rỗng thì `true` và không chạy kiểm. Chỉ liệt kê sự kiện của app ghi qua `audit.record_event` (không có `table_name`). **Errors:** 400 `VALIDATION_ERROR` (thông báo nêu `subject` hoặc `limit`) hoặc `HTX_REQUIRED`; 401 `UNAUTHORIZED`; 403 `INTERNAL_GATEWAY_REQUIRED`, `HTX_MISMATCH`, `APP_NOT_ENABLED`, `SERVICE_NOT_DECLARED`; 404 `NOT_FOUND`; 429 từ gateway.
 
 #### Thực thể và số đo: `assets` và `ngsi-ld/entities`
 Cần khai `telemetry.asset_types` trong manifest (không cần `requires.services`), và chỉ dùng được với loại do chính app khai: loại khác, kể cả `plot` và `batch`, trả 403 `KIND_NOT_OWNED`. `kind` khớp `^[a-z][a-z0-9_]{1,30}$`, `code` khớp `^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$` (sai: 400 `VALIDATION_ERROR`, thông báo nêu trường). Mọi câu lệnh SQL lọc theo HTX của ngữ cảnh và theo loại của app.

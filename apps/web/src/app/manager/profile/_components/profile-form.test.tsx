@@ -50,6 +50,7 @@ describe('ProfileForm', () => {
     season_label: 'Lứa 1/2026',
     crop_types: ['Chè Trung du', 'Chè Kim Tuyên'],
     total_area_ha: 15.5,
+    enabledPacks: ['tea-core'],
     created_at: new Date(),
     updated_at: new Date(),
     manager_id: 'manager-1'

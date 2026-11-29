@@ -3,6 +3,8 @@
 import subprocess
 from pathlib import Path
 
+import pytest
+
 DXOS = Path(__file__).resolve().parents[3] / "dxos"
 
 
@@ -460,7 +462,7 @@ def test_demo_accounts_is_wired_into_usage_and_the_dispatcher():
 # --- n8n workflows (spec 4.5): ./dxos feeds the files `cli prepare` staged to the n8n CLI -----------------------------
 
 FUNCTIONS = ("compose", "app", "app_containers", "remove_container", "undo_install", "n8n_cli", "n8n_import", "n8n_apply",
-             "n8n_archive", "n8n_rollback", "install", "upgrade", "remove")
+             "n8n_archive", "n8n_rollback", "check_htx_list", "install", "upgrade", "remove")
 
 
 def shell_function(name):
@@ -479,7 +481,8 @@ class N8nShell:
     """Runs real functions of ./dxos against a fake `docker` that records every call; `cli` is a stub that does what
     the Python side does to the staging directory (prepare stages, abort and workflows-archive turn files into stubs)."""
 
-    def __init__(self, tmp_path, n8n="running", fail=None, staged=("ping",), imported=False, fail_cli=(), previous=(), added=()):
+    def __init__(self, tmp_path, n8n="running", fail=None, staged=("ping",), imported=False, fail_cli=(), previous=(), added=(), listed=False):
+        self.listed = listed
         self.tmp_path, self.calls = tmp_path, tmp_path / "calls"
         self.stage = tmp_path / "runtime" / "n8n" / "apps" / "workflow-app"
         self.n8n, self.fail, self.staged, self.imported, self.fail_cli = n8n, fail, staged, imported, fail_cli
@@ -493,7 +496,7 @@ class N8nShell:
         archive = ('for f in "$STAGE"/*.json; do [ -e "$f" ] || continue; case "$f" in *.archived.json) ;; *) '
                    'mv "$f" "${f%.json}.archived.json";; esac; done')
         script = f"""set -euo pipefail
-RUNTIME={self.tmp_path}/runtime; PROJECT=proj; ID_RE='^[a-z][a-z0-9-]{{1,30}}$'; STAGE={stage}
+RUNTIME={self.tmp_path}/runtime; PROJECT=proj; ID_RE='^[a-z][a-z0-9-]{{1,30}}$'; HTX_RE='^[A-Z0-9_-]{{1,20}}$'; STAGE={stage}
 CALLS={calls}; N8N={self.n8n}; FAIL='{self.fail or ''}'; FAIL_CLI='{' '.join(self.fail_cli)}'
 {next(line for line in DXOS.read_text().splitlines() if line.startswith("N8N_STAGE="))}
 mkdir -p "$STAGE"
@@ -514,7 +517,7 @@ cli() {{
   case " $FAIL_CLI " in *" $1 "*) return 1 ;; esac
   case "$1" in
     manifest-id) echo workflow-app ;;
-    list) : ;;
+    list) {"printf 'workflow-app\\t0.1.0\\tx\\n'" if self.listed else ":"} ;;
     prepare|upgrade-prepare) mkdir -p "$STAGE"; {stage_files} : ;;
     abort|workflows-archive) {archive} ;;
     workflows-rollback) rm -f "$STAGE"/*.json; {previous_files} {added_files} : ;;
@@ -725,3 +728,121 @@ def test_every_import_uses_its_own_temporary_file_that_is_removed_even_on_failur
     line = next(line for line in shell.lines() if "import:workflow" in line)
     assert "mktemp" in line and "rm -f" in line and "/tmp/dxos-workflow.json" not in line
     assert "exit $rc" in line  # the import's own status, after the cleanup
+
+
+def test_install_for_named_cooperatives_commits_with_enable_for(tmp_path):
+    for codes in ("ST", "ST,TC"):
+        shell = N8nShell(tmp_path / codes.replace(",", "-"))
+        (tmp_path / codes.replace(",", "-")).mkdir()
+        run = shell.run(f"install /repo/miniapps/workflow-app all {codes}")
+        assert run.returncode == 0, run.stderr
+        assert f"cli commit workflow-app --enable-for {codes}" in shell.lines()
+
+
+def test_install_without_a_list_commits_as_before(tmp_path):
+    for mode, expected in (("", "cli commit workflow-app"), (" htx", "cli commit workflow-app --no-enable-all")):
+        shell = N8nShell(tmp_path / f"m{len(mode)}")
+        (tmp_path / f"m{len(mode)}").mkdir()
+        assert shell.run(f"install /repo/miniapps/workflow-app{mode}").returncode == 0
+        assert expected in shell.lines()
+
+
+def test_install_of_an_installed_app_for_named_cooperatives_enables_them_and_prepares_nothing(tmp_path):
+    shell = N8nShell(tmp_path, listed=True)
+    run = shell.run("install /repo/miniapps/workflow-app all ST")
+    assert run.returncode == 0, run.stderr
+    calls = shell.lines()
+    assert "cli enable workflow-app ST" in calls
+    assert not any(line.startswith(("cli prepare", "cli commit", "cli abort")) for line in calls)
+    assert "đã được cài" in run.stdout
+
+
+def test_install_of_an_installed_app_without_a_list_enables_nothing(tmp_path):
+    shell = N8nShell(tmp_path, listed=True)
+    assert shell.run("install /repo/miniapps/workflow-app").returncode == 0
+    assert not any(line.startswith("cli enable") for line in shell.lines())
+
+
+def run_dxos(tmp_path, *args, cwd=None):
+    """The real ./dxos with a docker that records any call: a refused command must not reach it."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    fake = bin_dir / "docker"
+    fake.write_text(f'#!/bin/sh\necho "$@" >>{tmp_path}/docker-calls\n')
+    fake.chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
+    return subprocess.run(["bash", str(DXOS), *args], capture_output=True, text=True, env=env, cwd=cwd or tmp_path)
+
+
+@pytest.mark.parametrize("args", [
+    ("install", "miniapps/x", "--htx", "st"),
+    ("install", "miniapps/x", "--htx", "ST,"),
+    ("install", "miniapps/x", "--htx", ",ST"),
+    ("install", "miniapps/x", "--htx", "ST,,TC"),
+    ("install", "miniapps/x", "--htx", "S T"),
+    ("install", "miniapps/x", "--htx", "ST;rm"),
+    ("install", "miniapps/x", "--htx", "A" * 21),
+    ("install", "miniapps/x", "--htx", ""),
+    ("install", "miniapps/x", "--htx"),
+    ("install", "miniapps/x", "--other", "ST"),
+    ("install", "miniapps/x", "ST"),
+])
+def test_install_with_a_bad_htx_list_is_a_usage_error_and_touches_nothing(tmp_path, args):
+    run = run_dxos(tmp_path, *args)
+    assert run.returncode == 2, run.stderr
+    assert "Dùng: ./dxos install" in run.stderr
+    assert not (tmp_path / "docker-calls").exists()
+    assert not (tmp_path / "docker").exists()
+
+
+def test_a_bad_code_is_named_in_vietnamese(tmp_path):
+    run = run_dxos(tmp_path, "install", "miniapps/x", "--htx", "ST,tc")
+    assert run.returncode == 2 and "Mã HTX 'tc' không hợp lệ" in run.stderr
+
+
+def test_a_glob_in_the_list_is_not_expanded_into_a_valid_code(tmp_path):
+    (tmp_path / "ST").write_text("")
+    run = run_dxos(tmp_path, "install", "miniapps/x", "--htx", "S*")
+    assert run.returncode == 2 and "Mã HTX 'S*' không hợp lệ" in run.stderr
+    assert not (tmp_path / "docker-calls").exists()
+
+
+def test_usage_lists_the_htx_option():
+    assert "install <dir> [--htx HTX[,HTX...]]" in DXOS.read_text()
+
+
+def test_a_value_with_a_newline_is_a_usage_error_before_prepare(tmp_path):
+    run = run_dxos(tmp_path, "install", "miniapps/hello", "--htx", "ST\nTC", cwd=DXOS.parent)
+    assert run.returncode == 2 and "Dùng: ./dxos install" in run.stderr
+    assert not (tmp_path / "docker-calls").exists()
+    shell = N8nShell(tmp_path / "nl")
+    (tmp_path / "nl").mkdir()
+    check = shell.run("check_htx_list $'ST\\nTC' && echo passed; install /repo/miniapps/workflow-app all $'ST\\nTC' || true")
+    assert "passed" not in check.stdout
+
+
+def test_the_dispatcher_passes_a_valid_list_through_to_commit(tmp_path):
+    """The real ./dxos install ... --htx ST,TC with fake docker: it reaches `dxos-cli commit` with --enable-for as one argument."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "miniapps" / "x").mkdir(parents=True)  # ROOT of the copied script
+    fake = bin_dir / "docker"
+    fake.write_text(f"""#!/bin/bash
+printf '%s\\n' "$*" >>{tmp_path}/docker-calls
+case "$*" in
+  *"dxos-cli manifest-id"*) echo workflow-app ;;
+esac
+exit 0
+""")
+    fake.chmod(0o755)
+    script = tmp_path / "dxos"
+    script.write_text(DXOS.read_text())  # ROOT is the script's folder: a copy keeps the run inside tmp_path
+    (tmp_path / "docker" / "runtime").mkdir(parents=True)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
+    run = subprocess.run(["bash", str(script), "install", "miniapps/x", "--htx", "ST,TC"], capture_output=True, text=True,
+                         env=env, cwd=tmp_path)
+    calls = (tmp_path / "docker-calls").read_text().splitlines()
+    commits = [line for line in calls if "dxos-cli commit" in line]
+    assert commits, (run.stdout, run.stderr, calls)
+    assert commits[0].endswith("dxos-cli commit workflow-app --enable-for ST,TC")
+    assert not any("--no-enable-all" in line for line in calls)

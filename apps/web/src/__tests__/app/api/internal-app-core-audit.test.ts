@@ -21,11 +21,15 @@ jest.mock('@/infrastructure/db/farm/PrismaHtxProfileRepository', () => ({
   PrismaHtxProfileRepository: jest.fn().mockImplementation(() => ({ findByCode: (code: string) => mockFindByCode(code) })),
 }))
 const mockRecord = jest.fn()
+const mockList = jest.fn()
 jest.mock('@/infrastructure/db/apps/PrismaAppAuditRepository', () => ({
-  PrismaAppAuditRepository: jest.fn().mockImplementation(() => ({ record: (...args: unknown[]) => mockRecord(...args) })),
+  PrismaAppAuditRepository: jest.fn().mockImplementation(() => ({
+    record: (...args: unknown[]) => mockRecord(...args),
+    list: (...args: unknown[]) => mockList(...args),
+  })),
 }))
 
-import { POST } from '@/app/api/internal/app-core/[appId]/audit/events/route'
+import { GET, POST } from '@/app/api/internal/app-core/[appId]/audit/events/route'
 
 const SECRET = 'test-gateway-secret'
 const HASH = 'cd'.repeat(32)
@@ -151,5 +155,93 @@ describe('POST /api/internal/app-core/[appId]/audit/events', () => {
     const res = await call({ op: valid.op, subject: valid.subject })
     expect(res.status).toBe(201)
     expect(mockRecord.mock.calls[0][1].details).toEqual({})
+  })
+})
+
+describe('GET /api/internal/app-core/[appId]/audit/events', () => {
+  const event = {
+    eventId: '41', op: 'TANK_CLEANED', subject: 'sample_tank:T1', details: { by: 'ca sáng' }, actor: 'app:db-app',
+    recordedAt: at, eventHash: HASH, prevHash: 'ef'.repeat(32),
+  }
+
+  function read(query: string, headers: Record<string, string> = { 'x-dxos-htx': 'TC' }, appId = 'db-app') {
+    const req = new Request(`http://web/api/internal/app-core/${appId}/audit/events${query}`, {
+      method: 'GET',
+      headers: { 'x-dxos-gateway': SECRET, ...headers },
+    })
+    return GET(req, { params: Promise.resolve({ appId }) })
+  }
+
+  beforeEach(() => mockList.mockResolvedValue({ events: [event], chainIntact: true }))
+
+  it('maps the events and the chain verdict; the repository gets the appId and htxCode of the context only', async () => {
+    const res = await read('?subject=sample_tank%3AT1&limit=5')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      data: {
+        events: [{
+          event_id: '41', op: 'TANK_CLEANED', subject: 'sample_tank:T1', details: { by: 'ca sáng' }, actor: 'app:db-app',
+          recorded_at: '2026-11-30T03:00:00.000Z', event_hash: HASH, prev_hash: 'ef'.repeat(32),
+        }],
+        chain_intact: true,
+      },
+    })
+    expect(mockList).toHaveBeenCalledWith({ appId: 'db-app', htxCode: 'TC' }, 'sample_tank:T1', 5)
+  })
+
+  it('a broken chain is reported as chain_intact false', async () => {
+    mockList.mockResolvedValue({ events: [event], chainIntact: false })
+    expect((await (await read('?subject=s')).json()).data.chain_intact).toBe(false)
+  })
+
+  it('limit defaults to 20 and 1 and 100 are accepted', async () => {
+    await read('?subject=s')
+    await read('?subject=s&limit=1')
+    await read('?subject=s&limit=100')
+    expect(mockList.mock.calls.map((c) => c[2])).toEqual([20, 1, 100])
+  })
+
+  it('the htx and app in the query or headers other than the context never reach the repository', async () => {
+    await read('?subject=s&htx_code=LB&app_id=other')
+    expect(mockList).toHaveBeenCalledWith({ appId: 'db-app', htxCode: 'TC' }, 's', 20)
+  })
+
+  it.each([
+    ['subject', ''],
+    ['subject', '?subject='],
+    ['subject', `?subject=${'x'.repeat(201)}`],
+    ['limit', '?subject=s&limit=0'],
+    ['limit', '?subject=s&limit=101'],
+    ['limit', '?subject=s&limit=abc'],
+    ['limit', '?subject=s&limit=1.5'],
+    ['limit', '?subject=s&limit='],
+  ])('a bad %s (%s) is VALIDATION_ERROR naming the field and nothing is read', async (field, query) => {
+    const res = await read(query)
+    expect(res.status).toBe(400)
+    const { error } = await res.json()
+    expect(error.code).toBe('VALIDATION_ERROR')
+    expect(error.message).toContain(`'${field}'`)
+    expect(mockList).not.toHaveBeenCalled()
+  })
+
+  it('an app that did not declare audit is 403 SERVICE_NOT_DECLARED and nothing is read', async () => {
+    mockFindManifest.mockResolvedValue({ id: 'db-app', requires: { core: '>=1.27.0' } })
+    const res = await read('?subject=s')
+    expect(res.status).toBe(403)
+    expect((await res.json()).error.code).toBe('SERVICE_NOT_DECLARED')
+    expect(mockList).not.toHaveBeenCalled()
+  })
+
+  it('without the internal gateway secret nothing is read', async () => {
+    const res = await read('?subject=s', { 'x-dxos-gateway': 'wrong', 'x-dxos-htx': 'TC' })
+    expect(res.status).toBe(403)
+    expect(mockList).not.toHaveBeenCalled()
+  })
+
+  it('user mode: the htx of the token is the one used', async () => {
+    mockVerify.mockResolvedValue({ sub: 'u-1', azp: 'nextjs-web', htxCode: 'LB', roles: ['manager'] })
+    mockFindByCode.mockResolvedValue({ id: 'htx-lb' })
+    await read('?subject=s', { authorization: 'Bearer tok', 'x-dxos-htx': 'LB' })
+    expect(mockList).toHaveBeenCalledWith({ appId: 'db-app', htxCode: 'LB' }, 's', 20)
   })
 })

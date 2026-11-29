@@ -43,7 +43,7 @@ export default async function RegisterPage() {
         <aside className={shell.authSide} data-testid="register-side">
           <h2 className={shell.authSideTitle}>
             Hệ điều hành số
-            <span>cho hợp tác xã chè.</span>
+            <span>cho hợp tác xã.</span>
           </h2>
           <ul className={shell.featureList}>
             <li><CircleCheck size={20} className={shell.checkIcon} aria-hidden="true" /> Ghi nhật ký canh tác minh bạch, truy xuất được nguồn gốc</li>

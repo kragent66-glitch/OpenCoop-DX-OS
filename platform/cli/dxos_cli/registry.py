@@ -33,9 +33,14 @@ def unregister(conn: psycopg.Connection, app_id: str) -> None:
                  (f"app.{app_id}.",))
 
 
-def enable(conn: psycopg.Connection, app_id: str, htx_code: str, enabled_by: str) -> None:
-    conn.execute("INSERT INTO platform.app_enablements (app_id, htx_code, enabled_by) VALUES (%s, %s, %s)"
-                 " ON CONFLICT (app_id, htx_code) DO NOTHING", (app_id, htx_code, enabled_by))
+def enable(conn: psycopg.Connection, app_id: str, htx_code: str, enabled_by: str) -> bool:
+    """True when this call made the row; False when it was already there."""
+    return conn.execute("INSERT INTO platform.app_enablements (app_id, htx_code, enabled_by) VALUES (%s, %s, %s)"
+                        " ON CONFLICT (app_id, htx_code) DO NOTHING", (app_id, htx_code, enabled_by)).rowcount == 1
+
+
+def is_enabled_for_all(conn: psycopg.Connection, app_id: str) -> bool:
+    return conn.execute("SELECT 1 FROM platform.app_enablements WHERE app_id = %s AND htx_code = '*'", (app_id,)).fetchone() is not None
 
 
 def disable_all(conn: psycopg.Connection, app_id: str) -> None:

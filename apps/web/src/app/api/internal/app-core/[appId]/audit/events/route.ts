@@ -19,6 +19,14 @@ const bodySchema = z.object({
   details: z.record(z.unknown()).default({}),
 })
 
+const DEFAULT_LIMIT = 20
+const MAX_LIMIT = 100
+// An absent limit takes the default; a present one must be a whole number in 1..100 ('' and '1.5' are refused).
+const querySchema = z.object({
+  subject: z.string().min(1).max(200),
+  limit: z.string().regex(/^\d{1,3}$/).transform(Number).pipe(z.number().int().min(1).max(MAX_LIMIT)).optional(),
+})
+
 const audit = new PrismaAppAuditRepository()
 
 async function recordEvent(request: Request, context: { params: Promise<{ appId: string }> }) {
@@ -40,4 +48,27 @@ async function recordEvent(request: Request, context: { params: Promise<{ appId:
   )
 }
 
+async function listEvents(request: Request, context: { params: Promise<{ appId: string }> }) {
+  const { appId } = await context.params
+  const caller = await requireAppCaller(request, appId, 'audit')
+  const params = new URL(request.url).searchParams
+  const parsed = querySchema.safeParse({ subject: params.get('subject') ?? undefined, limit: params.get('limit') ?? undefined })
+  if (!parsed.success) {
+    throw new ValidationError(`Invalid field '${String(parsed.error.issues[0].path[0] ?? 'query')}'`)
+  }
+  // The app and the cooperative are the context's; nothing in the request can widen them.
+  const { events, chainIntact } = await audit.list(
+    { appId: caller.appId, htxCode: caller.htxCode }, parsed.data.subject, parsed.data.limit ?? DEFAULT_LIMIT)
+  return NextResponse.json({
+    data: {
+      events: events.map((e) => ({
+        event_id: e.eventId, op: e.op, subject: e.subject, details: e.details, actor: e.actor,
+        recorded_at: e.recordedAt.toISOString(), event_hash: e.eventHash, prev_hash: e.prevHash,
+      })),
+      chain_intact: chainIntact,
+    },
+  })
+}
+
+export const GET = withErrorHandler(listEvents)
 export const POST = withErrorHandler(recordEvent)
