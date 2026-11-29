@@ -88,7 +88,7 @@ def scan_ids(db, dossier_id):
 def test_upload_image_and_pdf_then_view(client, db, core):
     dossier_id = create(client)
     response = upload(client, dossier_id)
-    assert response.status_code == 303 and response.headers["location"].endswith("notice=scan#doc-vietgap")
+    assert response.status_code == 303 and response.headers["location"].endswith("&doc=vietgap#doc-vietgap")
     assert upload(client, dossier_id, data=PDF, name="giay-vietgap.pdf").status_code == 303
     image_id, pdf_id = scan_ids(db, dossier_id)
     image = client.get(f"/dossiers/{dossier_id}/scans/{image_id}", headers=MANAGER)

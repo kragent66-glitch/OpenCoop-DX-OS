@@ -85,7 +85,7 @@ def test_tips_show_on_evidence_and_gaps(client, db, core):
 def test_ai_story_is_a_draft_until_saved(client, db, core, monkeypatch):
     dossier_id = create(client)
     seen = {}
-    monkeypatch.setattr(assistant, "ask", lambda auth, prompt, allowed: seen.update(prompt=prompt) or STORY)
+    monkeypatch.setattr(assistant, "ask", lambda auth, prompt, *rest: seen.update(prompt=prompt) or STORY)
     response = client.post(f"/dossiers/{dossier_id}/story/draft", headers=OFFICER)
     assert response.status_code == 303 and "notice=draft_ai" in response.headers["location"]
     d = store.get_dossier(db, "TC", dossier_id)

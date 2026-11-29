@@ -13,7 +13,9 @@
       <a href="{{ prefix }}/dossiers/{{ d.id }}/scans/{{ sc.id }}">Tải tệp PDF</a>
       {% endif %}
       <span class="note-small">{{ sc.filename or ("Ảnh" if sc.file_type == "jpeg" else "PDF") }} · {{ [1, (sc.size / 1024) | round | int] | max }} KB · {{ sc.created_at | vn_time }}</span>
+      {% if sc.read_status == "found" %}<span class="pill">Đã đọc chữ</span>{% elif sc.read_status == "none" %}<span class="pill neutral">Không thấy số, ngày</span>{% elif sc.read_status == "failed" %}<span class="pill warn">Chưa đọc được</span>{% endif %}
       {% if editable %}
+      <span class="actions"><form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/scans/' ~ sc.id ~ '/read', theme) }}"><button class="secondary" type="submit">{{ "Đọc lại" if sc.read_status else "Đọc chữ" }}</button></form></span>
       <span class="actions"><form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/scans/' ~ sc.id ~ '/delete', theme) }}"><button class="secondary" type="submit">Xoá</button></form></span>
       {% endif %}
     </li>
@@ -28,7 +30,7 @@
     <label>Chụp hoặc chọn bản scan (ảnh JPEG, PNG, WebP tối đa 8 MB, hoặc PDF tối đa 5 MB)
       <input type="file" name="scan" accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" required>
     </label>
-    <p class="note-small">Ảnh được thu nhỏ và xoá thông tin vị trí trước khi lưu.</p>
+    <p class="note-small">Ảnh được thu nhỏ và xoá thông tin vị trí trước khi lưu. Sau khi tải lên, app đọc chữ trên giấy và điền sẵn số giấy, ngày cấp, ngày hết hạn để anh/chị kiểm tra. Chụp thẳng, đủ sáng, chữ rõ thì đọc đúng hơn.</p>
     <button class="secondary" type="submit">Tải bản scan lên</button>
   </form>
   {% endif %}

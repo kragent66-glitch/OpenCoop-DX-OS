@@ -243,6 +243,10 @@ class Scan:
     size: int
     uploaded_by: str
     created_at: datetime
+    read_status: str = ""
+    read_number: str = ""
+    read_issued: date | None = None
+    read_expires: date | None = None
 
 
 TOO_MANY_SCANS = "toomany"
@@ -252,7 +256,8 @@ def list_scans(conn, htx_code: str, dossier_id: int) -> dict[str, list[Scan]]:
     """The scans of a dossier by document key, oldest first."""
     with conn.cursor(row_factory=class_row(Scan)) as cur:
         rows = cur.execute(
-            "SELECT id, doc_key, file_type, filename, width, height, octet_length(data) AS size, uploaded_by, created_at "
+            "SELECT id, doc_key, file_type, filename, width, height, octet_length(data) AS size, uploaded_by, created_at, "
+            "read_status, read_number, read_issued, read_expires "
             "FROM scans WHERE htx_code = %s AND dossier_id = %s ORDER BY created_at, id", (htx_code, dossier_id)).fetchall()
     out: dict[str, list[Scan]] = {}
     for scan in rows:
@@ -347,7 +352,7 @@ def add_reminder(conn, htx_code: str, dossier_id: int, kind: str, doc_key: str, 
             return refusal
         row = conn.execute(
             "INSERT INTO reminders (htx_code, dossier_id, kind, doc_key, text, approved_by) VALUES (%s, %s, %s, %s, %s, %s) "
-            "ON CONFLICT (htx_code, dossier_id, kind, doc_key) DO NOTHING RETURNING id",
+            "ON CONFLICT (htx_code, dossier_id, kind, doc_key) WHERE done_at IS NULL DO NOTHING RETURNING id",
             (htx_code, dossier_id, kind, doc_key, text, approved_by)).fetchone()
     return row[0] if row else REMINDER_EXISTS
 
@@ -356,3 +361,16 @@ def finish_reminder(conn, htx_code: str, dossier_id: int, reminder_id: int, done
     gone = conn.execute("UPDATE reminders SET done_at = now(), done_by = %s WHERE htx_code = %s AND dossier_id = %s "
                         "AND id = %s AND done_at IS NULL", (done_by, htx_code, dossier_id, reminder_id)).rowcount
     return None if gone else Refusal.NOT_FOUND
+
+
+def save_reading(conn, htx_code: str, dossier_id: int, scan_id: int, status: str, number: str = "",
+                 issued_on: date | None = None, expires_on: date | None = None) -> Refusal | None:
+    with conn.transaction():
+        refusal = _guard(conn, htx_code, dossier_id)
+        if refusal:
+            return refusal
+        done = conn.execute(
+            "UPDATE scans SET read_status = %s, read_number = %s, read_issued = %s, read_expires = %s "
+            "WHERE htx_code = %s AND dossier_id = %s AND id = %s",
+            (status, number[:80], issued_on, expires_on, htx_code, dossier_id, scan_id)).rowcount
+    return None if done else Refusal.NOT_FOUND

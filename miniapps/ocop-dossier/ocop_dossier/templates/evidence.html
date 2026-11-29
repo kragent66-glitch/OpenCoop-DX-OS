@@ -30,11 +30,13 @@
 
 <h2>Khối B: giấy tờ minh chứng</h2>
 {% for r in doc_rows %}
-<details class="disclosure" id="doc-{{ r.type.key }}"{% if r.errors or r.scan_error %} open{% endif %}>
+<details class="disclosure" id="doc-{{ r.type.key }}"{% if r.errors or r.scan_error or r.open %} open{% endif %}>
   <summary>{{ r.type.label }}{% if not r.type.required %} (không bắt buộc){% endif %}&nbsp;<span class="{{ pill(r.status) }}">{{ r.status }}{% if r.status == "Sắp hết hạn" %} ({{ r.doc.expires_on | vn_date }}){% endif %}</span>{% if r.doc.number %}&nbsp;· số {{ r.doc.number }}{% endif %}{% if r.doc.expires_on %}&nbsp;· hết hạn {{ r.doc.expires_on | vn_date }}{% endif %}</summary>
   {% if editable %}
   {% set form = r.form %}{% set errors = r.errors %}
   <form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/documents/' ~ r.type.key, theme) }}">
+    {% if r.filled %}<p><span class="pill warn">Đọc từ bản scan — kiểm tra rồi bấm Lưu giấy tờ</span> <span class="note-small">Đã điền sẵn: {{ r.filled | join(", ") }}.</span></p>{% endif %}
+    {% if r.differs %}<p class="note-small"><span class="pill warn">Khác với đã lưu</span> {{ r.differs | join("; ") }}.</p>{% endif %}
     <label><input type="checkbox" name="has_doc" value="1"{% if form.has_doc %} checked{% endif %}> Đã có giấy tờ này</label>
     <label>Số giấy <input name="number" maxlength="80" value="{{ form.number }}"{% if errors.get("number") %} aria-invalid="true"{% endif %}>
       {{ kit.field_error(errors, "number") }}</label>
@@ -62,7 +64,9 @@
   <p class="note-small">AI soạn nháp từ tên sản phẩm và số liệu của HTX. Anh/chị đọc, sửa rồi mới lưu; bản nháp chưa lưu không tính vào hồ sơ.</p>
   <button class="secondary" type="submit">Soạn nháp bằng AI</button>
 </form>
-{% if d.story_draft %}<p>{% if d.story_draft_source == "ai" %}<span class="pill warn">AI soạn nháp — cần đọc lại trước khi lưu</span>{% else %}<span class="pill neutral">Khung soạn sẵn (AI chưa trả lời) — điền chỗ trong ngoặc rồi lưu</span>{% endif %}</p>{% endif %}
+{% if d.story_draft %}<p>{% if d.story_draft_source == "ai" %}<span class="pill warn">AI soạn nháp — cần đọc lại trước khi lưu</span>{% else %}<span class="pill neutral">Khung soạn sẵn (AI chưa trả lời) — điền chỗ trong ngoặc rồi lưu</span>{% endif %}</p>
+{% if d.story %}<details class="disclosure"><summary>Câu chuyện đang lưu</summary><p>{{ d.story }}</p></details>{% endif %}
+<form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/story/discard', theme) }}"><button class="secondary" type="submit">Bỏ nháp</button></form>{% endif %}
 <form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/story', theme) }}">
   <label>Câu chuyện sản phẩm (vùng trà, truyền thống, người làm ra sản phẩm)
     <textarea name="story" rows="6" maxlength="5000"{% if story_error %} aria-invalid="true"{% endif %}>{{ story_text }}</textarea>

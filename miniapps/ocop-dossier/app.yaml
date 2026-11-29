@@ -4,10 +4,10 @@ apiVersion: dxos/v1
 id: ocop-dossier
 name: Hồ sơ OCOP
 description: Gom minh chứng, tự chấm điểm OCOP theo ba phần A–B–C và xuất bộ hồ sơ nộp Hội đồng.
-version: 0.3.0
+version: 0.4.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.21.0" }
+requires: { core: ">=1.24.0" }
 runtime:
   build: .
   port: 8080
@@ -43,7 +43,7 @@ store:
   about: |
     Ứng dụng giúp HTX chuẩn bị hồ sơ đăng ký sản phẩm OCOP: gom giấy tờ minh chứng, tự chấm điểm theo ba phần A, B, C (thang 100 điểm) và xem còn thiếu gì trước hạn nộp 30/04 hoặc 30/10.
 
-    Cán bộ làm nháp: ghi giấy tờ đã có, ngày hết hạn, chụp hoặc tải bản scan, câu chuyện sản phẩm và điểm tự chấm từng tiêu chí. Trưởng HTX là người chốt bảng điểm và đánh dấu hồ sơ đã hoàn tất. Số hộ, số thửa, diện tích và số lô lấy từ hệ thống của HTX và có thể chốt thành ảnh số liệu để không bị nhảy khi sản xuất tiếp.
+    Cán bộ làm nháp: ghi giấy tờ đã có, ngày hết hạn, chụp hoặc tải bản scan (app đọc chữ và điền sẵn số giấy, ngày cấp, ngày hết hạn để kiểm tra), câu chuyện sản phẩm và điểm tự chấm từng tiêu chí. Trưởng HTX là người chốt bảng điểm và đánh dấu hồ sơ đã hoàn tất. Số hộ, số thửa, diện tích và số lô lấy từ hệ thống của HTX và có thể chốt thành ảnh số liệu để không bị nhảy khi sản xuất tiếp.
 
     Trợ lý AI nhắc trước hạn nộp 45 và 15 ngày, báo giấy tờ hết hoặc sắp hết hạn, và soạn nháp câu chuyện sản phẩm để người dùng sửa. Trợ lý không chấm điểm, không nộp hồ sơ.
 

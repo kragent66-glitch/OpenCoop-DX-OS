@@ -10,6 +10,7 @@ A person always edits and saves the story; nothing here scores or submits the do
 import json
 import os
 import re
+import time
 import urllib.request
 from dataclasses import dataclass
 from datetime import date
@@ -23,10 +24,14 @@ REMINDER_KINDS = ("deadline_45", "deadline_15", "doc_expired", "doc_expiring")
 
 LLM_URL = "http://apisix:9081/api/ai/llm/v1/chat/completions"
 TIMEOUT_S = 7  # the web gives an app 10 s for the whole request
+MIN_MODEL_S = 2.0  # with less time than this left the model is not asked
 MIN_CHARS, MAX_CHARS = 200, 3000
-# Prices, health claims and promises about the OCOP result. "sao chè" (roasting) and "đồng đều" stay allowed.
-FORBIDDEN_RE = re.compile(r"(?<!đánh )\bgiá\b|\bđồng\b(?! đều)|\bvnđ\b|\bvnd\b|\bchữa\b|\bbệnh\b|\bung thư\b|\bthuốc\b|"
-                          r"\b(?:ba|bốn|năm) sao\b|\bOCOP\b|\bchứng nhận\b|\bđạt chuẩn\b", re.I)
+# Money phrases and health claims; common words ("cộng đồng", "giá trị", "đánh giá", "đồng đều", "sao chè") stay allowed.
+FORBIDDEN_RE = re.compile(
+    r"\d[\d.,]*\s*(?:đồng\b|đ\b|vnđ|vnd|nghìn|ngàn|triệu|k\b)|\b(?:nghìn|ngàn|triệu|trăm|chục)\s+đồng\b|\bvnđ\b|\bvnd\b|"
+    r"\bgiá\s+(?:bán|thành|chỉ|rẻ|cả|ưu đãi|từ)\b|\bchữa\b|\bbệnh\b|\bung thư\b|\bthuốc\b|\bsức kho[ẻe]\b|\bsức khỏe\b|"
+    r"\bgiải độc\b|\bthanh lọc\b|\bphòng ngừa\b|\bgiảm cân\b|\btiêu ho[áa]\b|\btiêu hóa\b|\bhuyết áp\b|\btiểu đường\b|"
+    r"\b(?:ba|bốn|năm) sao\b|\bOCOP\b|\bchứng nhận\b|\bđạt chuẩn\b", re.I)
 NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
 THINK_RE = re.compile(r"<think>.*?</think>", re.S | re.I)
 SYSTEM_PROMPT = (
@@ -155,14 +160,23 @@ class LlmError(Exception):
     pass
 
 
-def ask(authorization: str, prompt: str, allowed_numbers: set[str]) -> str:
+def ask(authorization: str, prompt: str, allowed_numbers: set[str], budget_s: float = TIMEOUT_S) -> str:
+    """`budget_s`: what is left of the request; the whole answer must arrive within it, not just each read."""
+    if budget_s < MIN_MODEL_S:
+        raise LlmError("no time left for the model")
+    deadline = time.monotonic() + min(budget_s, TIMEOUT_S)
     body = {"model": os.environ.get("LLM_MODEL", "qwen2.5:0.5b"), "temperature": 0.4, "max_tokens": 900, "stream": False,
             "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}]}
     request = urllib.request.Request(LLM_URL, data=json.dumps(body).encode(), method="POST",
                                      headers={"Authorization": authorization, "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as reply:
-            text = str(json.loads(reply.read())["choices"][0]["message"]["content"])
+        with urllib.request.urlopen(request, timeout=min(budget_s, TIMEOUT_S)) as reply:
+            chunks = []
+            while chunk := reply.read1(65536):
+                chunks.append(chunk)
+                if time.monotonic() > deadline:
+                    raise LlmError("the model answered too slowly")
+            text = str(json.loads(b"".join(chunks))["choices"][0]["message"]["content"])
     except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:  # URLError and timeouts are OSError
         raise LlmError(str(exc)[:200]) from exc
     text = "\n\n".join(" ".join(p.split()) for p in THINK_RE.sub("", text).split("\n\n") if p.strip())

@@ -20,17 +20,18 @@ MAX_PDF_BYTES = 5 * 1024 * 1024
 MAX_STORED_BYTES = 2_000_000
 MAX_SIDE = 2000  # enough to read the small print of a certificate
 MAX_PIXELS = 25_000_000
+MAX_PIXELS_FULL = 13_000_000  # PNG and WebP decode at full size: above this the 256 MB container runs out of memory
 MAX_PER_DOCUMENT = 5
 OPEN_FORMATS = ("JPEG", "PNG", "WEBP")  # the only Pillow parsers that ever run on an upload
 ACCEPTED_IMAGES = OPEN_FORMATS + ("MPO",)  # the JPEG parser reports MPO for a phone JPEG with a second picture (HDR, depth)
-PARALLEL = 2  # images decoded at once: a PNG near the pixel cap takes about 250 MB while it is open
+PARALLEL = 1  # images decoded at once: the app's container has 256 MB
 BUSY_WAIT_S = 5
 _SLOTS = threading.BoundedSemaphore(PARALLEL)
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS  # Pillow only refuses at twice this, so process() checks the size itself
 
 TOO_LARGE = "Tệp quá lớn: ảnh tối đa 8 MB, PDF tối đa 5 MB."
 NOT_ACCEPTED = "Chỉ nhận ảnh JPEG, PNG, WebP hoặc tệp PDF."
-TOO_BIG_PICTURE = "Ảnh có kích thước quá lớn (tối đa khoảng 25 triệu điểm ảnh)."
+TOO_BIG_PICTURE = "Ảnh có kích thước quá lớn (ảnh JPEG tối đa khoảng 25 triệu điểm ảnh, PNG và WebP 13 triệu)."
 TOO_MANY = f"Tối đa {MAX_PER_DOCUMENT} bản scan cho một giấy tờ."
 BUSY = "Hệ thống đang xử lý ảnh khác. Vui lòng thử lại sau ít phút."
 UNSAFE_NAME = re.compile(r"[^\w .()-]+")
@@ -91,6 +92,8 @@ def _image(raw: bytes) -> Processed:
         with image:
             if image.format not in ACCEPTED_IMAGES:
                 raise ScanError(NOT_ACCEPTED)
+            if image.format in ("PNG", "WEBP") and image.width * image.height > MAX_PIXELS_FULL:
+                raise ScanError(TOO_BIG_PICTURE)
             if image.width * image.height > MAX_PIXELS:
                 raise ScanError(TOO_BIG_PICTURE)
             if image.format in ("JPEG", "MPO"):

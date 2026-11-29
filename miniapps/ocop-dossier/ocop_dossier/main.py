@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import threading
+import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -21,7 +22,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from ocop_dossier import appkit, assistant, core_client, criteria, scans, scoring, store
+from ocop_dossier import appkit, assistant, core_client, criteria, reading, scans, scoring, store
 from ocop_dossier.claims import Claims, read_claims
 from ocop_dossier.core_client import CoreNumbers
 
@@ -36,11 +37,15 @@ ERRORS = {401: "Cần đăng nhập để xem trang này.", 403: "Tài khoản c
 NOTICES = {"created": "Đã tạo hồ sơ.", "doc": "Đã lưu giấy tờ.", "story": "Đã lưu câu chuyện sản phẩm.",
            "snapshot": "Đã chốt ảnh số liệu.", "score": "Đã lưu điểm.", "locked": "Đã chốt bảng tự chấm.",
            "unlocked": "Đã mở lại bảng tự chấm.", "finalised": "Đã đánh dấu hồ sơ hoàn tất.",
-           "scan": "Đã tải bản scan lên.", "scan_deleted": "Đã xoá bản scan.",
+           "scan_deleted": "Đã xoá bản scan.",
            "draft_ai": "AI đã soạn nháp câu chuyện. Đọc lại, sửa rồi bấm Lưu câu chuyện.",
            "draft_mau": "AI chưa trả lời được, đã soạn khung câu chuyện từ số liệu của HTX. Điền các chỗ trong ngoặc rồi lưu.",
-           "reminder_done": "Đã đánh dấu xong việc."}
+           "reminder_done": "Đã đánh dấu xong việc.", "draft_gone": "Đã bỏ bản nháp, ô soạn hiện lại câu chuyện đã lưu.",
+           "read_found": "Đã đọc bản scan và điền sẵn vào form bên dưới. Đối chiếu với giấy rồi bấm Lưu giấy tờ.",
+           "read_none": "Đã đọc bản scan nhưng không tìm thấy số giấy hay ngày. Anh/chị nhập tay.",
+           "read_failed": "Đã lưu bản scan nhưng chưa đọc được chữ. Bấm Đọc lại hoặc nhập tay."}
 NO_CORE = "Chưa đọc được số liệu từ lõi nên chưa chốt được ảnh số liệu. Vui lòng thử lại sau ít phút."
+REQUEST_BUDGET_S = 9.0  # the web waits 10 s for an app
 DB_MAX_CONNECTIONS = 8  # the app role allows 10; leaves room for ./dxos install and an admin
 DB_WAIT_S = 2
 DB_SLOTS = threading.BoundedSemaphore(DB_MAX_CONNECTIONS)
@@ -49,6 +54,56 @@ STORY_MAX, NUMBER_MAX, NOTE_MAX, SCORE_NOTE_MAX, NAME_MAX = 5000, 80, 500, 1000,
 log = logging.getLogger("ocop_dossier")
 # The root path (PREFIX) is set on the server, `uvicorn --root-path /apps/ocop-dossier`.
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+UPLOAD_BODY_LIMIT = scans.MAX_UPLOAD_BYTES + 1024 * 1024  # the file plus the multipart framing
+
+
+class BodyLimit:
+    """Every POST body is capped at UPLOAD_BODY_LIMIT: refused from its content-length before anything is read, and
+    counted byte by byte while it is read, so a chunked body without a content-length cannot fill the disk either."""
+
+    def __init__(self, app, limit: int):
+        self.app, self.limit = app, limit
+
+    async def refuse(self, scope, receive, send):
+        request = Request(scope)
+        if agent_path(request):
+            return await JSONResponse({"message_vi": scans.TOO_LARGE}, 413)(scope, receive, send)
+        await message(request, 413, scans.TOO_LARGE)(scope, receive, send)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > self.limit:
+            return await self.refuse(scope, receive, send)
+        state = {"read": 0, "over": False, "answered": False}
+
+        async def counted_receive():
+            msg = await receive()
+            if msg["type"] == "http.request":
+                state["read"] += len(msg.get("body", b""))
+                if state["read"] > self.limit:
+                    state["over"] = True
+                    return {"type": "http.disconnect"}  # the form parser stops reading here
+            return msg
+
+        async def guarded_send(msg):
+            if not state["over"]:
+                return await send(msg)
+            if msg["type"] == "http.response.start" and not state["answered"]:
+                state["answered"] = True  # whatever the app answered to the cut body, the user sees the size message
+                await self.refuse(scope, receive, send)
+
+        try:
+            await self.app(scope, counted_receive, guarded_send)
+        except Exception:
+            if state["over"] and not state["answered"]:
+                return await self.refuse(scope, receive, send)
+            raise
+
+
+# Added first, so the gateway guard (added next) is outermost: a request from elsewhere gets 403, whatever its size.
+app.add_middleware(BodyLimit, limit=UPLOAD_BODY_LIMIT)
 appkit.require_gateway(app)  # only requests that came through APISIX; /healthz stays open
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
@@ -132,7 +187,8 @@ async def server_error(request: Request, exc: Exception):
 
 def signed_in(request: Request, authorization: str | None = Header(None)) -> Claims:
     # The headers matter only for the dxos-apps-actor token: they name the approver of an assistant proposal.
-    claims = read_claims(authorization, request.headers)
+    # The acting headers count only on the action routes; anywhere else an actor token is nobody.
+    claims = read_claims(authorization, request.headers if "/agent/actions/" in request.url.path else None)
     if claims is None:
         raise HTTPException(401)
     return claims
@@ -164,52 +220,10 @@ def open_db():
         DB_SLOTS.release()
 
 
-UPLOAD_BODY_LIMIT = scans.MAX_UPLOAD_BYTES + 1024 * 1024  # the file plus the multipart framing
 
 
-class BodyLimit:
-    """Every POST body is capped at UPLOAD_BODY_LIMIT: refused from its content-length before anything is read, and
-    counted byte by byte while it is read, so a chunked body without a content-length cannot fill the disk either."""
-
-    def __init__(self, app, limit: int):
-        self.app, self.limit = app, limit
-
-    async def refuse(self, scope, receive, send):
-        await message(Request(scope), 413, scans.TOO_LARGE)(scope, receive, send)
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["method"] != "POST":
-            return await self.app(scope, receive, send)
-        length = dict(scope["headers"]).get(b"content-length", b"")
-        if length.isdigit() and int(length) > self.limit:
-            return await self.refuse(scope, receive, send)
-        state = {"read": 0, "over": False, "answered": False}
-
-        async def counted_receive():
-            msg = await receive()
-            if msg["type"] == "http.request":
-                state["read"] += len(msg.get("body", b""))
-                if state["read"] > self.limit:
-                    state["over"] = True
-                    return {"type": "http.disconnect"}  # the form parser stops reading here
-            return msg
-
-        async def guarded_send(msg):
-            if not state["over"]:
-                return await send(msg)
-            if msg["type"] == "http.response.start" and not state["answered"]:
-                state["answered"] = True  # whatever the app answered to the cut body, the user sees the size message
-                await self.refuse(scope, receive, send)
-
-        try:
-            await self.app(scope, counted_receive, guarded_send)
-        except Exception:
-            if state["over"] and not state["answered"]:
-                return await self.refuse(scope, receive, send)
-            raise
 
 
-app.add_middleware(BodyLimit, limit=UPLOAD_BODY_LIMIT)
 
 
 @app.get("/healthz", response_class=PlainTextResponse)
@@ -362,6 +376,30 @@ def doc_form_of(doc: scoring.Document) -> dict:
             "expires_on": doc.expires_on.isoformat() if doc.expires_on else ""}
 
 
+def prefill(form: dict, doc_type: criteria.DocType, doc: scoring.Document, found_scans: list) -> tuple[list, list]:
+    """Puts what was read on the scans (newest first) into the empty fields of the form. Returns the labels of the
+    fields filled, and a sentence for each saved value the scans disagree with (a saved value is never replaced)."""
+    newest = list(reversed(found_scans))
+    wanted = [("number", "Số giấy", next((s.read_number for s in newest if s.read_number), ""), doc.number),
+              ("issued_on", "Ngày cấp", next((s.read_issued for s in newest if s.read_issued), None), doc.issued_on)]
+    if doc_type.has_expiry:
+        wanted.append(("expires_on", "Ngày hết hạn", next((s.read_expires for s in newest if s.read_expires), None),
+                       doc.expires_on))
+    filled, differs = [], []
+    for field, label, read, saved in wanted:
+        if not read:
+            continue
+        shown = vn_date(read) if isinstance(read, date) else read
+        if not saved:
+            form[field] = read.isoformat() if isinstance(read, date) else read
+            filled.append(label)
+        elif saved != read:
+            differs.append(f"{label}: bản scan ghi {shown}")
+    if filled:
+        form["has_doc"] = True
+    return filled, differs
+
+
 def evidence_page(request, claims, dossier_id, live: CoreNumbers, status=200, doc_key=None, doc_form=None,
                   doc_errors=None, story_text=None, story_error=None, scan_key=None, scan_error=None):
     with open_db() as conn:
@@ -372,10 +410,19 @@ def evidence_page(request, claims, dossier_id, live: CoreNumbers, status=200, do
     rows = []
     for doc_type in criteria.DOCUMENTS:
         doc = docs.get(doc_type.key) or scoring.Document(doc_type.key)
-        form = doc_form if doc_type.key == doc_key else doc_form_of(doc)
+        found_scans = scan_map.get(doc_type.key, [])
+        filled, differs = [], []
+        if doc_type.key == doc_key:
+            form = doc_form
+        else:
+            form = doc_form_of(doc)
+            if not dossier.finalised:
+                filled, differs = prefill(form, doc_type, doc, found_scans)
         rows.append({"type": doc_type, "doc": doc, "status": scoring.doc_status(doc, day), "form": form,
-                     "errors": doc_errors if doc_type.key == doc_key else {}, "scans": scan_map.get(doc_type.key, []),
-                     "scan_error": scan_error if doc_type.key == scan_key else None})
+                     "errors": doc_errors if doc_type.key == doc_key else {}, "scans": found_scans,
+                     "filled": filled, "differs": differs,
+                     "scan_error": scan_error if doc_type.key == scan_key else None,
+                     "open": request.query_params.get("doc") == doc_type.key})
     return dossier_page(request, "evidence.html", "evidence", claims, dossier, docs, scores, status, doc_rows=rows,
                         tips=tips_of(dossier, docs, set(scan_map), day), reminders=reminders,
                         lines=number_lines(live, snapshot_of(dossier)), has_snapshot=dossier.snapshot is not None,
@@ -457,6 +504,7 @@ def tips_of(dossier: store.Dossier, docs, scanned: set[str], day: date) -> list[
 
 @app.post("/dossiers/{dossier_id}/story/draft")
 def story_draft(request: Request, dossier_id: int, claims: Claims = Depends(staff), authorization: str = Header()):
+    started = time.monotonic()
     live = read_core(authorization, claims)  # the core first, then the model, each with no database slot held
     with open_db() as conn:
         dossier = store.get_dossier(conn, claims.htx_code, dossier_id)
@@ -466,7 +514,8 @@ def story_draft(request: Request, dossier_id: int, claims: Claims = Depends(staf
         return refused(request, store.Refusal.FINALISED)
     prompt, allowed = assistant.story_facts(dossier.product_name, live if live.any_read else None)
     try:
-        text, source = assistant.ask(authorization, prompt, allowed), "ai"
+        left = REQUEST_BUDGET_S - (time.monotonic() - started)
+        text, source = assistant.ask(authorization, prompt, allowed, left), "ai"
     except assistant.LlmError as exc:
         log.warning("Story model unavailable or refused: %s", exc)
         text, source = assistant.story_template(dossier.product_name, live if live.any_read else None), "mau"
@@ -475,6 +524,15 @@ def story_draft(request: Request, dossier_id: int, claims: Claims = Depends(staf
     if refusal:
         return refused(request, refusal)
     return redirect(request, f"/dossiers/{dossier_id}/evidence", "story", notice=f"draft_{source}")
+
+
+@app.post("/dossiers/{dossier_id}/story/discard")
+def story_discard(request: Request, dossier_id: int, claims: Claims = Depends(staff)):
+    with open_db() as conn:
+        refusal = store.save_story_draft(conn, claims.htx_code, dossier_id, "", "")
+    if refusal:
+        return refused(request, refusal)
+    return redirect(request, f"/dossiers/{dossier_id}/evidence", "story", notice="draft_gone")
 
 
 @app.post("/dossiers/{dossier_id}/reminders/{reminder_id}/done")
@@ -489,6 +547,13 @@ def reminder_done(request: Request, dossier_id: int, reminder_id: int, claims: C
 AGENT_MAX = 10
 
 
+def taken(accepted: list[store.Reminder], dossier_id: int, tip: assistant.Tip) -> bool:
+    """Already on the to-do list, or done for the same facts: a deadline is reminded once per step; a document comes
+    back when its sentence changes (renewed, then expiring again on another date)."""
+    return any(r.dossier_id == dossier_id and r.kind == tip.kind and r.doc_key == tip.doc_key
+               and (r.done_at is None or tip.kind.startswith("deadline") or r.text == tip.text) for r in accepted)
+
+
 @app.get("/agent/suggestions")
 def agent_suggestions(claims: Claims = Depends(agent_only)):
     """dxos-agent asks every 30 minutes: the reminders of every open dossier (deadline 45 and 15 days, documents that
@@ -497,12 +562,12 @@ def agent_suggestions(claims: Claims = Depends(agent_only)):
     with open_db() as conn:
         dossiers = [d for d in store.list_dossiers(conn, claims.htx_code) if not d.locked]
         docs = store.list_documents(conn, claims.htx_code)
-        taken = {(r.dossier_id, r.kind, r.doc_key) for r in store.list_reminders(conn, claims.htx_code)}
+        accepted = store.list_reminders(conn, claims.htx_code)
     out = []
     for d in dossiers:
         for tip in assistant.reminders_due(product=d.product_name, deadline=d.deadline, docs=docs.get(d.id, {}), today=day,
                                            locked=d.locked):
-            if (d.id, tip.kind, tip.doc_key) in taken:
+            if taken(accepted, d.id, tip):
                 continue
             out.append({"action": "dossier.remind", "payload": {"dossier_id": d.id, "kind": tip.kind, "doc_key": tip.doc_key},
                         "labels": {"product_name": d.product_name}, "reason_vi": tip.text,
@@ -558,16 +623,45 @@ def scan_upload(request: Request, dossier_id: int, key: str, claims: Claims = De
             return refused(request, made)
         if made == store.TOO_MANY_SCANS:
             error = scans.TOO_MANY
-    if error is not None:
-        live = read_core(authorization, claims)  # the core before the connection, as on every evidence page
-        with open_db() as conn:
-            dossier = store.get_dossier(conn, claims.htx_code, dossier_id)
-        if dossier is None:
-            raise HTTPException(404)
-        if dossier.finalised:
-            return refused(request, store.Refusal.FINALISED)
-        return evidence_page(request, claims, dossier_id, live, 400, scan_key=key, scan_error=error)
-    return redirect(request, f"/dossiers/{dossier_id}/evidence", f"doc-{key}", notice="scan")
+    if error is None:
+        status = read_scan(claims, dossier_id, made, done.file_type, done.data)
+        return redirect(request, f"/dossiers/{dossier_id}/evidence", f"doc-{key}", notice=f"read_{status}", doc=key)
+    live = read_core(authorization, claims)  # the core before the connection, as on every evidence page
+    with open_db() as conn:
+        dossier = store.get_dossier(conn, claims.htx_code, dossier_id)
+    if dossier is None:
+        raise HTTPException(404)
+    if dossier.finalised:
+        return refused(request, store.Refusal.FINALISED)
+    return evidence_page(request, claims, dossier_id, live, 400, scan_key=key, scan_error=error)
+
+
+def read_scan(claims: Claims, dossier_id: int, scan_id: int, file_type: str, data: bytes) -> str:
+    """Reads one stored scan (no database slot held meanwhile), saves what it found and says found, none or failed."""
+    try:
+        fields = reading.read_fields(file_type, data)
+        status = "found" if fields.found else "none"
+    except reading.ReadError as exc:
+        log.warning("Scan %s not read: %s", scan_id, exc)
+        fields, status = reading.Fields(), "failed"
+    with open_db() as conn:
+        store.save_reading(conn, claims.htx_code, dossier_id, scan_id, status, fields.number, fields.issued_on,
+                           fields.expires_on)
+    return status
+
+
+@app.post("/dossiers/{dossier_id}/scans/{scan_id}/read")
+def scan_read(request: Request, dossier_id: int, scan_id: int, claims: Claims = Depends(staff)):
+    with open_db() as conn:
+        dossier = store.get_dossier(conn, claims.htx_code, dossier_id)
+        found = store.scan_data(conn, claims.htx_code, dossier_id, scan_id)
+    if dossier is None or found is None:
+        raise HTTPException(404)
+    if dossier.finalised:
+        return refused(request, store.Refusal.FINALISED)
+    data, file_type, _, key = found
+    status = read_scan(claims, dossier_id, scan_id, file_type, data)
+    return redirect(request, f"/dossiers/{dossier_id}/evidence", f"doc-{key}", notice=f"read_{status}", doc=key)
 
 
 @app.get("/dossiers/{dossier_id}/scans/{scan_id}")
