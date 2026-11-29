@@ -475,7 +475,7 @@ Hệ quả cho người viết app:
 | Lệnh | Việc làm |
 | --- | --- |
 | `./dxos validate <dir>...` | Chỉ kiểm tra manifest; in "hợp lệ" hoặc từng lỗi; mã thoát 1 khi có lỗi |
-| `./dxos install <dir>` | Kiểm manifest, database, sinh route gateway, sinh compose, chạy `up -d --build --wait`, rồi ghi `platform.installed_apps`. Bước nào hỏng (kể cả health check, Ctrl-C hoặc TERM) thì mọi bước trước được hoàn tác. Cài lại một app đã cài chỉ bảo đảm container đang chạy |
+| `./dxos install <dir>` | Kiểm manifest, database, sinh route gateway, sinh compose, chạy `up -d --build --wait`, rồi ghi `platform.installed_apps`. Bước nào hỏng (kể cả health check, Ctrl-C hoặc TERM) thì mọi bước trước được hoàn tác. Cài lại một app đã cài chỉ bảo đảm container đang chạy. `--htx CODE[,CODE...]` bật app chỉ cho các HTX được nêu thay vì mọi HTX (`*`): mã sai là lỗi cú pháp (mã thoát 2) trước khi chuẩn bị gì; app đã cài thì chỉ thêm HTX còn thiếu, đã bật cho mọi HTX thì không đổi gì và nói rõ, chạy lại cho cùng kết quả |
 | `./dxos upgrade <dir>` | Nâng cấp app đã đăng ký tại chỗ: kiểm manifest, chạy migration còn thiếu (giữ nguyên role và mật khẩu), sinh lại route và compose, `up -d --build --wait`, rồi cập nhật `name`, `version`, `menu`, `manifest` trong `platform.installed_apps`. Không đụng tới enablement của HTX. Build hoặc health check hỏng thì đăng ký vẫn ở bản cũ và lệnh thoát mã 1 (route và compose file đã sinh lại; chạy `upgrade` lần nữa để sửa). App chưa cài thì dùng `install` |
 | `./dxos remove <id> [--purge]` | Tắt và lưu trữ workflow n8n của app, tắt container, gỡ route, xoá đăng ký; mặc định giữ dữ liệu (§5) |
 | `./dxos list` | Mỗi app đã cài một dòng: id, phiên bản, thời điểm cài, trạng thái container; hoặc "Chưa cài app nào" |
@@ -590,7 +590,7 @@ Plugin **không bao giờ** đặt `htx_code` trong thân hay tham số: lõi b�
 
 | Dịch vụ | Cần khai | Lời gọi |
 | --- | --- | --- |
-| Kiểm toán | `requires.services: [audit]` | `POST /audit/events` `{op, subject, details}`: 201 `{event_id, event_hash, recorded_at}`. Nguồn `app:<id>` |
+| Kiểm toán | `requires.services: [audit]` | `POST /audit/events` `{op, subject, details}`: 201 `{event_id, event_hash, recorded_at}`. Nguồn `app:<id>`; `GET /audit/events?subject=&limit=` (1 đến 100, mặc định 20): `{data: {events, chain_intact}}`, chỉ sự kiện của chính app trong HTX của ngữ cảnh, mới nhất trước |
 | Thực thể | `telemetry.asset_types` | `PUT /assets/<kind>/<code>` `{name_vi, attributes}` (201 tạo, 200 cập nhật); `GET /assets?kind=`; `DELETE /assets/<kind>/<code>` (204, chỉ ngừng); `GET /assets/<kind>/<code>/readings`; `GET /ngsi-ld/entities?type=` |
 | Tệp | `requires.services: [files]` | `POST /files`, `GET /files/status?key=`, `POST /files/download-url` |
 | Thông báo | `requires.services: [notify]` | `POST /notifications` |

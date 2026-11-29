@@ -1597,6 +1597,11 @@ Cần dịch vụ `audit`. **Request:** `{ "op": "TANK_CLEANED", "subject": "sam
 
 **Response:** 201 `{ "event_id": "41", "event_hash": "<64 ký tự hex>", "recorded_at": "<ISO 8601>" }`. **Errors:** 400 `VALIDATION_ERROR` (thân sai khuôn) hoặc `HTX_REQUIRED`; 401 `UNAUTHORIZED`; 403 `INTERNAL_GATEWAY_REQUIRED`, `HTX_MISMATCH`, `APP_NOT_ENABLED`, `SERVICE_NOT_DECLARED`; 404 `NOT_FOUND`; 429 từ gateway (300 yêu cầu mỗi phút cho mỗi app).
 
+#### `GET /api/internal/app-core/[appId]/audit/events?subject=<chuỗi>&limit=<n>`
+Cần dịch vụ `audit`. Đọc lại các sự kiện app đã ghi và cho biết chuỗi băm còn nguyên không. `subject` bắt buộc (1 đến 200 ký tự); `limit` nguyên từ 1 đến 100, mặc định 20. Chỉ trả sự kiện có nguồn `app:<appId>` của chính app, có `htx_code` đã ghi bằng HTX của ngữ cảnh, và `subject` khớp nguyên văn (`audit.events.row_id`); app khác, HTX khác không thấy gì. App và HTX chỉ lấy từ ngữ cảnh, không đọc từ tham số nào khác. `subject` và `limit` là tham số ràng buộc của câu SQL.
+
+**Response:** 200 `{ "data": { "events": [{ "event_id": "41", "op": "TANK_CLEANED", "subject": "sample_tank:T1", "details": { ... }, "actor": "user:<sub>" | "app:<appId>", "recorded_at": "<ISO 8601>", "event_hash": "<64 hex>", "prev_hash": "<64 hex>" }], "chain_intact": true } }`, mới nhất trước. `chain_intact` là kết quả của `audit.verify_chain()` (cùng hàm trang truy xuất công khai của lô dùng): `true` khi chuỗi từ đầu tới sự kiện mới nhất trong danh sách còn nguyên; danh sách rỗng thì `true` và không chạy kiểm. **Errors:** 400 `VALIDATION_ERROR` (thông báo nêu `subject` hoặc `limit`); 403 `INTERNAL_GATEWAY_REQUIRED`, `HTX_MISMATCH`, `APP_NOT_ENABLED`, `SERVICE_NOT_DECLARED`; 404 `NOT_FOUND`; 429 từ gateway.
+
 #### Thực thể và số đo: `assets` và `ngsi-ld/entities`
 Cần khai `telemetry.asset_types` trong manifest (không cần `requires.services`), và chỉ dùng được với loại do chính app khai: loại khác, kể cả `plot` và `batch`, trả 403 `KIND_NOT_OWNED`. `kind` khớp `^[a-z][a-z0-9_]{1,30}$`, `code` khớp `^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$` (sai: 400 `VALIDATION_ERROR`, thông báo nêu trường). Mọi câu lệnh SQL lọc theo HTX của ngữ cảnh và theo loại của app.
 
