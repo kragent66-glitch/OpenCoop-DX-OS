@@ -1,8 +1,9 @@
 -- SPDX-License-Identifier: MIT
 -- SPDX-FileCopyrightText: 2026 OpenTea Developers
 -- The assets MQTT ingest accepts readings for: telemetry.registered_assets (tenant_code, asset_kind, asset_code), asset_kind is
--- the topic segment ("plot" or "batch"). Any domain, or a headless deployment, registers an asset by inserting into
--- telemetry.assets. The tea tables (parcels, processing_batches) are added to the view when they exist: platform-init runs
+-- the topic segment ("plot", "batch" or a kind a plugin declared in telemetry.asset_kinds). Any domain, or a headless
+-- deployment, registers an asset by inserting into telemetry.assets; a plugin does it through the core API. Assets and
+-- kinds only become inactive, nothing here is ever deleted. The tea tables (parcels, processing_batches) are added to the view when they exist: platform-init runs
 -- this file before and after the Prisma migrations, so the view is rebuilt with the same columns each time. Idempotent.
 CREATE SCHEMA IF NOT EXISTS telemetry AUTHORIZATION agrimarket;
 
@@ -13,10 +14,43 @@ CREATE TABLE IF NOT EXISTS telemetry.assets (
   PRIMARY KEY (tenant_code, asset_kind, asset_code)
 );
 
+ALTER TABLE telemetry.assets ADD COLUMN IF NOT EXISTS owner_app      text;
+ALTER TABLE telemetry.assets ADD COLUMN IF NOT EXISTS name           text;
+ALTER TABLE telemetry.assets ADD COLUMN IF NOT EXISTS attributes     jsonb       NOT NULL DEFAULT '{}';
+ALTER TABLE telemetry.assets ADD COLUMN IF NOT EXISTS active         boolean     NOT NULL DEFAULT true;
+ALTER TABLE telemetry.assets ADD COLUMN IF NOT EXISTS registered_at  timestamptz NOT NULL DEFAULT now();
+ALTER TABLE telemetry.assets ADD COLUMN IF NOT EXISTS deactivated_at timestamptz;
+
+-- One row per kind a plugin declared (spec 4.4); a kind belongs to one app. sensors: [{name, unit, min, max}].
+CREATE TABLE IF NOT EXISTS telemetry.asset_kinds (
+  kind       text PRIMARY KEY,
+  owner_app  text        NOT NULL,
+  label_vi   text        NOT NULL,
+  ngsi_type  text,
+  sensors    jsonb       NOT NULL,
+  active     boolean     NOT NULL DEFAULT true,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Readings of plugin kinds. No FK, like sensor_readings: readings outlive the asset.
+CREATE TABLE IF NOT EXISTS telemetry.asset_readings (
+  htx_code    text             NOT NULL,
+  asset_kind  text             NOT NULL,
+  asset_code  text             NOT NULL,
+  sensor      text             NOT NULL,
+  ts          timestamptz      NOT NULL,
+  value       double precision NOT NULL,
+  ingested_at timestamptz      NOT NULL DEFAULT now(),
+  PRIMARY KEY (htx_code, asset_kind, asset_code, sensor, ts)
+);
+CREATE INDEX IF NOT EXISTS asset_readings_ts_idx ON telemetry.asset_readings (ts);
+
 DO $$
 DECLARE
   sql text := 'CREATE OR REPLACE VIEW telemetry.registered_assets AS
-    SELECT tenant_code, asset_kind, asset_code FROM telemetry.assets';
+    SELECT a.tenant_code, a.asset_kind, a.asset_code FROM telemetry.assets a
+    WHERE a.active AND (a.asset_kind IN (''plot'', ''batch'')
+      OR EXISTS (SELECT 1 FROM telemetry.asset_kinds k WHERE k.kind = a.asset_kind AND k.active))';
 BEGIN
   IF to_regclass('public.parcels') IS NOT NULL AND to_regclass('public.processing_batches') IS NOT NULL THEN
     sql := sql || '

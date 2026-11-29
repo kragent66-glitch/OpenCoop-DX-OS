@@ -5,7 +5,9 @@ import os
 from pathlib import Path
 
 import psycopg
+import pytest
 import yaml
+from psycopg.types.json import Jsonb
 
 from dxos_cli import commands
 from dxos_cli.__main__ import main
@@ -41,7 +43,7 @@ def test_prepare_twice_is_idempotent(root):
     assert set(first) == {"apps/tea-tour.pending.json", "apps/tea-tour.env", "apps/tea-tour.compose.yml",
                           "gateway/apps/tea-tour.yaml", "gateway/apisix.yaml"}
     journal = json.loads(first["apps/tea-tour.pending.json"])
-    assert journal["completed"] == ["validate", "database", "gateway", "compose"]
+    assert journal["completed"] == ["validate", "database", "telemetry", "gateway", "compose"]
     # Recorded before the first run created anything, and kept by the re-run that sees the new schema.
     assert journal["database"] == {"schema_existed": False, "role_existed": False}
     assert journal["manifest"]["id"] == "tea-tour"
@@ -368,3 +370,177 @@ def test_a_failed_gateway_step_of_an_app_without_a_database_leaves_no_trace(root
     other.write_text("- {id: app-other-public-1, uri: /api/data/graphql}\n", encoding="utf-8")
     assert main(["prepare", app_dir(root)]) == 1
     assert set(runtime_files(root)) == {"gateway/apps/other.yaml"}
+
+
+# --- telemetry step (spec 4.4, 4.8): kinds a plugin declares -------------------------------------------------------
+
+TANK = {"kind": "sample_tank", "label_vi": "Bể mẫu", "ngsi_type": "Tank",
+        "sensors": [{"name": "level", "unit": "cm", "min": 0, "max": 300}]}
+PUMP = {**TANK, "kind": "sample_pump", "label_vi": "Bơm mẫu", "ngsi_type": "Pump"}
+
+
+@pytest.fixture(autouse=True)
+def clean_telemetry(pg_url):
+    def wipe():
+        with psycopg.connect(pg_url, autocommit=True) as conn:
+            conn.execute("TRUNCATE telemetry.assets, telemetry.asset_readings, telemetry.asset_kinds")
+    wipe()
+    yield
+    wipe()
+
+
+def declare(root, *types):
+    manifest_file = root / "miniapps" / "tea-tour" / "app.yaml"
+    manifest = yaml.safe_load(manifest_file.read_text(encoding="utf-8"))
+    manifest["requires"] = {"core": ">=1.27.0"}
+    manifest["telemetry"] = {"asset_types": list(types)}
+    manifest_file.write_text(yaml.safe_dump(manifest, allow_unicode=True), encoding="utf-8")
+
+
+def bump_to_0_2_0(root, *types):
+    declare(root, *types)
+    manifest_file = root / "miniapps" / "tea-tour" / "app.yaml"
+    manifest = yaml.safe_load(manifest_file.read_text(encoding="utf-8"))
+    manifest["version"] = "0.2.0"
+    manifest_file.write_text(yaml.safe_dump(manifest, allow_unicode=True), encoding="utf-8")
+    return app_dir(root)
+
+
+def kinds_state():
+    with psycopg.connect(root_db_url()) as conn:
+        return conn.execute("SELECT kind, owner_app, active, sensors FROM telemetry.asset_kinds ORDER BY kind").fetchall()
+
+
+def journal_of(root):
+    return json.loads((root / "docker" / "runtime" / "apps" / "tea-tour.pending.json").read_text(encoding="utf-8"))
+
+
+def test_steps_run_in_the_documented_order(root):
+    assert [s.name for s in commands._steps(root, "tea-tour")] == ["validate", "database", "telemetry", "gateway", "compose"]
+
+
+def test_prepare_registers_the_kinds_and_journals_them(root):
+    declare(root, TANK, PUMP)
+    assert main(["prepare", app_dir(root)]) == 0
+    assert kinds_state() == [("sample_pump", "tea-tour", True, PUMP["sensors"]), ("sample_tank", "tea-tour", True, TANK["sensors"])]
+    journal = journal_of(root)
+    assert journal["completed"] == ["validate", "database", "telemetry", "gateway", "compose"]
+    assert journal["telemetry_created"] == ["sample_tank", "sample_pump"]
+
+
+def test_an_app_without_telemetry_registers_nothing(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert kinds_state() == [] and journal_of(root)["telemetry_created"] == []
+
+
+def test_abort_deletes_the_kinds_the_install_created(root):
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["abort", "tea-tour"]) == 0
+    assert kinds_state() == []
+
+
+def test_telemetry_undo_is_safe_twice_and_needs_no_manifest(root):
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 0
+    step = commands.TelemetryStep(root, "tea-tour")
+    step.undo()
+    step.undo()
+    assert kinds_state() == []
+
+
+def test_undo_keeps_a_created_kind_that_has_assets(root):
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 0
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.assets (tenant_code, asset_kind, asset_code) VALUES ('TC', 'sample_tank', 'T1')")
+    assert main(["abort", "tea-tour"]) == 0
+    assert [row[0] for row in kinds_state()] == ["sample_tank"]
+
+
+def test_a_failed_install_leaves_an_existing_kind_exactly_as_it_was(root, monkeypatch):
+    # Reinstall of a removed app: the kind exists, inactive, with the old declaration.
+    old = [{"name": "level", "unit": "cm", "min": 0, "max": 100}]
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, ngsi_type, sensors, active)"
+                     " VALUES ('sample_tank', 'tea-tour', 'Cũ', NULL, %s, false)", (Jsonb(old),))
+    before = kinds_state()
+    declare(root, TANK)
+
+    def fail(self):
+        raise commands.InstallError("compose hỏng")
+
+    monkeypatch.setattr(commands.ComposeStep, "apply", fail)
+    assert main(["prepare", app_dir(root)]) == 1
+    assert kinds_state() == before
+    with psycopg.connect(root_db_url()) as conn:
+        assert conn.execute("SELECT label_vi, ngsi_type FROM telemetry.asset_kinds").fetchone() == ("Cũ", None)
+
+
+def test_a_kind_of_another_app_stops_the_install_and_stays_untouched(root, capsys):
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, sensors) VALUES ('sample_tank', 'other', 'x', '[]')")
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 1
+    assert "'other'" in capsys.readouterr().err
+    assert kinds_state() == [("sample_tank", "other", True, [])]
+    assert runtime_files(root) == {}
+
+
+def test_remove_deactivates_the_kinds_and_deletes_nothing(root):
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour"]) == 0
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.assets (tenant_code, asset_kind, asset_code) VALUES ('TC', 'sample_tank', 'T1')")
+        conn.execute("INSERT INTO telemetry.asset_readings (htx_code, asset_kind, asset_code, sensor, ts, value)"
+                     " VALUES ('TC', 'sample_tank', 'T1', 'level', now(), 5)")
+    assert main(["remove", "tea-tour", "--purge"]) == 0
+    assert [(k, active) for k, _, active, _ in kinds_state()] == [("sample_tank", False)]
+    with psycopg.connect(root_db_url()) as conn:
+        assert conn.execute("SELECT count(*) FROM telemetry.assets").fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM telemetry.asset_readings").fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM telemetry.registered_assets WHERE asset_kind = 'sample_tank'").fetchone() == (0,)
+
+
+def test_reinstall_after_remove_activates_the_kind_again(root):
+    declare(root, TANK)
+    install_tea_tour(root)
+    assert main(["remove", "tea-tour"]) == 0
+    assert main(["prepare", app_dir(root)]) == 0
+    assert [(k, active) for k, _, active, _ in kinds_state()] == [("sample_tank", True)]
+    assert journal_of(root)["telemetry_created"] == []  # it existed, so a failed reinstall would not delete it
+
+
+def test_upgrade_deactivates_a_kind_dropped_from_the_manifest(root):
+    declare(root, TANK, PUMP)
+    install_tea_tour(root)
+    path = bump_to_0_2_0(root, TANK)
+    assert main(["upgrade-prepare", path]) == 0
+    assert main(["upgrade-commit", "tea-tour"]) == 0
+    assert [(k, active) for k, _, active, _ in kinds_state()] == [("sample_pump", False), ("sample_tank", True)]
+
+
+def test_a_failed_upgrade_restores_the_kinds(root, monkeypatch):
+    declare(root, TANK, PUMP)
+    install_tea_tour(root)
+    before = kinds_state()
+    path = bump_to_0_2_0(root, TANK)
+
+    def fail(self):
+        raise commands.InstallError("compose hỏng")
+
+    monkeypatch.setattr(commands.UpgradeComposeStep, "apply", fail)
+    assert main(["upgrade-prepare", path]) == 1
+    assert kinds_state() == before
+
+
+def test_a_malformed_telemetry_block_is_reported_by_validate_not_by_prepare(root, capsys):
+    manifest_file = root / "miniapps" / "tea-tour" / "app.yaml"
+    manifest = yaml.safe_load(manifest_file.read_text(encoding="utf-8"))
+    manifest["requires"] = {"core": ">=1.27.0"}
+    manifest["telemetry"] = {"asset_types": [{"label_vi": "thiếu kind"}, "x"]}
+    manifest_file.write_text(yaml.safe_dump(manifest, allow_unicode=True), encoding="utf-8")
+    assert main(["prepare", app_dir(root)]) == 1
+    assert "telemetry" in capsys.readouterr().err
+    assert kinds_state() == []

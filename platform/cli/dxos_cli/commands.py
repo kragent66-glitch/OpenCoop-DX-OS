@@ -11,7 +11,7 @@ from pathlib import Path
 import psycopg
 import yaml
 
-from dxos_cli import appenv, database, registry
+from dxos_cli import appenv, database, registry, telemetry
 from dxos_cli.compose import render_app_compose
 from dxos_cli.gateway import app_routes, sync_gateway
 from dxos_cli.manifest import load_manifest, read_core_version, validate_manifest
@@ -97,6 +97,38 @@ class DatabaseStep:
         env_path(self.root, self.app_id).unlink(missing_ok=True)
 
 
+class TelemetryStep:
+    """Spec §4.4: the asset kinds the manifest declares, active; the app's other kinds go inactive (an upgrade that dropped one).
+
+    Prepare journals what undo needs before any step runs: "telemetry_created" (declared kinds no app has yet, undo
+    deletes them if no asset uses them) and "telemetry_before" (the app's kinds as they were, undo puts them back).
+    Nothing here deletes an asset or a reading; remove only deactivates.
+    """
+    name = "telemetry"
+
+    def __init__(self, root: Path, app_id: str, manifest: dict | None = None):
+        self.root, self.app_id, self.manifest = root, app_id, manifest
+
+    def apply(self) -> None:
+        types = (self.manifest.get("telemetry") or {}).get("asset_types", [])
+        with _connect(autocommit=True) as conn:
+            telemetry.register_kinds(conn, self.app_id, types)
+            telemetry.deactivate_kinds(conn, self.app_id, frozenset(t["kind"] for t in types))
+
+    def undo(self) -> None:
+        state = read_journal(journal_path(self.root, self.app_id))
+        created, before = state.get("telemetry_created", []), state.get("telemetry_before", [])
+        if not created and not before:
+            return
+        with _connect(autocommit=True) as conn:
+            telemetry.restore_kinds(conn, self.app_id, before)
+            telemetry.delete_kinds(conn, created, self.app_id)
+
+    def deactivate(self) -> None:
+        with _connect(autocommit=True) as conn:
+            telemetry.deactivate_kinds(conn, self.app_id)
+
+
 class GatewayStep:
     name = "gateway"
 
@@ -178,7 +210,7 @@ def _steps(root: Path, app_id: str, manifest: dict | None = None, app_dir: Path 
            installed: set[str] = frozenset()) -> list:
     # Undo needs only the id, so abort and remove build the same steps without a manifest.
     return [ValidateStep(root, manifest, installed), DatabaseStep(root, app_id, manifest, app_dir),
-            GatewayStep(root, app_id, manifest), ComposeStep(root, app_id, manifest, app_dir)]
+            TelemetryStep(root, app_id, manifest), GatewayStep(root, app_id, manifest), ComposeStep(root, app_id, manifest, app_dir)]
 
 
 def _check_id(app_id) -> str:
@@ -192,6 +224,16 @@ def _connect(autocommit: bool = False) -> psycopg.Connection:
     if not url:
         raise InstallError("Thiếu biến môi trường DXOS_DB_URL")
     return psycopg.connect(url, autocommit=autocommit)
+
+
+def _journal_telemetry(conn: psycopg.Connection, state: dict, manifest: dict, app_id: str) -> None:
+    """Durable before the telemetry step, like "database": a re-run keeps the first run's answer."""
+    if "telemetry_before" in state:
+        return
+    state["telemetry_before"] = telemetry.snapshot_kinds(conn, app_id)
+    declared = telemetry.declared_kinds(manifest)
+    existing = {row[0] for row in conn.execute("SELECT kind FROM telemetry.asset_kinds WHERE kind = ANY(%s)", (declared,))}
+    state["telemetry_created"] = [kind for kind in declared if kind not in existing]
 
 
 def prepare(root: Path, app_dir: Path) -> str:
@@ -209,6 +251,7 @@ def prepare(root: Path, app_dir: Path) -> str:
         if "database" in manifest and "database" not in state:
             # Durable before anything is created; a re-run keeps the first run's answer (it now sees its own schema).
             state["database"] = database.database_state(conn, app_id)
+        _journal_telemetry(conn, state, manifest, app_id)
     if "gateway_secret_existed" not in state:
         # Durable before the gateway step, like "database": undo removes only a secret this install made.
         state["gateway_secret_existed"] = bool(appenv.read_env(env_path(root, app_id)).get(appenv.GATEWAY_SECRET_KEY))
@@ -226,14 +269,17 @@ def upgrade_prepare(root: Path, app_dir: Path) -> str:
         rel_dir = app_dir.resolve().relative_to(root.resolve())
     except ValueError:
         raise InstallError(f"Thư mục app {app_dir} phải nằm trong repo {root}") from None
+    state = {"manifest": manifest}  # a stale install journal would make the steps undo an install
     with _connect() as conn:
         installed = registry.installed_ids(conn)
+        if app_id in installed:
+            _journal_telemetry(conn, state, manifest, app_id)
     if app_id not in installed:
         raise InstallError(f"App '{app_id}' chưa được cài; dùng install")
     journal = journal_path(root, app_id)
-    write_journal(journal, {"manifest": manifest})  # a stale install journal would make the steps undo an install
+    write_journal(journal, state)
     steps = [ValidateStep(root, manifest, installed - {app_id}), DatabaseStep(root, app_id, manifest, rel_dir),
-             UpgradeGatewayStep(root, app_id, manifest), UpgradeComposeStep(root, app_id, manifest, rel_dir)]
+             TelemetryStep(root, app_id, manifest), UpgradeGatewayStep(root, app_id, manifest), UpgradeComposeStep(root, app_id, manifest, rel_dir)]
     run_steps(steps, journal)
     return app_id
 
@@ -271,6 +317,8 @@ def abort(root: Path, app_id: str) -> None:
     state = read_journal(journal)
     if "database" in state and "database" not in state.get("completed", []):
         steps["database"].undo()  # a crash inside the database step; undo is idempotent and keeps what existed
+    if "telemetry_before" in state and "telemetry" not in state.get("completed", []):
+        steps["telemetry"].undo()  # a crash inside the telemetry step; also idempotent
     undo_from_journal(journal, steps)
 
 
@@ -283,7 +331,9 @@ def remove(root: Path, app_id: str, purge: bool) -> None:
     steps = {s.name: s for s in _steps(root, app_id)}
     steps["gateway"].undo()
     steps["compose"].undo()
+    steps["telemetry"].deactivate()  # kinds go inactive, assets and readings stay (spec R2)
     if not registered and not purge:
+        steps["telemetry"].undo()
         steps["database"].undo()  # a prepared, uncommitted install must not orphan its schema and role
     if purge:
         steps["database"].purge()
