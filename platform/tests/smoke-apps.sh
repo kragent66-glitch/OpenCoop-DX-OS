@@ -869,7 +869,10 @@ wait_http 200 "hello still answers after the worker restart" -- -H "Authorizatio
 stop_worker
 ./dxos remove hello >/dev/null && pass "hello removed after the upgrade checks" || fail "remove hello after the upgrade checks"
 OUT=$(make platform-smoke 2>&1) || { tail -20 <<<"$OUT" >&2; fail "make platform-smoke after remove"; }
-# 131 before the agentic layer; its agent checks add 26 and the Telegram checks 14 (the web is up when this runs).
-assert_eq "$(grep -c '^PASS' <<<"$OUT")" 176 "platform smoke still gives 176 PASS without apps"
+# 131 before the agentic layer; its agent checks add 26 and the Telegram checks 14 (the web is up when this runs). The Zalo
+# smoke closes today's TC settlement once per database and skips on a re-run: on a stack where it already ran (the agentic
+# smoke before this one) the count is 176, on a fresh stack its 15 checks make 191.
+APPS_WANT=176; grep -q "SKIP: zalo smoke already closed" <<<"$OUT" || APPS_WANT=191
+assert_eq "$(grep -c '^PASS' <<<"$OUT")" "$APPS_WANT" "platform smoke still gives $APPS_WANT PASS without apps"
 
 echo "apps smoke: all checks passed"

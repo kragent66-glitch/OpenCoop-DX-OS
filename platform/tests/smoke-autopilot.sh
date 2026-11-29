@@ -26,7 +26,7 @@ M12_NONE="00000000-0000-0000-0000-000000000000"
 # The route checks the digest of the evidence rows: for no rows it is sha256 of the canonical JSON "[]".
 M12_EMPTY_EVIDENCE="$(python3 -c 'import hashlib; print(hashlib.sha256(b"[]").hexdigest())')"
 # One subject per proposal: the 24-hour dedupe of the route judges duplicates by kind and subjects.
-M12_SUBJECTS="array['m12-notice-tc','harvest-ready.harvest_window_days','field-watch.heat_c','field-watch.heavy_rain_mm']"
+M12_SUBJECTS="array['m12-notice-tc','harvest-ready.harvest_window_days','field-watch.heat_c','field-watch.heavy_rain_mm','m12-probation']"
 M12_ROWS="select id from platform.agent_proposals where htx_code='TC' and subject_ids && $M12_SUBJECTS"
 
 # Restores what this smoke changed: the mode (the row is removed, so TC is back to off), its proposals and their messages,
@@ -90,6 +90,18 @@ psql_app "insert into platform.autopilot (htx_code, enabled, enabled_by, enabled
   values ('TC', true, '$M12_SUB', 'Smoke Manager TC', now(), '{}', 50, now())" >/dev/null
 assert_eq "$(psql_app "select enabled::text from platform.autopilot where htx_code='TC'")" "true" "autonomous mode is on for TC (seeded in SQL)"
 
+# The probation (v1.25): a kind runs on its own only after at least 10 decisions of a person in 30 days, at least 90% of
+# them matching what the mode would have done (shadow_auto). Seed that history for the two kinds this smoke runs; it is
+# removed as soon as this section ends, so no later smoke reads it.
+psql_app "insert into platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, status, origin, dedupe_key,
+    expires_at, decision_channel, decided_by, decided_by_name, decided_at, shadow_auto, subject_ids)
+  select 'TC', 'smoke', k.kind, '{}'::jsonb, 'Lịch sử thử thách (smoke)', '[]'::jsonb, k.risk, 'executed', 'agent',
+    'm12-probation-' || k.kind || '-' || g, now() + interval '1 day', 'web', '$M12_SUB', 'Smoke Manager TC',
+    now() - interval '1 hour', true, array['m12-probation']
+  from (values ('notification.internal', 'low'), ('agent.settings.update', 'medium')) as k(kind, risk), generate_series(1, 10) as g" >/dev/null
+assert_eq "$(psql_app "select count(*) from platform.agent_proposals where htx_code='TC' and subject_ids && array['m12-probation']")" "20" \
+  "the probation history is seeded: 10 matched decisions for each kind the mode will run"
+
 # 1. A low notice runs on the next tick (window 0) as the agent's tick reaches the web, with channel autopilot.
 M12_NOTICE=$(m12_post field-watch notification.internal "$(jq -nc \
   '{template: "sensor_silent", slots: {parcel_code: "P-TC-002", sensor: "soil_moisture", hours: 8}, subjects: ["m12-notice-tc"]}')") \
@@ -143,3 +155,6 @@ assert_eq "$(psql_app "select enabled::text || ':' || coalesce(stop_reason, '') 
 assert_eq "$(psql_app "select count(*) from platform.agent_proposals where htx_code='TC' and status = 'proposed' and (run_at is not null or run_claimed_at is not null)")" "0" \
   "every pending run_at of TC is cleared by the stop"
 assert_eq "$(psql_app "select status from platform.agent_proposals where id='$M12_PENDING'")" "proposed" "the pending proposal is back to normal approval"
+
+# The probation history served this section only.
+psql_app "delete from platform.agent_proposals where htx_code='TC' and subject_ids && array['m12-probation']" >/dev/null
