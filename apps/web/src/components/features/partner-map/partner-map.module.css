@@ -1,14 +1,126 @@
 /* Copyright (c) 2026 OpenTea Developers
    Licensed under the MIT License. See LICENSE file in the project root for full license information. */
 
-.panel { display: flex; flex-direction: column; min-height: 0; height: 100%; overflow-y: auto; border: 1px solid var(--color-border-default); border-radius: var(--rounded-lg); background: var(--color-surface-sunken); }
-.panelHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 16px; border-bottom: 1px solid var(--color-border-default); background: var(--color-surface-card); }
-.panelHeader h2 { font-size: 14px; font-weight: 600; }
-.partnerItem { padding: 14px; border: 1px solid var(--color-border-default); border-radius: var(--rounded-md); background: var(--color-surface-card); overflow-wrap: anywhere; }
-.partnerItem:hover { border-color: var(--color-primary); }
-.locate { display: flex; align-items: center; gap: 6px; min-height: 44px; color: var(--color-primary); font-size: 12px; text-align: left; }
+/* Only the manager partner map imports this module. */
+.page.page::before {
+  background: linear-gradient(to bottom, light-dark(color-mix(in srgb, var(--color-surface-card) 78%, transparent), var(--color-surface-page)), var(--color-surface-page) 195px),
+    url('../schedule/harvest-landscape.webp') center top / cover no-repeat;
+}
+.hero.hero { padding: 10px 0; min-height: clamp(90px, 5.5vw, 98px); }
+.heroIcon { position: relative; }
+.heroIcon svg:first-child { transform: translateY(10%); fill: var(--color-primary); stroke: var(--color-primary-subtle); stroke-width: 1; }
+.heroIcon svg:last-child { position: absolute; top: 17%; width: 39%; height: 43%; fill: var(--color-primary); stroke: var(--color-primary-subtle); }
+@media (min-width: 1024px) {
+  .page { margin-inline: -7px -15px; }
+}
+.board {
+  min-width: 0;
+  padding: clamp(12px, 1.15vw, 20px) clamp(12px, 1vw, 16px);
+  color: var(--color-ink-primary);
+}
+.toolbar, .chips, .actions, .listMeta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.toolbar { justify-content: space-between; gap: 10px 14px; margin-bottom: clamp(14px, 1.5vw, 24px); }
+.chips button, .actions > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px clamp(12px, 1.15vw, 20px);
+  border: 1px solid var(--color-border-default);
+  border-radius: 999px;
+  background: var(--color-surface-card);
+  box-shadow: var(--shadow-card);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.chips svg, .actions a svg { color: var(--color-primary); }
+.chips button[aria-pressed='true'], .actions .add {
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+  border-color: var(--color-primary);
+}
+.chips button[aria-pressed='true'] svg { color: currentColor; }
+.board :is(button, a, summary, input, select):focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2.06fr) minmax(265px, 1fr);
+  gap: clamp(12px, 1vw, 18px);
+  height: clamp(440px, 65vh, 680px);
+}
+.workspace .mapFrame { container-type: inline-size; height: 100%; border-radius: var(--radius-card); }
+.sidebar, .cards { min-width: 0; min-height: 0; }
+.panel {
+  display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto;
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--color-surface-sunken) 34%, var(--color-surface-card));
+}
+.panelHeader { display: flex; align-items: start; gap: 12px; padding: 14px 16px 8px; }
+.panelHeader > svg { flex: none; margin-top: 2px; color: var(--color-primary); }
+.panelHeader h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.listMeta { gap: 6px 10px; margin-top: 3px; font-size: 12px; color: var(--color-ink-secondary); }
+.cards { display: grid; align-content: start; gap: 8px; padding: 6px 12px 12px; overflow-y: auto; }
+.partnerItem {
+  min-width: 0; padding: 10px 12px 12px; border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-card); background: var(--color-surface-card); overflow-wrap: anywhere;
+}
+.cardHead { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: start; gap: 7px; }
+.cardHead h3 { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.4; }
+.cardIcon, .badge { color: var(--color-primary); background: var(--color-primary-subtle); }
+.cardIcon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 650; }
+.cardActions { display: flex; color: var(--color-ink-secondary); }
+.cardActions details { position: relative; }
+.cardActions :is(button, summary) {
+  display: flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center;
+  border-radius: 8px; cursor: pointer;
+}
+.cardActions summary { list-style: none; }
+.cardActions summary::-webkit-details-marker { display: none; }
+.cardActions :is(summary, button):hover { background: var(--color-surface-sunken); }
+.cardActions .remove {
+  position: absolute; z-index: 2; right: 0; top: 100%; width: max-content; min-height: 44px;
+  gap: 6px; padding: 4px 12px; border: 1px solid var(--color-border-default); background: var(--color-surface-card);
+  box-shadow: var(--shadow-card-hover); color: var(--color-danger); font-size: 13px;
+}
+.facts { display: grid; gap: 3px; margin: 6px 0 0 8px; font-size: 12.5px; }
+.facts > * { display: flex; align-items: baseline; gap: 8px; text-align: left; }
+.facts svg { align-self: flex-start; margin-top: 2px; color: var(--color-primary); flex: none; }
+.facts button:enabled { cursor: pointer; }
+.facts button:enabled:hover { color: var(--color-primary); text-decoration: underline; }
 .panel input, .panel select { min-width: 0; }
-.panel button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.hint {
+  position: absolute; z-index: 1; left: 12px; bottom: 26px; display: flex; align-items: center; gap: 8px;
+  max-width: calc(100% - 24px); padding: 8px 10px; border: 1px solid var(--color-border-default);
+  border-radius: 10px; background: var(--color-surface-card); box-shadow: var(--shadow-card); font-size: 12px; pointer-events: none;
+}
+.hint svg { flex: none; color: var(--color-primary); }
+.pin { display: grid; place-items: center; color: var(--color-primary); }
+.pin path { fill: currentColor; stroke: var(--color-surface-card); stroke-width: 2; }
+.pin circle { fill: var(--color-primary-foreground); }
+.workspace .mapFrame :global(.leaflet-control-layers label) { min-height: 44px; }
+.workspace .mapFrame :global(.leaflet-bar a),
+.workspace .mapFrame :global(.leaflet-popup-close-button) { width: 44px; height: 44px; line-height: 44px; }
+.workspace .mapFrame :global(.leaflet-popup-content) { margin-right: 38px; max-width: calc(100cqw - 78px); }
+
+@media (max-width: 850px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .workspace .mapFrame { height: clamp(320px, 48vh, 430px); }
+  .panel, .cards { height: auto; overflow: visible; }
+  .toolbar { display: grid; gap: 8px; }
+  .chips, .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chips button, .actions > * { min-width: 0; padding-inline: 4px; gap: 5px; }
+  .facts button { min-height: 44px; align-items: center; }
+  .facts button svg { align-self: center; margin: 0; }
+  .mapFrame:has(:global(.leaflet-popup)) .hint,
+  .mapFrame:has(:global(.leaflet-popup)) :is(:global(.leaflet-control-zoom), :global(.leaflet-control-layers)) { visibility: hidden; }
+}
+
+@media (max-width: 374px) {
+  .cardHead { grid-template-columns: minmax(0, 1fr) auto; }
+  .cardIcon { display: none; }
+}
 
 .suggestDropdown {
   position: absolute;
@@ -74,7 +186,8 @@
   flex-direction: column;
   gap: 6px;
   padding: 4px;
-  min-width: 210px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-family: inherit;
 }
 
@@ -116,6 +229,7 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
+  min-height: 44px;
   padding: 5px 8px;
   font-size: 0.75rem;
   font-weight: 500;
@@ -137,6 +251,7 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
+  min-height: 44px;
   padding: 5px 8px;
   font-size: 0.75rem;
   font-weight: 500;

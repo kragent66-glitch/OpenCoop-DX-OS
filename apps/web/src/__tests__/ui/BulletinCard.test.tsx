@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import React from 'react'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { BulletinCard } from '@/components/features/bulletin/BulletinCard'
 
@@ -85,4 +85,15 @@ describe('BulletinCard', () => {
     const btn = screen.getByRole('button', { name: /nghe bản tin/i })
     expect(btn).toBeInTheDocument()
   })
+})
+
+test('manager can expand a story, listen to it, and collapse it again', () => {
+  render(<BulletinCard managerView category="market" headline="Chè" summary="Bản tin chè" date="Hôm nay" sourceCount={2} />)
+  const disclosure = screen.getByRole('button', { name: 'Đọc bản tin: Chè' })
+  expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(disclosure)
+  expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('button', { name: 'Nghe bản tin' })).toBeVisible()
+  fireEvent.click(disclosure)
+  expect(disclosure).toHaveAttribute('aria-expanded', 'false')
 })

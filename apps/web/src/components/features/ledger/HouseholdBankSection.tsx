@@ -4,6 +4,7 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
+import { Landmark, Save } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { HouseholdSearch, type HouseholdHit } from '@/components/features/weighing/HouseholdSearch'
@@ -14,17 +15,17 @@ import styles from './ledger.module.css'
 const ACCOUNT_PATTERN = /^\d{6,19}$/
 
 /** Bank account of the household: the cooperative pays settlements into it. */
-export function HouseholdBankSection() {
+export function HouseholdBankSection({ managerView }: { managerView: boolean }) {
   const [household, setHousehold] = useState<HouseholdHit | null>(null)
   const [formKey, setFormKey] = useState(0)
 
   return (
     <section className={kit.pn} aria-labelledby="household-bank-title">
-      <div className={kit.ph}><h2 id="household-bank-title">Tài khoản nhận tiền</h2></div>
+      <div className={kit.ph}><h2 id="household-bank-title">{managerView && <Landmark aria-hidden="true" />}Tài khoản nhận tiền</h2></div>
       <div className={styles.form}>
         <HouseholdSearch key={formKey} label="Hộ" onSelect={setHousehold} />
         {household && (
-          <HouseholdBankForm key={household.id} household={household} onClear={() => { setHousehold(null); setFormKey(k => k + 1) }} />
+          <HouseholdBankForm key={household.id} managerView={managerView} household={household} onClear={() => { setHousehold(null); setFormKey(k => k + 1) }} />
         )}
       </div>
     </section>
@@ -32,11 +33,12 @@ export function HouseholdBankSection() {
 }
 
 interface FormProps {
+  managerView: boolean
   household: HouseholdHit
   onClear: () => void
 }
 
-function HouseholdBankForm({ household, onClear }: FormProps) {
+function HouseholdBankForm({ household, onClear, managerView }: FormProps) {
   const [banks, setBanks] = useState<BankOption[]>([])
   const [bin, setBin] = useState('')
   const [account, setAccount] = useState('')
@@ -124,7 +126,7 @@ function HouseholdBankForm({ household, onClear }: FormProps) {
       {error && <p role="alert" className={styles.error}>{error}</p>}
       <div className={styles.actions}>
         <Button variant="secondary" onClick={onClear}>Chọn hộ khác</Button>
-        <Button isLoading={busy} disabled={!ready} onClick={save}>Lưu tài khoản</Button>
+        <Button isLoading={busy} disabled={!ready} onClick={save}>{managerView && <Save size={18} aria-hidden="true" />}Lưu tài khoản</Button>
       </div>
     </div>
   )

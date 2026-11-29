@@ -79,3 +79,238 @@
 .tab { min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--color-ink-secondary); font: inherit; font-weight: 600; cursor: pointer; }
 .tab:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 .tabActive { background: var(--color-primary-subtle); border-color: var(--color-primary); color: var(--color-primary); }
+
+.inputsPage { display: grid; gap: 18px; min-width: 0; color: var(--color-ink-primary); }
+.inputsPage::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, light-dark(color-mix(in srgb, var(--color-surface-card) 58%, transparent), var(--color-surface-page)), light-dark(color-mix(in srgb, var(--color-surface-card) 91%, transparent), color-mix(in srgb, var(--color-surface-page) 92%, transparent)) 62%, light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 75%, transparent))),
+    var(--color-surface-page) url('../schedule/harvest-landscape.webp') center bottom / cover no-repeat;
+}
+.inputsHero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 128px;
+  margin-bottom: -18px;
+}
+.inputsHero::before {
+  content: '';
+  flex: 0 0 clamp(64px, 6.5vw, 110px);
+  align-self: stretch;
+  background: url('../../../app/manager/inputs/supply-kit.webp') center / contain no-repeat;
+}
+.inputsHero::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 25%;
+  z-index: -1;
+  background:
+    url('../../../app/manager/inputs/supply-pickers.webp') right bottom / auto 97% no-repeat,
+    linear-gradient(to right, light-dark(color-mix(in srgb, var(--color-surface-card) 92%, transparent), var(--color-surface-page)) 48%, transparent 80%),
+    url('../schedule/harvest-hills.webp') right bottom / 100% auto no-repeat;
+  mask-image: linear-gradient(to right, transparent, currentColor 40%);
+}
+.inputsHero > div { max-width: 48%; }
+.inputsHero h1 { margin: 0; color: var(--color-ink-heading); font-size: clamp(28px, 2.3vw, 40px); font-weight: 800; line-height: 1.12; }
+.inputsHero p { margin: 4px 0 0; font-size: 15px; }
+.inputsPage .columns { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: stretch; }
+.inputsPage section[aria-labelledby] {
+  position: relative;
+  padding: 8px;
+  border-radius: 20px;
+  background-color: var(--color-surface-card);
+  box-shadow: var(--shadow-card), 0 5px 16px color-mix(in srgb, var(--color-primary) 9%, transparent);
+}
+.inputsPage section > :first-child:has(h2) {
+  min-height: 44px;
+  padding: 5px clamp(10px, 1.6vw, 28px);
+  gap: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(105deg, var(--color-primary-subtle), color-mix(in srgb, var(--accent-lime) 16%, var(--color-surface-card)));
+}
+.inputsPage section > :first-child:has(h2)::before { display: none; }
+.inputsPage h2 { display: flex; align-items: center; gap: 12px; color: var(--color-ink-heading); font-size: clamp(17px, 1.3vw, 22px); }
+.inputsPage h2 svg { flex: none; width: 26px; height: 26px; color: var(--color-primary); }
+.inputsPage .columns section > :first-child:has(h2) {
+  background: url('../../../app/_components/home-tea-sprig.webp') right 12px bottom -12px / 76px auto no-repeat,
+    linear-gradient(105deg, var(--color-primary-subtle), color-mix(in srgb, var(--accent-lime) 18%, var(--color-surface-card)));
+}
+.inputsPage .form { gap: 10px; padding: 12px 16px; }
+.inputsPage .formGrid { gap: 12px 18px; }
+.inputsPage input::placeholder { color: var(--color-ink-secondary); opacity: 1; }
+.inputsPage label { font-size: 14px; color: var(--color-ink-primary); }
+.inputsPage :is(input, select) { min-height: 36px; height: auto; }
+.inputsPage section[aria-labelledby='advance-form-title'] {
+  background-image: url('../../../app/manager/inputs/supply-kit.webp');
+  background-position: left bottom;
+  background-repeat: no-repeat;
+  background-size: min(20%, 136px) auto;
+}
+.inputsPage section[aria-labelledby='advance-form-title'] .form { padding-inline-start: clamp(88px, 8vw, 140px); }
+.inputsPage .preview { background: color-mix(in srgb, var(--color-accent-subtle) 50%, var(--color-surface-card)); padding: 8px 14px; }
+.inputsPage .preview div, .inputsPage .total { display: flex; align-items: baseline; gap: 12px; }
+.inputsPage .preview dt, .inputsPage .preview dd { margin: 0; color: var(--color-ink-primary); font-size: 15px; }
+.inputsPage .preview dd { margin-left: auto; }
+.inputsPage .form > button { min-height: 44px; padding-block: 8px; }
+.inputsPage .total { align-items: center; margin: 16px 14px 0; padding: 9px 16px; border-radius: 12px; background: var(--color-primary-subtle); }
+.inputsPage .total strong { font-size: 23px; line-height: 1.2; color: var(--color-ink-heading); }
+.inputsPage .total svg { color: var(--color-accent); }
+.inputsPage section[aria-labelledby='household-bank-title'] {
+  background-image: url('../../../app/manager/inputs/supply-payment.webp');
+  background-position: right 18px bottom 6px;
+  background-size: 122px auto;
+  background-repeat: no-repeat;
+}
+.inputsPage section[aria-labelledby='household-bank-title'] .form { width: min(100%, 760px); padding-inline-start: clamp(18px, 4vw, 70px); }
+@media (min-width: 1024px) { .inputsPage::before { left: var(--sidebar-width); } }
+@media (max-width: 960px) {
+  .inputsPage .columns { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .inputsHero > div { max-width: 65%; }
+  .inputsPage section[aria-labelledby='household-bank-title'] { background-image: none; }
+  .inputsHero::after { inset-inline-start: 56%; opacity: .36; }
+}
+@media (max-width: 600px) {
+  .inputsPage { gap: 12px; }
+  .inputsHero { min-height: 106px; margin-bottom: -12px; gap: 8px; }
+  .inputsHero::before { flex-basis: 48px; }
+  .inputsHero::after { display: none; }
+  .inputsHero > div { max-width: none; }
+  .inputsHero p { font-size: 13px; }
+  .inputsPage section[aria-labelledby] { padding: 6px; border-radius: 14px; }
+  .inputsPage section > :first-child:has(h2) { flex-wrap: wrap; gap: 6px; padding-inline: 8px; }
+  .inputsPage h2 { gap: 6px; }
+  .inputsPage h2 svg { width: 20px; height: 20px; }
+  .inputsPage section[aria-labelledby='advance-form-title'],
+  .inputsPage section[aria-labelledby='household-bank-title'] { background-image: none; }
+  .inputsPage section[aria-labelledby] .form { padding: 12px 8px; }
+  .inputsPage :is(input, select) { min-height: 44px; }
+}
+
+.inputsPage .emptyState {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  min-height: 128px;
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 0 0 12px 12px;
+  text-align: center;
+  color: var(--color-ink-secondary);
+  background:
+    url('../../../app/_components/home-tea-sprig.webp') left 2% bottom / 68px auto no-repeat,
+    radial-gradient(ellipse 19% 48% at 0% 114%, var(--color-primary-subtle) 96%, transparent),
+    radial-gradient(ellipse 19% 48% at 98% 122%, var(--color-primary-subtle) 96%, transparent);
+}
+.inputsPage .emptyArt { width: 55px; height: 55px; color: var(--color-primary); stroke-width: 1.4; }
+.inputsPage section[aria-labelledby='item-catalogue-title'] .emptyArt { color: var(--color-accent); fill: var(--color-accent-subtle); }
+.inputsPage section[aria-labelledby='today-advances-title']:has(.emptyState) {
+  background-image: url('../schedule/tea-basket.webp');
+  background-position: right bottom;
+  background-size: min(45%, 265px) auto;
+  background-repeat: no-repeat;
+}
+.inputsPage section[aria-labelledby='today-advances-title'] .emptyState { min-height: 145px; background: none; }
+@media (max-width: 600px) {
+  .inputsPage section[aria-labelledby='today-advances-title']:has(.emptyState) { background-size: 100px auto; }
+  .inputsPage .emptyState { min-height: 110px; background: none; }
+}
+
+@media (min-width: 961px) {
+  .inputsPage section[aria-labelledby='advance-form-title'] .formGrid { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+}
+@media (pointer: fine) {
+  .inputsPage section[aria-labelledby='item-catalogue-title'] h2 + button { min-height: 36px; padding-block: 6px; }
+}
+
+.settlementPage::after {
+  content: '';
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: min(32vw, 550px);
+  height: min(40vh, 370px);
+  background: url('../../../app/manager/settlements/settlement-calculator.webp') right bottom / contain no-repeat;
+  pointer-events: none;
+  z-index: -1;
+}
+.settlementPage .settlementHero { min-height: 134px; gap: 20px; }
+.settlementPage .settlementHero::before {
+  flex-basis: clamp(68px, 8vw, 138px);
+  background-image: url('../../../app/manager/settlements/settlement-clipboard.webp');
+}
+.settlementPage .settlementHero::after {
+  background-image:
+    linear-gradient(to right, light-dark(var(--color-surface-card), var(--color-surface-page)) 24%, transparent 80%),
+    url('../schedule/harvest-hills.webp');
+}
+.settlementPage > section[aria-labelledby] { padding: 10px; border-radius: 26px; }
+.reportHead { display: flex; align-items: center; }
+.reportHead h2 { margin: 0; font-weight: 750; font-size: clamp(18px, 1.3vw, 22px); line-height: 1.25; color: var(--color-ink-heading); }
+.reportHead p { margin: 6px 0 0; font-size: 14px; font-weight: 400; color: var(--color-ink-primary); }
+.reportHead button { margin-left: auto; min-width: 170px; flex-shrink: 0; }
+.settlementPage > section > .reportHead:first-child:has(h2) { min-height: 92px; padding: 14px 24px; }
+.reportRange {
+  position: relative;
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 20px 24px 10px clamp(156px, 13vw, 215px);
+  border: none;
+  color: var(--color-ink-primary);
+}
+.reportRange legend { position: absolute; left: clamp(14px, 2vw, 36px); top: 50%; transform: translateY(-30%); font-weight: 600; }
+.reportDates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 630px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border-input);
+  border-radius: 14px;
+  background: var(--color-surface-card);
+}
+.reportDates label { gap: 0; padding-inline: 6px; font-size: 12px; }
+.reportDates label + label { border-left: 1px solid var(--color-border-row); }
+.reportDates input {
+  min-width: 0;
+  width: 100%;
+  height: 30px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--color-ink-primary);
+  background: var(--color-surface-card);
+}
+.settlementPage .reportDates input { min-height: 32px; }
+.settlementPage > section > p { margin: 0; padding: 4px clamp(14px, 2vw, 36px) 10px; font-size: 13px; }
+.settlementPage form > [role='alert'] { padding: 0 clamp(14px, 2vw, 36px) 8px; }
+.settlementPage .reportHead h2 svg { box-sizing: content-box; padding: 8px; border-radius: 50%; background: var(--color-success-subtle); color: var(--color-primary); }
+.settlementPage .reportHead p { padding-inline-start: 52px; }
+.reportDates input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
+.settlementPage .row { padding-inline: clamp(14px, 2vw, 36px); }
+@media (min-width: 1024px) { .settlementPage { margin-inline: clamp(0px, 1vw, 16px); } }
+@media (max-width: 700px) {
+  .settlementPage .settlementHero { min-height: 112px; gap: 8px; }
+  .settlementPage .settlementHero::after { opacity: .12; }
+  .settlementPage::after { width: 52vw; height: 24vh; }
+  .settlementPage > section > .reportHead:first-child:has(h2) { flex-wrap: wrap; padding: 12px; }
+  .reportHead button { margin-left: 0; }
+  .reportRange { padding: 12px 6px; }
+  .reportRange legend { position: static; transform: none; padding-top: 12px; }
+  .settlementPage .reportHead p { padding-inline-start: 0; }
+  .settlementPage .reportDates input { min-height: 44px; }
+}
+@media (max-width: 380px) {
+  .reportDates { grid-template-columns: 1fr; }
+  .reportDates label + label { border-left: 0; border-top: 1px solid var(--color-border-row); }
+}

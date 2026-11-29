@@ -3,6 +3,7 @@
 
 'use client'
 
+import { Camera } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import kit from '@/components/features/farmer-web/kit.module.css'
@@ -61,7 +62,7 @@ export function TrainingConsentSwitch() {
 
   return (
     <section className={kit.pn} aria-labelledby="training-consent-title">
-      <div className={kit.ph}><h2 id="training-consent-title">Huấn luyện mô hình sâu bệnh</h2></div>
+      <div className={kit.ph}><h2 id="training-consent-title"><Camera size={19} aria-hidden="true" />Huấn luyện mô hình sâu bệnh</h2></div>
       {failed && <p role="alert" className={`${styles.error} ${styles.switchRow}`}>{LOAD_FAILED_MESSAGE}</p>}
       {!failed && (
         <div className={styles.switchRow}>

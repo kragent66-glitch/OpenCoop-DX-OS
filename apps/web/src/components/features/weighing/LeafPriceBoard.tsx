@@ -3,7 +3,8 @@
 
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { Coins, Tag } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
@@ -47,15 +48,24 @@ interface Props {
 export function LeafPriceBoard({ revision }: Props) {
   const [today, setToday] = useState<TodayLeafPrices | null>(null)
   const [values, setValues] = useState<Record<string, string>>({})
+  const [selectedGradeId, setSelectedGradeId] = useState('')
+  const priceInput = useRef<HTMLInputElement>(null)
   const [loadError, setLoadError] = useState('')
   const [formError, setFormError] = useState('')
   const [publishing, setPublishing] = useState(false)
   const [carryOpen, setCarryOpen] = useState(false)
 
   useEffect(() => {
+    let active = true
     fetchJson<{ data: TodayLeafPrices }>('/api/leaf-prices/today')
-      .then(body => { setToday(body.data); setValues(startingValues(body.data.prices)); setLoadError('') })
-      .catch(() => setLoadError(LOAD_FAILED_MESSAGE))
+      .then(body => {
+        if (!active) return
+        setToday(body.data)
+        setValues(startingValues(body.data.prices))
+        setLoadError('')
+      })
+      .catch(() => { if (active) setLoadError(LOAD_FAILED_MESSAGE) })
+    return () => { active = false }
   }, [revision])
 
   /** The one write path: PUT of today's prices, the same publish as the button below. */
@@ -83,6 +93,8 @@ export function LeafPriceBoard({ revision }: Props) {
     for (const row of today.prices) {
       const n = Number(values[row.grade_id])
       if (!Number.isInteger(n) || n < 1 || n > MAX_PRICE_VND) {
+        setSelectedGradeId(row.grade_id)
+        priceInput.current?.focus()
         setFormError(`Nhập giá hợp lệ (từ 1 đến ${MAX_PRICE_VND.toLocaleString('vi-VN')} đ/kg) cho ${row.grade_name}.`)
         return
       }
@@ -104,36 +116,42 @@ export function LeafPriceBoard({ revision }: Props) {
   if (loadError) return <p role="alert" className={styles.error}>{loadError}</p>
   if (!today) return <p className={kit.muted}>Đang tải...</p>
 
+  const selected = today.prices.find(p => p.grade_id === selectedGradeId) ?? today.prices[0]
+
   return (
     <section className={kit.pn} aria-labelledby="leaf-price-title">
-      <div className={kit.ph}><h2 id="leaf-price-title">Giá thu mua hôm nay</h2></div>
-      {today.prices.length === 0 ? (
-        <p className={`${kit.muted} ${styles.pad}`}>Chưa có phẩm cấp nào. Thêm phẩm cấp ở phần bên dưới.</p>
+      <header className={kit.ph}><h2 id="leaf-price-title"><Tag aria-hidden="true" /> Biểu thu mua hôm nay</h2></header>
+      {selected ? (
+        <div className={styles.priceRow}>
+          <label className={`${kit.fl} ${styles.priceName}`}>
+            Loại chè
+            <select className={kit.inp} value={selected.grade_id} disabled={publishing}
+              onChange={e => setSelectedGradeId(e.target.value)}>
+              {today.prices.map(p => <option key={p.grade_id} value={p.grade_id}>{p.grade_name}</option>)}
+            </select>
+          </label>
+          <label className={`${kit.fl} ${styles.priceInput}`}>
+            Giá hôm nay (đ/kg)
+            <input ref={priceInput} className={kit.inp} type="number" inputMode="numeric" min={1} max={MAX_PRICE_VND} step={1}
+              value={values[selected.grade_id] ?? ''} disabled={publishing}
+              onChange={e => {
+                const value = e.target.value
+                setValues(prev => ({ ...prev, [selected.grade_id]: value }))
+              }} />
+          </label>
+          {selected.yesterday_vnd_per_kg != null && (
+            <small className={kit.muted}>
+              {!selected.prior_date || selected.prior_date === dayBefore(today.date)
+                ? `Hôm qua: ${money(selected.yesterday_vnd_per_kg)} đ/kg`
+                : `Kỳ trước ${dayMonth(selected.prior_date)}: ${money(selected.yesterday_vnd_per_kg)} đ/kg`}
+            </small>
+          )}
+        </div>
       ) : (
-        <ul className={kit.list}>
-          {today.prices.map(p => (
-            <li key={p.grade_id} className={styles.priceRow}>
-              <div className={styles.priceName}>
-                <strong>{p.grade_name}</strong>
-                {p.yesterday_vnd_per_kg != null && (
-                  <span className={kit.muted}>
-                    {!p.prior_date || p.prior_date === dayBefore(today.date)
-                      ? `Hôm qua: ${money(p.yesterday_vnd_per_kg)} đ/kg`
-                      : `Kỳ trước ${dayMonth(p.prior_date)}: ${money(p.yesterday_vnd_per_kg)} đ/kg`}
-                  </span>
-                )}
-              </div>
-              <label className={`${kit.fl} ${styles.priceInput}`}>
-                Giá hôm nay (đ/kg)
-                <input className={kit.inp} type="number" inputMode="numeric" min={1} max={MAX_PRICE_VND} step={1}
-                  value={values[p.grade_id] ?? ''} disabled={publishing}
-                  onChange={e => setValues(prev => ({ ...prev, [p.grade_id]: e.target.value }))} />
-              </label>
-            </li>
-          ))}
-        </ul>
+        <p className={`${kit.muted} ${styles.pad}`}>Chưa có phẩm cấp nào. Thêm phẩm cấp ở phần bên dưới.</p>
       )}
-      <div className={styles.publishBar}>
+      <footer className={styles.publishBar}>
+        <p className={kit.muted}>Giá áp dụng từ: Hôm nay</p>
         {formError && <p role="alert" className={styles.error}>{formError}</p>}
         {today.published_at && !formError && <p role="status" className={styles.status}>Đã công bố lúc {clockVn(today.published_at)}</p>}
         {carryOpen && (
@@ -150,9 +168,9 @@ export function LeafPriceBoard({ revision }: Props) {
         )}
         <div className={styles.carryActions}>
           <Button variant="secondary" disabled={publishing || carryRows.length === 0 || carryOpen} onClick={() => { setFormError(''); setCarryOpen(true) }}>{CARRY_LABEL}</Button>
-          <Button size="lg" isLoading={publishing} disabled={today.prices.length === 0} onClick={publish}>Công bố giá hôm nay</Button>
+          <Button size="lg" isLoading={publishing} disabled={today.prices.length === 0} onClick={publish}><Coins aria-hidden="true" /> Công bố giá hôm nay</Button>
         </div>
-      </div>
+      </footer>
     </section>
   )
 }

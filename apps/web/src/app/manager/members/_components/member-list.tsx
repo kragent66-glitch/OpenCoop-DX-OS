@@ -4,10 +4,11 @@
 
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { Users, UserPlus, Download } from 'lucide-react';
-import { PageHeader } from '@/components/ui/PageHeader';
+import { Users, Plus, Download, Search } from 'lucide-react';
+import layout from '@/components/layout/AppShell/manager-page.module.css';
+import { toCsv } from '@/infrastructure/db/weighing/csv';
 import { SegmentedFilter } from '@/components/ui/SegmentedFilter';
 import table from '@/components/features/dashboard/dashboard.module.css';
 import kit from '@/components/features/dashboard/page-kit.module.css';
@@ -23,6 +24,8 @@ import styles from './member-list.module.css';
 export function MemberList() {
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const activeRequest = useRef<AbortController | null>(null);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
   // Parcels and area per household, matched to a farmer by phone number.
@@ -37,21 +40,27 @@ export function MemberList() {
   const [editing, setEditing] = useState<Member | null>(null);
 
   const fetchMembers = useCallback(async () => {
+    activeRequest.current?.abort();
+    const request = new AbortController();
+    activeRequest.current = request;
     setLoading(true);
+    setLoadFailed(false);
     try {
-      const res = await fetch('/api/members');
+      const res = await fetch('/api/members', { signal: request.signal });
       if (!res.ok) throw new Error('Failed to fetch members');
       const json = await res.json();
-      setMembers(json.data || []);
-    } catch (error) {
-      console.error(error);
+      if (!Array.isArray(json.data)) throw new Error('Invalid member list');
+      if (!request.signal.aborted) setMembers(json.data);
+    } catch {
+      if (!request.signal.aborted) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchMembers();
+    void fetchMembers();
+    return () => activeRequest.current?.abort();
   }, [fetchMembers]);
 
   useEffect(() => {
@@ -134,13 +143,16 @@ export function MemberList() {
   const hectares = (value: number) => value.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 
   const exportCsv = () => {
-    // A leading quote keeps a cell that starts like a formula from being run by a spreadsheet.
-    const cell = (value: string) => `"${(/^[=+\-@]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
-    const rows = [
-      ['Thành viên', 'Vai trò', 'Số điện thoại', 'Số thửa', 'Diện tích (ha)', 'Trạng thái'],
-      ...filteredMembers.map((m) => [m.full_name || m.name || '', roleText(m), phoneOf(m), String(land[phoneOf(m)]?.parcels ?? ''), String(land[phoneOf(m)]?.area ?? ''), m.status === 'ACTIVE' ? 'Hoạt động' : 'Đã khóa']),
-    ];
-    const url = URL.createObjectURL(new Blob([`\ufeff${rows.map((r) => r.map(cell).join(',')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' }));
+    const header = ['Thành viên', 'Vai trò', 'Số điện thoại', 'Số thửa', 'Diện tích (ha)', 'Trạng thái'];
+    const rows = filteredMembers.map((member) => {
+      const phone = phoneOf(member);
+      return [
+        member.full_name || member.name || '', roleText(member), phone,
+        String(land[phone]?.parcels ?? ''), String(land[phone]?.area ?? ''),
+        member.status === 'ACTIVE' ? 'Hoạt động' : 'Đã khóa',
+      ];
+    });
+    const url = URL.createObjectURL(new Blob(['\ufeff', toCsv(header, rows)], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = 'thanh-vien.csv';
@@ -151,30 +163,47 @@ export function MemberList() {
     name.trim().split(/\s+/).slice(-2).map((part) => part.charAt(0)).join('').toUpperCase();
 
   return (
-    <div className={kit.page}>
-      <PageHeader
-        icon={<Users size={28} />}
-        title="Quản lý thành viên"
-        description={
-          loading
-            ? 'Danh sách thành viên và lời mời tham gia hợp tác xã'
-            : `${joined.length} thành viên · ${waiting.length} yêu cầu gia nhập đang chờ`
-        }
-        actions={
-          <>
-            <Button onClick={exportCsv} variant="secondary" disabled={filteredMembers.length === 0}>
-              <Download size={16} aria-hidden="true" />
-              Xuất danh sách
-            </Button>
-            <Button onClick={() => setIsInviteModalOpen(true)} variant="primary">
-              <UserPlus size={16} aria-hidden="true" />
-              + Thêm thành viên
-            </Button>
-          </>
-        }
-      />
+    <div className={`${layout.page} ${styles.membersPage}`}>
+      <header className={`${layout.hero} ${styles.membersHero}`}>
+        <span className={layout.heroIcon}><Users size={36} aria-hidden="true" /></span>
+        <div className={layout.heroText}>
+          <h1>Quản lý thành viên</h1>
+          <p>Tìm kiếm, lọc và quản lý thành viên trong HTX.</p>
+        </div>
+        <div className={`${layout.heroActions} ${styles.heroActions}`}>
+          <Button onClick={exportCsv} variant="secondary" disabled={loading || loadFailed || filteredMembers.length === 0}>
+            <Download size={18} aria-hidden="true" />Xuất danh sách
+          </Button>
+          <Button onClick={() => setIsInviteModalOpen(true)}>
+            <Plus size={20} aria-hidden="true" />Thêm thành viên
+          </Button>
+        </div>
+      </header>
 
-      {waiting.length > 0 && (
+      <div className={`${layout.panel} ${styles.filters}`}>
+        <label className={styles.search}>
+          <Search size={20} aria-hidden="true" />
+          <input type="search" aria-label="Tìm thành viên" placeholder="Tìm theo tên, số điện thoại..."
+            value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <SegmentedFilter
+          label="Lọc theo vai trò"
+          value={roleFilter}
+          onChange={setRoleFilter}
+          options={[
+            { value: 'ALL', label: 'Tất cả' },
+            { value: 'FARMER', label: 'Nông hộ' },
+            { value: 'ACCOUNTANT', label: 'Kế toán' },
+            { value: 'OFFICER', label: 'Kỹ thuật' },
+            { value: 'MANAGER', label: 'Quản trị' },
+          ].map(option => ({
+            ...option,
+            count: loading || loadFailed ? undefined : option.value === 'ALL' ? joined.length : countRole(option.value),
+          }))}
+        />
+      </div>
+
+      {!loading && !loadFailed && waiting.length > 0 && (
         <section className={styles.waiting} aria-label="Yêu cầu gia nhập chờ duyệt">
           <h2>Yêu cầu gia nhập chờ duyệt <span>{waiting.length}</span></h2>
           <ul>
@@ -194,104 +223,88 @@ export function MemberList() {
         </section>
       )}
 
-      <div className={kit.card}>
-        <div className={kit.toolbar}>
-          <input
-            type="search"
-            className={kit.search}
-            aria-label="Tìm thành viên"
-            placeholder="Tìm theo tên, số điện thoại..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <SegmentedFilter
-            label="Lọc theo vai trò"
-            value={roleFilter}
-            onChange={setRoleFilter}
-            options={[
-              { value: 'ALL', label: 'Tất cả', count: joined.length },
-              { value: 'FARMER', label: 'Nông hộ', count: countRole('FARMER') },
-              { value: 'OFFICER', label: 'Cán bộ KT', count: countRole('OFFICER') },
-              { value: 'ACCOUNTANT', label: 'Kế toán', count: countRole('ACCOUNTANT') },
-              { value: 'MANAGER', label: 'Trưởng HTX', count: countRole('MANAGER') },
-            ]}
-          />
+      {loading ? (
+        <p role="status" className={kit.state}>Đang tải danh sách...</p>
+      ) : loadFailed ? (
+        <div className={styles.errorState}>
+          <p role="alert">Không thể tải danh sách thành viên.</p>
+          <Button variant="secondary" onClick={fetchMembers}>Thử lại</Button>
         </div>
-
-        {loading ? (
-          <div className={kit.state}>Đang tải danh sách...</div>
-        ) : filteredMembers.length === 0 ? (
-          <div className={kit.state}>Không tìm thấy thành viên nào.</div>
-        ) : (
-          <>
-            <div className={table.tableWrap}>
-              <table className={table.table}>
-                <thead>
-                  <tr>
-                    <th scope="col">STT</th>
-                    <th scope="col">Thành viên</th>
-                    <th scope="col">Vai trò</th>
-                    <th scope="col">Số điện thoại</th>
-                    <th scope="col">Số thửa</th>
-                    <th scope="col">Diện tích</th>
-                    <th scope="col">Trạng thái</th>
-                    <th scope="col">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredMembers.map((member, index) => (
-                    <tr key={member.id}>
-                      <td>{index + 1}</td>
-                      <td>
-                        <div className={kit.person}>
-                          <span className={kit.avatar} aria-hidden="true">
-                            {initials(member.full_name || member.name)}
-                          </span>
-                          <div className={kit.personText}>
-                            <strong>{member.full_name || member.name}</strong>
-                            {member.email && member.email !== 'Chưa cập nhật' && member.email !== member.phone && <small>{member.email}</small>}
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <span className={styles.roleTags}>
-                          {rolesOf(member).map((r) => <Pill key={r} tone="neutral">{ROLE_NAME[r] ?? r}</Pill>)}
+      ) : filteredMembers.length === 0 ? (
+        <section className={styles.empty} aria-labelledby="members-empty-title">
+          <h2 id="members-empty-title">Không tìm thấy thành viên nào.</h2>
+          <p>Hiện chưa có thành viên phù hợp với bộ lọc.<br />Hãy thêm thành viên mới hoặc điều chỉnh lại bộ lọc.</p>
+          <Button onClick={() => setIsInviteModalOpen(true)}><Plus size={20} aria-hidden="true" />Thêm thành viên</Button>
+        </section>
+      ) : (
+        <div className={kit.card}>
+          <div className={table.tableWrap}>
+            <table className={table.table}>
+              <thead>
+                <tr>
+                  <th scope="col">STT</th>
+                  <th scope="col">Thành viên</th>
+                  <th scope="col">Vai trò</th>
+                  <th scope="col">Số điện thoại</th>
+                  <th scope="col">Số thửa</th>
+                  <th scope="col">Diện tích</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredMembers.map((member, index) => (
+                  <tr key={member.id}>
+                    <td>{index + 1}</td>
+                    <td>
+                      <div className={kit.person}>
+                        <span className={kit.avatar} aria-hidden="true">
+                          {initials(member.full_name || member.name)}
                         </span>
-                      </td>
-                      <td>{phoneOf(member) || 'Chưa cập nhật'}</td>
-                      <td>
-                        {land[phoneOf(member)]
-                          ? <Link href={`/manager/households/${land[phoneOf(member)].id}`} aria-label={`Chi tiết hộ ${member.full_name || member.name}`}>{land[phoneOf(member)].parcels}</Link>
-                          : '—'}
-                      </td>
-                      <td>{land[phoneOf(member)] ? `${hectares(land[phoneOf(member)].area)} ha` : '—'}</td>
-                      <td>
-                        <Pill tone={getStatusBadgeVariant(member.status)}>
-                          {member.status === 'ACTIVE' && 'Hoạt động'}
-                          {member.status === 'LOCKED' && 'Đã khóa'}
-                        </Pill>
-                      </td>
-                      <td>
-                        <div className={kit.rowActions}>
-                          <button type="button" className={kit.primary} onClick={() => setEditing(member)}>
-                            Sửa vai
-                          </button>
-                          {!rolesOf(member).includes('manager') && (
-                            <button type="button" className={kit.dangerButton} onClick={() => handleDelete(member.id)}>
-                              Xóa
-                            </button>
-                          )}
+                        <div className={kit.personText}>
+                          <strong>{member.full_name || member.name}</strong>
+                          {member.email && member.email !== 'Chưa cập nhật' && member.email !== member.phone && <small>{member.email}</small>}
                         </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className={kit.footer}>Hiển thị {filteredMembers.length} / {joined.length}</div>
-          </>
-        )}
-      </div>
+                      </div>
+                    </td>
+                    <td>
+                      <span className={styles.roleTags}>
+                        {rolesOf(member).map((r) => <Pill key={r} tone="neutral">{ROLE_NAME[r] ?? r}</Pill>)}
+                      </span>
+                    </td>
+                    <td>{phoneOf(member) || 'Chưa cập nhật'}</td>
+                    <td>
+                      {land[phoneOf(member)]
+                        ? <Link href={`/manager/households/${land[phoneOf(member)].id}`} aria-label={`Chi tiết hộ ${member.full_name || member.name}`}>{land[phoneOf(member)].parcels}</Link>
+                        : '—'}
+                    </td>
+                    <td>{land[phoneOf(member)] ? `${hectares(land[phoneOf(member)].area)} ha` : '—'}</td>
+                    <td>
+                      <Pill tone={getStatusBadgeVariant(member.status)}>
+                        {member.status === 'ACTIVE' && 'Hoạt động'}
+                        {member.status === 'LOCKED' && 'Đã khóa'}
+                      </Pill>
+                    </td>
+                    <td>
+                      <div className={kit.rowActions}>
+                        <button type="button" className={kit.primary} onClick={() => setEditing(member)}>
+                          Sửa vai
+                        </button>
+                        {!rolesOf(member).includes('manager') && (
+                          <button type="button" className={kit.dangerButton} onClick={() => handleDelete(member.id)}>
+                            Xóa
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className={kit.footer}>Hiển thị {filteredMembers.length} / {joined.length}</div>
+        </div>
+      )}
 
       <Modal
         isOpen={confirmModal.isOpen}

@@ -4,6 +4,7 @@
 'use client'
 
 import React, { useRef, useState } from 'react'
+import { HandCoins, Save } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { HouseholdSearch, type HouseholdHit } from '@/components/features/weighing/HouseholdSearch'
@@ -12,13 +13,14 @@ import type { InputItem } from '@/lib/ledger/types'
 import styles from './ledger.module.css'
 
 interface Props {
+  managerView: boolean
   /** Active items only. */
   items: InputItem[]
   onSaved: () => void
 }
 
 /** Quick advance: household, item and quantity, with the amount worked out as the user types. */
-export function AdvanceForm({ items, onSaved }: Props) {
+export function AdvanceForm({ items, onSaved, managerView }: Props) {
   const [formKey, setFormKey] = useState(0)
   const [household, setHousehold] = useState<HouseholdHit | null>(null)
   const [itemId, setItemId] = useState('')
@@ -60,7 +62,7 @@ export function AdvanceForm({ items, onSaved }: Props) {
 
   return (
     <section className={kit.pn} aria-labelledby="advance-form-title">
-      <div className={kit.ph}><h2 id="advance-form-title">Cấp ứng vật tư</h2></div>
+      <div className={kit.ph}><h2 id="advance-form-title">{managerView && <HandCoins aria-hidden="true" />}Cấp ứng vật tư</h2></div>
       <div className={styles.form}>
         <HouseholdSearch key={formKey} label="Hộ" onSelect={setHousehold} />
         {household && <p className={styles.chosen}>Hộ: <strong>{household.name}</strong></p>}
@@ -83,7 +85,7 @@ export function AdvanceForm({ items, onSaved }: Props) {
           <div><dt>Thành tiền</dt><dd>{amount === null ? '—' : `${formatVnd(String(amount))} đ`}</dd></div>
         </dl>
         {error && <p role="alert" className={styles.error}>{error}</p>}
-        <Button size="lg" isLoading={saving} disabled={!canSave} onClick={save}>Ghi phiếu ứng</Button>
+        <Button size="lg" isLoading={saving} disabled={!canSave} onClick={save}>{managerView && <Save size={18} aria-hidden="true" />}Ghi phiếu ứng</Button>
       </div>
     </section>
   )

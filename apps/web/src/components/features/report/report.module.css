@@ -1,6 +1,17 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 OpenTea Developers */
 
+.pickerHero { padding-inline: clamp(0px, 1.4vw, 24px); }
+.pickerHero::before { display: none; }
+.pickerHero::after { inset-inline-start: 54%; }
+@media (min-width: 768px) {
+  .pickerHero header { max-width: min(54%, 850px); }
+}
+.pickerHero header > span { width: clamp(46px, 4.6vw, 78px); height: clamp(46px, 4.6vw, 78px); }
+.pickerHero header h1 { font-size: clamp(22px, 1.8vw, 30px); }
+.pickerHero header p { font-size: 13px; }
+.pickerHero header svg { width: 54%; height: 54%; }
+
 .pad { padding: 14px 18px; }
 .error { margin: 0; color: var(--color-danger); font-weight: 600; font-size: 13px; }
 .muted { color: var(--color-ink-secondary); font-size: 13.5px; }
@@ -50,4 +61,84 @@
   :global(body) .printArea * { visibility: visible; }
   :global(body) .printArea { position: absolute; left: 0; top: 0; width: 100%; padding: 0; }
   :global(body) .printArea .section { border: 0; padding: 0; }
+}
+
+/* The manager's two period-picker cards. */
+.managerPicker { gap: 20px; }
+.managerPicker > .section {
+  position: relative;
+  gap: 0;
+  padding: 10px 6px;
+  border-radius: 24px;
+  box-shadow: var(--shadow-card);
+}
+.managerPicker > .section:first-child::after {
+  content: '';
+  position: absolute;
+  inset: 16px 10px 8px auto;
+  width: 28%;
+  border-radius: 0 16px 16px 0;
+  background: url('./report-chart.webp') right bottom / contain no-repeat;
+  pointer-events: none;
+}
+.pickerHeading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  margin: 0;
+  padding: 10px clamp(16px, 2vw, 28px);
+  border-radius: 16px;
+  color: var(--color-ink-heading);
+  background: linear-gradient(105deg, var(--color-table-head), var(--color-primary-subtle));
+}
+.pickerHeading, .pickerHeading h2 { font-size: 17px; line-height: 1.25; font-weight: 700; }
+.pickerHeading h2, .pickerHeading p { margin: 0; }
+.pickerHeading p { margin-top: 4px; font-size: 13px; font-weight: 400; line-height: 1.4; color: var(--color-ink-primary); }
+.pickerHeading > svg { flex: none; width: 28px; height: 28px; color: var(--color-primary); }
+.managerPicker header.pickerHeading { min-height: 74px; }
+.managerPicker .reportHead {
+  justify-content: flex-start;
+  gap: 18px;
+  padding: 20px 28% 26px clamp(16px, 2vw, 30px);
+}
+.managerPicker .primaryLink {
+  justify-content: center;
+  gap: 12px;
+  min-height: 56px;
+  border: 1px solid var(--color-primary-hover);
+  background: linear-gradient(var(--color-primary), var(--color-primary-hover));
+  color: var(--color-primary-foreground);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.managerPicker .primaryLink:hover { background: var(--color-primary-hover); }
+.managerPicker .reportHead a { min-width: clamp(140px, 13vw, 204px); box-shadow: var(--shadow-card); }
+.managerPicker .reportHead a + a {
+  border-color: var(--color-border-input);
+  background: var(--color-surface-card);
+  color: var(--color-ink-heading);
+}
+.managerPicker .reportHead a + a:hover { background: var(--color-primary-subtle); }
+.managerPicker .form { gap: 26px; padding: 18px clamp(16px, 2vw, 28px) 20px; }
+.managerPicker .pickerGrid { gap: 14px clamp(18px, 2vw, 36px); }
+.managerPicker .label { gap: 8px; min-width: 0; color: var(--color-ink-primary); font-size: 14px; }
+.managerPicker .inp { width: 100%; min-height: 46px; font-size: 16px; font-weight: 400; }
+.managerPicker .form button { min-height: 58px; }
+
+@media (max-width: 700px) {
+  .managerPicker { gap: 14px; }
+  .managerPicker > .section { padding: 6px; border-radius: 18px; }
+  .managerPicker > .section:first-child::after { inset: 6px 8px auto auto; width: 72px; height: 54px; }
+  .pickerHeading { min-height: 54px; gap: 10px; padding: 10px 12px; }
+  .pickerHeading, .pickerHeading h2 { font-size: 16px; }
+  .pickerHeading > svg { width: 22px; height: 22px; }
+  .managerPicker > .section:first-child .pickerHeading { padding-right: 82px; }
+  .managerPicker .reportHead { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px 6px 6px; }
+  .managerPicker .primaryLink { min-height: 46px; gap: 6px; font-size: 15px; }
+  .managerPicker .reportHead a { min-width: 0; padding-inline: 4px; }
+  .managerPicker .form { gap: 16px; padding: 12px 8px 8px; }
+  .managerPicker .form button { min-height: 48px; }
 }

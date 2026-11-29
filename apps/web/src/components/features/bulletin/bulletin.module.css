@@ -778,3 +778,39 @@
   color: var(--muted-foreground);
   font-size: var(--font-size-label);
 }
+/* Compact illustrated story used in the manager's bulletin list. */
+.managerArticle {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(140px, 21%) minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 20px;
+  padding: 9px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-card);
+}
+.managerPhoto {
+  min-height: 104px;
+  max-height: 160px;
+  border-radius: 12px;
+  background: url('./tea-shoot.jpg') center / cover no-repeat;
+}
+.managerStory { line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+.managerStory h3 { margin: 3px 0; font-size: 17px; color: var(--color-ink-heading); line-height: 1.2; font-weight: 700; }
+.managerStory .articleSummary { font-size: 13.5px; line-height: 1.4; color: var(--color-ink-primary); }
+.managerPreview p { margin: 0; }
+.managerStory .managerPreview { -webkit-line-clamp: 2; }
+.managerSource, .managerMeta { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.managerSource { margin-top: 5px; color: var(--color-primary-strong); font-weight: 650; }
+.managerMeta { align-self: end; color: var(--color-ink-secondary); gap: 14px; }
+.managerStory .audioBtn { margin-top: 8px; }
+.expandButton { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-primary-subtle); color: var(--color-primary-strong); cursor: pointer; }
+.expandButton[aria-expanded='false']::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius-card); }
+.expandButton:focus-visible, .managerStory button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+@media (max-width: 767px) {
+  .managerArticle { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; }
+  .managerPhoto { height: clamp(98px, 32vw, 150px); }
+  .managerMeta { justify-content: space-between; }
+  .managerStory .audioBtn, .expandButton { width: 44px; height: 44px; }
+}

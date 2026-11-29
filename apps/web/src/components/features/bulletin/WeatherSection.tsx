@@ -4,7 +4,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useState } from 'react'
-import { ChevronDown, ChevronUp, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSun, Droplets, Eye, Gauge, Loader2, Moon, Snowflake, Sun, Sunrise, Thermometer, Umbrella, Wind } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, Leaf, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSun, Droplets, Eye, Gauge, Loader2, Moon, Snowflake, Sun, Sunrise, Thermometer, Umbrella, Wind } from 'lucide-react'
 import { weatherCodeToCondition } from '@/infrastructure/external/open-meteo-adapter'
 import type { WeatherDetail } from '@/infrastructure/external/open-meteo-detail'
 import { RainCanvas } from './RainCanvas'
@@ -52,7 +52,7 @@ function Tile({ icon, label, value, note }: { icon: React.ReactNode; label: stri
   )
 }
 
-export function WeatherSection() {
+export function WeatherSection({ managerView = false }: { managerView?: boolean } = {}) {
   const [places, setPlaces] = useState<Place[]>([])
   const [open, setOpen] = useState<number | null>(0) // the first area starts expanded
   const [area, setArea] = useState('')
@@ -78,7 +78,7 @@ export function WeatherSection() {
 
   if (state !== 'ready' || places.length === 0) {
     return (
-      <section className={styles.section} aria-label="Thời tiết vùng trồng">
+      <section className={`${styles.section} ${managerView ? styles.manager : ''}`} aria-label="Thời tiết vùng trồng">
         {heading}
         <div className={styles.message} role="status">
           {state === 'loading' && <><Loader2 size={22} className={styles.spinner} aria-hidden="true" />Đang tải thời tiết...</>}
@@ -92,11 +92,12 @@ export function WeatherSection() {
   }
 
   return (
-    <section className={styles.section} aria-label="Thời tiết vùng trồng">
+    <section className={`${styles.section} ${managerView ? styles.manager : ''}`} aria-label="Thời tiết vùng trồng">
       {heading}
       {places.map((p, i) => (
         <WeatherCard
           key={p.parcels[0]}
+          managerView={managerView}
           place={p}
           area={area}
           open={open === i}
@@ -109,14 +110,14 @@ export function WeatherSection() {
 
 export const isRainy = (code: number) => (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95
 
-function WeatherCard({ place, area, open, onToggle }: { place: Place; area: string; open: boolean; onToggle: () => void }) {
+function WeatherCard({ managerView, place, area, open, onToggle }: { managerView: boolean; place: Place; area: string; open: boolean; onToggle: () => void }) {
   const [showMore, setShowMore] = useState(false)
   const { current, hourly, daily, updatedAt } = place.weather
   const today = daily[0]
 
   return (
     <>
-      <div className={styles.scene}>
+      <div className={styles.scene} data-open={open}>
         {isRainy(current.code) && <RainCanvas code={current.code} windSpeed={current.windSpeed} />}
         <button type="button" className={styles.summary} aria-expanded={open} onClick={onToggle}>
           <span className={styles.bigIcon}><WeatherIcon code={current.code} isDay={current.isDay} size={open ? 50 : 34} /></span>
@@ -138,7 +139,7 @@ function WeatherCard({ place, area, open, onToggle }: { place: Place; area: stri
         {open && (
           <>
             <dl className={`${styles.glass} ${styles.stats}`}>
-              <div><Umbrella size={28} aria-hidden="true" /><span><dt>Khả năng mưa</dt><dd>{today?.rainChance ?? 0}%</dd></span></div>
+              <div><Umbrella size={28} aria-hidden="true" /><span><dt>Khả năng mưa</dt><dd>{today ? `${today.rainChance}%` : managerView ? '—' : '0%'}</dd></span></div>
               <div><Droplets size={28} aria-hidden="true" /><span><dt>Độ ẩm</dt><dd>{current.humidity}%</dd></span></div>
               <div><Wind size={28} aria-hidden="true" /><span><dt>Gió</dt><dd>{Math.round(current.windSpeed)} km/h</dd></span></div>
             </dl>
@@ -148,7 +149,7 @@ function WeatherCard({ place, area, open, onToggle }: { place: Place; area: stri
                 <h3>Dự báo theo giờ</h3>
                 <span>Open-Meteo · cập nhật {clock(updatedAt)}</span>
               </div>
-              <ol className={styles.hours}>
+              <ol className={styles.hours} tabIndex={managerView ? 0 : undefined} aria-label="Dự báo theo giờ">
                 {hourly.map((hour) => (
                   <li key={hour.time} className={styles.hour}>
                     <span>{clock(hour.time)}</span>
@@ -160,8 +161,9 @@ function WeatherCard({ place, area, open, onToggle }: { place: Place; area: stri
             </div>
 
             <button type="button" className={styles.more} aria-expanded={showMore} onClick={() => setShowMore(!showMore)}>
+              {managerView && <Leaf size={18} aria-hidden="true" />}
               {showMore ? 'Ẩn dự báo 10 ngày' : 'Xem dự báo 10 ngày và chỉ số khác'}
-              {showMore ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+              {showMore ? <ChevronUp size={16} aria-hidden="true" /> : managerView ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
             </button>
           </>
         )}

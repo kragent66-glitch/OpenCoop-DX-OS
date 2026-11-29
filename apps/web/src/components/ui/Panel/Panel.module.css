@@ -9,6 +9,13 @@
 .link:hover { text-decoration: underline; }
 .body { overflow-x: auto; }
 
+.iconHead { flex-wrap: wrap; gap: 0 14px; min-height: 48px; padding-block: 2px; border-bottom: 0; }
+.iconHead .title { flex: 1 1 auto; min-width: 0; font-size: 17px; overflow-wrap: anywhere; }
+.iconHead .title::before { content: none; }
+.iconHead .title > span { display: inline-flex; flex: none; color: var(--color-primary); }
+.iconHead .link { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+.iconHead .link::after { content: ''; width: 7px; height: 7px; border-top: 2px solid; border-right: 2px solid; transform: rotate(45deg); }
+
 :global([data-role='officer']) .panel { border-radius: 12px; }
 :global([data-role='officer']) .head { min-height: 46px; }
 :global([data-role='officer']) .title::before { width: 3px; height: 16px; border-radius: 0; }

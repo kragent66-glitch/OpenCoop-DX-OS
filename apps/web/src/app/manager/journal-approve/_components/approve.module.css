@@ -1,8 +1,99 @@
 /* SPDX-License-Identifier: MIT */
 
-.filters { display: flex; flex-wrap: wrap; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--color-border-row); }
-.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--color-ink-secondary); }
-.filters select, .filters input { min-width: 150px; height: 38px; padding: 0 10px; border: 1px solid var(--color-border-input); border-radius: var(--radius-button); background: var(--color-surface-card); color: var(--color-ink-primary); font: inherit; font-size: 13.5px; font-weight: 400; }
+.journal { container: journal / inline-size; }
+.journal > header { gap: 10px 14px; }
+.journal > header > span { width: 94px; height: 73px; background: transparent; }
+.clipboard { width: 100%; height: 100%; background: url('./journal-clipboard.webp') center / contain no-repeat; }
+.journal h1 { font-size: clamp(24px, 2vw, 30px); line-height: 1.2; }
+.journal > header p { font-size: 14px; }
+.journal > header button { min-width: 156px; min-height: 44px; }
+.journal :focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+
+.journal > dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.journal > dl > div {
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 91px;
+  margin: 0;
+  padding: 16px 28px 12px 88px;
+  color: var(--color-success);
+  border: 1px solid color-mix(in srgb, currentColor 20%, var(--color-border));
+  border-radius: var(--rounded-lg);
+  background: linear-gradient(120deg, color-mix(in srgb, currentColor 7%, var(--color-surface-card)),
+    var(--color-surface-card) 62%, color-mix(in srgb, currentColor 13%, var(--color-surface-card)));
+  box-shadow: var(--shadow-card);
+}
+.journal > dl > div::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0 auto;
+  width: min(30%, 85px);
+  height: 65%;
+  background: url('../../../_components/home-tea-sprig.webp') right bottom / 85% auto no-repeat,
+    url('../../../_components/home-tea-sprig.webp') left bottom / 54% auto no-repeat;
+  pointer-events: none;
+}
+.journal > dl > div:nth-child(2), .journal > dl > div:nth-child(2) dt span { color: var(--color-accent); }
+.journal > dl > div:nth-child(3), .journal > dl > div:nth-child(3) dt span { color: var(--color-primary); }
+.journal > dl > div:nth-child(4), .journal > dl > div:nth-child(4) dt span { color: var(--color-series-3); }
+.journal > dl > div:has([aria-pressed='true']) { box-shadow: inset 0 -3px currentColor, var(--shadow-card); }
+.journal > dl > div:hover { border-color: currentColor; }
+.journal > dl dt { font-weight: 600; color: var(--color-ink-heading); }
+.journal > dl dt span {
+  left: 14px;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  color: var(--color-success);
+  background: color-mix(in srgb, currentColor 13%, var(--color-surface-card));
+}
+.journal > dl svg { width: 30px; height: 30px; }
+.journal > dl dd { margin-top: 3px; font-size: 28px; padding-right: 12%; }
+.journal > dl button:focus-visible, .scroll:focus-visible { outline-offset: -4px; }
+
+.panel { padding-inline: 10px; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 12px 10px; }
+.filters label { display: grid; gap: 4px; width: 170px; max-width: 100%; min-width: 0; font-size: 13px; font-weight: 600; color: var(--color-ink-primary); }
+.filters select, .filters input { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--color-border-input); border-radius: var(--radius-button); background: var(--color-surface-card); color: var(--color-ink-primary); font: inherit; font-size: 14px; font-weight: 400; }
+.scroll { border-radius: var(--radius-button); border-bottom: 1px solid var(--color-border-row); }
+.scroll th, .scroll td { padding: 6px 10px; }
+.scroll th { height: 42px; }
+.scroll td { padding-block: 2px; }
+.scroll th:first-child, .scroll td:first-child { text-align: center; }
+.scroll button { min-width: 44px; min-height: 44px; }
+.scroll input { width: 16px; height: 16px; accent-color: var(--color-primary); }
+.panel > [aria-live] { padding: 12px 10px; border-top: 0; }
+
+@container journal (min-width: 1100px) {
+  .journal > header { padding-right: 36px; }
+}
+@container journal (max-width: 960px) {
+  .journal > dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container journal (max-width: 600px) {
+  .journal > header > span { width: 64px; height: 56px; }
+  .journal > header > div:first-of-type { min-width: 0; }
+  .journal > header > div:last-child { width: 100%; }
+  .journal > header button { flex: 1; min-width: 0; padding-inline: 8px; }
+  .journal > dl { gap: 8px; }
+  .journal > dl > div { padding: 12px 8px 12px 52px; }
+  .journal > dl dt span { left: 8px; width: 36px; height: 36px; }
+  .journal > dl svg { width: 22px; height: 22px; }
+  .journal > dl > div::before { width: 36px; height: 34px; opacity: .65; }
+  .journal > dl dd { font-size: 24px; padding-right: 24px; }
+  .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-inline: 0; }
+  .filters label { width: 100%; }
+}
 .dialog { width: min(460px, calc(100vw - 32px)); margin: auto; padding: 20px; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface-card); color: var(--color-ink-primary); }
 .dialog::backdrop { background: var(--color-modal-overlay); }
 .dialog h2 { margin: 0 0 12px; font-size: 18px; color: var(--color-ink-heading); }

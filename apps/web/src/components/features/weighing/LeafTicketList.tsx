@@ -3,7 +3,8 @@
 
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { Coins, FileSpreadsheet, Info, Leaf } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { localDay } from '@/domain/shared/local-day'
@@ -17,7 +18,7 @@ const kg = (value: number | string) => Number(value).toLocaleString('vi-VN', { m
 const when = (t: LeafTicket) => `${dayMonthYear(localDay(t.weighed_at))} ${clockVn(t.weighed_at)}`
 
 /** Ticket list for managers and accountants: filters, totals, paging and the CSV export. */
-export function LeafTicketList() {
+export function LeafTicketList({ managerView = false }: { managerView?: boolean }) {
   const [date, setDate] = useState('')
   const [status, setStatus] = useState('')
   const [household, setHousehold] = useState<HouseholdHit | null>(null)
@@ -25,42 +26,50 @@ export function LeafTicketList() {
   const [error, setError] = useState('')
   const [loadingMore, setLoadingMore] = useState(false)
 
-  const query = (cursor?: string) => {
+  const latestRequest = useRef<Promise<LeafTicketPage> | null>(null)
+  const householdId = household?.id
+
+  const load = useCallback(async (previous?: LeafTicketPage) => {
     const params = new URLSearchParams()
     if (date) params.set('date', date)
-    if (household) params.set('household_id', household.id)
+    if (householdId) params.set('household_id', householdId)
     if (status) params.set('status', status)
-    if (cursor) params.set('cursor', cursor)
-    return `/api/leaf-tickets?${params.toString()}`
-  }
+    if (previous?.next_cursor) params.set('cursor', previous.next_cursor)
+
+    setError('')
+    setLoadingMore(Boolean(previous))
+    if (!previous) setPage(null)
+    const request = fetchJson<LeafTicketPage>(`/api/leaf-tickets?${params}`)
+    latestRequest.current = request
+    try {
+      const body = await request
+      if (request === latestRequest.current) {
+        setPage(previous ? { ...body, data: [...previous.data, ...body.data] } : body)
+      }
+    } catch {
+      if (request === latestRequest.current) setError(LOAD_FAILED_MESSAGE)
+    } finally {
+      if (request === latestRequest.current) setLoadingMore(false)
+    }
+  }, [date, householdId, status])
 
   useEffect(() => {
-    setError('')
-    fetchJson<LeafTicketPage>(query())
-      .then(body => setPage(body))
-      .catch(() => setError(LOAD_FAILED_MESSAGE))
-    // query() reads the filters above; they are the real dependencies.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, status, household?.id])
-
-  async function loadMore() {
-    if (!page?.next_cursor) return
-    setLoadingMore(true)
-    try {
-      const body = await fetchJson<LeafTicketPage>(query(page.next_cursor))
-      setPage({ ...body, data: [...page.data, ...body.data] })
-    } catch {
-      setError(LOAD_FAILED_MESSAGE)
-    } finally {
-      setLoadingMore(false)
-    }
-  }
+    void load()
+    return () => { latestRequest.current = null }
+  }, [load])
 
   const csvHref = date ? `/api/leaf-tickets/export.csv?from=${date}&to=${date}` : null
 
+  const csvAction = csvHref
+    ? <a className={styles.link} href={csvHref} download>Tải CSV của ngày đã chọn</a>
+    : <span className={kit.muted}>Chọn ngày để tải CSV.</span>
+
   return (
     <section className={kit.pn} aria-labelledby="leaf-ticket-list-title">
-      <div className={kit.ph}><h2 id="leaf-ticket-list-title">Danh sách phiếu cân</h2></div>
+      <div className={kit.ph}>
+        <h2 id="leaf-ticket-list-title">{managerView && <FileSpreadsheet aria-hidden="true" />}Danh sách phiếu cân</h2>
+        {managerView && page && <div className={styles.csvRow}>{csvAction}</div>}
+      </div>
       <div className={`${styles.filters} ${styles.pad}`}>
         <label className={kit.fl}>
           Ngày
@@ -86,22 +95,21 @@ export function LeafTicketList() {
         </div>
       </div>
 
+      {((!page && !error) || loadingMore) && (
+        <p role="status" className={`${kit.muted} ${styles.pad}`}>{loadingMore ? 'Đang tải thêm phiếu cân…' : 'Đang tải phiếu cân…'}</p>
+      )}
       {error && <p role="alert" className={`${styles.error} ${styles.pad}`}>{error}</p>}
       {page && (
         <>
           <dl className={`${styles.totals} ${styles.pad}`}>
-            <div><dt>Tổng kg tịnh</dt><dd>{kg(page.totals.net_kg)} kg</dd></div>
-            <div><dt>Thành tiền</dt><dd>{money(page.totals.amount_vnd)} đ</dd></div>
+            <div><dt>{managerView && <Leaf aria-hidden="true" />}Tổng kg tịnh</dt><dd>{kg(page.totals.net_kg)} kg</dd></div>
+            <div><dt>{managerView && <Coins aria-hidden="true" />}Thành tiền</dt><dd>{money(page.totals.amount_vnd)} đ</dd></div>
           </dl>
-          <div className={`${styles.csvRow} ${styles.pad}`}>
-            {csvHref
-              ? <a className={styles.link} href={csvHref} download>Tải CSV của ngày đã chọn</a>
-              : <span className={kit.muted}>Chọn ngày để tải CSV.</span>}
-          </div>
+          {!managerView && <div className={`${styles.csvRow} ${styles.pad}`}>{csvAction}</div>}
           {page.data.length === 0 ? (
-            <p className={`${kit.muted} ${styles.pad}`}>Không có phiếu nào theo bộ lọc này.</p>
+            <p className={`${kit.muted} ${styles.pad}`}>{managerView && <Info size={18} aria-hidden="true" />}Không có phiếu nào theo bộ lọc này.</p>
           ) : (
-            <div className={styles.tableScroll}>
+            <div className={styles.tableScroll} role={managerView ? 'region' : undefined} aria-label={managerView ? 'Bảng phiếu cân' : undefined} tabIndex={managerView ? 0 : undefined}>
               <table className={styles.table}>
                 <thead>
                   <tr><th>Số phiếu</th><th>Ngày cân</th><th>Hộ</th><th>Nương</th><th>Phẩm cấp</th><th>Kg tịnh</th><th>Thành tiền</th><th>Trạng thái</th></tr>
@@ -125,7 +133,7 @@ export function LeafTicketList() {
           )}
           {page.next_cursor && (
             <div className={`${styles.pad} ${styles.center}`}>
-              <Button variant="secondary" isLoading={loadingMore} onClick={loadMore}>Tải thêm</Button>
+              <Button variant="secondary" isLoading={loadingMore} onClick={() => void load(page)}>Tải thêm</Button>
             </div>
           )}
         </>

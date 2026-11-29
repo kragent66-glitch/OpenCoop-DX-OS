@@ -78,8 +78,18 @@ describe('ProfileForm', () => {
     expect(screen.getByText('Hủy')).toBeInTheDocument()
     
     // The inputs should be visible instead of just text
-    const nameInput = screen.getByDisplayValue('HTX Nông Nghiệp Test')
-    expect(nameInput).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Tên HTX' })).toHaveValue(mockInitialData.name)
+    expect(screen.getByRole('textbox', { name: 'Địa chỉ' })).toHaveValue(mockInitialData.address)
+  })
+
+  it('distinguishes zero hectares from missing area and discards unsaved edits', () => {
+    render(<ProfileForm initialData={{ ...mockInitialData, total_area_ha: 0 }} />)
+    expect(screen.getByText('0 ha')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tên HTX' }), { target: { value: 'Unsaved' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }))
+    expect(screen.getByText(mockInitialData.name)).toBeInTheDocument()
+    expect(screen.queryByText('Unsaved')).not.toBeInTheDocument()
   })
 
   // TC-1.6-02: ProfileForm Client Validation (Unit)

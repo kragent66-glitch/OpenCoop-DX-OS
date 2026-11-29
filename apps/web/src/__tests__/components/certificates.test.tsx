@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import React from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { CertificatesPanel } from '@/components/features/certificates/CertificatesPanel'
 import { PublicNamesSetting } from '@/components/features/certificates/PublicNamesSetting'
@@ -83,6 +83,25 @@ test('an expiry before the issue date is refused before the upload', async () =>
   expect(calls.some(c => c.method === 'POST')).toBe(false)
 })
 
+test('a future issue date blocks the POST and correcting it to today allows submission', async () => {
+  render(<CertificatesPanel managerView canRevoke />)
+  await screen.findByText('Còn hiệu lực đến 01/01/2027')
+  fillForm()
+  const issuedOn = screen.getByLabelText<HTMLInputElement>('Ngày cấp')
+  fireEvent.change(issuedOn, { target: { value: '2099-01-01' } })
+  fireEvent.change(screen.getByLabelText('Ngày hết hạn'), { target: { value: '2099-12-31' } })
+  chooseFile(new File(['%PDF-1.4'], 'cert.pdf', { type: 'application/pdf' }))
+  const save = screen.getByRole('button', { name: 'Lưu chứng nhận' })
+  fireEvent.click(save)
+  expect(calls.filter(c => c.method === 'POST')).toHaveLength(0)
+  expect(screen.getByRole('alert')).toHaveTextContent('Ngày cấp không được sau hôm nay.')
+
+  fireEvent.change(issuedOn, { target: { value: issuedOn.max } })
+  fireEvent.click(save)
+  expect(await screen.findByText('Đã lưu chứng nhận VG-4.')).toBeVisible()
+  expect(calls.filter(c => c.method === 'POST')).toHaveLength(1)
+})
+
 test('a valid certificate is posted as multipart with its fields and the file', async () => {
   render(<CertificatesPanel canRevoke={false} />)
   await screen.findByText('Còn hiệu lực đến 01/01/2027')
@@ -145,6 +164,49 @@ test('revoking a certificate already revoked elsewhere shows its message', async
   fireEvent.change(screen.getByLabelText('Lý do thu hồi'), { target: { value: 'Hết hiệu lực thực tế' } })
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thu hồi' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Chứng nhận này đã được thu hồi trước đó.')
+})
+
+test('manager presentation keeps the attachment required and retries the same file without granting revoke', async () => {
+  render(<CertificatesPanel managerView canRevoke={false} />)
+  expect(screen.getByRole('region', { name: 'Danh sách chứng nhận' })).toBeVisible()
+  await screen.findByText('Còn hiệu lực đến 01/01/2027')
+  expect(screen.queryByRole('button', { name: 'Thu hồi VG-1' })).toBeNull()
+  fillForm()
+  const save = screen.getByRole('button', { name: 'Lưu chứng nhận' })
+  fireEvent.click(save)
+  expect(screen.getByRole('alert')).toHaveTextContent('Chọn tệp chứng nhận')
+  expect(calls.some(c => c.method === 'POST')).toBe(false)
+  chooseFile(new File(['%PDF-1.4'], 'ban-goc.pdf', { type: 'application/pdf' }))
+  expect(screen.getByText('ban-goc.pdf')).toBeVisible()
+  postResponse = () => ({ ok: false, status: 503, json: async () => ({ error: { message: 'Lưu thất bại.' } }) })
+  fireEvent.click(save)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Lưu thất bại.')
+  expect(screen.getByText('ban-goc.pdf')).toBeVisible()
+  postResponse = () => ok({ data: cert('c4', 'VALID', 'VG-4') })
+  fireEvent.click(save)
+  expect(await screen.findByText('Đã lưu chứng nhận VG-4.')).toBeVisible()
+  const writes = calls.filter(c => c.method === 'POST')
+  expect(writes).toHaveLength(2)
+  expect(writes[1].body.get('file').name).toBe('ban-goc.pdf')
+  expect(writes[1].body.has('scope_note')).toBe(false)
+  expect(screen.queryByText('ban-goc.pdf')).toBeNull()
+})
+
+test('manager list retries a failed load and ignores an older response after the retry', async () => {
+  let release!: (response: unknown) => void
+  const oldLoad = new Promise(resolve => { release = resolve })
+  global.fetch = jest.fn().mockReturnValueOnce(oldLoad)
+    .mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValue(ok({ data: [] }))
+  render(<React.StrictMode><CertificatesPanel managerView canRevoke /></React.StrictMode>)
+  const list = within(screen.getByRole('region', { name: 'Danh sách chứng nhận' }))
+  expect(list.getByRole('status')).toHaveTextContent('Đang tải')
+  expect(await list.findByRole('alert')).toHaveTextContent('Không thể tải')
+  expect(list.queryByText('Chưa có chứng nhận nào')).toBeNull()
+  fireEvent.click(list.getByRole('button', { name: 'Thử lại' }))
+  expect(await list.findByText('Chưa có chứng nhận nào')).toBeVisible()
+  await act(async () => release(ok({ data: items })))
+  expect(list.getByText('Chưa có chứng nhận nào')).toBeVisible()
+  expect(list.queryByRole('link', { name: 'Mở tệp' })).toBeNull()
 })
 
 test('the public names switch starts off and saves the new value', async () => {

@@ -15,6 +15,17 @@ import { ROLE_LABELS, isHumanRole, type HumanRole } from '@/lib/auth/roles'
 
 const getRoleLabel = (role: string): string => (isHumanRole(role) ? ROLE_LABELS[role] : role)
 
+const directoryPages = [
+  '/manager/lots', '/manager/members', '/manager/partner-map',
+  '/manager/profile', '/manager/bulletin', '/manager/notifications',
+]
+const managerPages = [
+  '/manager/dashboard', '/manager/schedule', '/manager/journal-approve', '/manager/farm-zones',
+  '/manager/pesticides', '/manager/leaf-prices', '/manager/leaf-tickets', '/manager/inputs',
+  '/manager/settlements', '/manager/reports', '/manager/processing', '/manager/certificates',
+  ...directoryPages,
+]
+
 const COLLAPSED_KEY = 'opentea-menu-collapsed'
 
 export interface AppShellProps {
@@ -67,7 +78,12 @@ export const AppShell: React.FC<AppShellProps> = ({
     .sort((a, b) => b.href.length - a.href.length)[0]?.label
 
   return (
-    <div className={styles.shell} data-role={role} data-collapsed={collapsed || undefined}>
+    <div
+      className={directoryPages.includes(pathname ?? '') ? `${styles.shell} ${styles.directory}` : styles.shell}
+      data-role={role}
+      data-manager-page={managerPages.includes(pathname ?? '') ? pathname : undefined}
+      data-collapsed={collapsed || undefined}
+    >
       {/* Mobile Backdrop */}
       {sidebarOpen && !hideSidebar && (
         <button 

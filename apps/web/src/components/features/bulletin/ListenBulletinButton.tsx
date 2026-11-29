@@ -4,16 +4,17 @@
 'use client'
 
 import React, { useState, useRef, useCallback } from 'react'
-import { Volume2, Square, Loader2 } from 'lucide-react'
+import { AudioLines, Headphones, Volume2, Square, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import styles from './bulletin.module.css'
 
 interface ListenButtonProps {
+  managerView?: boolean
   bulletinTexts: string[]
 }
 
-export function ListenBulletinButton({ bulletinTexts }: ListenButtonProps) {
+export function ListenBulletinButton({ bulletinTexts, managerView }: ListenButtonProps) {
   const [state, setState] = useState<'idle' | 'loading' | 'playing'>('idle')
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const synthRef = useRef<SpeechSynthesisUtterance | null>(null)
@@ -122,13 +123,15 @@ export function ListenBulletinButton({ bulletinTexts }: ListenButtonProps) {
     <Button
       variant="secondary"
       className={styles.audioButton}
+      disabled={managerView && !bulletinTexts.length}
       onClick={play}
       aria-label={state === 'playing' ? 'Dừng phát' : 'Nghe bản tin sáng'}
     >
       {state === 'loading' && <Loader2 size={18} className={styles.spinner} />}
       {state === 'playing' && <Square size={16} />}
-      {state === 'idle' && <Volume2 size={18} />}
+      {state === 'idle' && (managerView ? <Headphones size={19} /> : <Volume2 size={18} />)}
       {state === 'playing' ? 'Dừng phát' : state === 'loading' ? 'Đang tải...' : 'Nghe bản tin sáng'}
+      {managerView && state === 'idle' && <AudioLines size={19} aria-hidden="true" />}
     </Button>
   )
 }

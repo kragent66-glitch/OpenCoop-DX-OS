@@ -1,6 +1,20 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 OpenTea Developers */
 
+header.certificateHero::before {
+  flex-basis: clamp(60px, 7vw, 122px);
+  background-image: url('../../../app/manager/certificates/certificate-medal.webp');
+}
+header.certificateHero::after { inset-inline-start: 54%; }
+.certificateHero > div { max-width: 44%; }
+.certificateHero > div h1 { font-size: clamp(24px, 1.9vw, 32px); }
+.certificateHero > div p { font-size: 14px; }
+@media (max-width: 767px) {
+  header.certificateHero::before { flex-basis: 52px; }
+  header.certificateHero::after { display: none; }
+  .certificateHero > div { max-width: none; }
+}
+
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 380px); gap: 20px; align-items: start; }
 .pad { padding: 14px 18px; }
 .grow { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
@@ -30,4 +44,105 @@
 }
 @media (max-width: 480px) {
   .dates { grid-template-columns: minmax(0, 1fr); }
+}
+
+.managerPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.managerPanel > section {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 22px;
+  background: var(--color-surface-card);
+  box-shadow: var(--shadow-card);
+}
+.managerPanel section > :first-child:has(h2) {
+  min-height: 52px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(110deg, var(--color-primary-subtle), var(--color-table-head));
+}
+.managerPanel section > :first-child:has(h2)::before { display: none; }
+.managerPanel h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-ink-heading);
+  font-size: 19px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+.managerPanel h2 svg { flex: none; width: 26px; height: 26px; color: var(--color-primary); }
+.emptyState {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 356px;
+  padding: 18px;
+  color: var(--color-ink-heading);
+  text-align: center;
+}
+.emptyState::before {
+  content: '';
+  width: min(100%, 420px);
+  height: 156px;
+  background: url('../../../app/manager/certificates/certificate-document.webp') center / contain no-repeat;
+}
+.emptyState h3 { margin: 14px 0 0; font-size: 22px; font-weight: 700; line-height: 1.25; }
+.emptyState p { max-width: 440px; margin: 8px 0 0; color: var(--color-ink-secondary); font-size: 15px; line-height: 1.5; }
+.managerPanel .form { gap: 11px; padding: 8px 14px 12px; }
+.managerPanel .form label { gap: 4px; color: var(--color-ink-primary); font-size: 13px; }
+.managerPanel .form :is(input:not([type='file']), select) {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  min-height: 38px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.managerPanel input::placeholder { color: var(--color-ink-secondary); opacity: 1; }
+.requiredLabel::after { content: ' *'; color: var(--color-danger); }
+.dropZone {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-height: 70px;
+  padding: 8px 12px;
+  border: 1px dashed var(--color-border-input);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-primary-subtle) 36%, var(--color-surface-card));
+  text-align: center;
+}
+.dropZone:hover { border-color: var(--color-primary); }
+.dropZone:focus-within { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.dropZone input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.filePrompt { display: flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.filePrompt svg { flex: none; }
+.dropZone small { color: var(--color-ink-secondary); font-weight: 400; }
+.managerPanel .form > button { min-height: 46px; margin-top: 6px; }
+.managerPanel .form > button svg { vertical-align: middle; margin-right: 8px; }
+
+@media (max-width: 1050px) {
+  .managerPanel { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .emptyState { min-height: 220px; }
+  .emptyState::before { height: 90px; }
+}
+@media (max-width: 600px) {
+  .managerPanel > section { padding: 6px; border-radius: 16px; }
+  .managerPanel h2 { font-size: 17px; }
+  .managerPanel .form { padding: 10px 6px 6px; }
+  .emptyState { min-height: 180px; padding: 12px; }
+  .emptyState h3 { margin-top: 8px; font-size: 18px; }
+  .emptyState p { font-size: 13px; }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .managerPanel .form :is(input:not([type='file']), select) { height: 44px; min-height: 44px; }
 }

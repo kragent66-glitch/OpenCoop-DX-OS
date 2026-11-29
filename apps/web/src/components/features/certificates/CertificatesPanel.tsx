@@ -4,6 +4,7 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
+import { CirclePlus, FileText, Plus, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { localDay } from '@/domain/shared/local-day'
@@ -36,10 +37,11 @@ export function fileProblem(file: File): string | null {
 interface Props {
   /** Only the manager revokes a certificate. */
   canRevoke: boolean
+  managerView?: boolean
 }
 
 /** Cooperative certificates: the list with status, the add form, and revoke for the manager. */
-export function CertificatesPanel({ canRevoke }: Props) {
+export function CertificatesPanel({ canRevoke, managerView = false }: Props) {
   const [items, setItems] = useState<CertificateView[] | null>(null)
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
@@ -57,18 +59,30 @@ export function CertificatesPanel({ canRevoke }: Props) {
 
   const [revoking, setRevoking] = useState<string | null>(null)
   const [reason, setReason] = useState('')
-  const fileRef = useRef<HTMLInputElement>(null)
+  const [revokeError, setRevokeError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const writing = useRef(false)
 
-  const load = () => fetchJson<{ data: CertificateView[] }>('/api/certificates')
-    .then(body => { setItems(body.data); setLoadError('') })
-    .catch(() => setLoadError(LOAD_FAILED_MESSAGE))
+  useEffect(() => {
+    let active = true
+    setItems(null)
+    setLoadError('')
+    fetchJson<{ data: CertificateView[] }>('/api/certificates')
+      .then(body => { if (active) setItems(body.data) })
+      .catch(() => { if (active) setLoadError(LOAD_FAILED_MESSAGE) })
+    return () => { active = false }
+  }, [revision])
 
-  useEffect(() => { void load() }, [])
+  function chooseFile(next: File | null) {
+    setFile(next)
+    setError(next ? fileProblem(next) ?? '' : '')
+  }
 
   function formProblem(): string | null {
     if (!/^.{1,60}$/.test(number.trim())) return 'Nhập số chứng nhận (tối đa 60 ký tự).'
     if (!/^.{1,120}$/.test(issuer.trim())) return 'Nhập tổ chức cấp (tối đa 120 ký tự).'
     if (!issuedOn || !expiresOn) return 'Nhập ngày cấp và ngày hết hạn.'
+    if (issuedOn > localDay(new Date())) return 'Ngày cấp không được sau hôm nay.'
     if (expiresOn < issuedOn) return 'Ngày hết hạn phải sau hoặc cùng ngày cấp.'
     if (scopeNote.trim().length > 200) return 'Phạm vi tối đa 200 ký tự.'
     if (!file) return 'Chọn tệp chứng nhận (PDF, JPG hoặc PNG).'
@@ -76,8 +90,10 @@ export function CertificatesPanel({ canRevoke }: Props) {
   }
 
   async function add() {
+    if (writing.current) return
     const problem = formProblem()
     if (problem) { setError(problem); return }
+    writing.current = true
     setBusy(true)
     setError('')
     setNotice('')
@@ -97,19 +113,22 @@ export function CertificatesPanel({ canRevoke }: Props) {
       setNotice(`Đã lưu chứng nhận ${number.trim()}.`)
       setNumber(''); setIssuer(''); setIssuedOn(''); setExpiresOn(''); setScopeNote(''); setFile(null)
       setFormKey(k => k + 1)
-      void load()
+      setRevision(r => r + 1)
     } catch {
       setError('Lỗi kết nối máy chủ.')
     } finally {
+      writing.current = false
       setBusy(false)
     }
   }
 
   async function revoke(id: string) {
+    if (!canRevoke || writing.current) return
     const text = reason.trim()
-    if (text.length < MIN_REASON || text.length > MAX_REASON) { setError(`Nhập lý do thu hồi từ ${MIN_REASON} đến ${MAX_REASON} ký tự.`); return }
+    if (text.length < MIN_REASON || text.length > MAX_REASON) { setRevokeError(`Nhập lý do thu hồi từ ${MIN_REASON} đến ${MAX_REASON} ký tự.`); return }
+    writing.current = true
     setBusy(true)
-    setError('')
+    setRevokeError('')
     setNotice('')
     try {
       const res = await fetch(`/api/certificates/${id}/revoke`, {
@@ -118,25 +137,38 @@ export function CertificatesPanel({ canRevoke }: Props) {
         body: JSON.stringify({ reason: text }),
       })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok) { setError(processingErrorText(json?.error?.code, json?.error?.message, 'Không thu hồi được chứng nhận.')); return }
+      if (!res.ok) { setRevokeError(processingErrorText(json?.error?.code, json?.error?.message, 'Không thu hồi được chứng nhận.')); return }
       setNotice('Đã thu hồi chứng nhận.')
       setRevoking(null)
       setReason('')
-      void load()
+      setRevision(r => r + 1)
     } catch {
-      setError('Lỗi kết nối máy chủ.')
+      setRevokeError('Lỗi kết nối máy chủ.')
     } finally {
+      writing.current = false
       setBusy(false)
     }
   }
 
   return (
-    <div className={styles.layout}>
+    <div className={managerView ? styles.managerPanel : styles.layout}>
       <section className={kit.pn} aria-labelledby="certificates-title">
-        <div className={kit.ph}><h2 id="certificates-title">Chứng nhận của HTX</h2></div>
-        {loadError && <p role="alert" className={`${styles.error} ${styles.pad}`}>{loadError}</p>}
-        {!loadError && items === null && <p className={`${kit.muted} ${styles.pad}`}>Đang tải chứng nhận...</p>}
-        {items?.length === 0 && <p className={`${kit.muted} ${styles.pad}`}>Chưa có chứng nhận nào. Thêm chứng nhận ở bên cạnh.</p>}
+        <div className={kit.ph}><h2 id="certificates-title">
+          {managerView && <FileText aria-hidden="true" />}{managerView ? 'Danh sách chứng nhận' : 'Chứng nhận của HTX'}
+        </h2></div>
+        {loadError && (
+          <div className={styles.pad}>
+            <p role="alert" className={styles.error}>{loadError}</p>
+            <Button size="sm" variant="secondary" onClick={() => setRevision(r => r + 1)}>Thử lại</Button>
+          </div>
+        )}
+        {!loadError && items === null && <p role="status" className={`${kit.muted} ${styles.pad}`}>Đang tải chứng nhận...</p>}
+        {items?.length === 0 && (managerView ? (
+          <div className={styles.emptyState}>
+            <h3>Chưa có chứng nhận nào</h3>
+            <p>Chưa có dữ liệu chứng nhận. Vui lòng tạo chứng nhận mới để quản lý các chứng nhận của HTX.</p>
+          </div>
+        ) : <p className={`${kit.muted} ${styles.pad}`}>Chưa có chứng nhận nào. Thêm chứng nhận ở bên cạnh.</p>)}
         {items && items.length > 0 && (
           <ul className={kit.list}>
             {items.map(c => (
@@ -150,17 +182,18 @@ export function CertificatesPanel({ canRevoke }: Props) {
                 <div className={styles.actions}>
                   <a className={styles.link} href={`/api/certificates/${c.id}/file`} target="_blank" rel="noopener noreferrer">Mở tệp</a>
                   {canRevoke && c.status !== 'REVOKED' && (
-                    <Button size="sm" variant="secondary" aria-label={`Thu hồi ${c.number}`} onClick={() => { setRevoking(c.id); setReason(''); setError('') }}>Thu hồi</Button>
+                    <Button size="sm" variant="secondary" aria-label={`Thu hồi ${c.number}`} disabled={busy} onClick={() => { setRevoking(c.id); setReason(''); setRevokeError('') }}>Thu hồi</Button>
                   )}
                 </div>
-                {revoking === c.id && (
+                {canRevoke && revoking === c.id && (
                   <div className={styles.revokeBox}>
                     <label className={kit.fl}>
                       Lý do thu hồi
-                      <input className={kit.inp} maxLength={MAX_REASON} value={reason} onChange={e => setReason(e.target.value)} />
+                      <input className={kit.inp} maxLength={MAX_REASON} disabled={busy} value={reason} onChange={e => setReason(e.target.value)} />
                     </label>
+                    {revokeError && <p role="alert" className={styles.error}>{revokeError}</p>}
                     <div className={styles.actions}>
-                      <Button size="sm" variant="secondary" onClick={() => setRevoking(null)}>Hủy</Button>
+                      <Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevoking(null)}>Hủy</Button>
                       <Button size="sm" isLoading={busy} onClick={() => revoke(c.id)}>Xác nhận thu hồi</Button>
                     </div>
                   </div>
@@ -173,44 +206,57 @@ export function CertificatesPanel({ canRevoke }: Props) {
       </section>
 
       <section className={kit.pn} aria-labelledby="certificate-form-title">
-        <div className={kit.ph}><h2 id="certificate-form-title">Thêm chứng nhận</h2></div>
-        <div className={styles.form} key={formKey}>
+        <div className={kit.ph}><h2 id="certificate-form-title">{managerView && <CirclePlus aria-hidden="true" />}Thêm chứng nhận</h2></div>
+        <form className={styles.form} key={formKey} noValidate onSubmit={event => { event.preventDefault(); void add() }}>
           <label className={kit.fl}>
-            Loại
-            <select className={kit.inp} value={kind} onChange={e => setKind(e.target.value as CertificateKind)}>
+            <span className={managerView ? styles.requiredLabel : undefined}>Loại</span>
+            <select className={kit.inp} required disabled={busy} value={kind} onChange={e => setKind(e.target.value as CertificateKind)}>
               {(Object.keys(KIND_LABELS) as CertificateKind[]).map(k => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
             </select>
           </label>
           <label className={kit.fl}>
-            Số chứng nhận
-            <input className={kit.inp} maxLength={60} value={number} onChange={e => setNumber(e.target.value)} />
+            <span className={managerView ? styles.requiredLabel : undefined}>Số chứng nhận</span>
+            <input className={kit.inp} required disabled={busy} maxLength={60} placeholder={managerView ? 'Nhập số chứng nhận…' : undefined} value={number} onChange={e => setNumber(e.target.value)} />
           </label>
           <label className={kit.fl}>
-            Tổ chức cấp
-            <input className={kit.inp} maxLength={120} value={issuer} onChange={e => setIssuer(e.target.value)} />
+            <span className={managerView ? styles.requiredLabel : undefined}>Tổ chức cấp</span>
+            <input className={kit.inp} required disabled={busy} maxLength={120} placeholder={managerView ? 'Nhập tên tổ chức cấp…' : undefined} value={issuer} onChange={e => setIssuer(e.target.value)} />
           </label>
           <div className={styles.dates}>
             <label className={kit.fl}>
-              Ngày cấp
-              <input className={kit.inp} type="date" max={localDay(new Date())} value={issuedOn} onChange={e => setIssuedOn(e.target.value)} />
+              <span className={managerView ? styles.requiredLabel : undefined}>Ngày cấp</span>
+              <input className={kit.inp} type="date" required disabled={busy} max={localDay(new Date())} value={issuedOn} onChange={e => setIssuedOn(e.target.value)} />
             </label>
             <label className={kit.fl}>
-              Ngày hết hạn
-              <input className={kit.inp} type="date" value={expiresOn} onChange={e => setExpiresOn(e.target.value)} />
+              <span className={managerView ? styles.requiredLabel : undefined}>Ngày hết hạn</span>
+              <input className={kit.inp} type="date" required disabled={busy} value={expiresOn} onChange={e => setExpiresOn(e.target.value)} />
             </label>
           </div>
           <label className={kit.fl}>
-            Phạm vi (tuỳ chọn)
-            <input className={kit.inp} maxLength={200} value={scopeNote} placeholder="VD: Vùng Tân Cương, 12 ha" onChange={e => setScopeNote(e.target.value)} />
+            {managerView ? 'Phạm vi chứng nhận (tuỳ chọn)' : 'Phạm vi (tuỳ chọn)'}
+            <input className={kit.inp} disabled={busy} maxLength={200} value={scopeNote} placeholder="VD: Vùng Tân Cương, 12 ha" onChange={e => setScopeNote(e.target.value)} />
           </label>
-          <label className={kit.fl}>
-            Tệp chứng nhận (PDF, JPG hoặc PNG, tối đa 10 MB)
-            <input ref={fileRef} className={kit.inp} type="file" accept="application/pdf,image/jpeg,image/png"
-              onChange={e => setFile(e.target.files?.[0] ?? null)} />
-          </label>
+          {managerView ? (
+            <label className={kit.fl}>
+              <span id="certificate-file-label" className={styles.requiredLabel}>Tệp chứng nhận</span>
+              <span className={styles.dropZone}>
+                <input type="file" required disabled={busy} accept={ALLOWED_TYPES.join(',')}
+                  aria-labelledby="certificate-file-label" aria-describedby="certificate-file-types"
+                  onChange={e => chooseFile(e.target.files?.[0] ?? null)} />
+                <span className={styles.filePrompt}><Upload aria-hidden="true" size={18} />{file?.name || 'Chọn tệp hoặc kéo thả vào đây'}</span>
+                <small id="certificate-file-types">Hỗ trợ: PDF, JPG, PNG (tối đa 10 MB)</small>
+              </span>
+            </label>
+          ) : (
+            <label className={kit.fl}>
+              Tệp chứng nhận (PDF, JPG hoặc PNG, tối đa 10 MB)
+              <input className={kit.inp} type="file" required disabled={busy} accept={ALLOWED_TYPES.join(',')}
+                onChange={e => chooseFile(e.target.files?.[0] ?? null)} />
+            </label>
+          )}
           {error && <p role="alert" className={styles.error}>{error}</p>}
-          <Button isLoading={busy} onClick={add}>Lưu chứng nhận</Button>
-        </div>
+          <Button type="submit" isLoading={busy}>{managerView && <Plus aria-hidden="true" size={20} />}Lưu chứng nhận</Button>
+        </form>
       </section>
     </div>
   )

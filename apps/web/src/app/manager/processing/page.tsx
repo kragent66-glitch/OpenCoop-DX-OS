@@ -2,10 +2,9 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { redirect } from 'next/navigation'
-import { Flame } from 'lucide-react'
 import { auth } from '@/auth'
-import { PageHeader } from '@/components/ui/PageHeader'
-import kit from '@/components/features/farmer-web/kit.module.css'
+import styles from '@/components/features/processing/processing.module.css'
+import landscape from '@/components/features/weighing/weighing.module.css'
 import { ProcessingList } from '@/components/features/processing/ProcessingList'
 import { ForecastBlock } from '@/components/features/forecast/ForecastBlock'
 import { forecastForHtx } from '@/lib/forecast/forecast-page'
@@ -16,10 +15,15 @@ export default async function ManagerProcessingPage() {
   const forecast = await forecastForHtx(session.user.htxCode)
 
   return (
-    <div className={kit.page}>
-      <PageHeader icon={<Flame size={28} />} title="Xưởng sao sấy" description="Mẻ sao sấy: gom phiếu cân búp, nhập sản lượng chè khô và kiểm tỷ lệ tươi : khô." />
-      <ForecastBlock forecast={forecast} />
+    <div className={landscape.weighingPage}>
+      <header className={`${landscape.weighingHero} ${styles.workshopHero}`}>
+        <div>
+          <h1>Xưởng sao sấy</h1>
+          <p>Quản lý hoạt động sao sấy, theo dõi khối lượng và chất lượng chế biến.</p>
+        </div>
+      </header>
       <ProcessingList basePath="/manager" />
+      <ForecastBlock forecast={forecast} />
     </div>
   )
 }

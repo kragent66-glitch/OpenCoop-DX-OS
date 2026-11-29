@@ -15,3 +15,7 @@
 @media (max-width: 639px) {
   .form { grid-template-columns: minmax(0, 1fr); }
 }
+
+.value { display: flex; align-items: center; gap: 10px; background: var(--color-surface-sunken); }
+.value svg { flex: none; color: var(--color-primary); }
+.label > span { color: var(--color-danger); }

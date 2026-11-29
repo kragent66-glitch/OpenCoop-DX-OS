@@ -9,10 +9,18 @@ import { WeatherSection } from '@/components/features/bulletin/WeatherSection'
 import { ListenBulletinButton } from '@/components/features/bulletin/ListenBulletinButton'
 import { auth } from '@/auth'
 import { prisma } from '@/infrastructure/db/prisma.client'
-import { ArrowRight, ChevronUp } from 'lucide-react'
-import styles from '@/components/features/bulletin/bulletin.module.css'
+import { ArrowRight, ChevronUp, Layers, Leaf, Sprout, CloudSun } from 'lucide-react'
+import layout from '@/components/layout/AppShell/manager-page.module.css'
+import styles from './page.module.css'
 
 export const dynamic = 'force-dynamic'
+
+const categories = [
+  { key: 'all', label: 'Tất cả', Icon: Leaf },
+  { key: 'market', label: 'Thị trường', Icon: Sprout },
+  { key: 'weather', label: 'Thời tiết', Icon: CloudSun },
+  { key: 'technical', label: 'Kỹ thuật', Icon: Layers },
+]
 
 function timeAgo(date: Date): string {
   const now = new Date()
@@ -65,7 +73,7 @@ export default async function ManagerBulletinPage({ searchParams }: ManagerBulle
       headline: b.commodity,
       summary: cleanSummary,
       date: timeAgo(b.created_at),
-      sourceCount: sourcesArr.length || 1,
+      sourceCount: sourcesArr.length,
     }
   }).filter(b => b.summary.length > 0)
 
@@ -93,100 +101,46 @@ export default async function ManagerBulletinPage({ searchParams }: ManagerBulle
   })()
 
   return (
-    <div className={styles.pageContainer}>
-      {/* Hero Header */}
-      <div className={styles.pageHeader}>
-        <div className={styles.headerContent}>
-          <p className={styles.eyebrow}>BẢN TIN NÔNG NGHIỆP SỐ</p>
-          <h1 className={styles.pageTitle}>Thông tin có nguồn, dễ hiểu</h1>
-          <p className={styles.pageSubtitle}>Cập nhật thị trường, thời tiết và kỹ thuật liên quan vùng trồng HTX.</p>
+    <div className={`${layout.page} ${styles.page}`}>
+      <header className={`${layout.hero} ${styles.hero}`}>
+        <span className={layout.heroIcon} aria-hidden="true"><Leaf /></span>
+        <div className={layout.heroText}>
+          <span className={styles.eyebrow}>BẢN TIN NÔNG NGHIỆP SỐ</span>
+          <h1>Thông tin có nguồn, dễ hiểu</h1>
+          <p>Cập nhật thị trường, thời tiết và kỹ thuật liên quan vùng trồng HTX.</p>
         </div>
-        <div className={styles.headerActions}>
-          <ListenBulletinButton
-            bulletinTexts={bulletins.map(b => `${b.headline}. ${b.summary}`)}
-          />
+        <div className={layout.heroActions}>
+          <ListenBulletinButton managerView bulletinTexts={bulletins.map(b => `${b.headline}. ${b.summary}`)} />
         </div>
-      </div>
+      </header>
 
-      {/* Weather — Real data from Open-Meteo */}
-      <WeatherSection />
+      <WeatherSection managerView />
 
-      {/* Bulletins Section Header */}
-      <div className={styles.sectionHeader}>
-        <h2 className={styles.sectionTitle}>
-          {isViewAll ? 'Tất cả bản tin' : 'Bản tin gần đây'}
-        </h2>
-        <div className="flex items-center gap-4">
-          <span className="text-muted-foreground text-[0.85rem]">
-            {bulletins.length} bản tin
-          </span>
-          <Link
-            href={toggleViewAllUrl}
-            className={styles.sectionAction}
-            aria-label={isViewAll ? 'Thu gọn danh sách bản tin' : 'Xem tất cả bản tin'}
-          >
-            {isViewAll ? (
-              <>
-                Thu gọn <ChevronUp size={14} className="inline ml-1 align-text-bottom" aria-hidden="true" />
-              </>
-            ) : (
-              <>
-                Xem tất cả <ArrowRight size={14} className="inline ml-1 align-text-bottom" aria-hidden="true" />
-              </>
-            )}
-          </Link>
+      <section className={styles.news} aria-labelledby="bulletin-heading">
+        <div className={styles.sectionHead}>
+          <h2 id="bulletin-heading">{isViewAll ? 'Tất cả bản tin' : 'Bản tin gần đây'}</h2>
+          <div className={styles.listActions}>
+            <span>{bulletins.length} bản tin</span>
+            <span aria-hidden="true">·</span>
+            <Link href={toggleViewAllUrl} aria-label={isViewAll ? 'Thu gọn danh sách bản tin' : 'Xem tất cả bản tin'}>
+              {isViewAll ? <>Thu gọn <ChevronUp size={15} /></> : <>Xem tất cả <ArrowRight size={15} /></>}
+            </Link>
+          </div>
         </div>
-      </div>
-
-      {/* Category Filter Tabs */}
-      <div className={styles.filterBar}>
-        <Link
-          href={makeCategoryUrl('all')}
-          className={`${styles.filterTab} ${selectedCategory === 'all' ? styles.filterTabActive : ''}`}
-        >
-          Tất cả
-        </Link>
-        <Link
-          href={makeCategoryUrl('market')}
-          className={`${styles.filterTab} ${selectedCategory === 'market' ? styles.filterTabActive : ''}`}
-        >
-          Thị trường
-        </Link>
-        <Link
-          href={makeCategoryUrl('weather')}
-          className={`${styles.filterTab} ${selectedCategory === 'weather' ? styles.filterTabActive : ''}`}
-        >
-          Thời tiết
-        </Link>
-        <Link
-          href={makeCategoryUrl('technical')}
-          className={`${styles.filterTab} ${selectedCategory === 'technical' ? styles.filterTabActive : ''}`}
-        >
-          Kỹ thuật
-        </Link>
-      </div>
-
-      {/* Bulletins Grid or Empty Notice */}
-      {bulletins.length === 0 ? (
-        <div className={styles.emptyNotice}>
-          {selectedCategory === 'all' ? 'Chưa có bản tin nào' : 'Không có bản tin nào trong danh mục này.'}
-        </div>
-      ) : (
-        <div className={styles.newsGrid}>
-          {bulletins.map(b => (
-            <BulletinCard
-              key={b.id}
-              category={b.category}
-              headline={b.headline}
-              summary={b.summary}
-              date={b.date}
-              sourceCount={b.sourceCount}
-            />
+        <nav className={styles.filters} aria-label="Danh mục bản tin">
+          {categories.map(({ key, label, Icon }) => (
+            <Link key={key} href={makeCategoryUrl(key)} aria-current={selectedCategory === key ? 'page' : undefined}>
+              <Icon size={16} aria-hidden="true" />{label}
+            </Link>
           ))}
-        </div>
-      )}
-
-      <div className={styles.footerNote}>
+        </nav>
+        {bulletins.length === 0 ? (
+          <p className={`${layout.panel} ${styles.empty}`}>
+            {selectedCategory === 'all' ? 'Chưa có bản tin nào' : 'Không có bản tin nào trong danh mục này.'}
+          </p>
+        ) : bulletins.map(b => <BulletinCard key={b.id} managerView {...b} />)}
+      </section>
+      <div className={styles.note}>
         <AiNote message="Nội dung do AI tổng hợp từ nguồn được duyệt, không phải khuyến nghị sản xuất hoặc đầu tư." />
       </div>
     </div>

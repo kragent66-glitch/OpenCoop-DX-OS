@@ -96,3 +96,92 @@
     --sidebar-width: 74px;
   }
 }
+
+.shell[data-manager-page] { --topbar-height: 56px; }
+.shell:is([data-manager-page='/manager/dashboard'], [data-manager-page='/manager/farm-zones'], [data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing'], [data-manager-page='/manager/certificates']) { isolation: isolate; }
+.shell[data-manager-page] .content > header {
+  background-color: color-mix(in srgb, var(--color-surface-card) 72%, transparent);
+  backdrop-filter: blur(10px);
+}
+.shell[data-manager-page] .pageContent {
+  max-width: 1640px;
+  padding-bottom: clamp(56px, 10vh, 120px);
+}
+
+@media (min-width: 1024px) {
+  .shell[data-manager-page]:not([data-collapsed]) { --sidebar-width: 240px; }
+  .shell[data-manager-page] .pageContent {
+    padding-inline: clamp(24px, 4vw, 78px);
+    padding-top: 20px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .shell:is([data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing'], [data-manager-page='/manager/certificates']) .pageContent { padding-top: 0; }
+  .shell[data-manager-page='/manager/inputs'] .pageContent { padding-inline-end: clamp(24px, 2vw, 42px); }
+  .shell[data-manager-page='/manager/farm-zones'] .pageContent {
+    max-width: 1320px;
+    padding: 8px clamp(24px, 2.5vw, 45px) 60px;
+  }
+  .shell[data-manager-page='/manager/schedule'] .pageContent {
+    max-width: 1390px;
+    padding: 9px clamp(24px, 3vw, 54px) 64px clamp(24px, 2.5vw, 45px);
+  }
+}
+
+
+.shell[data-manager-page='/manager/journal-approve'] { isolation: isolate; }
+.shell[data-manager-page='/manager/journal-approve']::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 90%, transparent)), light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 70%, transparent))),
+    var(--color-surface-page) url('../../../app/manager/journal-approve/_components/journal-landscape.webp') center bottom / cover no-repeat;
+}
+
+@media (min-width: 1024px) {
+  .shell[data-manager-page='/manager/journal-approve']::before { left: var(--sidebar-width); background-position: left bottom; }
+  .shell[data-manager-page='/manager/journal-approve'] .pageContent {
+    max-width: 1428px;
+    padding: 18px clamp(24px, 3.7vw, 66px) 64px;
+  }
+}
+
+@media (min-width: 1500px) {
+  .shell[data-manager-page]:not(.directory, [data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing'], [data-manager-page='/manager/certificates'], [data-collapsed])::after {
+    content: '';
+    position: fixed;
+    bottom: 0;
+    left: calc(var(--sidebar-width) + min(2.5vw, 45px) - clamp(120px, 8vw, 146px));
+    height: calc(clamp(120px, 8vw, 146px) * 185 / 146);
+    aspect-ratio: 146 / 185;
+    background: url('../../../app/manager/dashboard/tea-picker.webp') center / contain no-repeat;
+    clip-path: polygon(33% 2%, 50% 2%, 61% 5%, 76% 7%, 84% 11%, 83% 18%, 72% 27%, 73% 38%, 66% 44%, 80% 47%, 88% 45%, 89% 50%, 99% 54%, 96% 62%, 91% 74%, 84% 80%, 83% 87%, 92% 84%, 100% 83%, 100% 100%, 0 100%, 0 85%, 11% 85%, 24% 91%, 27% 81%, 23% 78%, 25% 67%, 28% 55%, 31% 47%, 19% 49%, 5% 46%, 1% 42%, 2% 36%, 9% 25%, 12% 16%, 18% 9%);
+    mask-image: linear-gradient(to bottom, currentColor 80%, transparent);
+    z-index: var(--z-index-modal);
+    pointer-events: none;
+  }
+  .shell[data-manager-page='/manager/journal-approve']:not([data-collapsed])::after {
+    aspect-ratio: 400 / 380;
+    background-image: url('../../../app/manager/journal-approve/_components/journal-reviewer.webp');
+    clip-path: none;
+  }
+  .shell[data-manager-page='/manager/farm-zones']:not([data-collapsed])::after {
+    aspect-ratio: 320 / 370;
+    background-image: url('../../../app/manager/farm-zones/_components/zone-picker.webp');
+    clip-path: none;
+  }
+  :global(body:has(dialog[open], [role='dialog'])) .shell[data-manager-page]::after { display: none; }
+}
+
+.shell.directory { isolation: isolate; }
+
+@media (min-width: 1024px) {
+  .directory[data-manager-page] .pageContent {
+    padding-top: 0;
+    padding-inline: clamp(24px, 2.2vw, 42px);
+  }
+}
