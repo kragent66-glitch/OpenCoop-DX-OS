@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Neutral dashboards and app cards (v2.0 phase 1, step 3):** a cooperative without `tea-core` gets one core dashboard for all four roles (`CoreDashboard`: greeting and cooperative name, newest notices, weather, and the cards of its apps) instead of the tea blocks. A cooperative with `tea-core` keeps its four dashboards exactly and gains the cards block below them only when an app has a card. An app declares its cards in the manifest key `dashboards`; the web calls `GET /apps/<id><path>` with the user's token through the same gateway reader as the feed (`createGatewayReader`: waits 1.5 s at most, reads 64 KB at most, caches a good answer 15 s and a failure 5 s per app, path, cooperative and role) and checks every card (12 at most, `label_vi` 1-40, `value` 1-20, `unit` at most 16, `status` `ok`/`warn`/`alert`, `href` a path inside the app); a card that breaks the contract, or an app that answers badly, only loses itself. Cards render as plain text, show the status as a word and an icon as well as a colour, and are links only with an `href`. Without a card a manager is pointed to the Kho ứng dụng and the other roles are told the cooperative has no application yet.
+
+### Changed
+
+- **Core pages say "chè" only for a cooperative with `tea-core`:** the farmer account page (parcel stats and list, subtitle), the farmer bulletin subtitle, the crop placeholder of Hồ sơ HTX and the disease-model consent switch of Hồ sơ HTX use neutral wording or are hidden without the pack; with the pack they are unchanged.
+
 ## [1.28.0] - 2026-11-30
 
 ### Added

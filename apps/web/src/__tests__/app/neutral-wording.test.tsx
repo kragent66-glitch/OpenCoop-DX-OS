@@ -84,7 +84,6 @@ describe('manager cooperative profile', () => {
     crop_types: [], season_label: null, total_area_ha: 0, enabledPacks,
   })
   const openCropField = (enabledPacks: string[]) => {
-    // @ts-expect-error the mock has the fields the form reads
     render(<ProfileForm initialData={profile(enabledPacks)} />)
     fireEvent.click(screen.getByRole('button', { name: 'Sửa' }))
     return screen.getByLabelText('Loại cây trồng') as HTMLInputElement

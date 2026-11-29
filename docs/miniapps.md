@@ -251,7 +251,7 @@ Bước `workflows` (bước cuối của `prepare` và `upgrade-prepare`) chu�
 
 #### Bảng số liệu của plugin (`dashboards`)
 
-Khai báo thẻ số liệu của app để màn hình Tổng quan hiển thị ở giai đoạn sau. Hiện `./dxos validate` chỉ kiểm khai báo và manifest đã cài lưu nó; chưa có gì hiển thị. Cần `requires.core: ">=1.27.0"`.
+Khai báo thẻ số liệu của app để màn hình Tổng quan hiển thị. `./dxos validate` kiểm khai báo, manifest đã cài lưu nó, và từ lõi 1.29.0 màn hình Tổng quan của từng vai trò gọi `path` rồi hiện thẻ (xem dưới). Cần `requires.core: ">=1.27.0"`.
 
 ```yaml
 dashboards:                                  # 1-6 mục
@@ -262,6 +262,8 @@ dashboards:                                  # 1-6 mục
 ```
 
 Hợp đồng phản hồi (chốt ngay để plugin không phải sửa khi giao diện có): `GET /apps/<id><path>` kèm token người dùng trả `{"cards": [{"label_vi", "value", "unit", "status", "href"}]}`, tối đa 12 thẻ. `label_vi` 1–40 ký tự; `value` là số hoặc chuỗi tối đa 20 ký tự; `unit` tùy chọn, tối đa 16 ký tự; `status` là `ok`, `warn` hoặc `alert` (mặc định `ok`); `href` tùy chọn, là đường dẫn trong app.
+
+**Nơi thẻ hiện (từ lõi 1.29.0).** Với mỗi app đã bật cho HTX và khai `dashboards` cho vai trò của người xem, trang Tổng quan gọi `GET /apps/<id><path>` bằng token của người dùng (cùng đường đi và cùng giới hạn với `feed`): chờ tối đa 1,5 giây, đọc tối đa 64 KB, nhớ kết quả tốt 15 giây và lỗi 5 giây cho mỗi (app, đường dẫn, HTX, vai trò). Lõi kiểm từng thẻ theo hợp đồng trên; thẻ sai khuôn (nhãn hay giá trị quá dài, đơn vị quá dài, `href` tuyệt đối hoặc chứa `..`) bị bỏ riêng thẻ đó, quá 12 thẻ thì bỏ phần dư, `status` lạ thành `ok`; app trả chậm, lỗi hay sai khuôn thì chỉ mất thẻ của chính nó, trang vẫn hiện. Mọi chữ hiện dạng văn bản thuần; thẻ chỉ là liên kết khi có `href`, và `href` mở trang của app trong khung (`/<vai>/apps/<id><href>`). HTX không có gói `tea-core` thấy trang Tổng quan trung tính (lời chào, tên HTX, thông báo, thời tiết, thẻ của app); HTX có `tea-core` giữ nguyên Tổng quan chè và thấy khối thẻ ở cuối khi có thẻ.
 
 ## 3. Đăng nhập, claim và ranh giới tin cậy
 
