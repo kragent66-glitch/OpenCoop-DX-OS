@@ -387,6 +387,10 @@ Trang Quyết toán đặt bộ chọn khoảng ngày ngay dưới tiêu đề b
 
 Trang chọn báo cáo vụ / năm dùng nền đồi chè chung. Đặt hai lối tắt theo năm trong thẻ đầu và biểu mẫu khoảng ngày trong thẻ tiếp theo. Năm hiện tại dùng nút chính. Thu gọn minh họa khi thiếu chỗ cho nội dung.
 
+## Manager processing workshop
+
+Trang Xưởng sao sấy đặt kế hoạch mẻ ở đầu trang, bộ chọn mẻ cạnh kết quả và dự báo 14 ngày bên dưới. Trên điện thoại, các khối xếp dọc. Khối lượng tươi lấy từ phiếu cân, chè khô ghi theo hạng trong chi tiết mẻ. Máy sao và nhà xưởng ở tiêu đề dùng làm minh họa.
+
 ## Officer overview
 
 - `/officer/dashboard` follows `design-handoff/officer-web/overview-target.png`: greeting/weather, four linked figures, urgent queue, journal plus disease/harvest lists, schematic plus activity chart, households plus sample shop/tours. Body is 13px, 10–12px gaps, compact panels; two-column groups stack below 1200px. Narrow tables scroll inside their panel, not the page. Existing colour/background tokens are unchanged; all new styles are local to this dashboard.
