@@ -115,8 +115,10 @@ if [ "$WEB_UP" = "1" ]; then
   # The agent reaches the web through APISIX, so its end-to-end checks need the web (CI runs them after make web-up).
   # dxos-agent is an optional group (make up-agent), so the smoke starts it; its first round reads the volume credentials.
   $COMPOSE up -d --no-deps dxos-agent >/dev/null
+  # 180 s like the proposal wait below: credentials load in sorted order (LB before TC), and LB's A1 and M4 agents call
+  # the CPU Ollama first. One slow LB round (an LLM answer that failed its schema after 36 s) kept TC past 90 s (CI 2026-11-29).
   agent_run_seen=0
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 60); do
     if [ "$(psql_app "select count(*) from platform.agent_runs where htx_code='TC' and agent='journal-review' and started_at >= '$AGENT_T0'")" -gt 0 ]; then
       agent_run_seen=1
       break
@@ -131,7 +133,7 @@ if [ "$WEB_UP" = "1" ]; then
     $COMPOSE logs --no-log-prefix --tail 80 dxos-agent || true
   fi
   [ "$agent_run_seen" = 1 ] && pass "dxos-agent reads the volume credentials and starts a journal-review run for TC" \
-    || fail "no journal-review run for TC within 90 s (dxos-agent did not read its credentials)"
+    || fail "no journal-review run for TC within 180 s (dxos-agent did not read its credentials)"
 
   # M1 end to end: the seeded TC spraying entry has no activity details, so A1 proposes to return it (rule-only when no LLM).
   # 180 s, not 60: a bulletin written on the same CPU Ollama makes A1's LLM call wait; A1 then times out (60 s), retries
