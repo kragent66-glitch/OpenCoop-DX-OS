@@ -93,3 +93,11 @@ def test_generated_build_context_names_the_project_runtime_folder_on_the_host(ma
 def test_a_store_app_keeps_the_shared_network_and_declares_no_network(manifest):
     doc = render_app_compose(manifest, Path("miniapps/tea-tour"))
     assert "networks" not in doc and set(doc["services"]) == {"app-tea-tour"}
+
+
+def test_a_manifest_healthcheck_replaces_the_python_probe(manifest):
+    command = ["CMD", "node", "-e", "process.exit(0)"]
+    manifest["runtime"]["healthcheck"] = command
+    health = service(manifest)["healthcheck"]
+    assert health["test"] == command
+    assert health["interval"] == "10s" and health["retries"] == 5  # only the command changes
