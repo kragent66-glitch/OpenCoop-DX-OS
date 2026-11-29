@@ -48,8 +48,14 @@ class KindCache:
 
     def __call__(self) -> Kinds:
         if self.loaded_at is None or self.clock() - self.loaded_at > KINDS_TTL_SECONDS:
-            rows = self.get_db().execute(KINDS_SQL).fetchall()
-            self.kinds = {kind: {s["name"]: (s["min"], s["max"]) for s in sensors} for kind, sensors in rows}
+            kinds: Kinds = {}
+            for kind, sensors in self.get_db().execute(KINDS_SQL).fetchall():
+                try:
+                    kinds[kind] = {s["name"]: (float(s["min"]), float(s["max"])) for s in sensors}
+                except (KeyError, TypeError, ValueError):
+                    # Hand-written SQL only; raising here would look like a database error and stall every message.
+                    log.warning("skipping malformed asset kind '%s'", kind)
+            self.kinds = kinds
             self.loaded_at = self.clock()
         return self.kinds
 

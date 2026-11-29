@@ -322,3 +322,21 @@ def test_the_worker_stores_a_declared_kind(env):
     client = FakeClient(env.log)
     worker.on_message(client, None, msg(topic=GENERIC, payload=live_body()))
     assert [e[0] for e in env.log] == ["insert_asset", "ack"]
+
+
+def test_a_malformed_kind_row_is_skipped_with_a_warning_and_never_stalls_ingest(gdb, caplog):
+    gdb.kinds = [("broken", [{"name": "level", "min": 0}]), ("not_a_list", {"x": 1}), ("sample_tank", gdb.kinds[0][1])]
+    cache = KindCache(lambda: gdb, Clock())
+    with caplog.at_level("WARNING"):
+        assert cache() == KINDS
+    assert [r.getMessage() for r in caplog.records].count("skipping malformed asset kind 'broken'") == 1
+    assert any("'not_a_list'" in r.getMessage() for r in caplog.records)
+
+
+def test_a_plot_message_is_stored_while_a_malformed_kind_row_exists(env):
+    db = GenericDb(env.log, env.store, env.rejects, kinds=(("broken", [{"name": "level"}]),))
+    worker = Worker(env.cfg, lambda: FakeClient(env.log), lambda: db)
+    worker.on_message(FakeClient(env.log), None, msg())  # a plot message
+    worker.on_message(FakeClient(env.log), None, msg(topic="htx/TC/broken/T1/level", mid=8))
+    assert len(env.store) == 1
+    assert [e[0] for e in env.log].count("ack") == 2 and env.rejects[-1][2] == "unknown_kind"
