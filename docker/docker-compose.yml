@@ -5,7 +5,7 @@ services:
   postgres:
     build: ../platform/postgres
     image: opentea-dx-os/postgres:local
-    container_name: agrimarket-postgres
+    container_name: opentea-postgres
     restart: always
     ports:
       - "5432:5432"
@@ -74,7 +74,7 @@ services:
 
   keycloak:
     image: quay.io/keycloak/keycloak:24.0.5
-    container_name: agrimarket-keycloak
+    container_name: opentea-keycloak
     restart: always
     environment:
       KC_DB: postgres
@@ -106,7 +106,7 @@ services:
 
   apisix:
     image: apache/apisix:3.19.0-debian
-    container_name: agrimarket-apisix
+    container_name: opentea-apisix
     restart: always
     environment:
       DXOS_CORS_ORIGIN: ${DXOS_CORS_ORIGIN:-http://localhost:3000}
@@ -131,7 +131,7 @@ services:
   # No host port: reachable only through the APISIX gateway (/api/data/graphql).
   hasura:
     image: hasura/graphql-engine:v2.51.4.cli-migrations-v3
-    container_name: agrimarket-hasura
+    container_name: opentea-hasura
     restart: always
     # Supplies HASURA_GRAPHQL_ADMIN_SECRET; Hasura refuses to start with a JWT secret but no admin secret.
     env_file: .env.local
@@ -160,7 +160,7 @@ services:
     build:
       context: ../apps/web
       dockerfile: Dockerfile
-    container_name: agrimarket-web
+    container_name: opentea-web
     restart: always
     env_file: .env.local
     environment:
@@ -210,7 +210,7 @@ services:
   # workflow engine without affecting the core application.
   n8n:
     image: n8nio/n8n:2.47.2  # License: Sustainable Use License (fair-code)
-    container_name: agrimarket-n8n
+    container_name: opentea-n8n
     restart: always
     env_file: .env.local
     environment:
@@ -239,7 +239,7 @@ services:
 
   piper:
     image: rhasspy/wyoming-piper:2.5.2
-    container_name: agrimarket-piper
+    container_name: opentea-piper
     restart: always
     volumes:
       - ../piper-voices:/data
@@ -255,7 +255,7 @@ services:
   dxos-stt:
     image: ghcr.io/ggml-org/whisper.cpp:main-bd9e1a12352fa57e448bdea6a0649aa9c24c64aa
     platform: linux/amd64  # the image has no arm64 build; Docker Desktop on Apple Silicon runs it emulated
-    container_name: agrimarket-stt
+    container_name: opentea-stt
     restart: always
     mem_limit: 2g
     read_only: true
@@ -311,7 +311,7 @@ services:
   # network alias "minio" so apps/web (minio client, port 9000) works unchanged.
   seaweedfs:
     image: chrislusf/seaweedfs:4.50
-    container_name: agrimarket-seaweedfs
+    container_name: opentea-seaweedfs
     restart: always
     entrypoint: ["/bin/sh", "/entrypoint.sh"]
     environment:
@@ -336,7 +336,7 @@ services:
   # CLAMD_CONF_* is the image's documented clamd.conf override mechanism.
   clamav:
     image: clamav/clamav-debian:1.4.6
-    container_name: agrimarket-clamav
+    container_name: opentea-clamav
     restart: always
     environment:
       # StreamMaxLength and the scanner's DXOS_MAX_SCAN_BYTES (52428800) must change together.
@@ -363,7 +363,7 @@ services:
   dxos-scanner:
     build: ../platform/scanner
     image: opentea-dx-os/scanner:local
-    container_name: agrimarket-scanner
+    container_name: opentea-scanner
     restart: always
     environment:
       DXOS_SCAN_BUCKETS: agrimarket-docs,agrimarket-private
@@ -397,7 +397,7 @@ services:
   # Accounts come from DXOS_MQTT_* in .env.local; entrypoint.sh builds the password file at start.
   mosquitto:
     image: eclipse-mosquitto:2.1.2-alpine
-    container_name: agrimarket-mosquitto
+    container_name: opentea-mosquitto
     restart: always
     entrypoint: ["/bin/sh", "/entrypoint.sh"]
     env_file: .env.local
@@ -422,7 +422,7 @@ services:
   dxos-ingest:
     build: ../platform/dataops
     image: opentea-dx-os/dataops:local
-    container_name: agrimarket-ingest
+    container_name: opentea-ingest
     restart: always
     command: ["python", "-m", "dxos_dataops", "ingest"]
     env_file: .env.local
@@ -450,7 +450,7 @@ services:
   dxos-lifecycle:
     build: ../platform/dataops
     image: opentea-dx-os/dataops:local
-    container_name: agrimarket-lifecycle
+    container_name: opentea-lifecycle
     restart: always
     command: ["python", "-m", "dxos_dataops", "lifecycle"]
     environment:
@@ -479,7 +479,7 @@ services:
   dxos-simulator:
     build: ../platform/dataops
     image: opentea-dx-os/dataops:local
-    container_name: agrimarket-simulator
+    container_name: opentea-simulator
     profiles: ["demo"]
     restart: unless-stopped
     command: ["python", "-m", "dxos_dataops", "simulate"]
@@ -501,7 +501,7 @@ services:
   dxos-agent:
     build: ../platform/agent
     image: opentea-dx-os/agent:local
-    container_name: agrimarket-agent
+    container_name: opentea-agent
     restart: always
     mem_limit: 128m
     read_only: true
@@ -551,7 +551,7 @@ services:
   dxos-telegram:
     build: ../platform/telegram
     image: opentea-dx-os/telegram:local
-    container_name: agrimarket-telegram
+    container_name: opentea-telegram
     restart: always
     mem_limit: 128m
     read_only: true
@@ -615,7 +615,7 @@ services:
   dxos-zalo:
     build: ../platform/zalo
     image: opentea-dx-os/zalo:local
-    container_name: agrimarket-zalo
+    container_name: opentea-zalo
     restart: always
     mem_limit: 128m
     read_only: true
@@ -721,7 +721,7 @@ services:
     build:
       context: ../apps/disease-api
       dockerfile: Dockerfile
-    container_name: agrimarket-disease-api
+    container_name: opentea-disease-api
     restart: always
     # AD-8: NO external port mapping — only Next.js proxy calls this service
     expose:
@@ -745,7 +745,7 @@ services:
   # In-house LLM (MIT). No host port: reachable only through the gateway (/api/ai/llm/v1/chat/completions).
   ollama:
     image: ollama/ollama:0.40.15
-    container_name: agrimarket-ollama
+    container_name: opentea-ollama
     restart: always
     mem_limit: 2g
     environment:
@@ -784,7 +784,7 @@ services:
 
   mattermost:
     image: mattermost/mattermost-team-edition:12.1.0
-    container_name: agrimarket-mattermost
+    container_name: opentea-mattermost
     restart: always
 
     environment:

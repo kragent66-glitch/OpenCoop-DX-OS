@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`runtime.healthcheck`:** an optional exec-form command (`["CMD", ...]`) for the Docker healthcheck, so an image without Python can be a mini-app. Without it the compose file is unchanged.
 - **`miniapps/hello-node`:** a Node.js sample mini-app (standard library only, no npm package) with the gateway-secret check, the identity page, a read-only non-root container and its own healthcheck. `node --test` runs in CI and `make apps-smoke` installs it.
 
+### Changed
+
+- **Containers are named `opentea-*`** (`opentea-postgres`, `opentea-web`, ...) instead of `agrimarket-*`. Volumes and networks keep their names, so data stays. On an existing stack, `make platform-up` and `make web-up` recreate the containers under the new names; `docker exec` commands use the new names (`docs/dev-setup.md`).
+
 ## [1.25.0] - 2026-11-29
 
 ### Added
