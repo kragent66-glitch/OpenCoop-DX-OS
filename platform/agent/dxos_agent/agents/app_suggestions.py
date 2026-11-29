@@ -19,7 +19,7 @@ AGENT_PREFIX = "app:"
 MAX_SUGGESTIONS = 10
 
 
-def _proposal(app_id: str, actions: set[str], item: Any) -> Proposal:
+def suggestion_proposal(app_id: str, actions: set[str], item: Any) -> Proposal:
     """The proposal for one suggestion; ValueError when its shape is wrong or its action is not one the app declares."""
     if not isinstance(item, Mapping):
         raise ValueError("not an object")
@@ -38,6 +38,21 @@ def _proposal(app_id: str, actions: set[str], item: Any) -> Proposal:
     return proposal(f"app.{app_id}.{action}", {**payload, **({"_labels": labels} if labels else {})}, reason, rows)
 
 
+def fetch_proposals(gateway: CoreGatewayClient, app_id: str, actions: set[str], path: str) -> list[Proposal]:
+    """Call one suggestions-shaped route of an app (suggestions or a worker); a bad item is logged and skipped."""
+    proposals = []
+    for item in gateway.get_app_suggestions(app_id, path)[:MAX_SUGGESTIONS]:
+        try:
+            proposals.append(suggestion_proposal(app_id, actions, item))
+        except (ValueError, TypeError) as exc:
+            log.warning("%s: suggestion skipped: %s", app_id, exc)
+    return proposals
+
+
+def declared_actions(agent: Mapping[str, Any]) -> set[str]:
+    return {a["name"] for a in agent.get("actions") or [] if isinstance(a, Mapping) and "name" in a}
+
+
 def run_app_suggestions(gateway: CoreGatewayClient, now: datetime) -> list[RuleRun]:
     """One run per app that has suggestions; an app that has none, or fails, leaves no run row."""
     del now
@@ -46,15 +61,8 @@ def run_app_suggestions(gateway: CoreGatewayClient, now: datetime) -> list[RuleR
         app_id, agent = app.get("id"), (app.get("manifest") or {}).get("agent")
         if not isinstance(agent, Mapping) or not agent.get("suggestions"):
             continue
-        actions = {a["name"] for a in agent.get("actions") or [] if isinstance(a, Mapping) and "name" in a}
         try:
-            items = gateway.get_app_suggestions(app_id, agent["suggestions"])[:MAX_SUGGESTIONS]
-            proposals = []
-            for item in items:
-                try:
-                    proposals.append(_proposal(app_id, actions, item))
-                except (ValueError, TypeError) as exc:
-                    log.warning("%s: suggestion skipped: %s", app_id, exc)
+            proposals = fetch_proposals(gateway, app_id, declared_actions(agent), agent["suggestions"])
             run = submit_rule_run(gateway, AGENT_PREFIX + app_id, proposals, skip_statuses=(400,))
         except Exception:
             log.exception("%s: app suggestions failed", app_id)
