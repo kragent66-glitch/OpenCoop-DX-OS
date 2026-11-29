@@ -212,6 +212,7 @@ routes:
 | Tắt | `n8n unpublish:workflow --id=<id>` | Webhook trả 404 trong vòng 30 giây |
 | Lưu trữ | nạp lại cùng `id` với `isArchived: true` | Workflow đã lưu trữ không bật lại được |
 | Khôi phục | nạp lại với `isArchived: false`, rồi bật | Chạy lại bình thường |
+| Chuyển hướng | node `httpRequest` (v4.2) với `parameters.options.redirect.redirect.followRedirects: false` | Mặc định node đi theo mã 302; khi tắt, đích của chuyển hướng không nhận yêu cầu nào. `./dxos` luôn đặt cờ này, và `validate` từ chối tệp bật nó |
 | Xóa | không có | CLI của n8n không có lệnh xóa; `--activeState=fromJson` không dùng được ở chế độ chạy thường |
 
 Bước `workflows` (bước cuối của `prepare` và `upgrade-prepare`) chuẩn hóa mỗi workflow (`id` là `app-<id>-<name>`, `name` là `app:<id>:<name>`, `active: false`, `isArchived: false`, `settings` chỉ giữ `executionOrder`, mọi khóa khác bị bỏ) và đặt vào `docker/runtime/<project>/n8n/apps/<id>/`: `<name>.json` để nạp và bật, `<name>.archived.json` (cùng `id` và `name`, không node, `isArchived: true`) để tắt rồi nạp, và tệp `.imported` do `./dxos` tạo sau lần nạp đầu tiên.

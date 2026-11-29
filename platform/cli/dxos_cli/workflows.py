@@ -73,6 +73,9 @@ def _node_errors(app_id: str, n: int, node, public_prefixes) -> list[str]:
     params = params if isinstance(params, dict) else {}
     if node["type"] == "n8n-nodes-base.httpRequest":
         out += _url_errors(app_id, label, params.get("url"), public_prefixes)
+        redirect = ((params.get("options") or {}).get("redirect") or {}).get("redirect")
+        if isinstance(redirect, dict) and redirect.get("followRedirects") in (True, "true"):
+            out.append(f"{label}: 'followRedirects' không được bật (n8n sẽ đi theo chuyển hướng của app tới địa chỉ nội bộ)")
     if node["type"] == "n8n-nodes-base.webhook":
         path, prefix = params.get("path"), f"app-{app_id}/"
         if not (isinstance(path, str) and path.startswith(prefix) and _PATH_RE.fullmatch(path[len(prefix):])):
@@ -108,8 +111,13 @@ def workflow_errors(app_id: str, name: str, text: str, public_prefixes=None) -> 
 def normalize(app_id: str, name: str, data: dict) -> dict:
     """What ./dxos imports: our id and name, never active or archived, and only the keys the rules above looked at."""
     order = (data.get("settings") or {}).get("executionOrder")
+    nodes = deepcopy(data["nodes"])
+    for node in nodes:
+        if node.get("type") == "n8n-nodes-base.httpRequest":  # n8n follows a 302 by default; a plugin must not steer it
+            params = node.setdefault("parameters", {})
+            params["options"] = {**(params.get("options") or {}), "redirect": {"redirect": {"followRedirects": False}}}
     return {"id": workflow_id(app_id, name), "name": f"app:{app_id}:{name}", "active": False, "isArchived": False,
-            "nodes": deepcopy(data["nodes"]), "connections": deepcopy(data["connections"]),
+            "nodes": nodes, "connections": deepcopy(data["connections"]),
             "settings": {"executionOrder": order} if isinstance(order, str) else {}}
 
 

@@ -138,6 +138,33 @@ def test_a_node_must_be_an_object_with_a_type(valid):
     assert errors({**valid, "nodes": ["x"]}) and errors({**valid, "nodes": [{"name": "A"}]})
 
 
+# --- redirects: the node follows a 302 by default, so a plugin could send n8n to an internal address -------------------
+
+@pytest.mark.parametrize("flag", [True, "true"])
+def test_an_http_request_that_follows_redirects_is_rejected_by_name(valid, flag):
+    node(valid, "httpRequest")["parameters"]["options"] = {"redirect": {"redirect": {"followRedirects": flag}}}
+    errs = errors(valid)
+    assert len(errs) == 1 and "Call app" in errs[0] and "followRedirects" in errs[0]
+
+
+def test_an_http_request_that_switches_redirects_off_is_fine(valid):
+    node(valid, "httpRequest")["parameters"]["options"] = {"redirect": {"redirect": {"followRedirects": False}}}
+    assert errors(valid) == []
+
+
+def test_normalize_turns_redirects_off_on_every_http_request_and_replaces_any_redirect_value(valid):
+    valid["nodes"].append({"name": "Second", "type": "n8n-nodes-base.httpRequest", "parameters": {
+        "url": HOOK, "options": {"timeout": 5, "redirect": {"redirect": {"followRedirects": True, "maxRedirects": 9}}}}})
+    valid["nodes"].append({"name": "Other", "type": "n8n-nodes-base.noOp", "parameters": {}})
+    out = workflows.normalize("workflow-app", "ping", valid)
+    off = {"redirect": {"followRedirects": False}}
+    http = [n for n in out["nodes"] if n["type"].endswith("httpRequest")]
+    assert len(http) == 2 and all(n["parameters"]["options"]["redirect"] == off for n in http)
+    assert http[1]["parameters"]["options"]["timeout"] == 5
+    assert "options" not in out["nodes"][-1]["parameters"]
+    assert "options" not in valid["nodes"][1]["parameters"]  # the input is not changed
+
+
 # --- normalize and the stub ---------------------------------------------------------------------------------------
 
 def test_workflow_id_and_the_normalised_workflow(valid):
@@ -150,7 +177,7 @@ def test_workflow_id_and_the_normalised_workflow(valid):
     assert out["active"] is False and out["isArchived"] is False
     assert out["settings"] == {"executionOrder": "v1"}
     assert set(out) == {"id", "name", "active", "isArchived", "nodes", "connections", "settings"}
-    assert out["nodes"] == valid["nodes"] and out["connections"] == valid["connections"]
+    assert out["nodes"][0] == valid["nodes"][0] and out["connections"] == valid["connections"]
     assert valid["id"] == "hack"  # the input is not changed
 
 
