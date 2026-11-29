@@ -104,7 +104,7 @@ Luật kiểm tra của web, mục sai bị bỏ chứ không làm hỏng cả d
 
 ```yaml
 agent:
-  suggestions: /agent/suggestions          # GET, dưới routes.protected
+  suggestions: /agent/suggestions          # GET, dưới routes.protected; có thể bỏ nếu khai workers
   actions:                                 # tối đa 10
     - name: promotion.create               # ^[a-z][a-z0-9_.]{2,40}$, duy nhất trong app
       title_vi: Tạo khuyến mãi              # 1-80 ký tự
@@ -123,12 +123,24 @@ agent:
 ```
 
 - **Tập con JSON Schema của `payload`:** `type: object`, `additionalProperties: false`, `required`, `properties` (tối đa 20, tên `^[a-z][a-z0-9_]{0,40}$`; không dùng `_labels`). Mỗi thuộc tính có `type` là `string`, `integer`, `number` hoặc `boolean`, và chỉ các từ khoá `enum`, `minimum`, `maximum`, `minLength`, `maxLength` (đúng kiểu: độ dài cho `string`, giới hạn số cho `integer` và `number`). Từ khoá khác (`pattern`, `format`, `$ref`, `oneOf`, ...) bị `./dxos validate` từ chối. Dùng `integer` thay `number` khi được, vì bằng chứng của đề xuất chỉ có số nguyên (gợi ý có số thực bị agent bỏ qua).
-- **`./dxos validate` còn từ chối:** `suggestions` và `path` không nằm dưới một tiền tố trong `routes.protected` hoặc nằm dưới tiền tố công khai; hai hành động trùng `name` hoặc `path`; `required` nêu tên không có trong `properties`; app `generated: true` có `agent.actions`.
+- **`./dxos validate` còn từ chối:** `suggestions` và `path` không nằm dưới một tiền tố trong `routes.protected` hoặc nằm dưới tiền tố công khai; hai hành động trùng `name` hoặc `path`; `required` nêu tên không có trong `properties`; app `generated: true` có `agent.actions`; thêm với `workers`: `path` trùng `suggestions`, một hành động hoặc worker khác, tên worker trùng, `every_minutes` ngoài 30–1440, khối `agent` có `actions` mà không có `suggestions` lẫn `workers`.
 - **Gợi ý.** Mỗi 30 phút `dxos-agent` gọi `GET /apps/<id><suggestions>` bằng token của HTX (vai `agent`, claim `htx_code`), chỉ với app đã bật cho HTX đó. App trả tối đa 10 gợi ý: `{"suggestions": [{"action", "payload", "labels", "reason_vi", "subjects"}]}`. Agent đăng mỗi gợi ý thành đề xuất loại `app.<id>.<action>` (nhãn `labels` nằm trong `payload._labels`); web từ chối gợi ý sai khuôn (HTTP 400, agent ghi log và đi tiếp), và không lặp đề xuất cùng loại, cùng đối tượng trong 24 giờ.
+- **Worker nền (`agent.workers`, từ v1.27.0).** Thay cho (hoặc thêm vào) `suggestions`, app khai 1–5 worker để tự theo dõi dữ liệu của mình và đề xuất việc. Cần `requires.core: ">=1.27.0"`; app `generated: true` không được khai.
+
+  ```yaml
+  agent:
+    actions: [ ... ]                       # bắt buộc; cần ít nhất một trong suggestions, workers
+    workers:
+      - name: tank-watch                   # ^[a-z][a-z0-9-]{1,30}$, không trùng
+        path: /agent/tank-watch            # GET, dưới routes.protected, không trùng suggestions, hành động hay worker khác
+        every_minutes: 30                  # nguyên, 30-1440
+  ```
+
+  `dxos-agent` gọi `GET /apps/<id><path>` bằng token agent của từng HTX đã bật app, mỗi worker không dày hơn `every_minutes` một lần. Vì agent kiểm app mỗi 30 phút, khoảng chạy thực tế là bội số của 30 phút tính từ lần chạy trước (`every_minutes: 45` chạy mỗi 60 phút). App trả đúng khuôn của `suggestions` (tối đa 10 mục) và agent đăng mỗi mục thành đề xuất `app.<id>.<action>` qua đúng đường duyệt hiện có: web kiểm khuôn, không lặp đề xuất cùng loại cùng đối tượng trong 24 giờ, người duyệt theo `approver_roles`, hành động `money` luôn cần người. **Worker không bao giờ tự thực thi gì**, chỉ tạo đề xuất; mỗi lần chạy để lại một dòng lượt chạy của agent `app:<id>`. Worker lỗi được thử lại ở chu kỳ sau và không làm hỏng worker hay app khác. Muốn đọc dữ liệu lõi trong lúc xử lý, worker gọi API lõi ở chế độ app, với `X-Dxos-Htx` lấy từ claim `htx_code` của token agent vừa nhận (lõi không nhận token agent làm `Authorization`). Gateway thêm route `app-<id>-agent-<n>` cho mỗi worker, chỉ nhận token `agent`: route `suggestions` giữ số 1, worker đánh số tiếp theo (nếu không có `suggestions` thì worker đầu là số 1).
 - **Thực thi.** Khi có người duyệt, web gọi `POST /apps/<id><path>` với token của client `dxos-apps-actor` và ba header `X-DXOS-Acting-Sub`, `X-DXOS-Acting-Role`, `X-DXOS-Acting-Htx` (người duyệt). Thân là `payload` không có `_labels`. App trả 2xx kèm JSON để thành công, hoặc 4xx kèm `{"message_vi": "..."}` để đề xuất ghi `failed` kèm câu đó; không có gì tự thử lại.
 - **App phải tự kiểm lại luật của mình** khi hành động chạy, như khi người dùng bấm trên giao diện (sản phẩm còn không, có thuộc HTX không, có trùng không).
 - **Ba header chỉ tin khi token là của `dxos-apps-actor`.** Gateway xoá ba header này khỏi mọi request tới app (đường người dùng và đường agent), chỉ giữ ở các route hành động. App dùng `read_claims(authorization, headers)` của app kit: nó chỉ đọc header khi `azp` của token là `dxos-apps-actor`, và chỉ nhận vai trò `manager` hoặc `officer` từ header. Với mọi token khác, header bị bỏ qua.
-- **Gateway sinh thêm route cho khối này,** chỉ trên cổng nội bộ 9081: `app-<id>-agent-1` (đúng đường dẫn gợi ý, chỉ nhận token `agent` của HTX) và `app-<id>-actor-<n>` (đúng đường dẫn từng hành động, chỉ nhận `azp = dxos-apps-actor`). Người dùng không vào được hai đường dẫn này.
+- **Gateway sinh thêm route cho khối này,** chỉ trên cổng nội bộ 9081: `app-<id>-agent-1` (đúng đường dẫn gợi ý, chỉ nhận token `agent` của HTX; mỗi worker có thêm một route `agent-<n>` tiếp theo) và `app-<id>-actor-<n>` (đúng đường dẫn từng hành động, chỉ nhận `azp = dxos-apps-actor`). Người dùng không vào được hai đường dẫn này.
 - **Gỡ app:** hành động rời danh mục và các đề xuất đang mở của app chuyển `expired`. App tắt cho một HTX thì không có gợi ý mới cho HTX đó.
 - Bật máy chủ cho hành động: chạy một lần `./dxos apps actor enable` (mục 8).
 
@@ -171,7 +183,7 @@ telemetry:
     - kind: sample_tank          # ^[a-z][a-z0-9_]{1,30}$, không được là plot hay batch
       label_vi: Bể mẫu           # 1-60 ký tự
       ngsi_type: Tank            # tùy chọn, ^[A-Z][A-Za-z0-9]{1,40}$; thiếu thì dùng kind viết hoa chữ đầu
-      sensors:                   # 1-12 cảm biến, tên ^[a-z][a-z0-9_]{1,40}$, không trùng
+      sensors:                   # 1-12 cảm biến, tên ^[a-z][a-z0-9_]{1,40}$, không trùng, không được là id, type hay name (trùng khoá của thực thể NGSI-LD)
         - { name: level, unit: cm, min: 0, max: 300 }   # min < max, đều hữu hạn
 ```
 
@@ -234,6 +246,20 @@ Bước `workflows` (bước cuối của `prepare` và `upgrade-prepare`) chu�
 - **Gỡ (kể cả `--purge`):** tắt và lưu trữ workflow trước, rồi mới gỡ container và đăng ký; nếu n8n không nhận lệnh thì app được giữ nguyên để thử lại. Cài lại app thì workflow được khôi phục.
 - n8n đang chạy thì `./dxos` chạy lệnh trong container đó. n8n đang tắt (nó là nhóm dịch vụ tùy chọn, `make up-workflow`) thì `./dxos` chạy bằng một container n8n tạm và in một dòng nói rõ; thay đổi có hiệu lực khi n8n được bật.
 - App không khai `workflows` (và chưa từng có) thì `./dxos` không gọi n8n.
+
+#### Bảng số liệu của plugin (`dashboards`)
+
+Khai báo thẻ số liệu của app để màn hình Tổng quan hiển thị ở giai đoạn sau. Hiện `./dxos validate` chỉ kiểm khai báo và manifest đã cài lưu nó; chưa có gì hiển thị. Cần `requires.core: ">=1.27.0"`.
+
+```yaml
+dashboards:                                  # 1-6 mục
+  - id: tank-overview                        # ^[a-z][a-z0-9-]{1,30}$, không trùng
+    title_vi: Tổng quan bể                   # 1-60 ký tự
+    path: /dashboards/tank-overview          # GET, dưới một tiền tố trong routes.protected
+    roles: [manager, officer]                # mọi vai phải được vào tiền tố dài nhất chứa path
+```
+
+Hợp đồng phản hồi (chốt ngay để plugin không phải sửa khi giao diện có): `GET /apps/<id><path>` kèm token người dùng trả `{"cards": [{"label_vi", "value", "unit", "status", "href"}]}`, tối đa 12 thẻ. `label_vi` 1–40 ký tự; `value` là số hoặc chuỗi tối đa 20 ký tự; `unit` tùy chọn, tối đa 16 ký tự; `status` là `ok`, `warn` hoặc `alert` (mặc định `ok`); `href` tùy chọn, là đường dẫn trong app.
 
 ## 3. Đăng nhập, claim và ranh giới tin cậy
 
