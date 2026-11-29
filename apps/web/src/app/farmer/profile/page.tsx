@@ -11,6 +11,7 @@ import { FarmerZaloOptOut } from '@/components/features/zalo/FarmerZaloOptOut'
 import { SignOutButton } from '@/components/features/farmer-web/SignOutButton'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { hasPack } from '@/domain/packs/packs'
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { BRAND_NAME } from '@/lib/brand'
 import { version } from '../../../../package.json'
 import styles from './page.module.css'
@@ -40,7 +41,7 @@ export default async function FarmerProfilePage() {
   ])
   const name = session.user.name || 'Nông dân'
   // The parcels and the tea wording belong to the tea pack; a tenant row that cannot be read is treated as before packs existed.
-  const tea = !htx || hasPack(htx.enabled_packs, 'tea-core')
+  const tea = isTeaOrUnknown(htx?.enabled_packs)
   const parcels = [...(household?.parcels ?? [])].sort((a, b) => String(a.parcel_code).localeCompare(String(b.parcel_code)))
   const hectares = parcels.reduce((sum, p) => sum + p.area_ha, 0)
   const tonnes = parcels.reduce((sum, p) => sum + p.area_ha * (p.estimated_yield_per_ha ?? 0), 0) / 1000

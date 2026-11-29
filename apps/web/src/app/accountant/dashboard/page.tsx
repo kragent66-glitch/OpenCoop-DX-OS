@@ -12,7 +12,7 @@ import { loadDirectorBoard } from '@/lib/board/director-board-data'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { DirectorBoardView } from '@/components/features/board/DirectorBoardView'
-import { hasPack } from '@/domain/packs/packs'
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { AppCards } from '@/components/features/core-dashboard/AppCards'
@@ -38,7 +38,7 @@ export default async function AccountantDashboard() {
     }
   }
   // A profile that does not say its packs is read as a tea cooperative, as it was before packs existed.
-  if (profileId && enabledPacks && !hasPack(enabledPacks, 'tea-core')) {
+  if (profileId && !isTeaOrUnknown(enabledPacks)) {
     return <CoreDashboard role="accountant" userName={session.user.name || 'Kế toán'} htxName={htxName} cards={await loadDashboardCards('accountant', htxCode!)} />
   }
   const [board, cards] = await Promise.all([

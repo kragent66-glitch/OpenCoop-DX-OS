@@ -95,6 +95,13 @@ const cases: Case[] = [
   { role: 'accountant', page: () => AccountantDashboard(), tenantPacks: p => seedProfile(p), teaText: /Búp thu hôm nay/ },
 ]
 
+test('the farmer page asks for the cards before its own queries', async () => {
+  ;(auth as jest.Mock).mockResolvedValue(user('farmer'))
+  tenant('farmer')(TEA)
+  await FarmerDashboard()
+  expect((loadDashboardCards as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(db.household.findFirst.mock.invocationCallOrder[0])
+})
+
 describe.each(cases)('$role dashboard', ({ role, page, tenantPacks, teaText }) => {
   beforeEach(() => (auth as jest.Mock).mockResolvedValue(user(role)))
 

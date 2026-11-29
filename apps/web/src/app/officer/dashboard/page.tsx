@@ -16,7 +16,7 @@ import { OverviewActivityChart, OverviewSparkline } from '@/components/features/
 import { ACTIVITY_LABELS, DAY, approvalMetrics, cultivated, dailyCounts, dayMonth, householdProgress, latestSafeDates, vietnamDayStart, weeklyActivity } from '@/components/features/officer-web/overview-data'
 import { loadOverview } from './overview-query'
 import { prisma } from '@/infrastructure/db/prisma.client'
-import { hasPack } from '@/domain/packs/packs'
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { AppCards } from '@/components/features/core-dashboard/AppCards'
@@ -36,7 +36,7 @@ export default async function OfficerDashboard({ searchParams }: { searchParams?
   if (!session || session.user?.role !== 'officer') redirect('/login')
   const { htxProfileId, htxCode, enabledPacks } = await requireTenant()
   // A tenant that does not say its packs is read as a tea cooperative, as it was before packs existed.
-  if (enabledPacks && !hasPack(enabledPacks, 'tea-core')) {
+  if (!isTeaOrUnknown(enabledPacks)) {
     const [htx, cards] = await Promise.all([
       prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { name: true } }),
       loadDashboardCards('officer', htxCode),

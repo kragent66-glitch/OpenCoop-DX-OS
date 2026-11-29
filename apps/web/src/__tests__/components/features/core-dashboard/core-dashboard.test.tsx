@@ -83,6 +83,11 @@ describe('CoreDashboard', () => {
     expect(screen.queryByRole('link', { name: /Kho ứng dụng/ })).not.toBeInTheDocument()
   })
 
+  test('renders no main landmark, the shell has one', () => {
+    const { container } = render(<CoreDashboard role="manager" {...props} />)
+    expect(container.querySelector('main')).toBeNull()
+  })
+
   test('says nothing about tea', () => {
     const { container } = render(<CoreDashboard role="manager" {...props} />)
     expect(container.textContent?.toLowerCase()).not.toContain('chè')

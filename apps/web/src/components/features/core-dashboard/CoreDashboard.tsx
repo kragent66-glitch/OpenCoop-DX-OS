@@ -22,7 +22,7 @@ export function CoreDashboard({ role, userName, htxName, cards }: { role: Role; 
   const now = new Date()
   const date = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.banner}>
         <p className={styles.coop}>{htxName}</p>
         <h1>{`${greeting(now)}, ${userName}`}</h1>
@@ -42,6 +42,6 @@ export function CoreDashboard({ role, userName, htxName, cards }: { role: Role; 
       )}
 
       <NoticesAndWeather role={role} />
-    </main>
+    </div>
   )
 }

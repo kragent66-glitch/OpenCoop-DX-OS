@@ -8,7 +8,7 @@ import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/Pri
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { requireTenant } from '@/lib/api/tenant'
 import { auth } from '@/auth'
-import { hasPack } from '@/domain/packs/packs'
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { ProfileForm } from './_components/ProfileForm'
 import { TrainingConsentSwitch } from './_components/TrainingConsentSwitch'
 import { AccountSection } from '@/components/ui'
@@ -82,7 +82,7 @@ export default async function HtxProfilePage() {
           <TelegramLinkCard role="manager" />
           <div className={styles.settings}>
             <PublicNamesSetting />
-            {(!profile || hasPack(profile.enabledPacks ?? [], 'tea-core')) && <TrainingConsentSwitch />}
+            {isTeaOrUnknown(profile?.enabledPacks) && <TrainingConsentSwitch />}
           </div>
           <AccountSection name={session?.user?.name || 'Trưởng HTX'} role="manager" />
         </div>

@@ -6,7 +6,10 @@ import type { InstalledApp } from '@/domain/entities/installed-app'
 import { createCardFetcher, loadAppCards, parseCards, type AppCard } from '@/lib/apps/app-dashboards'
 import { logger } from '@/lib/logger'
 
-const base: InstalledApp = { id: 'shrimp-farm', name: 'Nuôi tôm', version: '0.1.0', menu: [], publicPrefixes: [], feed: null }
+const base: InstalledApp = {
+  id: 'shrimp-farm', name: 'Nuôi tôm', version: '0.1.0',
+  menu: [{ label: 'Nuôi tôm', path: '/', roles: ['manager', 'officer'] }], publicPrefixes: [], feed: null,
+}
 const withBoard = (over: Partial<InstalledApp> = {}): InstalledApp => ({
   ...base,
   dashboards: [{ id: 'tank-overview', path: '/dashboards/tank-overview', roles: ['manager', 'officer'] }],
@@ -15,6 +18,15 @@ const withBoard = (over: Partial<InstalledApp> = {}): InstalledApp => ({
 const card = (over: Record<string, unknown> = {}) => ({ label_vi: 'Ao đang nuôi', value: 12, unit: 'ao', status: 'ok', href: '/ponds', ...over })
 
 describe('parseCards drops what it cannot trust', () => {
+  test.each([[1234567, '1.234.567'], [12.5, '12,5'], [0, '0'], [1.005, '1,01'], [0.1 + 0.2, '0,3']])('number %s is shown as %s', (value, text) => {
+    expect(parseCards({ cards: [card({ value })] })[0].value).toBe(text)
+  })
+
+  test('a string value is shown as it is, and the 20 character limit applies to the formatted number', () => {
+    expect(parseCards({ cards: [card({ value: '1234567' })] })[0].value).toBe('1234567')
+    expect(parseCards({ cards: [card({ value: 123456789012345678 })] })).toEqual([])
+  })
+
   test('keeps a good card, value as text', () => {
     expect(parseCards({ cards: [card()] })).toEqual([{ label: 'Ao đang nuôi', value: '12', unit: 'ao', status: 'ok', href: '/ponds' }])
   })
@@ -108,6 +120,13 @@ describe('createCardFetcher', () => {
     expect(url).toBe('http://gateway/apps/shrimp-farm/dashboards/tank-overview')
     expect(init.headers).toEqual({ authorization: 'Bearer tok', accept: 'application/json' })
     expect(init.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  test('a card keeps no link for a role the app has no menu entry for', async () => {
+    const noMenu = withBoard({ menu: [{ label: 'x', path: '/', roles: ['officer'] }] })
+    const cards = await setup(jest.fn().mockImplementation(async () => new Response(body)))(noMenu, '/dashboards/tank-overview', 'manager', 'ST')
+    expect(cards).toHaveLength(1)
+    expect(cards[0].href).toBeUndefined()
   })
 
   test('the href is built under the role of the caller', async () => {
@@ -219,6 +238,18 @@ describe('loadAppCards', () => {
       })
     },
   )
+
+  test.each([['/dashboards/tank-overview/'], ['/']])('a manifest path %s that the schema allows is called', async path => {
+    const fetchCards = jest.fn().mockResolvedValue([])
+    await loadAppCards({ list: async () => [withBoard({ dashboards: [{ id: 'x', path, roles: ['manager'] }] })] }, 'manager', 'ST', fetchCards)
+    expect(fetchCards).toHaveBeenCalledWith(expect.anything(), path, 'manager', 'ST')
+  })
+
+  test('a declared dashboard skipped for its path is logged once', async () => {
+    await loadAppCards({ list: async () => [withBoard({ dashboards: [{ id: 'x', path: '/Bad Path', roles: ['manager'] }, { id: 'y', path: '/bad', roles: ['officer'] }] })] }, 'manager', 'ST', jest.fn())
+    expect(logError).toHaveBeenCalledTimes(1)
+    expect(logError).toHaveBeenCalledWith('Mini-app dashboard skipped: bad path', expect.objectContaining({ appId: 'shrimp-farm' }))
+  })
 
   test('apps merged into the core are skipped unless labs is on', async () => {
     const hidden = withBoard({ id: 'htx-dashboard' })

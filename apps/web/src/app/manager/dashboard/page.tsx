@@ -16,7 +16,7 @@ import { requireTenant } from '@/lib/api/tenant'
 import { loadDirectorBoard } from '@/lib/board/director-board-data'
 import { loadHpdiMaturity } from '@/lib/board/hpdi-data'
 import { HpdiMaturityCard } from '@/components/features/board/HpdiMaturityCard'
-import { hasPack } from '@/domain/packs/packs'
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { AppCards } from '@/components/features/core-dashboard/AppCards'
@@ -92,7 +92,7 @@ export default async function ManagerDashboard() {
   }
 
   // A profile that does not say its packs is read as a tea cooperative, as it was before packs existed.
-  if (hasProfile && enabledPacks && !hasPack(enabledPacks, 'tea-core')) {
+  if (hasProfile && !isTeaOrUnknown(enabledPacks)) {
     return <CoreDashboard role="manager" userName={session.user.name || 'Trưởng HTX'} htxName={htxName} cards={await loadDashboardCards('manager', htxCode)} />
   }
 

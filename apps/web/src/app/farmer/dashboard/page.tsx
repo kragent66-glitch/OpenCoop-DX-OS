@@ -11,7 +11,7 @@ import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/p
 import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
 import { EmptyState } from '@/components/ui'
-import { hasPack } from '@/domain/packs/packs'
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { AppCards } from '@/components/features/core-dashboard/AppCards'
@@ -108,13 +108,16 @@ export default async function FarmerDashboard() {
   const { userId, htxProfileId, htxCode, enabledPacks } = await requireTenant()
 
   // A tenant that does not say its packs is read as a tea cooperative, as it was before packs existed.
-  if (enabledPacks && !hasPack(enabledPacks, 'tea-core')) {
+  if (!isTeaOrUnknown(enabledPacks)) {
     const [htx, cards] = await Promise.all([
       prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { name: true } }),
       loadDashboardCards('farmer', htxCode),
     ])
     return <CoreDashboard role="farmer" userName={session.user.name || 'Nông dân'} htxName={htx?.name ?? ''} cards={cards} />
   }
+
+  // The cards are asked for now, so a slow app overlaps the queries below instead of adding to them.
+  const cardsPending = loadDashboardCards('farmer', htxCode)
 
   const household = await prisma.household.findFirst({
     where: { keycloak_user_id: userId },
@@ -198,7 +201,7 @@ export default async function FarmerDashboard() {
   // The page still renders when the app list cannot be read.
   const [supplies, cards] = await Promise.all([
     new PrismaInstalledAppRepository().isEnabledFor(SUPPLY_APP, session.user.htxCode ?? '').catch(() => false),
-    loadDashboardCards('farmer', htxCode),
+    cardsPending,
   ])
   const shortcuts = supplies
     ? [...SHORTCUTS, { href: `/farmer/apps/${SUPPLY_APP}`, icon: Store, tone: 'amber', title: 'Vật tư mua chung', detail: 'Đăng ký mua chung phân bón, thuốc BVTV' }]

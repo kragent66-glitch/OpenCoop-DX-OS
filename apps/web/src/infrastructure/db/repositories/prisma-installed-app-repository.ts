@@ -32,7 +32,7 @@ export class PrismaInstalledAppRepository {
   async list(htxCode: string | null): Promise<InstalledApp[]> {
     const rows = await prisma.$queryRaw<InstalledAppRow[]>`
       SELECT a.id, a.name, a.version, a.menu, COALESCE(a.manifest #> '{routes,public}', '[]'::jsonb) AS public_prefixes,
-             a.manifest ->> 'feed' AS feed, manifest -> 'dashboards' AS dashboards
+             a.manifest ->> 'feed' AS feed, a.manifest -> 'dashboards' AS dashboards
       FROM platform.installed_apps a
       WHERE EXISTS (
         SELECT 1 FROM platform.app_enablements e

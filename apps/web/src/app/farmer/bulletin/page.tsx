@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { auth } from '@/auth';
-import { hasPack } from '@/domain/packs/packs';
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope';
 import { prisma } from '@/infrastructure/db/prisma.client';
 import { PrismaBulletinRepository } from '@/infrastructure/db/repositories/PrismaBulletinRepository';
 import { GetAllLatestBulletinsUseCase } from '@/application/useCases/GetAllLatestBulletinsUseCase';
@@ -15,7 +15,7 @@ import styles from './_components/newsroom.module.css';
 
 export const metadata = {
   title: 'Bản tin',
-  description: 'Thị trường, thời tiết và kỹ thuật canh tác chè',
+  description: 'Bản tin của hợp tác xã',
 }
 
 export default async function FarmerBulletinPage() {
@@ -29,7 +29,7 @@ export default async function FarmerBulletinPage() {
   const packs = await Promise.resolve()
     .then(() => prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { enabled_packs: true } }))
     .catch(() => null);
-  const tea = !packs || hasPack(packs.enabled_packs, 'tea-core');
+  const tea = isTeaOrUnknown(packs?.enabled_packs);
 
   return (
     <div className={`${kit.page} ${styles.page}`}>

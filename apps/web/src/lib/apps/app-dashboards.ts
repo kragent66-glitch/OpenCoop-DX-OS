@@ -31,8 +31,8 @@ const MAX_LABEL = 40
 const MAX_VALUE = 20
 const MAX_UNIT = 16
 const STATUSES = ['ok', 'warn', 'alert'] as const
-// The path of a dashboard route: lower-case segments, as the manifest schema allows.
-const DASHBOARD_PATH = /^\/[a-z0-9_-]+(\/[a-z0-9_-]+)*$/
+// The path of a dashboard route: the manifest schema's `route` pattern (a trailing slash and `/` alone are valid).
+const DASHBOARD_PATH = /^\/([a-z0-9_-]+(\/[a-z0-9_-]+)*\/?)?$/
 // A path inside the app, with an optional plain query; the segments are checked next.
 const HREF = /^\/[A-Za-z0-9._~%/-]*(\?[A-Za-z0-9._~%&=+/-]*)?$/
 
@@ -45,7 +45,7 @@ function parseCard(raw: unknown): ParsedCard | null {
   if (!isObject(raw)) return null
   const { label_vi: label, value, unit, status, href } = raw
   if (typeof label !== 'string' || label.trim().length < 1 || label.trim().length > MAX_LABEL) return null
-  const text = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value : null
+  const text = typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) : typeof value === 'string' ? value : null
   if (text === null || text.length < 1 || text.length > MAX_VALUE) return null
   if (unit != null && (typeof unit !== 'string' || unit.length > MAX_UNIT)) return null
   if (href != null && (typeof href !== 'string' || !safeHref(href))) return null
@@ -67,21 +67,27 @@ export function parseCards(raw: unknown): ParsedCard[] {
 /** Reads dashboards through the same gateway call as the feed: 1.5 s, 64 KB, 15 s cache, a failure remembered 5 s. */
 export function createCardFetcher(deps: GatewayDeps): CardFetcher {
   const read = createGatewayReader(deps, { parse: parseCards, empty: () => [], failureLabel: 'Mini-app dashboard cards unavailable' })
-  return async (app, path, role, htxCode) =>
-    (await read(app.id, path, role, htxCode)).map(card => ({
+  return async (app, path, role, htxCode) => {
+    const framed = app.menu.some(entry => entry.roles.includes(role))
+    return (await read(app.id, path, role, htxCode)).map(({ href, ...card }) => ({
       ...card,
       appId: app.id,
       appName: app.name,
-      ...(card.href ? { href: `/${role}/apps/${app.id}${card.href}` } : {}),
+      // The shell frames an app only for a role with a menu entry; without one the card is shown without a link.
+      ...(href && framed ? { href: `/${role}/apps/${app.id}${href}` } : {}),
     }))
+  }
 }
 
 /** The dashboard paths an app declares for a role; the manifest as stored is checked again here. */
 function dashboardPaths(app: InstalledApp, role: AppRole): string[] {
   if (!Array.isArray(app.dashboards)) return []
-  return app.dashboards.flatMap((item: unknown) =>
-    isObject(item) && typeof item.path === 'string' && DASHBOARD_PATH.test(item.path) && Array.isArray(item.roles) && item.roles.includes(role) ? [item.path] : [],
-  )
+  return app.dashboards.flatMap((item: unknown) => {
+    if (!isObject(item) || !Array.isArray(item.roles) || !item.roles.includes(role)) return []
+    if (typeof item.path === 'string' && DASHBOARD_PATH.test(item.path)) return [item.path]
+    logger.error('Mini-app dashboard skipped: bad path', { appId: app.id, path: item.path })
+    return []
+  })
 }
 
 /**

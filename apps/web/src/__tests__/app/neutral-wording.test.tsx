@@ -4,7 +4,7 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import FarmerProfilePage from '@/app/farmer/profile/page'
-import FarmerBulletinPage from '@/app/farmer/bulletin/page'
+import FarmerBulletinPage, { metadata } from '@/app/farmer/bulletin/page'
 import HtxProfilePage from '@/app/manager/profile/page'
 import { ProfileForm } from '@/app/manager/profile/_components/ProfileForm'
 import { GetHtxProfileUseCase } from '@/application/useCases/GetHtxProfileUseCase'
@@ -69,6 +69,10 @@ describe('farmer bulletin', () => {
     findUnique.mockResolvedValue(row)
     const { container } = render(await FarmerBulletinPage())
     expect(text(container)).toContain('canh tác chè')
+  })
+
+  test('the static metadata is neutral', () => {
+    expect(metadata.description).not.toMatch(/chè/i)
   })
 
   test('an error reading the packs does not break the page', async () => {
