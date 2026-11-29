@@ -106,6 +106,27 @@ jobs:
           done
           echo "✅ All workflows are valid JSON"
 
+  # ─── Change scope: a pull request that only touches docs, the site, n8n exports, licence metadata or web unit tests
+  # skips the stack smokes (about 20 min each); lint, type-check, unit tests, build and REUSE still run. A push to main
+  # and a release (workflow_call from release.yml) always run everything.
+  changes:
+    name: Change Scope
+    runs-on: ubuntu-latest
+    outputs:
+      stack: ${{ steps.scope.outputs.stack }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "stack=true" | tee -a "$GITHUB_OUTPUT"; exit 0; fi
+          git diff --name-only "$BASE...$HEAD" | tee /dev/stderr | bash scripts/ci-change-scope.sh | tee -a "$GITHUB_OUTPUT"
+
   # ─── Stage 2: Tests (depends on lint) ───────────────────────────────
   test-unit:
     name: Unit Tests
@@ -232,7 +253,8 @@ jobs:
   smoke-test-docker:
     name: Docker Compose Smoke Test
     runs-on: ubuntu-latest
-    needs: [validate-infrastructure, build, lint-backend]
+    needs: [validate-infrastructure, build, lint-backend, changes]
+    if: needs.changes.outputs.stack == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -314,7 +336,8 @@ jobs:
     runs-on: ubuntu-latest
     # Stack, realm policy, platform smoke, the web, then the agentic smokes (about 12 min): about 24 min.
     timeout-minutes: 45
-    needs: [lint]
+    needs: [lint, changes]
+    if: needs.changes.outputs.stack == 'true'
     env:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
       # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
@@ -388,7 +411,8 @@ jobs:
     runs-on: ubuntu-latest
     # Stack and web, then the core stories and screens: tenant, A3, the tea-tour story and the priority screens.
     timeout-minutes: 40
-    needs: [lint]
+    needs: [lint, changes]
+    if: needs.changes.outputs.stack == 'true'
     env:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
       # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
@@ -526,7 +550,8 @@ jobs:
     runs-on: ubuntu-latest
     # Stack and web, then the store queue with its worker, the business apps, custom books and htx-dashboard.
     timeout-minutes: 40
-    needs: [lint]
+    needs: [lint, changes]
+    if: needs.changes.outputs.stack == 'true'
     env:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
       # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
@@ -710,7 +735,8 @@ jobs:
     runs-on: ubuntu-latest
     # Stack and web (apps-smoke checks the web proxy only when the web runs), then make apps-smoke: about 27 min.
     timeout-minutes: 45
-    needs: [lint]
+    needs: [lint, changes]
+    if: needs.changes.outputs.stack == 'true'
     env:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
       # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
@@ -784,7 +810,8 @@ jobs:
     runs-on: ubuntu-latest
     # A separate job because the image is large (Playwright base, browsers, PostgreSQL, wheels): about 6 min to build cold.
     timeout-minutes: 60
-    needs: [lint]
+    needs: [lint, changes]
+    if: needs.changes.outputs.stack == 'true'
     env:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
       # The recorded fertiliser-stock run replaces the coding tool, so no key is needed; the agent's `replay` provider does the same for A12.

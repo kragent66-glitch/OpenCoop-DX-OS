@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-11-29
+
 ### Added
 
 - **`accountant` role for mini-apps:** the manifest schema, `appkit.ROLES` (synced into every app), the web `AppRole` and a new `/accountant/apps/<id>/...` page work as the manager's do. The accountant menu has an "Ứng dụng" group that lists only the apps with an accountant menu entry.
@@ -15,7 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CI skips the stack smokes for light pull requests.** A PR that only touches docs, the site, n8n workflow exports, licence metadata or web unit tests runs lint, type-check, unit tests, build and REUSE in a few minutes. `scripts/ci-change-scope.sh` decides; a push to main and a release still run everything.
 - **Containers are named `opentea-*`** (`opentea-postgres`, `opentea-web`, ...) instead of `agrimarket-*`. Volumes and networks keep their names, so data stays. On an existing stack, `make platform-up` and `make web-up` recreate the containers under the new names; `docker exec` commands use the new names (`docs/dev-setup.md`).
+
+### Fixed
+
+- **n8n `officer-reminder`:** its error log wrote the literal `{{$workflow.name}}`. The workflow name and execution id now go in as query parameters, with commas in the name replaced. Contributed by @jay23606 (PR #118, issue #69).
+
+### Upgrade notes
+
+- **Containers are renamed `opentea-*`.** Run `make platform-up` and `make web-up`: they recreate every container under its new name. Data stays, because volumes and networks keep their names. Scripts of your own that call `docker exec agrimarket-...` need the new names.
+- **Mini-apps can declare `runtime.healthcheck` and an `accountant` menu entry.** Such an app needs `requires.core: ">=1.26.0"`.
 
 ## [1.25.0] - 2026-11-29
 

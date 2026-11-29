@@ -7,7 +7,7 @@ description: Ứng dụng mẫu bằng Node.js, không cần Python.
 version: 0.1.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.25.0" }
+requires: { core: ">=1.26.0" }
 runtime:
   build: .
   port: 8080
