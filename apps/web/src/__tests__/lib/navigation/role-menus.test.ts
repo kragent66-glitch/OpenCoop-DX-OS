@@ -84,3 +84,30 @@ describe('menuFor with the tea pack', () => {
     expect(menu).toEqual(PINNED[role])
   })
 })
+
+const labels = (role: Role, packs: string[]) => menuFor(role, packs).map((entry) => entry.label)
+
+describe('menuFor without a pack', () => {
+  test('manager keeps the core entries only', () => {
+    expect(labels('manager', [])).toEqual(['Tổng quan', 'Quản lý thành viên', 'Hồ sơ HTX', 'Bản tin', 'Thông báo', 'Chatbot', 'Đề xuất AI', 'Kho ứng dụng'])
+  })
+  test('officer keeps the core entries only', () => {
+    expect(labels('officer', [])).toEqual(['Tổng quan', 'Tài liệu', 'Chatbot', 'Đề xuất AI', 'Thông báo', 'Tài khoản'])
+  })
+  test('farmer keeps the core entries only', () => {
+    expect(labels('farmer', [])).toEqual(['Tổng quan', 'Bản tin', 'Thông báo', 'Tài khoản'])
+  })
+  test('accountant keeps the core entries only', () => {
+    expect(labels('accountant', [])).toEqual(['Tổng quan', 'Chatbot', 'Thông báo', 'Tài khoản'])
+  })
+  test.each(ROLES)('%s menu has no tea word in any label or path', (role) => {
+    for (const entry of menuFor(role, [])) {
+      expect(`${entry.label} ${entry.href}`).not.toMatch(/chè|\bche\b|leaf|tea/i)
+    }
+  })
+  test.each(ROLES)('%s tea entries all carry the tea pack mark', (role) => {
+    const tea = menuFor(role, ['tea-core']).filter((entry) => !menuFor(role, []).some((core) => core.href === entry.href))
+    expect(tea.length).toBeGreaterThan(0)
+    for (const entry of tea) expect(entry.pack).toBe('tea-core')
+  })
+})
