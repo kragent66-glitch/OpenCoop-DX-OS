@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: shrimp-farm
+name: Nuôi tôm
+description: Quản lý ao nuôi tôm của HTX, gồm số đo nước, nhật ký cho ăn, thu hoạch và truy xuất lô.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+# Task 6 raises requires.core to ">=1.29.0" together with the core version; the spec asks for 1.29.0, the core is 1.28.0 for now.
+requires: { core: ">=1.28.0", services: [audit, notify] }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+  healthcheck: ["CMD", "/shrimp-farm", "healthcheck"]
+database:
+  migrations: migrations
+telemetry:
+  asset_types:
+    - kind: pond
+      label_vi: Ao nuôi
+      ngsi_type: FishContainment
+      sensors:
+        - { name: dissolved_oxygen, unit: mg/L, min: 0, max: 20 }
+        - { name: ph, unit: pH, min: 0, max: 14 }
+        - { name: salinity, unit: ppt, min: 0, max: 50 }
+        - { name: water_temp, unit: "°C", min: 0, max: 45 }
+routes:
+  public: [/public/]
+  protected:
+    /ponds: [manager, officer, farmer]
+    /feedings: [manager, officer, farmer]
+    /harvests: [manager, officer]
+    /dashboards: [manager, officer]
+    /agent: [manager, officer]
+agent:
+  actions:
+    - name: notify_low_oxygen
+      title_vi: Báo thiếu oxy ở ao nuôi
+      risk: low
+      approver_roles: [manager, officer]
+      money: false
+      path: /agent/actions/notify-low-oxygen
+      payload:
+        type: object
+        required: [pond_code]
+        additionalProperties: false
+        properties:
+          pond_code: { type: string, minLength: 1, maxLength: 40 }
+      preview_vi: "Báo quản lý và cán bộ: ao {pond_code} thiếu oxy, trung bình {avg_do} mg/L trong 60 phút qua"
+  workers:
+    - { name: pond-watch, path: /agent/pond-watch, every_minutes: 30 }
+dashboards:
+  - { id: overview, title_vi: Tổng quan ao nuôi, path: /dashboards/overview, roles: [manager, officer] }
+menu:
+  - { label: Ao nuôi, path: /ponds, roles: [manager, officer, farmer] }
+  - { label: Nhật ký cho ăn, path: /feedings, roles: [manager, officer, farmer] }
+  - { label: Thu hoạch, path: /harvests, roles: [manager, officer] }
+store:
+  category: production
+  icon: clipboard-list
+  about: |
+    Ứng dụng cho HTX nuôi tôm. Mỗi ao nuôi được đăng ký thành một thực thể của lõi, nên cảm biến nước (oxy hòa tan, pH, độ mặn, nhiệt độ) gửi số đo qua MQTT đến đúng ao và trang ao hiện số đo mới nhất cùng số liệu 24 giờ qua. Số đo ngoài ngưỡng an toàn (oxy dưới 4 mg/L, pH ngoài 7,5 đến 8,5) được đánh dấu cảnh báo.
+
+    Nông hộ xem ao và ghi nhật ký cho ăn; nhật ký chỉ sửa được trong ngày ghi, sang ngày khác chỉ thêm dòng đính chính. Trưởng HTX và cán bộ quản lý ao và tạo lô thu hoạch. Mỗi lô có mã dạng ST-20261130-1, được ghi vào chuỗi kiểm toán của lõi và có một trang truy xuất công khai, không hiện tên người, kèm mã QR của chính địa chỉ đó. Cứ 30 phút, ứng dụng xem số đo oxy một giờ gần nhất của từng ao và đề xuất báo cho quản lý khi trung bình dưới 4 mg/L; ứng dụng chỉ đề xuất, người duyệt rồi mới có thông báo.
+  data:
+    - Ao nuôi (mã, tên, diện tích)
+    - Nhật ký cho ăn (ngày, ao, thức ăn, khối lượng, người ghi)
+    - Lô thu hoạch (mã lô, ao, ngày, khối lượng, cỡ tôm)
+  personal_data: Tên người ghi nhật ký cho ăn, chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai.
+  core_reads:
+    - Số đo nước của ao qua API thực thể của lõi
+    - Sự kiện kiểm toán của lô và tình trạng chuỗi kiểm toán
