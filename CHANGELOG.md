@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Industry packs per cooperative (v2.0 phase 1, step 1):** `htx_profiles.enabled_packs` (migration `20261130090000_htx_enabled_packs`: every existing cooperative gets `tea-core`, a cooperative created later has none), the pack catalogue `domain/packs` (only `tea-core` for now), `enabledPacks` on the profile the web loads, and `PUT /api/platform/htx/[code]/packs` (`platform_admin` only; a pack outside the catalogue or a repeated one is 400). The platform page of cooperatives has a "Gói chè (tea-core)" checkbox per cooperative. Nothing is hidden yet: the tea menus, pages and APIs behave exactly as before. `TC` and `LB` are seeded with `tea-core`.
+
 ## [1.28.0] - 2026-11-30
 
 ### Added
