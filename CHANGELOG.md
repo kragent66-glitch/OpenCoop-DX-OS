@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Manager overview, harvest schedule and journal approval share one fixed tea picker. The pending journal panel aligns with the overview panels above it.
+
 - The sidebar keeps the same width and menu spacing when switching between manager overview, harvest schedule and journal approval.
 
 - **The platform smoke no longer stops silently after the concurrent audit writers.** Its watchdog cleanup failed under `set -e` when the watchdog had already exited, which ended the smoke with no FAIL line (a flake since 2026-11-08, hit by the v1.26.0 release gate).

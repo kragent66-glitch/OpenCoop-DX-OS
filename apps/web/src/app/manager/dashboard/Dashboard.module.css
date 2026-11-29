@@ -342,36 +342,7 @@
 }
 
 @media (min-width: 1500px) {
-  .journalSection::before, .schedule::after {
-    content: '';
-    position: fixed;
-    bottom: 0;
-    left: var(--sidebar-width);
-    z-index: -1;
-    width: clamp(60px, 4vw, 78px);
-    aspect-ratio: 146 / 185;
-    background: url('./tea-picker.webp') center / contain no-repeat;
-    clip-path: polygon(33% 2%, 50% 2%, 61% 5%, 76% 7%, 84% 11%, 83% 18%, 72% 27%, 73% 38%, 66% 44%, 80% 47%, 88% 45%, 89% 50%, 99% 54%, 96% 62%, 91% 74%, 84% 80%, 83% 87%, 92% 84%, 100% 83%, 100% 100%, 0 100%, 0 85%, 11% 85%, 24% 91%, 27% 81%, 23% 78%, 25% 67%, 28% 55%, 31% 47%, 19% 49%, 5% 46%, 1% 42%, 2% 36%, 9% 25%, 12% 16%, 18% 9%);
-    pointer-events: none;
-  }
   .journalSection { margin-bottom: clamp(64px, 10vh, 96px); }
-  .journalSection::before {
-    left: auto;
-    transform: translateX(-100%);
-    width: clamp(120px, 8vw, 146px);
-    z-index: var(--z-index-modal);
-    mask-image: linear-gradient(to bottom, currentColor 80%, transparent);
-  }
-  :global(body:has([role='dialog'])) .journalSection::before,
-  :global([data-collapsed]) .journalSection::before { display: none; }
-  .schedule::after {
-    left: calc(var(--sidebar-width) - 28px);
-    width: clamp(84px, calc((100vw - var(--sidebar-width) - 1292px) / 2 + 22px), 150px);
-    z-index: var(--z-index-modal);
-    mask-image: linear-gradient(to bottom, currentColor 72%, transparent);
-  }
-  :global(body:has([role='dialog'])) .schedule::after,
-  :global([data-collapsed]) .schedule::after { display: none; }
 }
 
 @media (max-width: 767px) {

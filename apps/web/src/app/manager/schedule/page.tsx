@@ -4,12 +4,6 @@
 import React from 'react'
 import { HarvestCalendar } from '@/components/features/schedule/HarvestCalendar'
 
-import scenery from '../dashboard/Dashboard.module.css'
-
 export default function ManagerSchedulePage() {
-  return (
-    <div className={scenery.schedule}>
-      <HarvestCalendar userRole="MANAGER" />
-    </div>
-  )
+  return <HarvestCalendar userRole="MANAGER" />
 }

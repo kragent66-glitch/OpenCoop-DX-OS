@@ -135,9 +135,6 @@
   .weatherDay p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; line-height: 1.3; }
   .weatherReadings { gap: 4px; line-height: 1.3; }
 }
-@media (min-width: 1500px) {
-  .journalsPanel { margin-left: 24px; margin-right: 4px; }
-}
 @media (max-width: 1023px) {
   .overviewPanels { grid-template-columns: minmax(0, 1fr); }
 }
