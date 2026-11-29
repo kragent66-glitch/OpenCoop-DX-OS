@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: hello-node
+name: Xin chào (Node.js)
+description: Ứng dụng mẫu bằng Node.js, không cần Python.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.25.0" }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+  healthcheck: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+routes:
+  protected:
+    /: [farmer, officer, accountant, manager]
+menu:
+  - { label: Xin chào (Node.js), path: /, roles: [farmer, officer, accountant, manager] }
+store:
+  category: sample
+  icon: sparkles
+  about: |
+    Đây là ứng dụng mẫu dành cho người viết mini-app không dùng Python, không phải công cụ làm việc của hợp tác xã.
+
+    Ứng dụng chỉ chào người đang đăng nhập bằng tên, mã HTX và vai trò của họ. Ứng dụng không lưu gì và không đọc dữ liệu nào của HTX.

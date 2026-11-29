@@ -35,7 +35,7 @@ cleanup_store() {
 }
 
 # Whatever fails, leave no app behind (the registry, docker/runtime/<project> and the containers outlive this script).
-trap 'rc=$?; cleanup_store; ./dxos remove tea-tour --purge >/dev/null 2>&1 || true; ./dxos remove db-app --purge >/dev/null 2>&1 || true; ./dxos remove broken-health >/dev/null 2>&1 || true; ./dxos remove hello >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; cleanup_store; ./dxos remove tea-tour --purge >/dev/null 2>&1 || true; ./dxos remove db-app --purge >/dev/null 2>&1 || true; ./dxos remove broken-health >/dev/null 2>&1 || true; ./dxos remove hello >/dev/null 2>&1 || true; ./dxos remove hello-node >/dev/null 2>&1 || true; exit $rc' EXIT
 
 RUNTIME="docker/runtime/${COMPOSE_PROJECT_NAME:-docker}"  # per compose project (R13), as in the Makefile
 GW_FILE="$RUNTIME/gateway/apisix.yaml"
@@ -169,6 +169,16 @@ assert_eq "$(direct POST /echo -)" 403 "direct POST /echo without the gateway he
 assert_eq "$(direct GET / wrong)" 403 "direct GET / with a wrong gateway header -> 403"
 assert_eq "$(direct GET /healthz -)" 200 "direct GET /healthz stays open for the Docker check"
 assert_eq "$(direct POST /echo secret)" 401 "direct POST /echo with the gateway secret but no token -> 401"
+
+echo "[install hello-node (a non-Python app with its own healthcheck)]"
+./dxos remove hello-node >/dev/null 2>&1 || true  # an orphan container a crashed run left
+./dxos install miniapps/hello-node && pass "./dxos install miniapps/hello-node exits 0" || fail "./dxos install miniapps/hello-node"
+wait_http 200 "manager token -> 200 through the gateway on /apps/hello-node/" -- -H "Authorization: Bearer $TM" "$APP_GW/apps/hello-node/"
+HN_ID=$(docker ps -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-docker}" --filter "label=com.docker.compose.service=app-hello-node")
+assert_eq "$(docker inspect -f '{{.State.Health.Status}}' "$HN_ID")" healthy "hello-node's runtime.healthcheck reports healthy"
+assert_app_http 401 "no token -> 401 on /apps/hello-node/" -- "$APP_GW/apps/hello-node/"
+assert_eq "$(docker exec "$HN_ID" node -e "fetch('http://127.0.0.1:8080/').then(r=>console.log(r.status))")" 403 "direct GET / without the gateway header -> 403"
+./dxos remove hello-node >/dev/null && pass "./dxos remove hello-node" || fail "./dxos remove hello-node"
 
 echo "[registry]"
 assert_eq "$(psql_app "select count(*) from platform.installed_apps where id='hello'")" 1 "platform.installed_apps has the hello row"
