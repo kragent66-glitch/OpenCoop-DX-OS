@@ -11,6 +11,7 @@ export class PrismaHtxProfileRepository implements HtxProfilePort {
     return {
       id: htx.id,
       name: htx.name,
+      enabledPacks: htx.enabled_packs,
     }
   }
 }
