@@ -20,6 +20,10 @@ jest.mock('@/application/useCases/GetHtxProfileUseCase', () => ({ GetHtxProfileU
 jest.mock('@/lib/board/director-board-data', () => ({ loadDirectorBoard: jest.fn() }))
 jest.mock('next/navigation', () => ({ redirect: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: {} }))
+jest.mock('@/lib/apps/feed-loader', () => ({ loadAppFeed: jest.fn() }))
+jest.mock('@/infrastructure/db/repositories/prisma-installed-app-repository', () => ({
+  PrismaInstalledAppRepository: jest.fn().mockImplementation(() => ({ list: async () => [] })),
+}))
 jest.mock('@/infrastructure/db/repositories/PrismaHtxProfileRepository', () => ({
   PrismaHtxProfileRepository: jest.fn(() => ({ getProfile: (code: string) => getProfile(code) })),
 }))

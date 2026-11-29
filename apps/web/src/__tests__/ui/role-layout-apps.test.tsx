@@ -5,6 +5,7 @@ import { render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { auth } from '@/auth'
 import ManagerLayout from '@/app/manager/layout'
+import AccountantLayout from '@/app/accountant/layout'
 import OfficerLayout from '@/app/officer/layout'
 import FarmerLayout from '@/app/farmer/layout'
 import { logger } from '@/lib/logger'
@@ -42,7 +43,7 @@ const hello = {
   id: 'hello',
   name: 'Xin chào',
   version: '0.1.0',
-  menu: [{ label: 'Xin chào', path: '/', roles: ['farmer', 'officer', 'manager'] }],
+  menu: [{ label: 'Xin chào', path: '/', roles: ['farmer', 'officer', 'accountant', 'manager'] }],
   publicPrefixes: [],
   feed: null,
 }
@@ -50,6 +51,7 @@ const hello = {
 describe.each([
   ['manager', ManagerLayout],
   ['officer', OfficerLayout],
+  ['accountant', AccountantLayout],
   ['farmer', FarmerLayout],
 ])('%s layout', (role, Layout) => {
   const renderLayout = async () => {
@@ -98,4 +100,12 @@ test('the manager menu links the App Store', async () => {
   list.mockResolvedValue([])
   render(await ManagerLayout({ children: <p>page</p> }))
   expect(screen.getByText('Kho ứng dụng')).toHaveAttribute('data-href', '/manager/app-store')
+})
+
+test('the accountant menu skips an app with no accountant entry', async () => {
+  ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'u1', role: 'accountant', name: 'A', htxCode: 'TC' } })
+  list.mockResolvedValue([{ ...hello, menu: [{ label: 'Xin chào', path: '/', roles: ['farmer', 'manager'] }] }])
+  render(await AccountantLayout({ children: <p>page</p> }))
+  expect(screen.getByText('Tổng quan')).toBeInTheDocument()
+  expect(screen.queryByText('Xin chào')).not.toBeInTheDocument()
 })

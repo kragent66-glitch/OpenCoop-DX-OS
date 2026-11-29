@@ -107,6 +107,11 @@ def test_read_claims_plain_token():
     assert appkit.read_claims(_bearer(sub=""), {}) is None
 
 
+def test_read_claims_keeps_the_accountant_role():
+    claims = appkit.read_claims(_bearer(**{**USER, "realm_access": {"roles": ["accountant", "x"]}}), {})
+    assert claims.roles == ("accountant",)
+
+
 def test_read_claims_acting_person():
     actor = _bearer(sub="service-account-dxos-apps-actor", azp="dxos-apps-actor", realm_access={"roles": ["manager", "agent"]})
     claims = appkit.read_claims(actor, ACTING)

@@ -11,7 +11,7 @@ import { logger } from '@/lib/logger'
 import { isLabsEnabled } from '@/lib/labs'
 import { isMergedIntoCore } from '@/application/apps/app-store.usecase'
 
-export type AppRole = 'farmer' | 'officer' | 'manager'
+export type AppRole = 'farmer' | 'officer' | 'accountant' | 'manager'
 
 // Next redirects a trailing slash away, and the Sidebar marks an item active only on an exact or child path.
 const withoutTrailingSlash = (path: string) => path.replace(/\/+$/, '')

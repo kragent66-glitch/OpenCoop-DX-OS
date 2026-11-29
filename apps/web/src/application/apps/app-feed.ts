@@ -78,7 +78,7 @@ async function readCapped(response: Response, max: number): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export type FeedLoader = (app: InstalledApp, role: 'farmer' | 'officer' | 'manager', htxCode: string) => Promise<AppFeed>
+export type FeedLoader = (app: InstalledApp, role: 'farmer' | 'officer' | 'accountant' | 'manager', htxCode: string) => Promise<AppFeed>
 
 /** Loads an app's feed for the caller through the gateway; any failure is an empty feed, remembered for 5 s. */
 export function createFeedLoader(deps: { getToken: () => Promise<string>; fetchImpl: typeof fetch; now: () => number }): FeedLoader {
