@@ -14,6 +14,7 @@ import {
   refreshAccessToken,
 } from "@/lib/auth/token-refresh"
 import { defaultActiveRole, heldRoles, rolesFromRealmRoles, validActiveRole } from "@/lib/auth/roles"
+import { signInRedirect } from '@/lib/auth/sign-in-redirect'
 
 interface KeycloakProfile {
   realm_access?: {
@@ -56,6 +57,10 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
     }
   ],
   callbacks: {
+    // A bare "/" after sign-in would skip the middleware's role redirect (the home page is prerendered).
+    redirect({ url, baseUrl }) {
+      return signInRedirect(url, baseUrl)
+    },
     async jwt({ token, profile, account, trigger, session }) {
       // The id token is not kept: with it the session needs two cookies, and concurrent responses can mix them (#75).
       // Sign-out ends the Keycloak session with the refresh token instead. Older sessions lose it on their next request.
