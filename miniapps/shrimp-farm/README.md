@@ -36,7 +36,11 @@ miniapps/shrimp-farm/
 
 **Số đo.** Thiết bị xuất bản `htx/<mã HTX>/pond/<mã ao>/<cảm biến>` với `{"value": 5.2, "ts": "<ISO 8601 có múi giờ>"}`. Cảm biến: `dissolved_oxygen` (0 đến 20 mg/L), `ph` (0 đến 14), `salinity` (0 đến 50 ppt), `water_temp` (0 đến 45 °C). Ao phải đăng ký trước (trang Ao nuôi hoặc `seed-demo`).
 
-**Worker không tự làm gì.** `pond-watch` lấy HTX từ claim `htx_code` của token agent, gọi lõi ở chế độ app (`X-Dxos-Htx`) để đọc số đo, và chỉ trả `suggestions`. Hành động `notify_low_oxygen` (tên hành động của manifest không nhận dấu `-`) do web gọi sau khi người duyệt, bằng token của `dxos-apps-actor`. Danh tính người duyệt nằm ở ba header `X-Dxos-Acting-Sub`, `-Role`, `-Htx`; app chỉ đọc chúng khi `azp` của token là `dxos-apps-actor` và vai là `manager` hoặc `officer` (như `read_claims` của app kit). Gọi trực tiếp hành động bằng token người dùng bị từ chối (403).
+**Giới hạn và độ bền.** Mỗi request có một hạn chót cho cả lời gọi lõi và truy vấn (8 giây cho trang, 12 giây cho worker). Trang ao đọc bốn cảm biến cùng lúc; worker đọc tối đa 4 ao cùng lúc và trả 502 khi không đọc được ao nào (lỗi một phần thì bỏ qua ao đó và ghi log). Số đo chỉ được đánh giá khi mới hơn 60 phút; cũ hơn thì hiện "Số đo cũ", chưa có thì "Chưa có số đo". Kết quả kiểm chuỗi của một lô được nhớ 60 giây (tối đa 500 lô) để lượt xem công khai không tốn lời gọi lõi nào. Lô và sự kiện kiểm toán của nó được lưu trong một giao dịch: ghi kiểm toán lỗi thì không có lô nào được lưu. Token của agent và token của `dxos-apps-actor` (nhận ra qua vai `agent` và `azp`) chỉ được nhận ở route của chúng, không ở trang của người dùng.
+
+**Trang công khai lộ gì.** Mã lô `<HTX>-<YYYYMMDD>-<n>` đánh số tuần tự nên đoán được. Với mỗi HTX đã bật app, ai biết mã đều đọc được mã ao, ngày thu, khối lượng, cỡ tôm, các dòng cho ăn chưa bị đính chính, mã băm sự kiện và kết quả kiểm chuỗi; không có tên người hay tên ao.
+
+**Worker không tự làm gì.** `pond-watch` lấy HTX từ claim `htx_code` của token agent, gọi lõi ở chế độ app (`X-Dxos-Htx`) để đọc số đo, và chỉ trả `suggestions`. Hành động `notify_low_oxygen` (tên hành động của manifest không nhận dấu `-`) do web gọi sau khi người duyệt, bằng token của `dxos-apps-actor`. Danh tính người duyệt nằm ở ba header `X-Dxos-Acting-Sub`, `-Role`, `-Htx`; app chỉ đọc chúng khi `azp` của token là `dxos-apps-actor` và vai là `manager` hoặc `officer` (như `read_claims` của app kit). Gọi trực tiếp hành động bằng token người dùng bị từ chối (403). Hành động gửi một thông báo cho cả quản lý và cán bộ (một lời gọi, không kèm đường dẫn).
 
 ## Cấu hình
 
@@ -45,7 +49,7 @@ miniapps/shrimp-farm/
 | `DXOS_APP_GATEWAY_SECRET` | khoá của app (`./dxos` ghi vào tệp env); thiếu thì từ chối mọi request trừ `GET /healthz` |
 | `DXOS_APP_DB_URL` | URL PostgreSQL của role `app_shrimp_farm`; app đặt `search_path` về schema của mình |
 | `DXOS_CORE_INTERNAL_URL` | địa chỉ lõi, mặc định `http://apisix:9081` |
-| `DXOS_PUBLIC_BASE_URL` | tuỳ chọn, địa chỉ công khai của hệ thống (ví dụ `https://opentea.example.com`). Có thì trang truy xuất vẽ mã QR của chính địa chỉ đó; không có thì trang không hiện mã QR, vì app không biết địa chỉ ngoài của mình (header tới app không mang `Host`) |
+| `DXOS_PUBLIC_BASE_URL` | tuỳ chọn, gốc địa chỉ công khai của hệ thống: `http` hoặc `https`, có máy chủ, không đường dẫn, không `?` hay `#` (ví dụ `https://opentea.example.com`); giá trị sai bị bỏ qua và ghi một dòng log. Có thì trang truy xuất vẽ mã QR của chính địa chỉ đó; không có thì trang không hiện mã QR, vì app không biết địa chỉ ngoài của mình (header tới app không mang `Host`) |
 
 ## Container
 
