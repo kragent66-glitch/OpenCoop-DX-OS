@@ -22,7 +22,7 @@ def render_app_compose(manifest: dict, app_dir: Path) -> dict:
     Runtime state is per compose project (ruling R13): dxos-cli mounts docker/runtime/<project> at
     /repo/docker/runtime and sets DXOS_RUNTIME_SUBDIR=<project>, so only host-side paths name the project.
 
-    shortcut: healthcheck assumes python in the image, upgrade when a non-Python mini-app appears
+    The healthcheck is runtime.healthcheck (an exec-form command) when the manifest has one, else a Python probe.
     """
     app_id, runtime = manifest["id"], manifest["runtime"]
     project = os.environ.get("DXOS_RUNTIME_SUBDIR", "docker")  # compose's default project for docker/
@@ -50,7 +50,8 @@ def render_app_compose(manifest: dict, app_dir: Path) -> dict:
         # Defined in docker-compose.yml: internal, shared with apisix and postgres only. No ports, ever.
         "networks": [network],
         "healthcheck": {
-            "test": ["CMD", "python", "-c", f"import urllib.request; urllib.request.urlopen({health_url!r}, timeout=3)"],
+            "test": runtime.get("healthcheck")
+            or ["CMD", "python", "-c", f"import urllib.request; urllib.request.urlopen({health_url!r}, timeout=3)"],
             "interval": "10s",
             "timeout": "5s",
             "retries": 5,

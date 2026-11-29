@@ -130,3 +130,17 @@ describe('miniAppSrc', () => {
     },
   )
 })
+
+describe('accountant', () => {
+  const ledger: InstalledApp = { ...hello, id: 'ledger', menu: [{ label: 'Sổ', path: '/', roles: ['accountant'] }] }
+
+  test('the menu lists only the apps that have an accountant entry', () => {
+    const items = appNavItems([hello, tour, ledger], 'accountant').map(({ label, href }) => ({ label, href }))
+    expect(items).toEqual([{ label: 'Sổ', href: '/accountant/apps/ledger' }])
+  })
+
+  test('the frame URL needs an accountant menu entry', () => {
+    expect(miniAppSrc(ledger, 'accountant', [], {})).toBe('/apps/ledger')
+    expect(miniAppSrc(hello, 'accountant', [], {})).toBeNull()
+  })
+})

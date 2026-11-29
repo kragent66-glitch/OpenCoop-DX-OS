@@ -6,7 +6,7 @@ export interface InstalledApp {
   id: string
   name: string
   version: string
-  menu: { label: string; path: string; roles: ('farmer' | 'officer' | 'manager')[] }[]
+  menu: { label: string; path: string; roles: ('farmer' | 'officer' | 'accountant' | 'manager')[] }[]
   /** The manifest's `routes.public` prefixes, relative to `/apps/<id>`, such as `/public/`. */
   publicPrefixes: string[]
   /** The manifest's `feed` path (relative to `/apps/<id>`) that lists the user's sub-apps, or null. */

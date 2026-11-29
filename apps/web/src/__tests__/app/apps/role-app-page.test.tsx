@@ -4,6 +4,7 @@
 import { render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import ManagerAppPage, { dynamic } from '@/app/manager/apps/[id]/[[...path]]/page'
+import AccountantAppPage from '@/app/accountant/apps/[id]/[[...path]]/page'
 import OfficerAppPage from '@/app/officer/apps/[id]/[[...path]]/page'
 import FarmerAppPage from '@/app/farmer/apps/[id]/[[...path]]/page'
 import { logger } from '@/lib/logger'
@@ -47,6 +48,7 @@ describe('/<role>/apps/[id]/[[...path]]', () => {
 
   test.each([
     ['manager', ManagerAppPage],
+    ['accountant', AccountantAppPage],
     ['officer', OfficerAppPage],
     ['farmer', FarmerAppPage],
   ])('%s: answers notFound when the app is not installed', async (_role, Page) => {
@@ -57,6 +59,7 @@ describe('/<role>/apps/[id]/[[...path]]', () => {
 
   test.each([
     ['officer', OfficerAppPage],
+    ['accountant', AccountantAppPage],
     ['farmer', FarmerAppPage],
   ])('%s: answers notFound when the app has no menu entry for the role', async (_role, Page) => {
     find.mockResolvedValue(managerOnly)
@@ -65,6 +68,7 @@ describe('/<role>/apps/[id]/[[...path]]', () => {
 
   test.each([
     ['manager', ManagerAppPage],
+    ['accountant', AccountantAppPage],
     ['officer', OfficerAppPage],
     ['farmer', FarmerAppPage],
   ])('%s: a failing app lookup raises CORE_UNAVAILABLE, which error.tsx shows as a Vietnamese notice', async (_role, Page) => {
@@ -77,6 +81,7 @@ describe('/<role>/apps/[id]/[[...path]]', () => {
 
   test.each([
     ['manager', ManagerAppPage],
+    ['accountant', AccountantAppPage],
     ['officer', OfficerAppPage],
     ['farmer', FarmerAppPage],
   ])('%s: answers notFound when the app is not enabled for the session HTX', async (role, Page) => {
@@ -88,6 +93,7 @@ describe('/<role>/apps/[id]/[[...path]]', () => {
 
   test.each([
     ['manager', ManagerAppPage],
+    ['accountant', AccountantAppPage],
     ['officer', OfficerAppPage],
     ['farmer', FarmerAppPage],
   ])('%s: answers notFound when the session has no HTX', async (role, Page) => {
@@ -102,5 +108,11 @@ describe('/<role>/apps/[id]/[[...path]]', () => {
     render(await ManagerAppPage({ params: { id: 'tea-tour', path: ['tours', '7'] }, searchParams: { said: 'hi' } }))
     const frame = screen.getByTitle('Tour chè')
     expect(frame.getAttribute('src')).toBe('/apps/tea-tour/tours/7?said=hi')
+  })
+
+  test('accountant: renders the frame when the menu lists the role', async () => {
+    find.mockResolvedValue({ ...managerOnly, menu: [{ label: 'Sổ', path: '/', roles: ['accountant'] }] })
+    render(await AccountantAppPage({ params: { id: 'tea-tour', path: ['books'] }, searchParams: {} }))
+    expect(screen.getByTitle('Tour chè').getAttribute('src')).toBe('/apps/tea-tour/books')
   })
 })

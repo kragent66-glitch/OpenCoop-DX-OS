@@ -274,6 +274,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
       - name: Scanner Unit Tests
         run: cd platform/scanner && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
       - name: Dataops Unit Tests
@@ -300,6 +304,7 @@ jobs:
         run: |
           (cd miniapps/hello && python -m unittest -v)
           (cd miniapps/hub-mobile && python -m unittest -v)
+          (cd miniapps/hello-node && node --test)
           for app in tea-tour leaf-purchase tea-shop farm-supply custom-books htx-dashboard; do
             (cd "miniapps/$app" && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error)
           done

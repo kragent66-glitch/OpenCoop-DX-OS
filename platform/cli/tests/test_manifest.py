@@ -89,6 +89,23 @@ def test_rejects_unknown_role(valid):
     assert errs and any("admin" in e or "routes" in e for e in errs)
 
 
+def test_accepts_the_accountant_role(valid):
+    menu = [{"label": "x", "path": "/", "roles": ["accountant", "manager"]}]
+    assert errors(mutated(valid, routes={"protected": {"/": ["accountant"]}}, menu=menu), core="1.8.0") == []
+
+
+def test_accepts_a_custom_exec_healthcheck(valid):
+    runtime = {"build": ".", "port": 8080, "health": "/healthz", "healthcheck": ["CMD", "node", "-e", "process.exit(0)"]}
+    assert errors(mutated(valid, runtime=runtime), core="1.8.0") == []
+
+
+@pytest.mark.parametrize("bad", [[], ["CMD"], ["CMD-SHELL", "true"], ["node", "-e", "1"], "node -e 1", ["CMD", 1], ["CMD", ""]])
+def test_rejects_a_bad_healthcheck(valid, bad):
+    runtime = {"build": ".", "port": 8080, "health": "/healthz", "healthcheck": bad}
+    errs = errors(mutated(valid, runtime=runtime), core="1.8.0")
+    assert errs and any("healthcheck" in e or "runtime" in e for e in errs)
+
+
 def test_rejects_prefix_both_public_and_protected(valid):
     routes = {"public": ["/public/", "/guide"], "protected": {"/": ["manager"], "/guide": ["farmer"]}}
     errs = errors(mutated(valid, routes=routes), core="1.8.0")
