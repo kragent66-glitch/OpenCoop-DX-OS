@@ -4,7 +4,8 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 # Lộ trình Sản phẩm Chiến lược — OpenTea DX-OS cho HTX Chè Việt Nam
 
-> **Vai trò tài liệu:** Kim chỉ nam PO/BA cho toàn bộ các đợt phát triển tiếp theo của OpenTea DX-OS (sau mốc nền tảng `v1.17.0`).
+> **Vai trò tài liệu:** Kim chỉ nam PO/BA cho toàn bộ các đợt phát triển của OpenTea DX-OS (`v1.17.0` → `v1.25.0`).  
+> **Mở rộng sang v2.0 (2026-11-30):** Định hướng mở rộng sang Hệ điều hành Đa Hợp tác xã **OpenCoop DX-OS** và Xưởng AI Agentic được quy định tại [ADR 0006](./adr/0006-opencoop-multi-coop-agentic-dxos.md) và [product-roadmap-v2.md](./product-roadmap-v2.md).
 > **Căn cứ:** [Phân tích Nghiệp vụ (BA)](./business-analysis.md), [ADR 0005](./adr/0005-multi-tenant-tea-value-chain-dxos.md), khung kiến trúc **DX-OS Open-Core / HPDI** của TS. Tạ Tuấn Anh và kết quả kiểm toán sản phẩm ngày 2026-11-28.
 
 ---
