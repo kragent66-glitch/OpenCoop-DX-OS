@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Industry packs per cooperative (v2.0 phase 1, step 1):** `htx_profiles.enabled_packs` (migration `20261130090000_htx_enabled_packs`: every existing cooperative gets `tea-core`, a cooperative created later has none), the pack catalogue `domain/packs` (only `tea-core` for now), `enabledPacks` on the profile the web loads, and `PUT /api/platform/htx/[code]/packs` (`platform_admin` only; a pack outside the catalogue or a repeated one is 400). The platform page of cooperatives has a "Gói chè (tea-core)" checkbox per cooperative. Nothing is hidden yet: the tea menus, pages and APIs behave exactly as before. `TC` and `LB` are seeded with `tea-core`.
+- **One menu source, pack-scoped pages and APIs (v2.0 phase 1, step 2):** the four role menus live in `lib/navigation/role-menus.ts` with a `pack` mark per entry and are filtered by the cooperative's packs (`menuFor`); a cooperative without `tea-core` sees only the core entries, and "Thửa chè của tôi" shows only with the tea pack. The middleware sets `x-dxos-pathname` (overwriting any client value); the role layouts send a cooperative without the pack from a tea page to `/<role>/dashboard`, and `requireTenant` answers a tea API with 403 `PACK_NOT_ENABLED`, without a new database query. The login and register pages say "hợp tác xã" instead of "hợp tác xã chè". `TC` and `LB` see and do exactly what they did before.
 
 ## [1.28.0] - 2026-11-30
 

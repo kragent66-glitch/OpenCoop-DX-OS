@@ -34,7 +34,7 @@ export default function LoginPage() {
         <aside className={styles.authSide} data-testid="auth-side">
           <h2 className={styles.authSideTitle}>
             Hệ điều hành số
-            <span>cho hợp tác xã chè.</span>
+            <span>cho hợp tác xã.</span>
           </h2>
           <ul className={styles.featureList}>
             <li><CircleCheck size={20} className={styles.checkIcon} aria-hidden="true" /> Ghi nhật ký canh tác minh bạch, truy xuất được nguồn gốc</li>

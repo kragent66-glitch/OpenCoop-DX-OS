@@ -9,9 +9,10 @@ delete from lots where id in ('lot_tc_1','lot_lb_1');
 delete from parcels where id in ('pc_tc_1','pc_tc_2','pc_lb_1');
 delete from households where id in ('hh_tc_1','hh_tc_2','hh_lb_1');
 
-insert into htx_profiles (id, name, address, crop_types, htx_code, updated_at) values
-  ('htx_tc', 'HTX Tan Cuong', 'Thai Nguyen', '{}', 'TC', now()),
-  ('htx_lb', 'HTX La Bang', 'Thai Nguyen', '{}', 'LB', now())
+-- enabled_packs: a row inserted here (a database without the demo seed) must be a tea cooperative like TC and LB are everywhere else.
+insert into htx_profiles (id, name, address, crop_types, htx_code, enabled_packs, updated_at) values
+  ('htx_tc', 'HTX Tan Cuong', 'Thai Nguyen', '{}', 'TC', '{tea-core}', now()),
+  ('htx_lb', 'HTX La Bang', 'Thai Nguyen', '{}', 'LB', '{tea-core}', now())
   on conflict (htx_code) do nothing;
 insert into households (id, name, phone, htx_profile_id, updated_at) values
   ('hh_tc_1', 'Household TC 1', '0900000001', (select id from htx_profiles where htx_code = 'TC'), now()),
