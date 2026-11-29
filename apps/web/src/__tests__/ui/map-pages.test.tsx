@@ -76,7 +76,20 @@ test('real partners are listed; category chips filter both list and pins', async
   fireEvent.click(screen.getByRole('button', { name: /Nhà kho · 1/ }))
   expect(screen.queryByText('Đối tác thật')).not.toBeInTheDocument()
   expect(screen.getByText('Kho chè')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: /Xem dạng bảng/ })).toHaveAttribute('href', '/manager/partners')
+  expect(screen.getByRole('link', { name: 'Danh bạ đối tác' })).toHaveAttribute('href', '/manager/partners')
+})
+
+test('unlocated partners stay in real counts and cards without a pin or a locate action', async () => {
+  global.fetch = jest.fn().mockResolvedValue(respond([
+    partner, { ...partner, id: 'unlocated', name: 'Chưa định vị', lat: 0, lng: 0, primary_commodities: ['Chè xanh'] },
+  ]))
+  render(<PartnerMap />)
+  const card = await screen.findByRole('article', { name: 'Chưa định vị' })
+  expect(within(card).getByText('Chè xanh')).toBeVisible()
+  expect(within(card).getByRole('button', { name: 'Định vị Chưa định vị trên bản đồ' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Người mua · 2' })).toBeVisible()
+  expect(L.marker).toHaveBeenCalledTimes(1)
+  expect(L.marker).toHaveBeenCalledWith([partner.lat, partner.lng], expect.objectContaining({ title: partner.name }))
 })
 
 test('a failed partner load does not masquerade as sample or empty data', async () => {
@@ -110,6 +123,7 @@ test('edit and delete still use the existing API and confirmation flow', async (
   fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }))
   await screen.findByText('Đối tác sửa')
   expect(global.fetch).toHaveBeenLastCalledWith('/api/partners/partner-1', expect.objectContaining({ method: 'PUT' }))
+  fireEvent.click(screen.getByLabelText('Thao tác khác cho Đối tác sửa'))
   fireEvent.click(screen.getByRole('button', { name: 'Xóa đối tác' }))
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận xóa' }))
   await screen.findByText(EMPTY_PARTNERS)

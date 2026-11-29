@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Updated the manager lot register, members, partner map, cooperative profile, bulletin and notifications to use the illustrated manager layout.
+
 - The manager certificate page places the register beside the upload form and shows an illustrated empty state.
 
 - The manager workshop groups batch planning, selection and processing results above the two-week forecast. The seasonal report picker uses smaller type.

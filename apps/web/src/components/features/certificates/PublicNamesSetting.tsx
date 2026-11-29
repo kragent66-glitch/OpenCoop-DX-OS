@@ -3,6 +3,7 @@
 
 'use client'
 
+import { QrCode } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
@@ -44,7 +45,7 @@ export function PublicNamesSetting() {
 
   return (
     <section className={kit.pn} aria-labelledby="public-names-title">
-      <div className={kit.ph}><h2 id="public-names-title">Trang truy xuất công khai</h2></div>
+      <div className={kit.ph}><h2 id="public-names-title"><QrCode size={19} aria-hidden="true" />Trang truy xuất công khai</h2></div>
       <div className={styles.switchRow}>
         <div className={styles.switchText}>
           <span id="public-names-label"><strong>Hiện tên người trên trang truy xuất công khai</strong></span>

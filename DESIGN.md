@@ -395,6 +395,14 @@ Trang Xưởng sao sấy đặt kế hoạch mẻ ở đầu trang, bộ chọn 
 
 Trang Chứng nhận đặt danh sách bên trái và biểu mẫu thêm chứng nhận bên phải. Khi danh sách trống, hình tờ chứng nhận và lời hướng dẫn nằm giữa thẻ. Các trường bắt buộc, gồm tệp PDF, JPG hoặc PNG, được đánh dấu. Phạm vi chứng nhận là tùy chọn. Trên điện thoại, hai khối xếp dọc.
 
+## Manager lots and administration
+
+Sáu trang Lô hàng, Quản lý thành viên, Bản đồ đối tác, Hồ sơ HTX, Bản tin và Thông báo dùng cùng chiều rộng sidebar và kiểu tiêu đề trên nền đồi chè. Minh họa thùng chè, kho hàng và nhóm thành viên giúp nhận diện từng trang. Trên điện thoại, dành chiều rộng cho nội dung và đưa các nút xuống dòng.
+
+- Lô hàng đặt bảng cạnh tiến trình của lô đang chọn. Quản lý thành viên đưa tìm kiếm và nhóm vai trò lên trước danh sách.
+- Bản đồ đối tác đặt danh sách cạnh bản đồ; nhãn nhóm phản ánh các loại đối tác mà hệ thống lưu. Hồ sơ HTX đặt thông tin hợp tác xã cạnh tổng quan và các thiết lập.
+- Bản tin ưu tiên thời tiết vùng trồng trước danh sách bài. Thông báo phân biệt mục chưa đọc bằng dấu chấm và nhãn chữ, với thao tác gửi ở đầu trang.
+
 ## Officer overview
 
 - `/officer/dashboard` follows `design-handoff/officer-web/overview-target.png`: greeting/weather, four linked figures, urgent queue, journal plus disease/harvest lists, schematic plus activity chart, households plus sample shop/tours. Body is 13px, 10–12px gaps, compact panels; two-column groups stack below 1200px. Narrow tables scroll inside their panel, not the page. Existing colour/background tokens are unchanged; all new styles are local to this dashboard.

@@ -151,7 +151,7 @@
 }
 
 @media (min-width: 1500px) {
-  .shell[data-manager-page]:not([data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing'], [data-manager-page='/manager/certificates'], [data-collapsed])::after {
+  .shell[data-manager-page]:not(.directory, [data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing'], [data-manager-page='/manager/certificates'], [data-collapsed])::after {
     content: '';
     position: fixed;
     bottom: 0;
@@ -175,4 +175,13 @@
     clip-path: none;
   }
   :global(body:has(dialog[open], [role='dialog'])) .shell[data-manager-page]::after { display: none; }
+}
+
+.shell.directory { isolation: isolate; }
+
+@media (min-width: 1024px) {
+  .directory[data-manager-page] .pageContent {
+    padding-top: 0;
+    padding-inline: clamp(24px, 2.2vw, 42px);
+  }
 }

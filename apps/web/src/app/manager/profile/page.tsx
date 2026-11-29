@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import Link from 'next/link'
-import { Eye, Landmark, Leaf } from 'lucide-react'
+import { Eye, Landmark, Layers, Leaf, Ruler, Users } from 'lucide-react'
 import { GetHtxProfileUseCase } from '@/application/useCases/GetHtxProfileUseCase'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
 import { prisma } from '@/infrastructure/db/prisma.client'
@@ -11,11 +11,10 @@ import { auth } from '@/auth'
 import { ProfileForm } from './_components/ProfileForm'
 import { TrainingConsentSwitch } from './_components/TrainingConsentSwitch'
 import { AccountSection } from '@/components/ui'
-import { PageHeader } from '@/components/ui/PageHeader'
 import { Panel } from '@/components/ui/Panel'
 import { TelegramLinkCard } from '@/components/features/telegram/TelegramLinkCard'
 import { PublicNamesSetting } from '@/components/features/certificates/PublicNamesSetting'
-import kit from '@/components/features/dashboard/page-kit.module.css'
+import layout from '@/components/layout/AppShell/manager-page.module.css'
 import styles from './page.module.css'
 
 async function loadOverview(htxProfileId: string) {
@@ -47,51 +46,43 @@ export default async function HtxProfilePage() {
   const number = (value: number) => value.toLocaleString('vi-VN', { maximumFractionDigits: 1 })
 
   return (
-    <div className={kit.page}>
-      <PageHeader
-        icon={<Landmark size={28} />}
-        title="Hồ sơ HTX"
-        description="Thông tin liên hệ, hiển thị trên trang truy xuất và gian hàng công khai"
-        actions={
-          <Link href={`/htx/${encodeURIComponent(htxCode)}`} className={kit.secondary}>
-            <Eye size={16} aria-hidden="true" /> Xem gian hàng công khai
+    <div className={`${layout.page} ${styles.profile}`}>
+      <header className={`${layout.hero} ${styles.hero}`}>
+        <span className={layout.heroIcon}><Landmark aria-hidden="true" /></span>
+        <div className={layout.heroText}>
+          <h1>Hồ sơ HTX</h1>
+          <p>Thông tin liên hệ, hiện trạng sản xuất và gian hàng công khai của HTX.</p>
+        </div>
+        <div className={`${layout.heroActions} ${styles.heroActions}`}>
+          <Link href={`/htx/${encodeURIComponent(htxCode)}`} className={styles.storefront}>
+            <Eye size={17} aria-hidden="true" /> Xem gian hàng công khai
           </Link>
-        }
-      />
+        </div>
+      </header>
 
       <div className={styles.columns}>
+        <ProfileForm initialData={profile} />
         <div className={styles.column}>
-          <section aria-label="Hồ sơ HTX">
-            <ProfileForm initialData={profile} />
-          </section>
-        </div>
-
-        <div className={styles.column}>
-          <Panel title="Tổng quan HTX">
-            <div className={styles.identity}>
-              <span className={styles.logo} aria-hidden="true"><Leaf size={32} /></span>
-              <div>
-                <strong>{profile?.name ?? 'Chưa có hồ sơ'}</strong>
-                <small>Mã HTX: {htxCode}</small>
+          <Panel title="Tổng quan HTX" icon={<Leaf size={20} />} className={`${layout.panel} ${styles.panel}`}>
+            <div className={styles.overview}>
+              <div className={styles.identity}>
+                <span className={styles.logo} aria-hidden="true"><Leaf size={30} /></span>
+                <div><strong>{profile?.name ?? 'Chưa có hồ sơ'}</strong><small>Mã HTX: {htxCode}</small></div>
               </div>
+              {overview && (
+                <dl className={styles.stats}>
+                  <div><dt><Ruler /> Diện tích thửa</dt><dd>{number(overview.area)} ha</dd></div>
+                  <div><dt><Layers /> Thửa đất</dt><dd>{number(overview.parcels)}</dd></div>
+                  <div><dt><Users /> Hộ thành viên</dt><dd>{number(overview.households)}</dd></div>
+                </dl>
+              )}
             </div>
-            {overview && (
-              <dl className={styles.stats}>
-                <div><dt>Diện tích thửa</dt><dd>{number(overview.area)} ha</dd></div>
-                <div><dt>Thửa đất</dt><dd>{number(overview.parcels)}</dd></div>
-                <div><dt>Hộ thành viên</dt><dd>{number(overview.households)}</dd></div>
-              </dl>
-            )}
           </Panel>
-
-          <div className={styles.telegram}>
-            <TelegramLinkCard role="manager" />
+          <TelegramLinkCard role="manager" />
+          <div className={styles.settings}>
+            <PublicNamesSetting />
+            <TrainingConsentSwitch />
           </div>
-
-          <PublicNamesSetting />
-
-          <TrainingConsentSwitch />
-
           <AccountSection name={session?.user?.name || 'Trưởng HTX'} role="manager" />
         </div>
       </div>

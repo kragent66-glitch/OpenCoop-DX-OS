@@ -14,3 +14,122 @@
 .formError { margin: 0; padding: 10px 12px; border-radius: var(--rounded-sm); background: var(--color-danger-subtle); color: var(--color-danger); font-size: 13px; }
 .dialogActions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 12px; border-top: 1px solid var(--color-border-subtle); }
 .roleTags { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.membersPage::before {
+  mask-image: radial-gradient(ellipse 54% 62% at 50% 90%, color-mix(in srgb, currentColor 6%, transparent) 55%, currentColor 98%);
+}
+header.membersHero {
+  min-height: 156px;
+  align-items: center;
+  padding-bottom: 30px;
+}
+.membersHero::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 8px auto;
+  width: min(36%, 480px);
+  z-index: -1;
+  background: url('../members-team.webp') right bottom / contain no-repeat;
+  pointer-events: none;
+}
+.membersHero::after { z-index: -2; }
+.membersHero .heroActions {
+  align-self: end;
+  margin-inline-start: auto;
+  margin-bottom: -27px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--color-surface-card) 86%, transparent);
+  box-shadow: var(--shadow-card);
+}
+.heroActions button, .empty button { min-height: 44px; padding: 8px 20px; border-radius: 12px; font-size: 15px; }
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  min-width: 0;
+  padding: 19px clamp(14px, 1.6vw, 28px);
+  border-radius: 20px;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 260px;
+  max-width: 443px;
+  height: 44px;
+  padding-inline: 14px;
+  border: 1px solid var(--color-border-input);
+  border-radius: 12px;
+  color: var(--color-ink-secondary);
+}
+.search:focus-within { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.search svg { flex: none; }
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  outline: none;
+  border: 0;
+  color: var(--color-ink-primary);
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+}
+.search input::placeholder { color: var(--color-ink-secondary); opacity: 1; }
+.filters [role='group'] { gap: 10px clamp(8px, 1vw, 18px); }
+.filters button {
+  min-width: clamp(100px, 7.2vw, 128px);
+  min-height: 38px;
+  padding-inline: 18px;
+  border-color: var(--color-border-input);
+  color: var(--color-ink-primary);
+  font-size: 14px;
+}
+.filters button[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+}
+.empty, .errorState {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: clamp(16px, 2vw, 36px) 12px;
+  text-align: center;
+  color: var(--color-ink-secondary);
+}
+.empty::before {
+  content: '';
+  width: min(100%, 480px);
+  height: clamp(124px, 10.5vw, 186px);
+  background: url('../members-register.webp') center / contain no-repeat;
+}
+.empty h2 { margin: 0; color: var(--color-ink-heading); font-size: clamp(20px, 1.4vw, 24px); font-weight: 750; line-height: 1.25; }
+.empty p, .errorState p { margin: 0; font-size: 16px; line-height: 1.6; }
+.empty button { min-width: 202px; margin-top: 12px; }
+@media (min-width: 1024px) {
+  .heroActions button { min-width: clamp(148px, 10.5vw, 188px); }
+}
+@media (max-width: 767px) {
+  header.membersHero { flex-wrap: wrap; min-height: 140px; padding-bottom: 0; }
+  .membersHero::before { display: none; }
+  .membersHero .heroActions { flex-basis: 100%; justify-content: flex-start; margin: 0; padding: 0; box-shadow: none; background: transparent; }
+  .heroActions button { flex: 1 1 auto; padding-inline: 4px; font-size: 13px; white-space: nowrap; }
+  .heroActions button span { gap: 4px; }
+  .heroActions svg { width: 16px; height: 16px; }
+  .filters { gap: 12px; padding: 12px; border-radius: 16px; }
+  .search { flex-basis: 100%; max-width: none; }
+  .filters [role='group'] { gap: 6px; }
+  .filters button { min-width: 0; padding-inline: 10px; }
+  .empty p { font-size: 14px; }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .filters button { min-height: 44px; }
+}

@@ -4,6 +4,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import { CalendarDays, FileText, Mail, Pencil, Phone, Sprout } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -12,6 +13,7 @@ import { Card, Button } from '@/components/ui'
 import { Panel } from '@/components/ui/Panel'
 import { htxProfileUpdateSchema, type HtxProfileUpdateInput } from '@/lib/validations/htx-profile.schema'
 import type { HtxProfile } from '@/domain/profile/entities/HtxProfile'
+import page from '../page.module.css'
 import styles from './ProfileForm.module.css'
 
 // Normalized form values: crop_types is always string[] (never undefined) in the form.
@@ -117,25 +119,27 @@ export function ProfileForm({ initialData }: ProfileFormProps) {
   return (
     <Panel
       title="Hồ sơ Hợp tác xã"
-      extra={!isEditing && <Button size="sm" onClick={() => setIsEditing(true)}>Sửa</Button>}
+      icon={<FileText size={20} />}
+      className={page.panel}
+      extra={!isEditing && <Button size="sm" onClick={() => setIsEditing(true)}><Pencil size={15} aria-hidden="true" /> Sửa</Button>}
     >
       <form onSubmit={handleSubmit(onSubmit)} className={styles.form}>
         <div className={styles.fieldWide}>
-          <label className={styles.label}>Tên HTX</label>
+          <label htmlFor="name" className={styles.label}>Tên HTX <span aria-hidden="true">*</span></label>
           <Controller
             name="name"
             control={control}
             render={({ field }) => (
               <>
                 {isEditing ? (
-                  <input {...field} className={styles.input} />
+                  <input id="name" {...field} aria-required="true" aria-invalid={!!errors.name} aria-describedby={errors.name ? 'name-error' : undefined} className={styles.input} />
                 ) : (
                   <div className={styles.value}>{field.value}</div>
                 )}
               </>
             )}
           />
-          {errors.name && <span className={styles.error}>{errors.name.message}</span>}
+          {errors.name && <span id="name-error" className={styles.error}>{errors.name.message}</span>}
         </div>
 
         <div className={styles.fieldGroup}>
@@ -148,28 +152,28 @@ export function ProfileForm({ initialData }: ProfileFormProps) {
           <label className={styles.label}>Tổng diện tích (ha)</label>
           {/* total_area_ha is auto-calculated, not directly editable */}
           <div className={styles.value}>
-            {profileData.total_area_ha
+            {profileData.total_area_ha != null
               ? `${profileData.total_area_ha.toLocaleString('vi-VN')} ha`
               : '-'}
           </div>
         </div>
 
         <div className={styles.fieldWide}>
-          <label className={styles.label}>Địa chỉ</label>
+          <label htmlFor="address" className={styles.label}>Địa chỉ <span aria-hidden="true">*</span></label>
           <Controller
             name="address"
             control={control}
             render={({ field }) => (
               <>
                 {isEditing ? (
-                  <input {...field} className={styles.input} />
+                  <input id="address" {...field} aria-required="true" aria-invalid={!!errors.address} aria-describedby={errors.address ? 'address-error' : undefined} className={styles.input} />
                 ) : (
                   <div className={styles.value}>{field.value}</div>
                 )}
               </>
             )}
           />
-          {errors.address && <span className={styles.error}>{errors.address.message}</span>}
+          {errors.address && <span id="address-error" className={styles.error}>{errors.address.message}</span>}
         </div>
 
         <div className={styles.fieldGroup}>
@@ -183,7 +187,7 @@ export function ProfileForm({ initialData }: ProfileFormProps) {
                 {isEditing ? (
                   <input id="contact_phone" {...rest} value={value ?? ''} className={styles.input} />
                 ) : (
-                  <div className={styles.value}>{value || '-'}</div>
+                  <div className={styles.value}><Phone size={17} aria-hidden="true" />{value || '-'}</div>
                 )}
               </>
             )}
@@ -202,7 +206,7 @@ export function ProfileForm({ initialData }: ProfileFormProps) {
                 {isEditing ? (
                   <input id="contact_email" type="email" {...rest} value={value ?? ''} className={styles.input} />
                 ) : (
-                  <div className={styles.value}>{value || '-'}</div>
+                  <div className={styles.value}><Mail size={17} aria-hidden="true" />{value || '-'}</div>
                 )}
               </>
             )}
@@ -220,7 +224,7 @@ export function ProfileForm({ initialData }: ProfileFormProps) {
                 {isEditing ? (
                   <input id="season_label" {...rest} value={value ?? ''} className={styles.input} />
                 ) : (
-                  <div className={styles.value}>{value || '-'}</div>
+                  <div className={styles.value}><CalendarDays size={17} aria-hidden="true" />{value || '-'}</div>
                 )}
               </>
             )}
@@ -252,7 +256,7 @@ export function ProfileForm({ initialData }: ProfileFormProps) {
                     placeholder="VD: Chè Trung du, Chè LDP1, Chè Kim Tuyên"
                   />
                 ) : (
-                  <div className={styles.value}>
+                  <div className={styles.value}><Sprout size={17} aria-hidden="true" />
                     {(value ?? []).length > 0 ? value!.join(', ') : '-'}
                   </div>
                 )}
