@@ -597,7 +597,7 @@ def test_a_second_prepare_with_an_added_kind_records_it_for_abort(root):
 
 def stage_of(root, app_id="workflow-app"):
     stage = root / "docker" / "runtime" / "n8n" / "apps" / app_id
-    return {p.name: p.read_text(encoding="utf-8") for p in sorted(stage.glob("*"))} if stage.exists() else {}
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(stage.glob("*")) if p.is_file()} if stage.exists() else {}
 
 
 @pytest.fixture
@@ -674,3 +674,34 @@ def test_a_failed_upgrade_keeps_the_staged_workflows_of_the_live_version(root, w
     monkeypatch.setattr(commands.UpgradeWorkflowStep, "apply", lambda self: (commands.WorkflowStep.apply(self), fail(self)))
     assert main(["upgrade-prepare", workflow_app]) == 1
     assert stage_of(root) == before
+
+
+def test_a_failed_upgrade_after_n8n_is_rolled_back_from_the_journal(root, workflow_app):
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    app = Path(workflow_app)
+    (app / "workflows" / "pong.json").write_text(
+        (app / "workflows" / "ping.json").read_text(encoding="utf-8").replace("app-workflow-app/ping", "app-workflow-app/pong"), encoding="utf-8")
+    before = stage_of(root)
+    (app / "app.yaml").write_text((app / "app.yaml").read_text(encoding="utf-8").replace("version: 0.1.0", "version: 0.2.0").replace(
+        "{ name: ping, file: workflows/ping.json }", "{ name: pong, file: workflows/pong.json }"), encoding="utf-8")
+    assert main(["upgrade-prepare", workflow_app]) == 0  # the shell now applies; say it fails after that
+    journal = json.loads((root / "docker" / "runtime" / "apps" / "workflow-app.pending.json").read_text(encoding="utf-8"))
+    assert journal["workflows_previous"] == ["ping"]
+    assert sorted(stage_of(root)) == ["ping.archived.json", "pong.json"]
+    for _ in range(2):
+        assert main(["workflows-rollback", "workflow-app"]) == 0
+        files = stage_of(root)
+        assert files["ping.json"] == before["ping.json"] and sorted(files) == ["ping.json", "pong.archived.json"]
+    assert not (root / "docker" / "runtime" / "n8n" / "apps" / "workflow-app" / "previous").exists()
+
+
+def test_upgrade_commit_forgets_previous(root, workflow_app):
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    assert main(["upgrade-prepare", workflow_app]) == 0
+    assert (root / "docker" / "runtime" / "n8n" / "apps" / "workflow-app" / "previous" / "ping.json").exists()
+    assert main(["upgrade-commit", "workflow-app"]) == 0
+    assert not (root / "docker" / "runtime" / "n8n" / "apps" / "workflow-app" / "previous").exists()
+
+
+def test_rollback_without_a_journal_does_nothing(root, workflow_app):
+    assert main(["workflows-rollback", "workflow-app"]) == 0

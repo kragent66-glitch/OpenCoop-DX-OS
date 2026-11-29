@@ -460,7 +460,7 @@ def test_demo_accounts_is_wired_into_usage_and_the_dispatcher():
 # --- n8n workflows (spec 4.5): ./dxos feeds the files `cli prepare` staged to the n8n CLI -----------------------------
 
 FUNCTIONS = ("compose", "app", "app_containers", "remove_container", "undo_install", "n8n_cli", "n8n_import", "n8n_apply",
-             "n8n_archive", "install", "upgrade", "remove")
+             "n8n_archive", "n8n_rollback", "install", "upgrade", "remove")
 
 
 def shell_function(name):
@@ -479,14 +479,17 @@ class N8nShell:
     """Runs real functions of ./dxos against a fake `docker` that records every call; `cli` is a stub that does what
     the Python side does to the staging directory (prepare stages, abort and workflows-archive turn files into stubs)."""
 
-    def __init__(self, tmp_path, n8n="running", fail=None, staged=("ping",), imported=False, fail_cli=()):
+    def __init__(self, tmp_path, n8n="running", fail=None, staged=("ping",), imported=False, fail_cli=(), previous=(), added=()):
         self.tmp_path, self.calls = tmp_path, tmp_path / "calls"
         self.stage = tmp_path / "runtime" / "n8n" / "apps" / "workflow-app"
         self.n8n, self.fail, self.staged, self.imported, self.fail_cli = n8n, fail, staged, imported, fail_cli
+        self.previous, self.added = previous, added
 
     def run(self, command):
         stage, calls = self.stage, self.calls
         stage_files = " ".join(f"echo '{PING}' >\"$STAGE/{name}.json\";" for name in self.staged)
+        previous_files = " ".join(f"echo '{PING}' >\"$STAGE/{name}.json\";" for name in self.previous)
+        added_files = " ".join(f"echo '{PING}' >\"$STAGE/{name}.archived.json\";" for name in self.added)
         archive = ('for f in "$STAGE"/*.json; do [ -e "$f" ] || continue; case "$f" in *.archived.json) ;; *) '
                    'mv "$f" "${f%.json}.archived.json";; esac; done')
         script = f"""set -euo pipefail
@@ -514,6 +517,7 @@ cli() {{
     list) : ;;
     prepare|upgrade-prepare) mkdir -p "$STAGE"; {stage_files} : ;;
     abort|workflows-archive) {archive} ;;
+    workflows-rollback) rm -f "$STAGE"/*.json; {previous_files} {added_files} : ;;
   esac
 }}
 gateway_guard() {{ :; }}; progress() {{ :; }}; gen_network_connect() {{ :; }}; gen_network_drop() {{ :; }}
@@ -545,7 +549,7 @@ def kinds(shell):
             out.append("publish")
         elif "import:workflow" in line:
             out.append("import")
-        elif line.startswith("cli ") and line.split()[1] in ("commit", "abort", "workflows-archive", "remove", "upgrade-commit"):
+        elif line.startswith("cli ") and line.split()[1] in ("commit", "abort", "workflows-archive", "workflows-rollback", "remove", "upgrade-commit"):
             out.append(line)
         elif line.startswith("docker stop"):
             out.append("container stop")
@@ -670,3 +674,30 @@ def test_the_worker_undoes_the_workflows_of_a_half_install():
     text = DXOS.read_text()
     recovery = text.split('cli abort "$id" >/dev/null 2>&1 || true')[1].split("worker_log")[0]
     assert 'n8n_archive "$id"' in recovery
+
+
+def test_a_failed_upgrade_puts_the_previous_set_back_in_n8n(tmp_path):
+    shell = N8nShell(tmp_path, imported=True, staged=("alpha", "beta"), fail="n8n publish:workflow --id=app-workflow-app-beta",
+                     previous=("alpha",), added=("beta",))
+    run = shell.run("upgrade /repo/miniapps/workflow-app")
+    assert run.returncode == 1 and "Nâng cấp" in run.stderr
+    after = kinds(shell)
+    assert after[:5] == ["app up", "import", "publish", "import", "publish"]  # alpha, then beta whose publish fails
+    assert after[5:] == ["cli workflows-rollback workflow-app", "unpublish", "import", "import", "publish"] \
+        or after[5:] == ["cli workflows-rollback workflow-app", "import", "publish", "unpublish", "import"]
+    publishes = [line for line in shell.lines() if "publish:workflow" in line and "unpublish" not in line]
+    assert "--id=app-workflow-app-alpha" in publishes[-1]  # the previous set is published again
+    unpublished = [line for line in shell.lines() if "unpublish:workflow" in line]
+    assert len(unpublished) == 1 and "--id=app-workflow-app-beta" in unpublished[0]  # what the upgrade added goes
+    assert "cli upgrade-commit workflow-app" not in kinds(shell)
+
+
+def test_a_failed_upgrade_before_n8n_was_touched_does_not_roll_back(tmp_path):
+    shell = N8nShell(tmp_path, imported=True, fail="up -d")
+    assert shell.run("upgrade /repo/miniapps/workflow-app").returncode == 1
+    assert shell.n8n_calls() == []
+
+
+def test_a_failed_upgrade_of_an_app_without_workflows_calls_nothing(tmp_path):
+    shell = N8nShell(tmp_path, staged=(), fail="up -d")
+    assert shell.run("n8n_rollback workflow-app").returncode == 0 and shell.lines() == []

@@ -96,6 +96,13 @@ n8n_archive() {  # <id>
   rm -rf "$dir"
 }
 
+# A failed upgrade after n8n was touched: stage the previous set again (`cli workflows-rollback`: the old workflows, and a stub
+# for each one the upgrade added), then import and publish it, so n8n never keeps a mix of old and new.
+n8n_rollback() {  # <id>
+  [ -d "$N8N_STAGE/$1" ] || return 0
+  cli workflows-rollback "$1" >/dev/null && n8n_apply "$1"
+}
+
 # A hand-typed `docker compose up` recreates apisix on the base route file and every mini-app route answers 404 with no hint why.
 gateway_guard() {
   local id src
@@ -186,14 +193,15 @@ install() {  # <dir> [all|htx]: "htx" leaves enabling to the store worker, "all"
 # A failure leaves the registry on the old version (commit comes last); the next upgrade rewrites route and compose file.
 upgrade() {  # <dir>
   gateway_guard
-  local dir="$1" id old new
+  local dir="$1" id old new applied=""
   id="$(cli manifest-id "$dir")" || exit 1
   old="$(cli list | awk -F'\t' -v id="$id" '$1 == id { print $2 }')"
-  if cli upgrade-prepare "$dir" && app "$id" up -d --build --wait "app-$id" && { gen_network_connect "$id"; n8n_apply "$id" && cli upgrade-commit "$id"; }; then
+  if cli upgrade-prepare "$dir" && app "$id" up -d --build --wait "app-$id" && { gen_network_connect "$id"; applied=1; n8n_apply "$id" && cli upgrade-commit "$id"; }; then
     new="$(cli list | awk -F'\t' -v id="$id" '$1 == id { print $2 }')"
     echo "Đã nâng cấp $id lên $new"
     return
   fi
+  [ -z "$applied" ] || n8n_rollback "$id" || echo "Không đặt lại được workflow n8n cũ của $id; chạy lại ./dxos upgrade" >&2
   echo "Nâng cấp $id hỏng; bản đang đăng ký vẫn là ${old:-không rõ}" >&2
   exit 1
 }

@@ -218,7 +218,7 @@ routes:
 Bước `workflows` (bước cuối của `prepare` và `upgrade-prepare`) chuẩn hóa mỗi workflow (`id` là `app-<id>-<name>`, `name` là `app:<id>:<name>`, `active: false`, `isArchived: false`, `settings` chỉ giữ `executionOrder`, mọi khóa khác bị bỏ) và đặt vào `docker/runtime/<project>/n8n/apps/<id>/`: `<name>.json` để nạp và bật, `<name>.archived.json` (cùng `id` và `name`, không node, `isArchived: true`) để tắt rồi nạp, và tệp `.imported` do `./dxos` tạo sau lần nạp đầu tiên.
 
 - **Cài:** sau khi container khỏe và trước khi ghi nhận cài đặt, `./dxos` nạp rồi bật từng workflow. Lỗi ở đây hoàn tác cả lần cài: container bị gỡ, `abort` chạy, rồi mọi workflow đã nạp được tắt và lưu trữ.
-- **Nâng cấp:** nạp lại rồi bật lại; workflow không còn trong manifest được tắt rồi lưu trữ. Nâng cấp hỏng ở bước chuẩn bị thì thư mục đặt tệp về như cũ.
+- **Nâng cấp:** nạp lại rồi bật lại; workflow không còn trong manifest được tắt rồi lưu trữ. Nâng cấp hỏng ở bước chuẩn bị thì thư mục đặt tệp về như cũ; hỏng sau khi đã chạm tới n8n thì bộ cũ (lưu trong `previous/` của thư mục đó, tên ghi trong nhật ký) được nạp và bật lại, còn workflow do lần nâng cấp này thêm bị tắt và lưu trữ.
 - **Gỡ (kể cả `--purge`):** tắt và lưu trữ workflow trước, rồi mới gỡ container và đăng ký; nếu n8n không nhận lệnh thì app được giữ nguyên để thử lại. Cài lại app thì workflow được khôi phục.
 - n8n đang chạy thì `./dxos` chạy lệnh trong container đó. n8n đang tắt (nó là nhóm dịch vụ tùy chọn, `make up-workflow`) thì `./dxos` chạy bằng một container n8n tạm và in một dòng nói rõ; thay đổi có hiệu lực khi n8n được bật.
 - App không khai `workflows` (và chưa từng có) thì `./dxos` không gọi n8n.

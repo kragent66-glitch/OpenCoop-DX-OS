@@ -69,6 +69,9 @@ def cmd_install(args) -> int:
         elif args.command == "workflows-archive":
             commands.workflows_archive(root, args.id)
             print(f"Đã đánh dấu lưu trữ các workflow của {args.id}")
+        elif args.command == "workflows-rollback":
+            commands.workflows_rollback(root, args.id)
+            print(f"Đã đặt lại bộ workflow cũ của {args.id}")
         elif args.command == "remove":
             commands.remove(root, args.id, args.purge)
             print(f"Đã gỡ {args.id}" + (" và xoá dữ liệu" if args.purge else ""))
@@ -165,12 +168,13 @@ def main(argv: list[str] | None = None) -> int:
     built.add_argument("error", nargs="?", help="lý do (tiếng Việt) khi failed")
     sub.add_parser("abort", help="Hoàn tác bản cài dở theo nhật ký").add_argument("id")
     sub.add_parser("workflows-archive", help="Đổi workflow n8n đã chuẩn bị của app thành bản lưu trữ (dùng cho ./dxos remove)").add_argument("id")
+    sub.add_parser("workflows-rollback", help="Đặt lại bộ workflow n8n trước nâng cấp hỏng (dùng cho ./dxos upgrade)").add_argument("id")
     remove = sub.add_parser("remove", help="Gỡ app; giữ dữ liệu trừ khi có --purge")
     remove.add_argument("id")
     remove.add_argument("--purge", action="store_true", help="Xoá cả schema, role và tệp env của app")
     sub.add_parser("list", help="Liệt kê app đã cài")
     args = parser.parse_args(argv)
-    if args.command in ("prepare", "commit", "abort", "remove", "list", "upgrade-prepare", "upgrade-commit", "workflows-archive"):
+    if args.command in ("prepare", "commit", "abort", "remove", "list", "upgrade-prepare", "upgrade-commit", "workflows-archive", "workflows-rollback"):
         return cmd_install(args)
     if args.command in ("catalog-sync", "worker-start", "worker-claim", "worker-finish", "worker-progress"):
         return cmd_store(args)

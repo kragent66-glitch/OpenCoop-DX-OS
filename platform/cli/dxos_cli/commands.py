@@ -7,6 +7,7 @@
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 
 import psycopg
@@ -240,6 +241,24 @@ class WorkflowStep:
         for name in self._staged():
             self._archive(name)
 
+    def staged_names(self) -> list[str]:
+        return self._staged()
+
+    def forget_previous(self) -> None:
+        shutil.rmtree(self.stage / "previous", ignore_errors=True)
+
+    def rollback(self, previous: list[str]) -> None:
+        """A failed upgrade: put the staged set back to `previous` (copies in previous/), archive what the upgrade added.
+        The shell then imports and publishes the set and applies the stubs. Safe to run twice."""
+        for name in set(self._staged()) - set(previous):
+            self._archive(name)
+        for name in previous:
+            saved = self.stage / "previous" / f"{name}.json"
+            if saved.exists():
+                self._write(f"{name}.json", json.loads(saved.read_text(encoding="utf-8")))
+                (self.stage / f"{name}.archived.json").unlink(missing_ok=True)
+        self.forget_previous()
+
 
 class UpgradeWorkflowStep(WorkflowStep):
     """Undo puts the live app's previous staging back instead of archiving it."""
@@ -248,7 +267,18 @@ class UpgradeWorkflowStep(WorkflowStep):
         super().__init__(root, app_id, manifest, app_dir)
         self.previous = ({p.name: p.read_bytes() for p in self.stage.glob("*.json")} if self.stage.exists() else None)
 
+    def apply(self) -> None:
+        # The shell puts this set back if the upgrade fails after n8n was touched; the names are in the journal.
+        self.forget_previous()
+        saved = {n: c for n, c in (self.previous or {}).items() if workflows.NAME_RE.fullmatch(n[:-len(".json")])}
+        if saved:
+            (self.stage / "previous").mkdir()
+            for filename, content in saved.items():
+                (self.stage / "previous" / filename).write_bytes(content)
+        super().apply()
+
     def undo(self) -> None:
+        self.forget_previous()
         if self.previous is None:
             for path in self.stage.glob("*.json") if self.stage.exists() else []:
                 path.unlink()
@@ -361,6 +391,7 @@ def upgrade_prepare(root: Path, app_dir: Path) -> str:
             _journal_telemetry(conn, state, manifest, app_id)
     if app_id not in installed:
         raise InstallError(f"App '{app_id}' chưa được cài; dùng install")
+    state["workflows_previous"] = WorkflowStep(root, app_id).staged_names()  # for workflows_rollback
     journal = journal_path(root, app_id)
     write_journal(journal, state)
     steps = [ValidateStep(root, manifest, installed - {app_id}, rel_dir), DatabaseStep(root, app_id, manifest, rel_dir),
@@ -377,6 +408,7 @@ def upgrade_commit(root: Path, app_id: str) -> None:
         raise InstallError(f"App '{app_id}' chưa có bản nâng cấp đã chuẩn bị xong (chạy upgrade-prepare trước)")
     with _connect() as conn:
         registry.update(conn, state["manifest"])
+    WorkflowStep(root, app_id).forget_previous()
     journal.unlink()
 
 
@@ -413,6 +445,13 @@ def abort(root: Path, app_id: str) -> None:
 def workflows_archive(root: Path, app_id: str) -> None:
     """For ./dxos remove: every staged workflow becomes a stub, which the shell then unpublishes and imports."""
     WorkflowStep(root, _check_id(app_id)).undo()
+
+
+def workflows_rollback(root: Path, app_id: str) -> None:
+    """For ./dxos when an upgrade failed after n8n was touched: stage the previous set again (names from the journal)."""
+    previous = read_journal(journal_path(root, _check_id(app_id))).get("workflows_previous")
+    if isinstance(previous, list):
+        WorkflowStep(root, app_id).rollback(previous)
 
 
 def remove(root: Path, app_id: str, purge: bool) -> None:

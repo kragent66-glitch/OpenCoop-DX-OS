@@ -289,7 +289,7 @@ def repo(tmp_path):
 
 def staged(repo):
     stage = workflows.stage_dir(repo, "workflow-app")
-    return {p.name: p.read_text(encoding="utf-8") for p in sorted(stage.glob("*"))} if stage.exists() else {}
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(stage.glob("*")) if p.is_file()} if stage.exists() else {}
 
 
 def make_step(repo, manifest=None, cls=commands.WorkflowStep):
@@ -430,3 +430,47 @@ def test_workflows_archive_stubs_the_staged_workflows(repo, capsys, monkeypatch)
     assert main(["workflows-archive", "workflow-app"]) == 0
     assert main(["workflows-archive", "../x"]) == 1
     assert "workflow-app" in capsys.readouterr().out
+
+
+# --- a failed upgrade: the previous staged set is kept in previous/ and put back --------------------------------------
+
+def test_upgrade_keeps_the_previous_set_in_previous_and_commit_forgets_it(repo, monkeypatch):
+    add_workflow(repo, "pong")
+    make_step(repo, with_workflows(repo, "ping")).apply()
+    before = staged(repo)
+    make_step(repo, with_workflows(repo, "pong"), commands.UpgradeWorkflowStep).apply()
+    stage = workflows.stage_dir(repo, "workflow-app")
+    assert sorted(p.name for p in (stage / "previous").iterdir()) == ["ping.json"]
+    assert (stage / "previous" / "ping.json").read_text(encoding="utf-8") == before["ping.json"]
+    commands.WorkflowStep(repo, "workflow-app").forget_previous()
+    assert not (stage / "previous").exists()
+
+
+def test_upgrade_undo_removes_previous(repo):
+    make_step(repo).apply()
+    step = make_step(repo, cls=commands.UpgradeWorkflowStep)
+    step.apply()
+    step.undo()
+    assert not (workflows.stage_dir(repo, "workflow-app") / "previous").exists()
+
+
+def test_rollback_restores_the_previous_set_and_archives_what_the_upgrade_added(repo):
+    add_workflow(repo, "pong")
+    make_step(repo, with_workflows(repo, "ping")).apply()
+    before = staged(repo)
+    make_step(repo, with_workflows(repo, "pong"), commands.UpgradeWorkflowStep).apply()
+    for _ in range(2):  # safe twice
+        commands.WorkflowStep(repo, "workflow-app").rollback(["ping"])
+        files = staged(repo)
+        assert files.pop("ping.json") == before["ping.json"]
+        assert sorted(files) == ["pong.archived.json"]
+        assert json.loads(files["pong.archived.json"]) == workflows.archived_stub("workflow-app", "pong")
+    assert not (workflows.stage_dir(repo, "workflow-app") / "previous").exists()
+
+
+def test_rollback_to_an_empty_previous_set_archives_everything(repo):
+    commands.WorkflowStep(repo, "workflow-app").rollback([])
+    assert staged(repo) == {}
+    make_step(repo).apply()
+    commands.WorkflowStep(repo, "workflow-app").rollback([])
+    assert sorted(staged(repo)) == ["ping.archived.json"]
