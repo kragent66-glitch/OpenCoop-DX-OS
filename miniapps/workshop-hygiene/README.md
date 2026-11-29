@@ -10,17 +10,19 @@ Cán bộ HTX ghi bảng kiểm vệ sinh 5 mục cho từng ca, kiểm tra nhan
 
 | Đường dẫn (dưới `/apps/workshop-hygiene`) | Ai vào | Nội dung |
 | --- | --- | --- |
-| `/` | `officer`, `manager` | Sẵn sàng kiểm tra: ba đèn (vệ sinh ca hôm nay, bàn cân, máy), cảnh báo khi hôm nay có lô mới mà chưa có nhật ký đầu ca, việc khắc phục còn mở, thiết bị Vàng hoặc Đỏ, việc cần làm đang mở |
+| `/` | `officer`, `manager` | Sẵn sàng kiểm tra: ba đèn (vệ sinh ca hôm nay, bàn cân, máy; mỗi đèn là một liên kết) và số việc cần làm đang mở, lưới 3 ca × đầu/cuối ca của hôm nay, cảnh báo khi hôm nay có lô mới mà chưa có nhật ký đầu ca, việc khắc phục còn mở, thiết bị Vàng hoặc Đỏ |
 | `/hygiene?date=YYYY-MM-DD` | `officer`, `manager` | Nhật ký của một ngày: lưới 3 ca × đầu ca, cuối ca |
-| `/hygiene/new`, `/hygiene/<id>`, `/hygiene/<id>/correct` | `officer`, `manager` | Ghi nhật ký, xem chi tiết (chuỗi bản sửa, nhãn "ghi muộn"), ghi bản sửa; `POST /hygiene/<id>/items/<mục>/remediate` xác nhận đã khắc phục |
-| `/equipment`, `/equipment/<id>` | `officer`, `manager` | Thiết bị theo khu vực kèm màu trạng thái; chi tiết và lịch sử từng thiết bị |
+| `/hygiene/new`, `/hygiene/<id>`, `/hygiene/<id>/correct` | `officer`, `manager` | Ghi nhật ký (ca mặc định theo giờ Việt Nam: trước 11:00 ca sáng, trước 17:00 ca chiều, còn lại ca tối; cuối ca nếu đầu ca đã ghi; không chọn sẵn kết quả nào), xem chi tiết (chuỗi bản sửa, nhãn "ghi muộn"), ghi bản sửa; `POST /hygiene/<id>/items/<mục>/remediate` xác nhận đã khắc phục |
+| `/equipment`, `/equipment/<id>` | `officer`, `manager` | Khu vực và thiết bị (màn hình 2): bàn cân (tải, sai số, hiệu chuẩn gần nhất kèm đơn vị và số tem, chu kỳ, hạn, kiểm tra nhanh), máy (chu kỳ, lần bảo dưỡng gần nhất, hạn, vật tư an toàn thực phẩm), khu vực kèm số thiết bị; trưởng HTX thêm hoặc ngừng dùng khu vực ngay tại đây, cán bộ chỉ xem; chi tiết và lịch sử từng thiết bị |
+| `/calibration` | `officer`, `manager` | Sổ hiệu chuẩn cân và bảo dưỡng máy (màn hình 4): lịch nhắc xếp theo mức khẩn, kiểm tra nhanh bằng quả cân chuẩn, 20 bản ghi gần đây; các nút ghi mở form với `?back=calibration` và quay lại trang này |
 | `/equipment/<id>/check`, `/calibration`, `/maintenance` | `officer`, `manager` | Kiểm tra nhanh và hiệu chuẩn (chỉ cân), bảo dưỡng (chỉ máy) |
 | `/records/<check\|calibration\|maintenance>/<id>/correct` | `officer`, `manager` | Bản sửa của một bản ghi thiết bị |
 | `/followups`, `POST /followups/<id>/close` | `officer`, `manager` | Việc cần làm (từ đề xuất của trợ lý) và việc đã đóng; đóng việc cần ghi chú |
-| `/archive?months=1\|6\|12\|24&equipment=&area=` | `officer`, `manager` | Kho sổ: mọi bản ghi kể cả bản đã được sửa, phân trang 25 dòng |
+| `/archive?months=1\|6\|12\|24&equipment=&area=&book=` | `officer`, `manager` | Kho sổ: khung chỉ số OCOP và ghi chú lưu giữ 24 tháng, mọi bản ghi kể cả bản đã được sửa, phân trang 25 dòng; `book` = `hygiene`, `check`, `calibration`, `maintenance` lọc theo loại sổ (cả bản in và CSV) |
 | `/archive/print`, `/archive/export.csv`, `/archive/metrics.json` | `officer`, `manager` | Bản in A4 độc lập, CSV (UTF-8 có BOM), chỉ số cho `ocop-dossier` (JSON tải về) |
 | `/manage/equipment/new`, `/manage/equipment/<id>/edit`, `POST .../archive` | `manager` | Thêm, sửa, ngừng dùng thiết bị |
-| `/manage/areas`, `/manage/settings` | `manager` | Khu vực; chu kỳ kiểm tra nhanh (hằng ngày, hằng tuần), bật trang bàn cân cho nông dân |
+| `POST /manage/areas`, `POST /manage/areas/<id>/archive` | `manager` | Thêm, ngừng dùng khu vực (từ trang `/equipment`; lỗi hiện lại trang đó) |
+| `/manage/settings` | `manager` | Chu kỳ kiểm tra nhanh (hằng ngày, hằng tuần), bật trang bàn cân cho nông dân |
 | `/scales` | `farmer`, `officer`, `manager` | Trạng thái các bàn cân thu mua búp tươi; mặc định tắt |
 | `GET /agent/suggestions`, `POST /agent/actions/followup-create` | token `agent`; người duyệt qua `dxos-apps-actor` | Gợi ý "Giao việc" và hành động tạo việc cần làm; lỗi trả JSON `{"message_vi": ...}` |
 

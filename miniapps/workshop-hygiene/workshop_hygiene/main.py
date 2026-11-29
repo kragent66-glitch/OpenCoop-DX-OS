@@ -43,6 +43,8 @@ DB_MAX_CONNECTIONS = 8  # the app role allows 10; leaves room for ./dxos install
 DB_WAIT_S = 2
 DB_SLOTS = threading.BoundedSemaphore(DB_MAX_CONNECTIONS)
 ARCHIVE_MONTHS = (1, 6, 12, 24)
+BOOKS = (("all", "Tất cả"), ("hygiene", "Vệ sinh ca"), ("check", "Kiểm tra nhanh"), ("calibration", "Hiệu chuẩn"),
+         ("maintenance", "Bảo dưỡng"))
 
 # The root path (PREFIX) is set on the server, `uvicorn --root-path /apps/workshop-hygiene`.
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -64,13 +66,16 @@ def late(entry: dict) -> bool:
     return clock.vn_date_of(entry["signed_at"]) > entry["work_date"]
 
 
-templates.env.globals.update(href=href, prefix=PREFIX, pill=pill, label=checklist.label, late=late, checklist=checklist)
+templates.env.globals.update(href=href, prefix=PREFIX, pill=pill, label=checklist.label, late=late, checklist=checklist,
+                             maintenance_due=status.maintenance_due)
 templates.env.filters["vn_date"] = appkit.vn_date
 templates.env.filters["vn_time"] = appkit.vn_datetime
+templates.env.filters["vn_hm"] = lambda t: t.astimezone(clock.VN_TZ).strftime("%H:%M")
 templates.env.filters["g"] = lambda n: appkit.number(n, 0)
 templates.env.filters["kg"] = lambda n: appkit.number(n, 2)
 
-STAFF_TABS = (("home", "Sẵn sàng", "/"), ("hygiene", "Vệ sinh ca", "/hygiene"), ("equipment", "Thiết bị", "/equipment"),
+STAFF_TABS = (("home", "Sẵn sàng", "/"), ("hygiene", "Vệ sinh ca", "/hygiene"), ("equipment", "Khu vực và thiết bị", "/equipment"),
+              ("calibration", "Hiệu chuẩn và bảo dưỡng", "/calibration"),
               ("followups", "Việc cần làm", "/followups"), ("archive", "Kho sổ", "/archive"))
 MANAGER_TABS = STAFF_TABS + (("settings", "Cài đặt", "/manage/settings"),)
 
@@ -273,21 +278,33 @@ def home(request: Request, claims: Claims = Depends(staff), authorization: str =
                 machines_late=sum(r.light.level == status.RED for r in machines),
                 lot_alert=[lot.lot_code for lot in lots[:5]] if lots and not started else [], lots_unread=lots is None,
                 remediations=remediations[:10], remediation_total=len(remediations),
-                attention=[r for r in board if r.light.level in (status.YELLOW, status.RED)], followups=followups)
+                attention=[r for r in board if r.light.level in (status.YELLOW, status.RED)], followups=followups,
+                grid={(log["shift"], log["phase"]): log for log in logs})
 
 
 # ---------- Hygiene logs ----------
 
 def default_shift() -> str:
     hour = clock.now().astimezone(clock.VN_TZ).hour
-    return "sang" if hour < 12 else "chieu" if hour < 18 else "toi"
+    return "sang" if hour < 11 else "chieu" if hour < 17 else "toi"
 
 
-def log_defaults(today: date, query) -> dict:
+def log_defaults(today: date, query, logged: set[tuple[str, str]]) -> dict:
+    """The day, the shift by Vietnam hour, and the start of shift unless today's slot is already logged (then the end).
+    No result is pre-selected: every item is answered on purpose."""
     day = query.get("date", "")
-    return {"work_date": day if day in [d.isoformat() for d in checklist.allowed_days(today)] else today.isoformat(),
-            "shift": query.get("shift") if query.get("shift") in dict(checklist.SHIFTS) else default_shift(),
-            "phase": query.get("phase") if query.get("phase") in dict(checklist.PHASES) else "dau_ca", "batch_code": ""}
+    work_date = day if day in [d.isoformat() for d in checklist.allowed_days(today)] else today.isoformat()
+    shift = query.get("shift") if query.get("shift") in dict(checklist.SHIFTS) else default_shift()
+    phase = query.get("phase")
+    if phase not in dict(checklist.PHASES):
+        phase = "cuoi_ca" if work_date == today.isoformat() and (shift, "dau_ca") in logged else "dau_ca"
+    return {"work_date": work_date, "shift": shift, "phase": phase, "batch_code": ""}
+
+
+def logged_today(conn, htx: str, today: date) -> list[dict]:
+    """Today's current logs in the order of the day: Ca sáng, chiều, tối; start before end of shift."""
+    order = {key: n for n, (key, _) in enumerate(checklist.SHIFTS)}, {key: n for n, (key, _) in enumerate(checklist.PHASES)}
+    return sorted(store.current_logs(conn, htx, today, today), key=lambda log: (order[0][log["shift"]], order[1][log["phase"]]))
 
 
 def read_log_form(form: dict, today: date, correcting: bool) -> tuple[dict, dict[str, str]]:
@@ -315,9 +332,9 @@ def read_log_form(form: dict, today: date, correcting: bool) -> tuple[dict, dict
     return values, errors
 
 
-def log_form_page(request, claims, today, status_code=200, errors=None, form=None, old=None):
+def log_form_page(request, claims, today, status_code=200, errors=None, form=None, old=None, logged=()):
     return page(request, "hygiene_form.html", status_code, claims, "hygiene", today=today, old=old, errors=errors or {},
-                form=form or {}, days=day_choices(today), items=checklist.ITEMS)
+                form=form or {}, days=day_choices(today), items=checklist.ITEMS, logged=logged)
 
 
 @app.get("/hygiene")
@@ -332,10 +349,11 @@ def hygiene_day(request: Request, claims: Claims = Depends(staff), conn=Depends(
 
 
 @app.get("/hygiene/new")
-def hygiene_new_form(request: Request, claims: Claims = Depends(staff)):
+def hygiene_new_form(request: Request, claims: Claims = Depends(staff), conn=Depends(db)):
     today = clock.today()
-    form = log_defaults(today, request.query_params) | {f"result_{k}": "dat" for k in checklist.ITEM_KEYS}
-    return log_form_page(request, claims, today, form=form)
+    logged = logged_today(conn, claims.htx_code, today)
+    form = log_defaults(today, request.query_params, {(log["shift"], log["phase"]) for log in logged})
+    return log_form_page(request, claims, today, form=form, logged=logged)
 
 
 @app.post("/hygiene/new")
@@ -349,7 +367,7 @@ def hygiene_new(request: Request, claims: Claims = Depends(staff), conn=Depends(
             errors["form"] = result.message
         else:
             return redirect(request, f"/hygiene/{result}", notice="saved")
-    return log_form_page(request, claims, today, 400, errors, form)
+    return log_form_page(request, claims, today, 400, errors, form, logged=logged_today(conn, claims.htx_code, today))
 
 
 def get_log_or_404(conn, htx: str, log_id: UUID) -> dict:
@@ -430,15 +448,20 @@ def equipment_or_404(conn, htx: str, equipment_id: UUID, active_only: bool = Tru
     return found
 
 
+def equipment_page(request, conn, claims, status_code=200, errors=None, form=None):
+    """Screen 2: scales, machines and areas of the workshop in one page (read-only for officers)."""
+    board, data, _ = build_board(conn, claims.htx_code, clock.today())
+    areas = store.list_areas(conn, claims.htx_code)
+    counts = {a["id"]: sum(r.equipment.area_id == a["id"] for r in board) for a in areas}
+    return page(request, "equipment_list.html", status_code, claims, "equipment", data=data, errors=errors or {}, form=form or {},
+                scales=[r for r in board if r.equipment.is_scale], machines=[r for r in board if not r.equipment.is_scale],
+                areas=areas, area_counts=counts, unassigned=sum(r.equipment.area_id is None for r in board),
+                archived=store.list_equipment(conn, claims.htx_code, active=False))
+
+
 @app.get("/equipment")
 def equipment_list(request: Request, claims: Claims = Depends(staff), conn=Depends(db)):
-    today = clock.today()
-    board, _, _ = build_board(conn, claims.htx_code, today)
-    areas: dict[str, list[BoardRow]] = {}
-    for row in board:
-        areas.setdefault(row.equipment.area_name or "Chưa gắn khu vực", []).append(row)
-    return page(request, "equipment_list.html", 200, claims, "equipment", areas=areas,
-                archived=store.list_equipment(conn, claims.htx_code, active=False))
+    return equipment_page(request, conn, claims)
 
 
 @app.get("/equipment/{equipment_id}")
@@ -527,10 +550,20 @@ RECORDS = {r.key: r for r in (
     RecordKind("maintenance", "maintenance", "maintenance_form.html", maintenance_values, store.add_maintenance, "Bảo dưỡng máy", False))}
 
 
+BACKS = {"calibration": "/calibration"}  # where a form may return to; anything else means the equipment page
+
+
+def back_of(request: Request) -> str:
+    value = request.query_params.get("back", "")
+    return value if value in BACKS else ""
+
+
 def record_page(request, claims, kind: RecordKind, equipment, today, status_code=200, errors=None, form=None, old=None):
-    return page(request, kind.template, status_code, claims, "equipment", kind=kind, equipment=equipment, today=today,
-                errors=errors or {}, form=form or {}, old=old, days=day_choices(today), methods=checklist.METHODS,
-                action=f"/records/{kind.key}/{old['id']}/correct" if old else f"/equipment/{equipment.id}/{kind.key}")
+    base = f"/records/{kind.key}/{old['id']}/correct" if old else f"/equipment/{equipment.id}/{kind.key}"
+    back = back_of(request)
+    return page(request, kind.template, status_code, claims, "calibration" if back else "equipment", kind=kind,
+                equipment=equipment, today=today, errors=errors or {}, form=form or {}, old=old, days=day_choices(today),
+                methods=checklist.METHODS, action=base, back=back)
 
 
 def record_defaults(kind: RecordKind, equipment, today: date) -> dict:
@@ -574,7 +607,7 @@ def record_save(request: Request, equipment_id: UUID, kind_key: str, claims: Cla
     if not errors:
         done = write_record(conn, claims, kind, equipment.id, values)
         if not isinstance(done, store.Refusal):
-            return redirect(request, f"/equipment/{equipment_id}", notice="saved")
+            return redirect(request, BACKS.get(back_of(request), f"/equipment/{equipment_id}"), notice="saved")
         errors["form"] = done.message
     return record_page(request, claims, kind, equipment, today, 400, errors, form)
 
@@ -625,6 +658,48 @@ def record_correct(request: Request, table_key: str, record_id: UUID, claims: Cl
     return record_page(request, claims, kind, equipment, today, 400, errors, form, old)
 
 
+# ---------- Calibration and maintenance book ----------
+
+def reminder_rows(board: list[BoardRow], data: store.StatusData, today: date) -> list[dict]:
+    """Every scale (its calibration) and machine (its maintenance) with the next due date, Đỏ first then by due date."""
+    out = []
+    for row in board:
+        e = row.equipment
+        if e.is_scale:
+            cal = data.calibrations.get(e.id)
+            light, last, due = status.calibration_light(cal, today), cal.done_on if cal else None, cal.next_due if cal else None
+            task, action = "Hiệu chuẩn", "calibration"
+        else:
+            last = data.maintenance.get(e.id)
+            light, due = status.maintenance_light(last, e.maintenance_days, today), status.maintenance_due(last, e.maintenance_days)
+            task, action = "Bảo dưỡng", "maintenance"
+        out.append({"equipment": e, "task": task, "action": action, "light": light, "last": last, "due": due,
+                    "left": (due - today).days if due else None})
+    out.sort(key=lambda r: (r["light"].level != status.RED, r["due"] or date.max))
+    return out
+
+
+def quick_check_rows(board: list[BoardRow], data: store.StatusData, today: date, every_days: int) -> list[dict]:
+    out = []
+    for row in board:
+        if row.equipment.is_scale:
+            check = data.checks.get(row.equipment.id)
+            off = check is not None and not check.within
+            due_now = off or check is None or (today - check.checked_on).days >= every_days
+            text = "Cần kiểm tra lại" if off else ("Cần kiểm tra hôm nay" if every_days == 1 else "Cần kiểm tra tuần này")
+            out.append({"equipment": row.equipment, "check": check, "due_now": due_now, "due_text": text if due_now else "Chưa đến kỳ"})
+    return out
+
+
+@app.get("/calibration")
+def calibration_page(request: Request, claims: Claims = Depends(staff), conn=Depends(db)):
+    today = clock.today()
+    board, data, settings = build_board(conn, claims.htx_code, today)
+    recent = archive_rows(store.recent_records(conn, claims.htx_code, 20))[:20]
+    return page(request, "calibration.html", 200, claims, "calibration", reminders=reminder_rows(board, data, today),
+                checks=quick_check_rows(board, data, today, settings["quick_check_days"]), recent=recent)
+
+
 # ---------- Follow-ups ----------
 
 def followups_page(request, conn, claims, status_code=200, errors=None, form=None):
@@ -661,13 +736,15 @@ class ArchiveFilter:
     months: int
     equipment_id: UUID | None
     area_id: UUID | None
+    book: str = "all"
 
     @property
     def start(self) -> date:
         return clock.add_months(clock.today(), -self.months)
 
     def params(self) -> dict:
-        return {"months": self.months, "equipment": self.equipment_id, "area": self.area_id}
+        return {"months": self.months, "equipment": self.equipment_id, "area": self.area_id,
+                "book": "" if self.book == "all" else self.book}
 
 
 def uuid_or_none(raw: str | None) -> UUID | None:
@@ -681,7 +758,9 @@ def archive_filter(request: Request) -> ArchiveFilter:
     """Every query parameter is optional and a bad one is ignored, never an error."""
     q = request.query_params
     months = appkit.parse_int(q.get("months"), 1, 24)
-    return ArchiveFilter(months if months in ARCHIVE_MONTHS else 6, uuid_or_none(q.get("equipment")), uuid_or_none(q.get("area")))
+    book = q.get("book", "")
+    return ArchiveFilter(months if months in ARCHIVE_MONTHS else 6, uuid_or_none(q.get("equipment")), uuid_or_none(q.get("area")),
+                         book if book in dict(BOOKS) else "all")
 
 
 def result_text(result: str) -> str:
@@ -705,11 +784,12 @@ def archive_rows(data: dict) -> list[dict]:
     """One row per ledger entry (every version), newest day first, for the archive page and the CSV."""
     rows = []
 
-    def add(kind, day, subject, detail, result, note, entry, late_flag=False):
+    def add(kind, day, subject, detail, result, note, entry, late_flag=False, short=""):
         version = "Đã được sửa" if entry["corrected_by"] else "Bản sửa" if entry["corrects_id"] else "Bản gốc"
         rows.append({"kind": kind, "day": day, "subject": subject, "detail": detail, "result": result, "note": note,
                      "signed_name": entry["signed_name"], "signed_at": entry["signed_at"], "late": late_flag,
-                     "version": version, "reason": entry["corrected_reason"] if entry["corrected_by"] else entry["correction_reason"]})
+                     "version": version, "reason": entry["corrected_reason"] if entry["corrected_by"] else entry["correction_reason"],
+                     "short": short or result, "equipment_id": entry.get("equipment_id"), "id": entry["id"]})
 
     for e in data["logs"]:
         summary, actions = log_entry_text(e)
@@ -719,15 +799,19 @@ def archive_rows(data: dict) -> list[dict]:
     for e in data["checks"]:
         add("Kiểm tra nhanh cân", e["checked_on"], f"{e['equipment_name']} ({e['equipment_code']})",
             f"Quả cân {e['reference_g']} g, cân đọc {e['reading_g']} g, cho phép {e['tolerance_g']} g",
-            "Đạt" if e["within_tolerance"] else f"Lệch {abs(e['reading_g'] - e['reference_g'])} g", e["action_note"], e)
+            "Đạt" if e["within_tolerance"] else f"Lệch {abs(e['reading_g'] - e['reference_g'])} g", e["action_note"], e,
+            short="Đạt" if e["within_tolerance"] else f"Lệch ±{abs(e['reading_g'] - e['reference_g'])} g (cho phép {e['tolerance_g']} g)")
     for e in data["calibrations"]:
         add("Hiệu chuẩn cân", e["done_on"], f"{e['equipment_name']} ({e['equipment_code']})",
             f"{checklist.label(e['method'])}; đơn vị: {e['provider'] or '—'}; biên bản: {e['certificate_no'] or '—'}; "
-            f"tem: {e['stamp_no'] or '—'}; hạn kế tiếp {appkit.vn_date(e['next_due'])}", result_text(e["result"]), e["note"], e)
+            f"tem: {e['stamp_no'] or '—'}; hạn kế tiếp {appkit.vn_date(e['next_due'])}", result_text(e["result"]), e["note"], e,
+            short=" · ".join([result_text(e["result"])] + [f"{name} {e[key]}" for name, key in (("tem", "stamp_no"), ("biên bản", "certificate_no")) if e[key]]))
     for e in data["maintenance"]:
         boxes = "; ".join(f"{text}: {'có' if e[key] else 'không'}" for key, text in checklist.MAINTENANCE_BOXES)
         add("Bảo dưỡng máy", e["done_on"], f"{e['equipment_name']} ({e['equipment_code']})",
-            f"{checklist.label(e['kind'])}; {boxes}", "Đã ghi", e["note"], e)
+            f"{checklist.label(e['kind'])}; {boxes}",
+            f"{checklist.label(e['kind'])} · {sum(e[key] for key, _ in checklist.MAINTENANCE_BOXES)}/4 mục", e["note"], e,
+            short=f"{checklist.label(e['kind'])} · {sum(e[key] for key, _ in checklist.MAINTENANCE_BOXES)}/4 mục")
     rows.sort(key=lambda r: (r["day"], r["signed_at"]), reverse=True)
     return rows
 
@@ -737,11 +821,17 @@ def csv_name(claims: Claims, name: str) -> str:
 
 
 @app.get("/archive")
-def archive_page(request: Request, claims: Claims = Depends(staff), conn=Depends(db)):
+def archive_page(request: Request, claims: Claims = Depends(staff), authorization: str = Header()):
     theme = request.query_params.get("theme", "")
     theme = theme if theme in THEMES else ""
-    f = archive_filter(request)
-    rows = archive_rows(store.archive(conn, claims.htx_code, f.start, clock.today(), f.equipment_id, f.area_id))
+    f, today = archive_filter(request), clock.today()
+    lots = core_client.read_lots_since(authorization, role_name(claims), window_start(today))  # the core first, then the database
+    with open_db() as conn:
+        rows = archive_rows(store.archive(conn, claims.htx_code, f.start, today, f.equipment_id, f.area_id, f.book))
+        board, _, _ = build_board(conn, claims.htx_code, today)
+        metrics = metrics_of(conn, claims.htx_code, today, lots, board)
+        equipment = store.list_equipment(conn, claims.htx_code, active=True) + store.list_equipment(conn, claims.htx_code, active=False)
+        areas = store.list_areas(conn, claims.htx_code, active_only=False)
     pg = appkit.page_of(request.query_params.get("page"), len(rows))
 
     def link(number: int | None):
@@ -749,16 +839,14 @@ def archive_page(request: Request, claims: Claims = Depends(staff), conn=Depends
 
     return page(request, "archive.html", 200, claims, "archive", f=f, rows=rows[pg.offset:pg.offset + pg.size], page_info=pg,
                 prev_href=link(pg.number - 1) if pg.has_prev else None, next_href=link(pg.number + 1) if pg.has_next else None,
-                months=ARCHIVE_MONTHS, equipment=store.list_equipment(conn, claims.htx_code, active=True)
-                + store.list_equipment(conn, claims.htx_code, active=False),
-                areas=store.list_areas(conn, claims.htx_code, active_only=False), query=f.params(),
+                months=ARCHIVE_MONTHS, equipment=equipment, areas=areas, books=BOOKS, metrics=metrics, query=f.params(),
                 export_href=href("/archive/export.csv", "", **f.params()), metrics_href=href("/archive/metrics.json", "", **f.params()),
                 print_href=href("/archive/print", theme, **f.params()))
 
 
 @app.get("/archive/export.csv")
 def archive_export(claims: Claims = Depends(staff), conn=Depends(db), f: ArchiveFilter = Depends(archive_filter)):
-    rows = archive_rows(store.archive(conn, claims.htx_code, f.start, clock.today(), f.equipment_id, f.area_id))
+    rows = archive_rows(store.archive(conn, claims.htx_code, f.start, clock.today(), f.equipment_id, f.area_id, f.book))
     return appkit.csv_response(
         csv_name(claims, "so"),
         ("Loại sổ", "Ngày", "Ca hoặc thiết bị", "Nội dung", "Kết quả", "Xử lý, ghi chú", "Người ký", "Giờ ký", "Ghi muộn",
@@ -799,11 +887,11 @@ def archive_print(request: Request, claims: Claims = Depends(staff), authorizati
     name = core_client.read_htx_name(authorization, role_name(claims))
     lots = core_client.read_lots_since(authorization, role_name(claims), window_start(today))
     with open_db() as conn:
-        data = store.archive(conn, claims.htx_code, f.start, today, f.equipment_id, f.area_id)
+        data = store.archive(conn, claims.htx_code, f.start, today, f.equipment_id, f.area_id, f.book)
         board, _, _ = build_board(conn, claims.htx_code, today)
         metrics = metrics_of(conn, claims.htx_code, today, lots, board)
     return page(request, "print.html", htx_name=name or claims.htx_code, htx_code=claims.htx_code, start=f.start, today=today,
-                data=data, rows=archive_rows(data), board=board, metrics=metrics, items=checklist.ITEMS,
+                data=data, rows=archive_rows(data), board=board, metrics=metrics, items=checklist.ITEMS, book=f.book,
                 back=appkit.shell_url(role_name(claims), APP_ID, "/archive"))
 
 
@@ -917,7 +1005,7 @@ def equipment_archive(request: Request, equipment_id: UUID, claims: Claims = Dep
 
 def settings_page(request, conn, claims, status_code=200, errors=None):
     return page(request, "settings.html", status_code, claims, "settings", settings=store.get_settings(conn, claims.htx_code),
-                areas=store.list_areas(conn, claims.htx_code), errors=errors or {}, choices=checklist.QUICK_CHECK_CHOICES)
+                errors=errors or {}, choices=checklist.QUICK_CHECK_CHOICES)
 
 
 @app.get("/manage/settings")
@@ -941,15 +1029,15 @@ def area_add(request: Request, claims: Claims = Depends(manager), conn=Depends(d
     if not errors and not store.add_area(conn, claims.htx_code, name):
         errors["name"] = "HTX đã có khu vực tên này."
     if errors:
-        return settings_page(request, conn, claims, 400, errors)
-    return redirect(request, "/manage/settings", notice="area")
+        return equipment_page(request, conn, claims, 400, errors, {"name": form.get("name", "")})
+    return redirect(request, "/equipment", notice="area")
 
 
 @app.post("/manage/areas/{area_id}/archive")
 def area_archive(request: Request, area_id: UUID, claims: Claims = Depends(manager), conn=Depends(db)):
     if not store.archive_area(conn, claims.htx_code, area_id):
         raise HTTPException(404)
-    return redirect(request, "/manage/settings", notice="area")
+    return redirect(request, "/equipment", notice="area")
 
 
 # ---------- Scales for farmers ----------

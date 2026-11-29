@@ -360,10 +360,12 @@ def add_maintenance(conn, htx: str, equipment_id: UUID, values: dict, signer, co
 
 @dataclass(frozen=True)
 class StatusData:
-    """The current record of each kind per equipment, by equipment id."""
+    """The current record of each kind per equipment, by equipment id (one query per ledger table)."""
     calibrations: dict[UUID, CalRec]
     checks: dict[UUID, CheckRec]
     maintenance: dict[UUID, date]
+    calibration_info: dict[UUID, dict]  # method, provider, stamp_no of the current calibration
+    maintenance_kind: dict[UUID, str]
 
 
 def _latest(conn, htx: str, table: str, columns: str) -> list[tuple]:
@@ -374,11 +376,15 @@ def _latest(conn, htx: str, table: str, columns: str) -> list[tuple]:
 
 
 def status_data(conn, htx: str) -> StatusData:
+    cals = _latest(conn, htx, "calibrations", "r.done_on, r.next_due, r.result, r.method, r.provider, r.stamp_no")
+    maintenance = _latest(conn, htx, "maintenance", "r.done_on, r.kind")
     return StatusData(
-        {r[0]: CalRec(r[1], r[2], r[3]) for r in _latest(conn, htx, "calibrations", "r.done_on, r.next_due, r.result")},
+        {r[0]: CalRec(r[1], r[2], r[3]) for r in cals},
         {r[0]: CheckRec(*r[1:]) for r in _latest(conn, htx, "scale_checks",
                                                  "r.checked_on, r.within_tolerance, r.reference_g, r.reading_g, r.tolerance_g")},
-        {r[0]: r[1] for r in _latest(conn, htx, "maintenance", "r.done_on")})
+        {r[0]: r[1] for r in maintenance},
+        {r[0]: {"method": r[4], "provider": r[5], "stamp_no": r[6]} for r in cals},
+        {r[0]: r[2] for r in maintenance})
 
 
 # ---------- Follow-ups (tasks from the agent) ----------
@@ -423,20 +429,34 @@ def close_followup(conn, htx: str, followup_id: UUID, note: str, by: str, name: 
 
 # ---------- Archive ----------
 
-def archive(conn, htx: str, start: date, end: date, equipment_id: UUID | None = None,
-            area_id: UUID | None = None) -> dict:
+BOOK_TABLES = {"check": ("checks", "scale_checks"), "calibration": ("calibrations", "calibrations"),
+               "maintenance": ("maintenance", "maintenance")}
+
+
+def recent_records(conn, htx: str, limit: int = 20) -> dict:
+    """The newest `limit` rows (every version) of each equipment book, for the calibration page."""
+    result = {"logs": [], "checks": [], "calibrations": [], "maintenance": []}
+    for key, table in (v for v in BOOK_TABLES.values()):
+        result[key] = rows(conn, _record_select(table) + f" WHERE r.htx_code = %s ORDER BY r.{DAY_COLUMN[table]} DESC, "
+                                                         "r.signed_at DESC LIMIT %s", (htx, limit))
+    return result
+
+
+def archive(conn, htx: str, start: date, end: date, equipment_id: UUID | None = None, area_id: UUID | None = None,
+            book: str = "all") -> dict:
     """Every version of every ledger row between two days. A filter on equipment or area leaves the hygiene logs out
-    (those cover the whole workshop)."""
+    (those cover the whole workshop); `book` keeps one book only (hygiene, check, calibration, maintenance)."""
     scoped = equipment_id is not None or area_id is not None
     where = " AND r.equipment_id = %s" if equipment_id else ""
     if area_id:
         where += " AND e.area_id = %s"
     extra = tuple(p for p in (equipment_id, area_id) if p)
     result = {"logs": [], "checks": [], "calibrations": [], "maintenance": []}
-    for key, table in (("checks", "scale_checks"), ("calibrations", "calibrations"), ("maintenance", "maintenance")):
-        result[key] = rows(conn, _record_select(table) + f" WHERE r.htx_code = %s AND r.{DAY_COLUMN[table]} BETWEEN %s AND %s"
-                           + where + f" ORDER BY r.{DAY_COLUMN[table]}, r.signed_at", (htx, start, end, *extra))
-    if not scoped:
+    for name, (key, table) in BOOK_TABLES.items():
+        if book in ("all", name):
+            result[key] = rows(conn, _record_select(table) + f" WHERE r.htx_code = %s AND r.{DAY_COLUMN[table]} BETWEEN %s AND %s"
+                               + where + f" ORDER BY r.{DAY_COLUMN[table]}, r.signed_at", (htx, start, end, *extra))
+    if not scoped and book in ("all", "hygiene"):
         result["logs"] = rows(conn, LOG_SELECT + " WHERE l.htx_code = %s AND l.work_date BETWEEN %s AND %s "
                                                  "ORDER BY l.work_date, l.shift, l.phase, l.signed_at", (htx, start, end))
         items: dict[UUID, list[dict]] = {}

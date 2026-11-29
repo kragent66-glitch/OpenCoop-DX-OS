@@ -15,13 +15,33 @@
 {% if lots_unread %}<p class="empty">Chưa đọc được lô hàng từ lõi, nên chưa nhắc được việc ghi sổ theo lô mới.</p>{% endif %}
 
 <ul class="stats">
-  <li><span class="stat-label">Vệ sinh ca hôm nay</span>
+  <li><span class="stat-label"><a href="{{ href('/hygiene', theme) }}">Vệ sinh ca hôm nay</a></span>
     <span class="stat-value"><span class="{{ pill(hygiene.level) }}">{{ hygiene.text }}</span></span></li>
-  <li><span class="stat-label">Bàn cân</span>
+  <li><span class="stat-label"><a href="{{ href('/calibration', theme) }}">Bàn cân</a></span>
     <span class="stat-value">Xanh {{ scale_counts.green }} · Vàng {{ scale_counts.yellow }} · Đỏ {{ scale_counts.red }}</span></li>
-  <li><span class="stat-label">Máy sao, vò, sấy</span>
-    <span class="stat-value">Đến kỳ trong tuần {{ machines_soon }} · Quá hạn {{ machines_late }}</span></li>
+  <li><span class="stat-label"><a href="{{ href('/calibration', theme) }}">Máy sao, vò, sấy</a></span>
+    <span class="stat-value">{{ machines_soon }} đến kỳ · {{ machines_late }} quá hạn</span></li>
+  <li><span class="stat-label"><a href="{{ href('/followups', theme) }}">Việc cần làm đang mở</a></span>
+    <span class="stat-value">{{ followups | length }}</span></li>
 </ul>
+
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ca hôm nay</th>{% for phase, name in checklist.PHASES %}<th role="columnheader">{{ name }}</th>{% endfor %}</tr></thead>
+  <tbody role="rowgroup">
+  {% for shift, shift_name in checklist.SHIFTS %}
+    <tr role="row">
+      <td role="cell" data-label="Ca hôm nay">{{ shift_name }}</td>
+      {% for phase, phase_name in checklist.PHASES %}
+      {% set entry = grid.get((shift, phase)) %}
+      <td role="cell" data-label="{{ phase_name }}">
+        {% if entry %}<a href="{{ href('/hygiene/' ~ entry.id, theme) }}">Đã ký: {{ entry.signed_name }} {{ entry.signed_at | vn_hm }}</a>{% if entry.open_items %} <span class="pill danger">Có mục cần khắc phục</span>{% endif %}
+        {% else %}<span class="pill neutral">Chưa ghi</span>{% endif %}
+      </td>
+      {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
 
 <h2>Việc khắc phục còn mở</h2>
 {% if remediations %}

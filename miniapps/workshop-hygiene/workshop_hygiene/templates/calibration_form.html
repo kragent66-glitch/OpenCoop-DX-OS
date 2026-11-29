@@ -4,7 +4,7 @@
 {% block title %}{{ kind.title }}{% endblock %}
 {% block head %}{{ kit.app_header(("Sửa: " if old else "") ~ kind.title, equipment.name ~ " (" ~ equipment.code ~ ") · chu kỳ " ~ equipment.calibration_months ~ " tháng") }}{% endblock %}
 {% block main %}
-<form method="post" action="{{ href(action, theme) }}">
+<form method="post" action="{{ href(action, theme, back=back) }}">
   {% if errors.get("form") %}<div class="error" role="alert">{{ errors.form }}</div>{% endif %}
   <label>Ngày thực hiện (dd/mm/yyyy) <input name="done_on" inputmode="numeric" maxlength="10" required value="{{ form.get('done_on', '') }}"{% if errors.get("done_on") %} aria-invalid="true"{% endif %}>
     {{ kit.field_error(errors, "done_on") }}

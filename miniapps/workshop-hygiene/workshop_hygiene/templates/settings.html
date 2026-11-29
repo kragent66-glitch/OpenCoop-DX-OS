@@ -3,8 +3,8 @@
 {% extends "base.html" %}
 {% block title %}Cài đặt{% endblock %}
 {% block head %}
-{% call kit.app_header("Cài đặt", "Chu kỳ kiểm tra nhanh, trang bàn cân cho nông dân, khu vực") %}
-  <a class="button" href="{{ href('/manage/equipment/new', theme) }}">Thêm thiết bị</a>
+{% call kit.app_header("Cài đặt", "Chu kỳ kiểm tra nhanh và trang bàn cân cho nông dân") %}
+  <a class="button secondary" href="{{ href('/equipment', theme) }}">Khu vực và thiết bị</a>
 {% endcall %}
 {% endblock %}
 {% block main %}
@@ -18,20 +18,4 @@
   <button type="submit">Lưu cài đặt</button>
 </form>
 
-<h2>Khu vực</h2>
-<table role="table">
-  <thead role="rowgroup"><tr role="row"><th role="columnheader">Tên</th><th role="columnheader">Thao tác</th></tr></thead>
-  <tbody role="rowgroup">
-  {% for a in areas %}
-    <tr role="row">
-      <td role="cell" data-label="Tên">{{ a.name }}</td>
-      <td role="cell" data-label="Thao tác"><form method="post" action="{{ href('/manage/areas/' ~ a.id ~ '/archive', theme) }}"><button type="submit" class="secondary">Ngừng dùng</button></form></td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-<form method="post" action="{{ href('/manage/areas', theme) }}">
-  <label>Thêm khu vực <input name="name" maxlength="80" required{% if errors.get("name") %} aria-invalid="true"{% endif %}>{{ kit.field_error(errors, "name") }}</label>
-  <button type="submit">Thêm</button>
-</form>
 {% endblock %}

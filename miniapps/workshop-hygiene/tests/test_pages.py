@@ -259,13 +259,21 @@ def test_manager_adds_edits_and_retires_equipment(client, db):
     assert client.get(f"/equipment/{equipment_id}", headers=OFFICER).status_code == 200  # the history stays readable
 
 
-def test_areas_and_settings(client, db):
-    assert "Khu sao, vò, sấy" in client.get("/manage/settings", headers=MANAGER).text
-    assert client.post("/manage/areas", headers=MANAGER, data={"name": "Kho mới"}).status_code == 303
-    assert client.post("/manage/areas", headers=MANAGER, data={"name": "Kho mới"}).status_code == 400
+def test_areas_are_managed_on_the_equipment_page_and_settings_hold_the_rest(client, db):
+    assert "Khu sao, vò, sấy" in client.get("/equipment", headers=MANAGER).text
+    assert "Khu sao, vò, sấy" not in client.get("/manage/settings", headers=MANAGER).text
+    added = client.post("/manage/areas", headers=MANAGER, data={"name": "Kho mới"})
+    assert added.status_code == 303 and path_of(added) == "/equipment"
+    dup = client.post("/manage/areas", headers=MANAGER, data={"name": "Kho mới"})
+    assert dup.status_code == 400 and "HTX đã có khu vực tên này." in dup.text and 'value="Kho mới"' in dup.text
+    assert "Thêm khu vực" in dup.text and "Danh mục bàn cân" in dup.text  # the equipment page, not settings
+    empty = client.post("/manage/areas", headers=MANAGER, data={"name": " "})
+    assert empty.status_code == 400 and "Tên khu vực từ 1 đến 80 ký tự." in empty.text
     area = db.execute("SELECT id FROM areas WHERE name = 'Kho mới'").fetchone()[0]
-    assert client.post(f"/manage/areas/{area}/archive", headers=MANAGER).status_code == 303
-    assert "Kho mới" not in client.get("/manage/settings", headers=MANAGER).text
+    archived = client.post(f"/manage/areas/{area}/archive", headers=MANAGER)
+    assert archived.status_code == 303 and path_of(archived) == "/equipment"
+    assert "Kho mới" not in client.get("/equipment", headers=MANAGER).text
+    assert client.post(f"/manage/areas/{area}/archive", headers=OTHER).status_code == 404
     assert client.post("/manage/settings", headers=MANAGER, data={"quick_check_days": "1", "farmer_scale_view": "1"}).status_code == 303
     assert store.get_settings(db, "TC") == {"quick_check_days": 1, "farmer_scale_view": True}
     assert client.post("/manage/settings", headers=MANAGER, data={"quick_check_days": "3"}).status_code == 400

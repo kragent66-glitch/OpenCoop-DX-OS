@@ -10,10 +10,20 @@
 {% endcall %}
 {% endblock %}
 {% block main %}
+<div class="notice" role="status">
+  <p><strong>Chỉ số cho hồ sơ OCOP ({{ metrics.window_days }} ngày gần nhất)</strong></p>
+  <p>Tỷ lệ ngày sản xuất có sổ vệ sinh đủ: {{ metrics.full_days }}/{{ metrics.production_days }} ngày{% if metrics.hygiene_ratio is not none %} ({{ (metrics.hygiene_ratio * 100) | round(1) | string | replace(".", ",") | replace(",0", "") }}%){% endif %}</p>
+  <p>Bàn cân còn hạn hiệu chuẩn: {{ metrics.scales_in_date }}/{{ metrics.scales_active }}</p>
+  {% if metrics.lots_source == "unavailable" %}<p>Chưa đọc được lô hàng từ lõi: số ngày sản xuất chỉ tính theo ngày có nhật ký.</p>{% endif %}
+  <p>Sổ đã ký không xoá được; dữ liệu được giữ tối thiểu 24 tháng (VietGAP mục 13), chỉ mất khi gỡ ứng dụng kèm xoá dữ liệu.</p>
+</div>
 <form class="toolbar" method="get" action="{{ href('/archive') }}">
   {% if theme %}<input type="hidden" name="theme" value="{{ theme }}">{% endif %}
   <label>Khoảng thời gian
     <select name="months">{% for m in months %}<option value="{{ m }}"{% if f.months == m %} selected{% endif %}>{{ m }} tháng</option>{% endfor %}</select>
+  </label>
+  <label>Loại sổ
+    <select name="book">{% for key, text in books %}<option value="{{ key }}"{% if f.book == key %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
   </label>
   <label>Thiết bị
     <select name="equipment"><option value="">Tất cả</option>

@@ -35,8 +35,9 @@ QUICK_CHECK_CHOICES = ((1, "Hằng ngày"), (7, "Hằng tuần"))
 DEFAULT_AREAS = ("Khu tiếp nhận và cân búp tươi", "Sân, máng làm héo", "Khu sao, vò, sấy", "Kho bảo quản thành phẩm",
                  "Khu đóng gói, dán tem", "Khu chứa vật tư, bao bì (tách hoá chất)")
 
-LABELS = {key: label for group in (SHIFTS, PHASES, RESULTS, KINDS, SCALE_TYPES, METHODS, MAINTENANCE_KINDS,
-                                   FOLLOWUP_KINDS) for key, label in group}
+# `bao_duong` is both a follow-up kind and a maintenance kind: the later group wins, so it reads "Bảo dưỡng định kỳ".
+LABELS = {key: label for group in (SHIFTS, PHASES, RESULTS, KINDS, SCALE_TYPES, METHODS, FOLLOWUP_KINDS,
+                                   MAINTENANCE_KINDS) for key, label in group}
 BACKDAYS = 2  # a ledger entry may be written for today, yesterday or the day before
 
 

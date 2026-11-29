@@ -23,7 +23,7 @@ def seed(db):
 
 def pages(ids):
     return ["/", "/hygiene", f"/hygiene?date={TODAY}", "/hygiene/new", f"/hygiene/{ids['log']}", f"/hygiene/{ids['log']}/correct",
-            "/equipment", f"/equipment/{ids['scale']}", f"/equipment/{ids['machine']}", f"/equipment/{ids['scale']}/check",
+            "/equipment", "/calibration", f"/equipment/{ids['scale']}", f"/equipment/{ids['machine']}", f"/equipment/{ids['scale']}/check",
             f"/equipment/{ids['scale']}/calibration", f"/equipment/{ids['machine']}/maintenance", "/followups", "/archive",
             "/archive/print", "/manage/settings", "/manage/equipment/new", f"/manage/equipment/{ids['scale']}/edit", "/scales"]
 
@@ -66,7 +66,7 @@ def test_tabs_follow_the_role_and_mark_the_current_page(client, db):
     seed(db)
     officer = client.get("/hygiene", headers=OFFICER).text
     assert 'aria-current="page">Vệ sinh ca' in officer
-    for tab in ("Sẵn sàng", "Thiết bị", "Việc cần làm", "Kho sổ"):
+    for tab in ("Sẵn sàng", "Khu vực và thiết bị", "Việc cần làm", "Kho sổ"):
         assert tab in officer
     assert ">Cài đặt<" not in officer and "Thêm thiết bị" not in client.get("/equipment", headers=OFFICER).text
     manager = client.get("/manage/settings", headers=MANAGER).text

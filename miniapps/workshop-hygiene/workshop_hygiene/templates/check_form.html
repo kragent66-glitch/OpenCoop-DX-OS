@@ -4,7 +4,7 @@
 {% block title %}{{ kind.title }}{% endblock %}
 {% block head %}{{ kit.app_header(("Sửa: " if old else "") ~ kind.title, equipment.name ~ " (" ~ equipment.code ~ ") · sai số cho phép " ~ (old.tolerance_g if old else equipment.tolerance_g) ~ " g") }}{% endblock %}
 {% block main %}
-<form method="post" action="{{ href(action, theme) }}">
+<form method="post" action="{{ href(action, theme, back=back) }}">
   {% if errors.get("form") %}<div class="error" role="alert">{{ errors.form }}</div>{% endif %}
   <label>Ngày kiểm tra
     <select name="checked_on"{% if errors.get("checked_on") %} aria-invalid="true"{% endif %}>

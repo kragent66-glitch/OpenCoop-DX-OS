@@ -1,0 +1,68 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Hiệu chuẩn và bảo dưỡng{% endblock %}
+{% block head %}{{ kit.app_header("Sổ hiệu chuẩn cân và bảo dưỡng máy", "Lịch nhắc, kiểm tra nhanh bằng quả cân chuẩn và các bản ghi gần đây") }}{% endblock %}
+{% block main %}
+<p><span class="pill">Xanh</span> còn hạn hơn 30 ngày (máy: hơn 7 ngày) · <span class="pill warn">Vàng</span> còn từ 0 đến 30 ngày (máy: tối đa 7 ngày, hoặc chưa ghi lần nào) · <span class="pill danger">Đỏ</span> quá hạn, chưa có hiệu chuẩn hoặc lần gần nhất không đạt.</p>
+
+<h2>Lịch nhắc</h2>
+{% if reminders %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Thiết bị</th><th role="columnheader">Việc</th><th role="columnheader">Lần gần nhất</th><th role="columnheader">Hạn kế tiếp</th><th role="columnheader">Còn hoặc quá hạn</th><th role="columnheader">Trạng thái</th><th role="columnheader">Thao tác</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in reminders %}
+    <tr role="row">
+      <td role="cell" data-label="Thiết bị"><a href="{{ href('/equipment/' ~ r.equipment.id, theme) }}">{{ r.equipment.name }} ({{ r.equipment.code }})</a></td>
+      <td role="cell" data-label="Việc">{{ r.task }}</td>
+      <td role="cell" data-label="Lần gần nhất">{{ r.last | vn_date if r.last else "—" }}</td>
+      <td role="cell" data-label="Hạn kế tiếp">{{ r.due | vn_date if r.due else "—" }}</td>
+      <td role="cell" data-label="Còn hoặc quá hạn">{% if r.left is none %}—{% elif r.left < 0 %}Quá {{ -r.left }} ngày{% else %}Còn {{ r.left }} ngày{% endif %}</td>
+      <td role="cell" data-label="Trạng thái"><span class="{{ pill(r.light.level) }}">{{ r.light.label }}</span> {{ r.light.text }}</td>
+      <td role="cell" data-label="Thao tác"><a class="button" href="{{ href('/equipment/' ~ r.equipment.id ~ '/' ~ r.action, theme, back='calibration') }}">{{ "Ghi hiệu chuẩn" if r.action == "calibration" else "Ghi bảo dưỡng" }}</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ kit.empty("Chưa có thiết bị nào.") }}{% endif %}
+
+<h2>Kiểm tra nhanh bằng quả cân chuẩn</h2>
+{% if checks %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Bàn cân</th><th role="columnheader">Lần gần nhất</th><th role="columnheader">Quả cân, số đọc, sai lệch</th><th role="columnheader">Kết quả</th><th role="columnheader">Đến kỳ</th><th role="columnheader">Thao tác</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in checks %}
+    {% set c = r.check %}
+    <tr role="row">
+      <td role="cell" data-label="Bàn cân"><a href="{{ href('/equipment/' ~ r.equipment.id, theme) }}">{{ r.equipment.name }} ({{ r.equipment.code }})</a></td>
+      <td role="cell" data-label="Lần gần nhất">{{ c.checked_on | vn_date if c else "—" }}</td>
+      <td role="cell" data-label="Quả cân, số đọc, sai lệch">{% if c %}{{ c.reference_g | g }} g, đọc {{ c.reading_g | g }} g, sai lệch ±{{ (c.reading_g - c.reference_g) | abs }} g (cho phép {{ c.tolerance_g | g }} g){% else %}—{% endif %}</td>
+      <td role="cell" data-label="Kết quả">{% if c %}<span class="{{ pill('green' if c.within else 'red') }}">{{ "Đạt" if c.within else "Lệch" }}</span>{% else %}—{% endif %}</td>
+      <td role="cell" data-label="Đến kỳ"><span class="{{ pill('yellow' if r.due_now else 'green') }}">{{ r.due_text }}</span></td>
+      <td role="cell" data-label="Thao tác"><a class="button{{ '' if r.due_now else ' secondary' }}" href="{{ href('/equipment/' ~ r.equipment.id ~ '/check', theme, back='calibration') }}">Kiểm tra nhanh</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ kit.empty("Chưa có bàn cân nào.") }}{% endif %}
+
+<h2>Bản ghi gần đây</h2>
+{% if recent %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ngày</th><th role="columnheader">Sổ</th><th role="columnheader">Thiết bị</th><th role="columnheader">Kết quả</th><th role="columnheader">Người ký</th><th role="columnheader">Bản</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in recent %}
+    <tr role="row">
+      <td role="cell" data-label="Ngày">{{ r.day | vn_date }}</td>
+      <td role="cell" data-label="Sổ">{{ r.kind }}</td>
+      <td role="cell" data-label="Thiết bị"><a href="{{ href('/equipment/' ~ r.equipment_id, theme) }}">{{ r.subject }}</a></td>
+      <td role="cell" data-label="Kết quả">{{ r.short }}</td>
+      <td role="cell" data-label="Người ký">{{ r.signed_name }}<br>{{ r.signed_at | vn_time }}</td>
+      <td role="cell" data-label="Bản">{% if r.version == "Đã được sửa" %}(đã được sửa){% elif r.version == "Bản sửa" %}Bản sửa: {{ r.reason }}{% else %}Bản gốc{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ kit.empty("Chưa có bản ghi nào.") }}{% endif %}
+<p><a class="button secondary" href="{{ href('/archive', theme) }}">Xem tất cả trong Kho sổ</a></p>
+{% endblock %}

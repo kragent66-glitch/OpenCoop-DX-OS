@@ -1,31 +1,93 @@
 {# SPDX-License-Identifier: MIT #}
 {#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
 {% extends "base.html" %}
-{% block title %}Thiết bị{% endblock %}
+{% block title %}Khu vực và thiết bị{% endblock %}
 {% block head %}
-{% call kit.app_header("Thiết bị", "Bàn cân và máy theo khu vực, kèm trạng thái theo hạn") %}
+{% call kit.app_header("Khu vực xưởng và thiết bị", "Danh mục bàn cân, máy sao vò sấy và khu vực xưởng của HTX") %}
   {% if is_manager %}<a class="button" href="{{ href('/manage/equipment/new', theme) }}">Thêm thiết bị</a>{% endif %}
 {% endcall %}
 {% endblock %}
 {% block main %}
-{% for area, rows in areas.items() %}
-<h2>{{ area }}</h2>
+<h2>Bàn cân</h2>
+{% if scales %}
 <table role="table">
-  <thead role="rowgroup"><tr role="row"><th role="columnheader">Mã</th><th role="columnheader">Tên</th><th role="columnheader">Loại</th><th role="columnheader">Trạng thái</th></tr></thead>
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Mã</th><th role="columnheader">Tên</th><th role="columnheader">Loại</th><th role="columnheader">Khu vực</th><th role="columnheader">Tải tối đa · sai số</th><th role="columnheader">Hiệu chuẩn gần nhất</th><th role="columnheader">Chu kỳ</th><th role="columnheader">Hạn kế tiếp</th><th role="columnheader">Kiểm tra nhanh gần nhất</th><th role="columnheader">Trạng thái</th></tr></thead>
   <tbody role="rowgroup">
-  {% for r in rows %}
+  {% for r in scales %}
+    {% set e = r.equipment %}{% set cal = data.calibrations.get(e.id) %}{% set info = data.calibration_info.get(e.id) %}{% set check = data.checks.get(e.id) %}
     <tr role="row">
-      <td role="cell" data-label="Mã">{{ r.equipment.code }}</td>
-      <td role="cell" data-label="Tên"><a href="{{ href('/equipment/' ~ r.equipment.id, theme) }}">{{ r.equipment.name }}</a></td>
-      <td role="cell" data-label="Loại">{{ label(r.equipment.kind) }}</td>
+      <td role="cell" data-label="Mã">{{ e.code }}</td>
+      <td role="cell" data-label="Tên"><a href="{{ href('/equipment/' ~ e.id, theme) }}">{{ e.name }}</a></td>
+      <td role="cell" data-label="Loại">{{ label(e.kind) }}<br><small>{{ label(e.scale_type) }}</small></td>
+      <td role="cell" data-label="Khu vực">{{ e.area_name or "—" }}</td>
+      <td role="cell" data-label="Tải tối đa · sai số">{{ e.max_kg | kg }} kg · ±{{ e.tolerance_g | g }} g</td>
+      <td role="cell" data-label="Hiệu chuẩn gần nhất">
+        {% if cal %}{{ cal.done_on | vn_date }}<br><small>{{ ("Kiểm định: " ~ info.provider) if info.method == "kiem_dinh_ngoai" else "Nội bộ bằng quả cân chuẩn" }}{% if info.stamp_no %} · Tem {{ info.stamp_no }}{% endif %}</small>{% else %}—{% endif %}
+      </td>
+      <td role="cell" data-label="Chu kỳ">{{ e.calibration_months }} tháng</td>
+      <td role="cell" data-label="Hạn kế tiếp">{{ cal.next_due | vn_date if cal else "—" }}</td>
+      <td role="cell" data-label="Kiểm tra nhanh gần nhất">
+        {% if check %}{{ check.checked_on | vn_date }} · {% if check.within %}Đạt{% else %}Lệch ±{{ (check.reading_g - check.reference_g) | abs }} g{% endif %}{% else %}—{% endif %}
+      </td>
       <td role="cell" data-label="Trạng thái"><span class="{{ pill(r.light.level) }}">{{ r.light.label }}</span> {{ r.light.text }}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
-{% else %}
-{{ kit.empty("Chưa có thiết bị nào." ) }}
-{% endfor %}
+{% else %}{{ kit.empty("Chưa có bàn cân nào.") }}{% endif %}
+
+<h2>Máy sao, vò, sấy và đóng túi</h2>
+{% if machines %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Mã</th><th role="columnheader">Tên</th><th role="columnheader">Loại</th><th role="columnheader">Khu vực</th><th role="columnheader">Chu kỳ bảo dưỡng</th><th role="columnheader">Lần gần nhất</th><th role="columnheader">Hạn kế tiếp</th><th role="columnheader">Ghi chú vật tư an toàn thực phẩm</th><th role="columnheader">Trạng thái</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in machines %}
+    {% set e = r.equipment %}{% set done = data.maintenance.get(e.id) %}{% set due = maintenance_due(done, e.maintenance_days) %}
+    <tr role="row">
+      <td role="cell" data-label="Mã">{{ e.code }}</td>
+      <td role="cell" data-label="Tên"><a href="{{ href('/equipment/' ~ e.id, theme) }}">{{ e.name }}</a></td>
+      <td role="cell" data-label="Loại">{{ label(e.kind) }}</td>
+      <td role="cell" data-label="Khu vực">{{ e.area_name or "—" }}</td>
+      <td role="cell" data-label="Chu kỳ bảo dưỡng">{{ (e.maintenance_days ~ " ngày") if e.maintenance_days else "—" }}</td>
+      <td role="cell" data-label="Lần gần nhất">{% if done %}{{ done | vn_date }}<br><small>{{ label(data.maintenance_kind.get(e.id)) }}</small>{% else %}—{% endif %}</td>
+      <td role="cell" data-label="Hạn kế tiếp">{{ due | vn_date if due else "—" }}</td>
+      <td role="cell" data-label="Ghi chú vật tư an toàn thực phẩm">{{ e.note or "—" }}</td>
+      <td role="cell" data-label="Trạng thái"><span class="{{ pill(r.light.level) }}">{{ r.light.label }}</span> {{ r.light.text }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ kit.empty("Chưa có máy nào.") }}{% endif %}
+
+<h2>Khu vực xưởng</h2>
+{% if areas or unassigned %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Tên khu vực</th><th role="columnheader">Số thiết bị đang dùng</th>{% if is_manager %}<th role="columnheader">Thao tác</th>{% endif %}</tr></thead>
+  <tbody role="rowgroup">
+  {% for a in areas %}
+    <tr role="row">
+      <td role="cell" data-label="Tên khu vực">{{ a.name }}</td>
+      <td role="cell" data-label="Số thiết bị đang dùng">{{ area_counts[a.id] }}</td>
+      {% if is_manager %}<td role="cell" data-label="Thao tác"><form method="post" action="{{ href('/manage/areas/' ~ a.id ~ '/archive', theme) }}"><button type="submit" class="secondary">Ngừng dùng</button></form></td>{% endif %}
+    </tr>
+  {% endfor %}
+  {% if unassigned %}
+    <tr role="row">
+      <td role="cell" data-label="Tên khu vực">Chưa gắn khu vực</td>
+      <td role="cell" data-label="Số thiết bị đang dùng">{{ unassigned }}</td>
+      {% if is_manager %}<td role="cell" data-label="Thao tác">—</td>{% endif %}
+    </tr>
+  {% endif %}
+  </tbody>
+</table>
+{% else %}{{ kit.empty("Chưa có khu vực nào.") }}{% endif %}
+{% if is_manager %}
+<form method="post" action="{{ href('/manage/areas', theme) }}">
+  <label>Thêm khu vực <input name="name" maxlength="80" required value="{{ form.get('name', '') }}"{% if errors.get("name") %} aria-invalid="true"{% endif %}>{{ kit.field_error(errors, "name") }}</label>
+  <button type="submit">Thêm khu vực</button>
+</form>
+{% endif %}
+
 {% if archived %}
 <details class="disclosure">
   <summary>Đã ngừng dùng ({{ archived | length }})</summary>

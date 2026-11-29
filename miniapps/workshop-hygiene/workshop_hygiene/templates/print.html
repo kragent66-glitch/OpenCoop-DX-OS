@@ -17,6 +17,7 @@
 <p class="print-only">In ngày {{ today | vn_date }}</p>
 {% if metrics.lots_source == "unavailable" %}<p>Chưa đọc được lô hàng từ lõi: số ngày sản xuất chỉ tính theo ngày có nhật ký.</p>{% endif %}
 
+{% if book in ("all", "hygiene") %}
 <h2>1. Nhật ký vệ sinh theo ca</h2>
 {% if data.logs %}
 <table role="table">
@@ -49,6 +50,9 @@
 </table>
 {% else %}<p>Không có bản ghi.</p>{% endif %}
 
+{% endif %}
+
+{% if book in ("all", "check") %}
 <h2>2. Kiểm tra nhanh bàn cân</h2>
 {% if data.checks %}
 <table role="table">
@@ -70,6 +74,9 @@
 </table>
 {% else %}<p>Không có bản ghi.</p>{% endif %}
 
+{% endif %}
+
+{% if book in ("all", "calibration") %}
 <h2>3. Hiệu chuẩn, kiểm định bàn cân</h2>
 {% if data.calibrations %}
 <table role="table">
@@ -92,6 +99,9 @@
 </table>
 {% else %}<p>Không có bản ghi.</p>{% endif %}
 
+{% endif %}
+
+{% if book in ("all", "maintenance") %}
 <h2>4. Bảo dưỡng máy</h2>
 {% if data.maintenance %}
 <table role="table">
@@ -110,6 +120,8 @@
   </tbody>
 </table>
 {% else %}<p>Không có bản ghi.</p>{% endif %}
+
+{% endif %}
 
 <h2>5. Thiết bị và trạng thái ngày {{ today | vn_date }}</h2>
 {% if board %}

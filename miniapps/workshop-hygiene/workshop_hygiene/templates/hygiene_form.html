@@ -4,6 +4,9 @@
 {% block title %}{{ "Ghi bản sửa nhật ký" if old else "Ghi sổ vệ sinh ca" }}{% endblock %}
 {% block head %}{{ kit.app_header("Ghi bản sửa nhật ký" if old else "Ghi sổ vệ sinh ca", "Mỗi mục chọn một kết quả; mục Không đạt phải ghi hành động khắc phục." if not old else "Bản cũ vẫn được giữ trong sổ. Bản sửa phải có lý do.") }}{% endblock %}
 {% block main %}
+{% if not old %}
+<p>{% if logged %}Hôm nay đã ghi: {% for l in logged %}{{ label(l.shift) }} · {{ label(l.phase) }}{{ "; " if not loop.last }}{% endfor %}.{% else %}Hôm nay chưa ghi ca nào.{% endif %}</p>
+{% endif %}
 <form method="post" action="{{ href(('/hygiene/' ~ old.id ~ '/correct') if old else '/hygiene/new', theme) }}">
   {% if errors.get("form") %}<div class="error" role="alert">{{ errors.form }}</div>{% endif %}
   {% if old %}
@@ -32,11 +35,10 @@
     {{ kit.field_error(errors, "batch_code") }}
   </label>
   {% for key, text in items %}
-  <fieldset>
+  <fieldset{% if errors.get("result_" ~ key) %} aria-invalid="true"{% endif %}>
     <legend>{{ loop.index }}. {{ text }}</legend>
     {% for value, name in checklist.RESULTS %}
-    <input type="radio" id="result_{{ key }}_{{ value }}" name="result_{{ key }}" value="{{ value }}"{% if form.get("result_" ~ key) == value %} checked{% endif %}>
-    <label for="result_{{ key }}_{{ value }}">{{ name }}</label>
+    <label><input type="radio" name="result_{{ key }}" value="{{ value }}"{% if form.get("result_" ~ key) == value %} checked{% endif %}{% if errors.get("result_" ~ key) %} aria-invalid="true"{% endif %}> {{ name }}</label>
     {% endfor %}
     {{ kit.field_error(errors, "result_" ~ key) }}
     <label>Hành động khắc phục (bắt buộc khi Không đạt)
