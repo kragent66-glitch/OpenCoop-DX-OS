@@ -12,7 +12,7 @@ import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
 /** The platform admin sets the industry packs of one cooperative. Switching a pack off deletes no data. */
 async function setPacks(request: Request, { params }: { params: { code: string } }) {
-  await requirePlatformAdmin()
+  const { userId } = await requirePlatformAdmin()
   const body = await jsonBody(request)
   const packs = body && typeof body === 'object' && !Array.isArray(body) ? (body as { packs?: unknown }).packs : undefined
   if (!Array.isArray(packs)) throw new ValidationError('packs phải là một danh sách')
@@ -20,7 +20,7 @@ async function setPacks(request: Request, { params }: { params: { code: string }
     if (!isPackId(pack)) throw new ValidationError(`Gói không có trong danh mục: ${String(pack)}`)
   }
   if (new Set(packs).size !== packs.length) throw new ValidationError('packs có gói bị lặp')
-  const saved = await new PrismaHtxProfileRepository(prisma).setPacks(params.code, packs)
+  const saved = await new PrismaHtxProfileRepository(prisma).setPacks(params.code, packs, `user:${userId}`)
   return NextResponse.json({ data: { htx_code: params.code, packs: saved } })
 }
 

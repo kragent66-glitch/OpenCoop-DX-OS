@@ -29,14 +29,14 @@ describe('PUT /api/platform/htx/[code]/packs', () => {
   test('the platform admin switches tea-core on', async () => {
     const response = await put({ packs: ['tea-core'] })
     expect(response.status).toBe(200)
-    expect(setPacks).toHaveBeenCalledWith('TC', ['tea-core'])
+    expect(setPacks).toHaveBeenCalledWith('TC', ['tea-core'], 'user:u-1')
     expect((await response.json()).data).toEqual({ htx_code: 'TC', packs: ['tea-core'] })
   })
 
   test('an empty list switches every pack off', async () => {
     const response = await put({ packs: [] })
     expect(response.status).toBe(200)
-    expect(setPacks).toHaveBeenCalledWith('TC', [])
+    expect(setPacks).toHaveBeenCalledWith('TC', [], 'user:u-1')
   })
 
   test('a pack outside the catalogue is 400 and names the pack', async () => {

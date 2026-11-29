@@ -204,3 +204,7 @@ Trang truy xuất công khai đi qua web như mọi route công khai của app. 
 7. **`shrimp-farm` dùng thư viện `pgx`** để nói chuyện với Postgres bằng truy vấn có tham số. Đây là phụ thuộc Go đầu tiên của kho mã.
 8. **Bản đồ đối tác và Thông báo Zalo xếp vào gói chè** ở giai đoạn 1, vì nội dung hiện tại của chúng là của chè.
 9. **Phiên bản phát hành là `1.29.0`.**
+
+## Ghi chú sau triển khai
+
+(a) Route đổi gói là `PUT /api/platform/htx/[code]/packs`. Đoạn động được đặt tên `code`, như các route anh em đã đặt (`[code]/agent-settings`), vì Next.js không cho hai tên khác nhau ở cùng một cấp.

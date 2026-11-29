@@ -63,9 +63,13 @@ export class PrismaHtxProfileRepository implements HtxProfileRepository {
     }
   }
 
-  async setPacks(htxCode: string, packs: string[]): Promise<string[]> {
-    const { count } = await this.prisma.htxProfile.updateMany({ where: { htx_code: htxCode }, data: { enabled_packs: packs } })
-    if (count === 0) throw new NotFoundError('Không tìm thấy HTX')
-    return packs
+  /** `actor` (for example `user:<id>`) is what the audit trigger on htx_profiles records as the author of the change. */
+  async setPacks(htxCode: string, packs: string[], actor: string): Promise<string[]> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
+      const { count } = await tx.htxProfile.updateMany({ where: { htx_code: htxCode }, data: { enabled_packs: packs } })
+      if (count === 0) throw new NotFoundError('Không tìm thấy HTX')
+      return packs
+    })
   }
 }

@@ -42,6 +42,22 @@ describe('HtxPackSwitch', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/platform/htx/TC/packs', expect.objectContaining({ body: JSON.stringify({ packs: [] }) }))
   })
 
+  test('the checkbox keeps keyboard focus after a toggle and its save', async () => {
+    render(<HtxPackSwitch htxCode="ST" initialPacks={[]} />)
+    box().focus()
+    fireEvent.click(box())
+    await waitFor(() => expect(box()).toBeChecked())
+    expect(box()).toHaveFocus()
+  })
+
+  test('a click while a save is running is ignored', async () => {
+    fetchMock.mockReturnValue(new Promise(() => undefined))
+    render(<HtxPackSwitch htxCode="ST" initialPacks={[]} />)
+    fireEvent.click(box())
+    fireEvent.click(box())
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   test('a failed save shows an error and keeps the old state', async () => {
     fetchMock.mockResolvedValue({ ok: false, json: async () => ({}) })
     render(<HtxPackSwitch htxCode="TC" initialPacks={['tea-core']} />)

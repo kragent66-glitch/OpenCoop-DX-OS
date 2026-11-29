@@ -16,6 +16,7 @@ export function HtxPackSwitch({ htxCode, initialPacks }: { htxCode: string; init
   const [busy, setBusy] = useState(false)
 
   const toggle = async (pack: PackId) => {
+    if (busy) return
     const next = packs.includes(pack) ? packs.filter((p) => p !== pack) : [...packs, pack]
     setBusy(true)
     try {
@@ -38,7 +39,7 @@ export function HtxPackSwitch({ htxCode, initialPacks }: { htxCode: string; init
     <div className={styles.packs}>
       {PACK_IDS.map((pack) => (
         <label key={pack} className={styles.pack}>
-          <input type="checkbox" checked={packs.includes(pack)} disabled={busy} onChange={() => toggle(pack)} />
+          <input type="checkbox" checked={packs.includes(pack)} aria-disabled={busy} onChange={() => toggle(pack)} />
           {PACK_LABELS[pack]}
         </label>
       ))}
