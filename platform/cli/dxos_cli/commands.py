@@ -406,16 +406,46 @@ def upgrade_commit(root: Path, app_id: str) -> None:
     journal.unlink()
 
 
-def commit(root: Path, app_id: str, enable_all: bool = True) -> None:
+HTX_CODE_RE = re.compile(r"[A-Z0-9_-]{1,20}")  # same as HTX_RE in ./dxos
+
+
+def parse_htx_codes(raw: str) -> list[str]:
+    """A comma-separated list of cooperative codes, in order and without repeats; any bad code refuses the whole list."""
+    codes = raw.split(",")
+    for code in codes:
+        if not HTX_CODE_RE.fullmatch(code):
+            raise InstallError(f"Mã HTX '{code}' không hợp lệ (chỉ gồm A-Z, 0-9, _ và -, tối đa 20 ký tự)")
+    return list(dict.fromkeys(codes))
+
+
+def commit(root: Path, app_id: str, enable_all: bool = True, enable_for: str | None = None) -> None:
+    """Registers a prepared app. Enabled for every cooperative ('*'), or only for the codes in enable_for, or for nobody."""
+    codes = parse_htx_codes(enable_for) if enable_for is not None else []  # before anything is written
     journal = journal_path(root, _check_id(app_id))
     state = read_journal(journal)
     if state.get("completed") != [step.name for step in _steps(root, app_id)]:
         raise InstallError(f"App '{app_id}' chưa có bản cài đã chuẩn bị xong (chạy prepare trước)")
     with _connect() as conn:
         registry.register(conn, state["manifest"])
-        if enable_all:
+        if enable_all and enable_for is None:
             registry.enable(conn, app_id, "*", "dxos-cli")
+        for code in codes:
+            registry.enable(conn, app_id, code, "dxos-cli")
     journal.unlink()
+
+
+def enable_for(app_id: str, raw_codes: str) -> str:
+    """Enables an installed app for the named cooperatives; what is already enabled stays as it is. Returns the message."""
+    codes = parse_htx_codes(raw_codes)
+    with _connect() as conn:
+        if _check_id(app_id) not in registry.installed_ids(conn):
+            raise InstallError(f"App '{app_id}' chưa được cài; dùng install")
+        if registry.is_enabled_for_all(conn, app_id):
+            return f"{app_id} đã bật cho mọi HTX; không đổi gì"
+        added = [code for code in codes if registry.enable(conn, app_id, code, "dxos-cli")]
+    if not added:
+        return f"{app_id} đã bật sẵn cho {', '.join(codes)}; không đổi gì"
+    return f"Đã bật {app_id} cho: {', '.join(added)}"
 
 
 def abort(root: Path, app_id: str) -> None:
