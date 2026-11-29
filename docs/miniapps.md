@@ -181,6 +181,47 @@ Tối đa 5 loại mỗi app, hai loại của một app không được có cù
 
 **Gửi số đo:** thiết bị của HTX đăng nhập broker bằng tài khoản mang mã HTX và xuất bản `htx/<htx_code>/<asset_kind>/<asset_code>/<sensor>` với thân `{"value": <số>, "ts": "<ISO 8601 có múi giờ>"}`. Bộ nhận tra loại trong `telemetry.asset_kinds` (nhớ 30 giây, nên loại mới nhận số đo sau tối đa 30 giây) rồi kiểm theo thứ tự `bad_topic`, `bad_json`, `bad_ts`, `future_ts`, `unknown_kind`, `unknown_sensor`, `out_of_range`, `unknown_asset`; số đo hợp lệ vào `telemetry.asset_readings`, tin sai vào `telemetry.ingest_rejects`. `plot` và `batch` giữ nguyên ngưỡng, lý do từ chối và bảng lưu.
 
+#### Workflow n8n của plugin (`workflows`)
+
+n8n chạy trong mạng lõi và giữ thông tin đăng nhập của lõi, nên một workflow có node Code hay Execute Command sẽ chạy mã của plugin ngay trong lõi. Vì vậy chỉ nhận một dạng: **hẹn giờ hoặc webhook, rồi gọi về chính app**. Mọi logic nằm trong app.
+
+```yaml
+requires: { core: ">=1.27.0" }
+workflows:
+  - { name: ping, file: workflows/ping.json }   # 1-5 mục; name ^[a-z][a-z0-9-]{1,30}$, không trùng; file .json trong thư mục app, tối đa 256 KB
+routes:
+  public: [/hooks]
+```
+
+`./dxos validate` (và bước `validate` của `install`, `upgrade`) kiểm từng tệp trước khi bất cứ thứ gì chạm tới n8n:
+
+- Tệp là một đối tượng JSON, đúng một workflow, không có `pinData` hay `staticData` có nội dung.
+- Chỉ năm loại node của `n8n-nodes-base`: `scheduleTrigger`, `webhook`, `respondToWebhook`, `httpRequest`, `noOp`.
+- Không node nào có `credentials`; không tham số nào (ở mọi độ sâu) là biểu thức n8n, tức chuỗi bắt đầu bằng `=`.
+- `url` của `httpRequest` là chuỗi cố định `http://apisix:9081/apps/<id>/<đường dẫn>` (đường dẫn chỉ gồm chữ, số, `_`, `-`, `.`, `/`, không có `..`, không có `%`), và đường dẫn đó nằm dưới một tiền tố trong `routes.public` của app.
+- `path` của `webhook` bắt đầu bằng `app-<id>/`.
+
+**Route mà workflow gọi là route công khai.** Yêu cầu tới đó không mang danh tính người dùng hay HTX, và ai biết đường dẫn webhook của n8n cũng gọi được nó. Route này phải chạy lại nhiều lần được mà không hại, và coi mọi dữ liệu gửi tới là không tin cậy. Muốn làm việc theo HTX, app gọi API lõi ở chế độ app (xem trên).
+
+**Nạp và tắt** (đã chạy thử trên n8n 2.47.2, bản ghim trong compose):
+
+| Việc | Lệnh | Kết quả đo được |
+| --- | --- | --- |
+| Nạp | `n8n import:workflow --input=<tệp>` | Nạp theo `id`; nạp lại cùng `id` thì cập nhật, không tạo bản thứ hai, và đưa workflow về trạng thái chưa bật |
+| Bật | `n8n publish:workflow --id=<id>` | n8n đang chạy nhận trong khoảng 15 giây, không cần khởi động lại |
+| Tắt | `n8n unpublish:workflow --id=<id>` | Webhook trả 404 trong vòng 30 giây |
+| Lưu trữ | nạp lại cùng `id` với `isArchived: true` | Workflow đã lưu trữ không bật lại được |
+| Khôi phục | nạp lại với `isArchived: false`, rồi bật | Chạy lại bình thường |
+| Xóa | không có | CLI của n8n không có lệnh xóa; `--activeState=fromJson` không dùng được ở chế độ chạy thường |
+
+Bước `workflows` (bước cuối của `prepare` và `upgrade-prepare`) chuẩn hóa mỗi workflow (`id` là `app-<id>-<name>`, `name` là `app:<id>:<name>`, `active: false`, `isArchived: false`, `settings` chỉ giữ `executionOrder`, mọi khóa khác bị bỏ) và đặt vào `docker/runtime/<project>/n8n/apps/<id>/`: `<name>.json` để nạp và bật, `<name>.archived.json` (cùng `id` và `name`, không node, `isArchived: true`) để tắt rồi nạp, và tệp `.imported` do `./dxos` tạo sau lần nạp đầu tiên.
+
+- **Cài:** sau khi container khỏe và trước khi ghi nhận cài đặt, `./dxos` nạp rồi bật từng workflow. Lỗi ở đây hoàn tác cả lần cài: container bị gỡ, `abort` chạy, rồi mọi workflow đã nạp được tắt và lưu trữ.
+- **Nâng cấp:** nạp lại rồi bật lại; workflow không còn trong manifest được tắt rồi lưu trữ. Nâng cấp hỏng ở bước chuẩn bị thì thư mục đặt tệp về như cũ.
+- **Gỡ (kể cả `--purge`):** tắt và lưu trữ workflow trước, rồi mới gỡ container và đăng ký; nếu n8n không nhận lệnh thì app được giữ nguyên để thử lại. Cài lại app thì workflow được khôi phục.
+- n8n đang chạy thì `./dxos` chạy lệnh trong container đó. n8n đang tắt (nó là nhóm dịch vụ tùy chọn, `make up-workflow`) thì `./dxos` chạy bằng một container n8n tạm và in một dòng nói rõ; thay đổi có hiệu lực khi n8n được bật.
+- App không khai `workflows` (và chưa từng có) thì `./dxos` không gọi n8n.
+
 ## 3. Đăng nhập, claim và ranh giới tin cậy
 
 Trên route cần đăng nhập, app nhận `Authorization: Bearer <access token>` của người dùng. Token đã được APISIX kiểm chữ ký, hạn dùng, `aud` và vai trò. Phần payload (JWT, base64url) có các claim:
@@ -395,7 +436,7 @@ Hệ quả cho người viết app:
 | `./dxos validate <dir>...` | Chỉ kiểm tra manifest; in "hợp lệ" hoặc từng lỗi; mã thoát 1 khi có lỗi |
 | `./dxos install <dir>` | Kiểm manifest, database, sinh route gateway, sinh compose, chạy `up -d --build --wait`, rồi ghi `platform.installed_apps`. Bước nào hỏng (kể cả health check, Ctrl-C hoặc TERM) thì mọi bước trước được hoàn tác. Cài lại một app đã cài chỉ bảo đảm container đang chạy |
 | `./dxos upgrade <dir>` | Nâng cấp app đã đăng ký tại chỗ: kiểm manifest, chạy migration còn thiếu (giữ nguyên role và mật khẩu), sinh lại route và compose, `up -d --build --wait`, rồi cập nhật `name`, `version`, `menu`, `manifest` trong `platform.installed_apps`. Không đụng tới enablement của HTX. Build hoặc health check hỏng thì đăng ký vẫn ở bản cũ và lệnh thoát mã 1 (route và compose file đã sinh lại; chạy `upgrade` lần nữa để sửa). App chưa cài thì dùng `install` |
-| `./dxos remove <id> [--purge]` | Tắt container, gỡ route, xoá đăng ký; mặc định giữ dữ liệu (§5) |
+| `./dxos remove <id> [--purge]` | Tắt và lưu trữ workflow n8n của app, tắt container, gỡ route, xoá đăng ký; mặc định giữ dữ liệu (§5) |
 | `./dxos list` | Mỗi app đã cài một dòng: id, phiên bản, thời điểm cài, trạng thái container; hoặc "Chưa cài app nào" |
 | `./dxos apps actor enable` | Tạo (nếu chưa có) client `dxos-apps-actor` trong Keycloak và ghi `DXOS_APPS_ACTOR_SECRET` vào `roles.env` của web, nơi web tự đọc lại, không cần khởi động. Chạy lại nhiều lần được; các khoá khác trong `roles.env` giữ nguyên. Không có secret này, đề xuất của app được duyệt sẽ ghi `failed` kèm câu tiếng Việt báo thiếu cấu hình |
 | `./dxos worker` | Tiến trình của máy chủ làm các yêu cầu Cài và Gỡ mà trưởng HTX gửi từ Kho ứng dụng (xem dưới); chạy cho tới khi nhận TERM hoặc Ctrl-C |
@@ -415,6 +456,7 @@ Hệ quả cho người viết app:
 | `apps/<id>.compose.yml` | compose của app |
 | `apps/<id>.env` | `DXOS_APP_DB_URL`, quyền 600 |
 | `apps/<id>.pending.json` | nhật ký của bản cài đang dở, dùng để hoàn tác |
+| `n8n/apps/<id>/` | workflow n8n đã chuẩn hóa của app, chờ `./dxos` nạp (xem "Workflow n8n của plugin") |
 
 Tệp đang được git theo dõi không bao giờ bị sửa lúc chạy. `make platform-up` (và `make up`) chạy `gateway-sync` trước, rồi đặt `DXOS_GATEWAY_FILE` để APISIX mount tệp ghép.
 
