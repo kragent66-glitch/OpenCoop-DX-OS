@@ -349,7 +349,7 @@ Bo góc vừa phải: 6px cho điều khiển nhỏ, 10px cho nút và ô nhập
 
 - Trên `/manager/dashboard`, banner đồi chè đặt tên HTX, lời chào, ngày theo giờ Việt Nam và lứa hái trên nền xanh đậm. Tranh toàn cảnh phủ khung bằng `cover` để giữ tỷ lệ người và luống chè. Tên trên biển gỗ lấy từ hồ sơ HTX. Ở màn hình hẹp, chỉ dòng tên ở đầu banner được hiển thị để dành chỗ cho lời chào.
 - Sáu thẻ điều hành nằm trên một hàng khi đủ rộng, sau đó là liên kết nghiệp vụ, thông báo, thời tiết và nhật ký chờ duyệt. Chỉ số H-P-D-I nằm dưới nhật ký. Nội dung dài được xuống dòng và bảng nhật ký cuộn trong khung.
-- Nền đồi chè sáng được dùng chung với Lịch thu hái. Ở màn hình rộng, người hái chè nằm sát mép trái của bảng nhật ký, giỏ chè nằm ở chân trang. Màu chữ, bề mặt và đường viền theo token sáng/tối. Menu bên trái dùng mật độ gọn trên desktop dùng chuột; giao diện cảm ứng giữ vùng chạm rộng.
+- Nền đồi chè sáng được dùng chung với Lịch thu hái. Ở màn hình rộng, người hái chè đứng cố định ở chân màn hình, trong khoảng trống bên trái nội dung khi cuộn, giỏ chè nằm ở chân trang. Màu chữ, bề mặt và đường viền theo token sáng/tối. Menu bên trái dùng mật độ gọn trên desktop dùng chuột; giao diện cảm ứng giữ vùng chạm rộng.
 
 ## Manager harvest calendar
 
