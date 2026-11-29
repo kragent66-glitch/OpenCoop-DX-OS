@@ -9,12 +9,13 @@ from pathlib import Path
 import paho.mqtt.client as mqtt
 
 from .config import Config
-from .payload import Rejected, parse_message
+from .payload import Kinds, Rejected, parse_message
 
 log = logging.getLogger("dxos_ingest")
 
-TOPIC_FILTERS = ("htx/+/plot/+/+", "htx/+/batch/+/+")
+TOPIC_FILTERS = ("htx/+/+/+/+",)  # plot, batch and the kinds plugins declare (the broker ACL limits who may publish)
 HEARTBEAT_SECONDS = 30
+KINDS_TTL_SECONDS = 30
 MAX_REJECT_PAYLOAD = 256
 
 # One platform view; tea tables are an implementation detail of the view (platform/postgres/init/13-registered-assets.sql).
@@ -28,22 +29,50 @@ VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"""
 INSERT_BATCH_SQL = """
 INSERT INTO telemetry.batch_readings (htx_code, batch_code, sensor, ts, value)
 VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"""
+INSERT_ASSET_SQL = """
+INSERT INTO telemetry.asset_readings (htx_code, asset_kind, asset_code, sensor, ts, value)
+VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"""
+KINDS_SQL = "SELECT kind, sensors FROM telemetry.asset_kinds WHERE active"
 REJECT_SQL = """
 INSERT INTO telemetry.ingest_rejects (topic, payload, reason, htx_code)
 VALUES (%s, %s, %s, %s)"""
 
 
-def handle_message(db, topic: str, payload: bytes, now: datetime) -> str:
-    """Store or reject one message on an autocommit connection. Returns "stored", "duplicate" or the reject reason."""
+class KindCache:
+    """The declared kinds, reloaded when older than 30 s so a plugin installed now gets readings without a restart."""
+
+    def __init__(self, get_db, clock=time.monotonic):
+        self.get_db, self.clock = get_db, clock
+        self.kinds: Kinds = {}
+        self.loaded_at: float | None = None
+
+    def __call__(self) -> Kinds:
+        if self.loaded_at is None or self.clock() - self.loaded_at > KINDS_TTL_SECONDS:
+            rows = self.get_db().execute(KINDS_SQL).fetchall()
+            self.kinds = {kind: {s["name"]: (s["min"], s["max"]) for s in sensors} for kind, sensors in rows}
+            self.loaded_at = self.clock()
+        return self.kinds
+
+
+def handle_message(db, topic: str, payload: bytes, now: datetime, kinds=None) -> str:
+    """Store or reject one message on an autocommit connection. Returns "stored", "duplicate" or the reject reason.
+
+    `kinds` is the declared-kinds map or a callable returning it; plot and batch messages never call it.
+    """
     try:
-        reading = parse_message(topic, payload, now)
+        parts = topic.split("/")
+        generic = len(parts) == 5 and parts[2] not in ("plot", "batch")
+        reading = parse_message(topic, payload, now, (kinds() if callable(kinds) else kinds) if generic else None)
         is_batch = reading.kind == "batch"
         if db.execute(ASSET_SQL, (reading.kind, reading.parcel_code, reading.htx_code)).fetchone() is None:
-            raise Rejected("unknown_batch" if is_batch else "unknown_parcel", reading.htx_code)
+            raise Rejected("unknown_batch" if is_batch else "unknown_parcel" if reading.kind == "plot" else "unknown_asset", reading.htx_code)
     except Rejected as rej:
         db.execute(REJECT_SQL, (topic, payload[:MAX_REJECT_PAYLOAD], rej.reason, rej.htx_code))
         return rej.reason
-    cur = db.execute(INSERT_BATCH_SQL if is_batch else INSERT_SQL, (reading.htx_code, reading.parcel_code, reading.sensor, reading.ts, reading.value))
+    if reading.kind in ("plot", "batch"):
+        cur = db.execute(INSERT_BATCH_SQL if is_batch else INSERT_SQL, (reading.htx_code, reading.parcel_code, reading.sensor, reading.ts, reading.value))
+    else:
+        cur = db.execute(INSERT_ASSET_SQL, (reading.htx_code, reading.kind, reading.parcel_code, reading.sensor, reading.ts, reading.value))
     return "stored" if cur.rowcount == 1 else "duplicate"
 
 
@@ -56,6 +85,7 @@ class Worker:
         self.connected = threading.Event()
         self.rebuild = threading.Event()  # set after a database error: the client was disconnected on purpose
         self.heartbeat = Path(cfg.heartbeat_path)
+        self.kinds = KindCache(lambda: self.db)
 
     def _drop_db(self) -> None:
         if self.db is not None:
@@ -70,7 +100,7 @@ class Worker:
         try:
             if self.db is None or self.db.closed:
                 self.db = self.connect_db()
-            result = handle_message(self.db, msg.topic, msg.payload, datetime.now(timezone.utc))
+            result = handle_message(self.db, msg.topic, msg.payload, datetime.now(timezone.utc), self.kinds)
         except Exception:
             # No ack: the broker redelivers once the session reconnects.
             log.exception("database error, dropping connection so the broker redelivers")

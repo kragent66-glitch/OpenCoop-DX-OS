@@ -37,13 +37,22 @@ class Reading:
     sensor: str
     ts: datetime
     value: float
-    kind: str = "plot"  # "batch": parcel_code holds the processing batch code
+    kind: str = "plot"  # "batch": parcel_code holds the processing batch code; any other kind: the plugin asset code
 
 
-def parse_message(topic: str, payload: bytes, now: datetime) -> Reading:
-    """Validate one MQTT message in spec 4.3 order; raise Rejected on the first failure."""
+# kind -> sensor -> (min, max), the declarations of telemetry.asset_kinds (spec 4.4).
+Kinds = dict[str, dict[str, tuple[float, float]]]
+
+
+def parse_message(topic: str, payload: bytes, now: datetime, kinds: Kinds | None = None) -> Reading:
+    """Validate one MQTT message in spec 4.3 order; raise Rejected on the first failure.
+
+    plot and batch use the ranges above. Any other kind needs `kinds`; without it the topic is bad, as before.
+    """
     parts = topic.split("/")
-    if len(parts) != 5 or parts[0] != "htx" or parts[2] not in ("plot", "batch") or not (parts[1] and parts[3] and parts[4]):
+    if len(parts) != 5 or parts[0] != "htx" or not (parts[1] and parts[2] and parts[3] and parts[4]):
+        raise Rejected("bad_topic")
+    if parts[2] not in ("plot", "batch") and kinds is None:
         raise Rejected("bad_topic")
     _, htx, kind, parcel, sensor = parts
 
@@ -66,7 +75,12 @@ def parse_message(topic: str, payload: bytes, now: datetime) -> Reading:
     if ts - now > MAX_FUTURE:
         raise Rejected("future_ts", htx)
 
-    bounds = (BATCH_SENSORS if kind == "batch" else SENSORS).get(sensor)
+    if kind in ("plot", "batch"):
+        bounds = (BATCH_SENSORS if kind == "batch" else SENSORS).get(sensor)
+    elif kind in kinds:
+        bounds = kinds[kind].get(sensor)
+    else:
+        raise Rejected("unknown_kind", htx)
     if bounds is None:
         raise Rejected("unknown_sensor", htx)
     if not bounds[0] <= value <= bounds[1]:  # false for NaN
