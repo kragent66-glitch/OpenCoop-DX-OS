@@ -1,0 +1,68 @@
+<!--
+SPDX-License-Identifier: MIT
+SPDX-FileCopyrightText: 2026 OpenTea Developers
+-->
+# Mini-app `ocop-dossier`: hồ sơ OCOP
+
+Cán bộ HTX gom giấy tờ minh chứng và làm nháp điểm tự chấm theo ba phần A (40), B (25), C (35) của bộ tiêu chí OCOP; trưởng HTX chốt bảng điểm và đánh dấu hồ sơ hoàn tất. App chỉ đọc số liệu của HTX từ lõi (số hộ, thửa, diện tích, lô, mã QR), không sửa gì ở lõi. Định hướng sản phẩm: `docs/specs/` của repo nguồn; cách viết một mini-app: `docs/miniapps.md`.
+
+Điểm và hạng sao là bảng tự đánh giá nội bộ giúp HTX chuẩn bị minh chứng, không phải giấy chứng nhận hay kết quả thẩm định chính thức của Hội đồng đánh giá, phân hạng sản phẩm OCOP các cấp. Bộ tiêu chí con (phiên bản `qd-26-2026`) là mẫu, cần đối chiếu văn bản gốc QĐ 26/2026/QĐ-TTg trước khi nộp.
+
+## Trang
+
+| Đường dẫn (dưới `/apps/ocop-dossier`) | Ai vào | Nội dung |
+| --- | --- | --- |
+| `/` | `officer`, `manager` | Các hồ sơ của HTX (mới nhất trước): sản phẩm, loại, hạn nộp và số ngày còn lại, điểm, hạng sao, minh chứng `x/y`, trạng thái (Nháp, Đã chốt điểm, Đã hoàn tất) |
+| `/dossiers/new` | `officer`, `manager` | Tạo hồ sơ: tên sản phẩm, loại hồ sơ, hạn nộp (30/04 hoặc 30/10 kế tiếp); tạo luôn 9 dòng giấy tờ |
+| `/dossiers/<id>/evidence` | `officer`, `manager` | Khối A: số liệu từ lõi (và ảnh đã chốt cạnh số hiện tại); khối B: từng giấy tờ (có, số giấy, ngày cấp, ngày hết hạn, ghi chú, còn hạn, sắp hết hạn, hết hạn); câu chuyện sản phẩm |
+| `POST /dossiers/<id>/snapshot`, `/documents/<key>`, `/story` | `officer`, `manager` | Chốt ảnh số liệu, lưu giấy tờ, lưu câu chuyện |
+| `/dossiers/<id>/score` | `officer`, `manager` | Ba phần A, B, C, mỗi phần một bảng và một form: gợi ý và lý do, trạng thái minh chứng, ô chọn điểm và ghi chú cho từng tiêu chí; `POST /dossiers/<id>/score/part/<A|B|C>` lưu cả phần trong một transaction (chọn "Chưa chấm" thì xoá dòng; một ô sai thì không lưu gì và trả 400 giữ giá trị đã gõ) |
+| `POST /dossiers/<id>/lock`, `/unlock`, `/finalise` | `manager` | Chốt bảng tự chấm, mở lại, đánh dấu hồ sơ hoàn tất (cán bộ nhận 403) |
+| `/dossiers/<id>/gaps` | `officer`, `manager` | Lỗ hổng theo mức cao và vừa, liên kết in, CSV, JSON; trưởng HTX đánh dấu hoàn tất |
+| `/dossiers/<id>/print` | `officer`, `manager` | Bản tóm tắt A4 để in (mở ngoài khung): bảng A, B, C, giấy tờ, số liệu, lời miễn trừ, chỗ ký |
+| `/dossiers/<id>/export.csv`, `/export.json` | `officer`, `manager` | Tải bảng điểm và giấy tờ (CSV UTF-8 có BOM) hoặc toàn bộ hồ sơ (JSON) |
+
+Thanh tab trong hồ sơ: Minh chứng, Tự chấm điểm, Lỗ hổng và xuất hồ sơ. Mọi thao tác ghi là `POST` và trả 303 về một trang dưới `/apps/ocop-dossier/`; lỗi nhập báo ngay dưới ô (trang 400, giữ giá trị đã gõ).
+
+## Quy tắc
+
+- Hạng sao: dưới 50 điểm chưa đủ ngưỡng, 50 đến 69 là 3 sao, 70 đến 89 là 4 sao, từ 90 là 5 sao. Tiêu chí chưa chấm tính 0 điểm.
+- Giấy tờ còn hạn khi đã có và (không có ngày hết hạn hoặc ngày hết hạn từ hôm nay trở đi); sắp hết hạn khi còn hạn và hết trong 60 ngày. Trạng thái minh chứng của tiêu chí: Đủ, Sắp hết hạn, Thiếu minh chứng, hoặc "—" khi tiêu chí không gắn giấy tờ.
+- Gợi ý điểm theo quy tắc cố định trong `criteria.py` và `scoring.py`; dùng ảnh số liệu nếu đã chốt, nếu không thì số hiện tại từ lõi. Không đọc được số liệu thì không gợi ý. Điểm cuối cùng do người dùng xác nhận.
+- Bảng điểm đã chốt: ghi điểm trả 409 "Bảng điểm đã chốt". Hồ sơ đã hoàn tất (chỉ chốt rồi mới hoàn tất được): mọi thao tác ghi, kể cả mở lại bảng điểm, trả 409 "Hồ sơ đã hoàn tất, chỉ xem".
+- Mã hồ sơ của HTX khác trả 404 ở mọi trang và mọi thao tác. Nông hộ không vào được app (403).
+
+## Dữ liệu và mạng
+
+- Bảng `dossiers`, `documents`, `scores` trong schema `app_ocop_dossier` (`migrations/001_init.sql`), đều có `htx_code`; mọi truy vấn lọc theo `htx_code` của token. Khoá ngoại gồm cả `htx_code`.
+- App đọc `DXOS_APP_DB_URL`; tối đa 8 kết nối cùng lúc, chờ quá 2 giây thì trả 503 "Hệ thống đang bận".
+- Số liệu lõi lấy từ `http://apisix:9081/api/data/graphql` bằng header `Authorization` và vai trò của người dùng, hết giờ sau 5 giây, và luôn đọc trước khi mở kết nối database. Cán bộ và trưởng HTX không có quyền aggregate nên app lấy các dòng rồi tự đếm. Ba truy vấn độc lập (HTX, hộ và thửa, lô); nhóm nào lỗi thì các dòng của nhóm đó hiện "Chưa đọc được từ lõi" và trang vẫn mở.
+- Ảnh số liệu chỉ lưu số đếm tổng hợp (số hộ, thửa, diện tích, lô), không lưu dữ liệu cá nhân của nông hộ.
+- Giao diện: `/dxos-app.css`, không JavaScript, `?theme=light|dark` đi theo mọi link, form và chuyển hướng. Ngày `dd/mm/yyyy`, giờ Việt Nam (UTC+7).
+
+## Giới hạn của bản 0.1.0
+
+- Bộ tiêu chí con là mẫu, cần đối chiếu văn bản gốc QĐ 26/2026/QĐ-TTg trước khi nộp.
+- Chưa tải file scan giấy tờ: mới ghi giấy tờ có hay chưa, số giấy và ngày.
+- Chưa có liên kết chỉ đọc cho thẩm định viên bên ngoài.
+- Chưa có gợi ý bằng AI (soạn câu chuyện, nhắc hạn).
+- Lõi chưa mở quyền đọc `processing_batches`, `lot_certificates`, `htx_certificates` cho `manager` và `officer`, nên chưa lấy được mẻ sao sấy và chứng nhận của lô.
+- Chưa có app `tea-cupping` (điểm cảm quan) và `workshop-hygiene` (sổ vệ sinh xưởng, hiệu chuẩn cân), nên tiêu chí C1 chưa có gợi ý.
+
+## Kiểm thử
+
+Cần Docker và image `opentea-dx-os/postgres:local`:
+
+```
+cd miniapps/ocop-dossier
+python -m pip install -r requirements-dev.txt
+python -m pytest tests -q -W error
+```
+
+## Cài, gỡ
+
+```
+./dxos install miniapps/ocop-dossier
+./dxos remove ocop-dossier            # giữ schema và dữ liệu
+./dxos remove ocop-dossier --purge    # xoá cả schema app_ocop_dossier và role
+```

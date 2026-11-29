@@ -1,0 +1,37 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Lỗ hổng · {{ d.product_name }}{% endblock %}
+{% block head %}{% include "dossier_head.html" %}{% endblock %}
+{% block main %}
+<p class="notice">{{ disclaimer }}</p>
+<p><span class="pill warn">Mẫu</span> {{ sample_note }}</p>
+<p class="actions">
+  {{ kit.print_link(href(base ~ '/print', theme), "In bản tóm tắt") }}
+  {{ kit.export_link(href(base ~ '/export.csv'), "Tải CSV") }}
+  {{ kit.export_link(href(base ~ '/export.json'), "Tải JSON") }}
+</p>
+<h2>Lỗ hổng cần xử lý trước khi nộp</h2>
+{% if not high and not medium %}
+{{ kit.empty("Không còn lỗ hổng nào được phát hiện.") }}
+{% endif %}
+{% if high %}
+<h3>Mức cao</h3>
+<ul>{% for text in high %}<li><span class="pill danger">Cao</span> {{ text }}</li>{% endfor %}</ul>
+{% endif %}
+{% if medium %}
+<h3>Mức vừa</h3>
+<ul>{% for text in medium %}<li><span class="pill warn">Vừa</span> {{ text }}</li>{% endfor %}</ul>
+{% endif %}
+
+<h2>Hoàn tất hồ sơ</h2>
+{% if d.finalised %}
+<p>Hồ sơ đã được đánh dấu hoàn tất{% if d.finalised_at %} lúc {{ d.finalised_at | vn_time }}{% endif %}.</p>
+{% elif not is_manager %}
+<p>Chỉ trưởng HTX đánh dấu được hồ sơ hoàn tất.</p>
+{% elif not d.locked %}
+<p>Cần chốt bảng tự chấm trước khi đánh dấu hoàn tất. <a href="{{ href(base ~ '/score', theme) }}">Đến trang tự chấm điểm</a></p>
+{% else %}
+<form method="post" action="{{ href(base ~ '/finalise', theme) }}"><button type="submit">Đánh dấu hồ sơ đã hoàn tất</button></form>
+{% endif %}
+{% endblock %}

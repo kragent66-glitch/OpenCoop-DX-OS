@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: ocop-dossier
+name: Hồ sơ OCOP
+description: Gom minh chứng, tự chấm điểm OCOP theo ba phần A–B–C và xuất bộ hồ sơ nộp Hội đồng.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.10.0" }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+database:
+  migrations: migrations/
+routes:
+  protected:
+    /: [officer, manager]
+menu:
+  - { label: Hồ sơ OCOP, path: /, roles: [officer, manager] }
+store:
+  category: production
+  icon: clipboard-list
+  about: |
+    Ứng dụng giúp HTX chuẩn bị hồ sơ đăng ký sản phẩm OCOP: gom giấy tờ minh chứng, tự chấm điểm theo ba phần A, B, C (thang 100 điểm) và xem còn thiếu gì trước hạn nộp 30/04 hoặc 30/10.
+
+    Cán bộ làm nháp: ghi giấy tờ đã có, ngày hết hạn, câu chuyện sản phẩm và điểm tự chấm từng tiêu chí. Trưởng HTX là người chốt bảng điểm và đánh dấu hồ sơ đã hoàn tất. Số hộ, số thửa, diện tích và số lô lấy từ hệ thống của HTX và có thể chốt thành ảnh số liệu để không bị nhảy khi sản xuất tiếp.
+
+    Điểm và hạng sao trong ứng dụng là bảng tự đánh giá nội bộ giúp HTX chuẩn bị, không phải giấy chứng nhận hay kết quả thẩm định chính thức của Hội đồng đánh giá, phân hạng sản phẩm OCOP.
+  data:
+    - "Hồ sơ OCOP: sản phẩm, loại hồ sơ, hạn nộp, câu chuyện sản phẩm"
+    - "Danh mục giấy tờ minh chứng: có hay chưa, số giấy, ngày cấp, ngày hết hạn"
+    - "Điểm tự chấm từng tiêu chí và ghi chú"
+    - "Ảnh số liệu từ lõi tại ngày chốt"
+  personal_data: "Không lưu dữ liệu cá nhân của nông hộ; chỉ lưu số đếm tổng hợp (số hộ, số thửa, diện tích) trong ảnh số liệu."
+  core_reads:
+    - "Thông tin HTX"
+    - "Danh sách hộ (chỉ đếm)"
+    - "Thửa và diện tích"
+    - "Lô hàng, mã QR và thửa nguồn của lô"

@@ -1,0 +1,71 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Hồ sơ OCOP · {{ d.product_name }}{% endblock %}
+{% block body_attrs %} class="print-sheet"{% endblock %}
+{% block main %}
+{{ kit.print_bar(back) }}
+<h1>Bảng tự đánh giá sản phẩm OCOP</h1>
+<p>HTX <strong>{{ htx_name }}</strong> · Sản phẩm <strong>{{ d.product_name }}</strong> · {{ o.type_label }}</p>
+<p>Hạn nộp {{ d.deadline | vn_date }} · Bộ tiêu chí {{ d.criteria_version }} · Trạng thái {{ d.status }}</p>
+<p class="print-only">In ngày {{ today | vn_date }}</p>
+<p><span class="pill warn">Mẫu</span> {{ sample_note }}</p>
+
+{% for part in parts %}
+<h2>{{ part.title }}: {{ part.got }}/{{ part.max }}</h2>
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Tiêu chí</th><th role="columnheader">Tối đa</th><th role="columnheader">Điểm tự chấm</th><th role="columnheader">Ghi chú</th><th role="columnheader">Minh chứng</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in part.rows %}
+    <tr role="row">
+      <td role="cell" data-label="Tiêu chí">{{ r.c.code }} {{ r.c.title }}</td>
+      <td role="cell" data-label="Tối đa">{{ r.c.max }}</td>
+      <td role="cell" data-label="Điểm tự chấm">{{ r.score.points if r.score else "Chưa chấm" }}</td>
+      <td role="cell" data-label="Ghi chú">{{ r.score.note if r.score else "" }}</td>
+      <td role="cell" data-label="Minh chứng">{{ r.evidence }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endfor %}
+<h2>Tổng điểm: {{ o.total }}/100 · Hạng sao dự kiến: {{ o.star }}</h2>
+<p>Phần A {{ o.parts.A }}/40 · Phần B {{ o.parts.B }}/25 · Phần C {{ o.parts.C }}/35</p>
+
+<h2>Giấy tờ minh chứng</h2>
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Giấy tờ</th><th role="columnheader">Số giấy</th><th role="columnheader">Ngày cấp</th><th role="columnheader">Ngày hết hạn</th><th role="columnheader">Tình trạng</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in doc_rows %}
+    <tr role="row">
+      <td role="cell" data-label="Giấy tờ">{{ r.type.label }}{% if not r.type.required %} (không bắt buộc){% endif %}</td>
+      <td role="cell" data-label="Số giấy">{{ r.doc.number }}</td>
+      <td role="cell" data-label="Ngày cấp">{{ r.doc.issued_on | vn_date if r.doc.issued_on else "" }}</td>
+      <td role="cell" data-label="Ngày hết hạn">{{ r.doc.expires_on | vn_date if r.doc.expires_on else "" }}</td>
+      <td role="cell" data-label="Tình trạng">{{ r.status }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Số liệu từ hệ thống{% if d.snapshot_at %} (ảnh chốt lúc {{ d.snapshot_at | vn_time }}){% endif %}</h2>
+{% if lines %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Số liệu</th><th role="columnheader">Giá trị</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for label, value, _ in lines %}
+    <tr role="row"><td role="cell" data-label="Số liệu">{{ label }}</td><td role="cell" data-label="Giá trị">{{ value }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>Chưa chốt ảnh số liệu.</p>
+{% endif %}
+
+{% if story %}<h2>Câu chuyện sản phẩm</h2><p>{{ story }}</p>{% endif %}
+
+<p>{{ disclaimer }}</p>
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Người lập</th><th role="columnheader">Chủ nhiệm HTX</th></tr></thead>
+  <tbody role="rowgroup"><tr role="row"><td role="cell" class="signature" data-label="Người lập"></td><td role="cell" class="signature" data-label="Chủ nhiệm HTX"></td></tr></tbody>
+</table>
+{% endblock %}

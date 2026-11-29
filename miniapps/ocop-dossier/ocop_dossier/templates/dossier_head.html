@@ -1,0 +1,12 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{#- Header shared by the evidence, score and gaps pages; needs d (dossier), o (summary), theme. -#}
+{% import "kit.html" as kit %}
+{% call kit.app_header(d.product_name, o.type_label ~ " · Hạn nộp " ~ (d.deadline | vn_date) ~ " (" ~ o.countdown ~ ")") %}
+  <span class="{{ pill(d.status) }}">{{ d.status }}</span>
+{% endcall %}
+<p><a href="{{ href('/', theme) }}">← Các hồ sơ</a></p>
+{{ kit.stats([{"label": "Tổng điểm tự chấm", "value": o.total ~ "/100", "hint": "Phần A " ~ o.parts.A ~ "/40 · B " ~ o.parts.B ~ "/25 · C " ~ o.parts.C ~ "/35"},
+              {"label": "Hạng sao dự kiến", "value": o.star},
+              {"label": "Minh chứng", "value": o.done ~ "/" ~ o.of, "hint": "mục bắt buộc đã đủ"},
+              {"label": "Còn thiếu bắt buộc", "value": o.missing}]) }}

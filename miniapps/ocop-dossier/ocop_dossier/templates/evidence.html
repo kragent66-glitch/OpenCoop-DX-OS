@@ -1,0 +1,69 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Minh chứng · {{ d.product_name }}{% endblock %}
+{% block head %}{% include "dossier_head.html" %}{% endblock %}
+{% block main %}
+{% set editable = not d.finalised %}
+{% if d.finalised %}<p class="notice">Hồ sơ đã hoàn tất, chỉ xem.</p>{% endif %}
+
+<h2>Khối A: số liệu từ hệ thống</h2>
+<p>Đọc trực tiếp từ lõi bằng quyền của anh/chị. Ảnh số liệu giữ nguyên các con số tại ngày chốt để hồ sơ không bị nhảy khi HTX sản xuất tiếp.</p>
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Số liệu</th><th role="columnheader">Hiện tại từ lõi</th>{% if has_snapshot %}<th role="columnheader">Ảnh đã chốt{% if d.snapshot_at %} ({{ d.snapshot_at | vn_time }}){% endif %}</th>{% endif %}</tr></thead>
+  <tbody role="rowgroup">
+  {% for label, live_text, snap_text in lines %}
+    <tr role="row">
+      <td role="cell" data-label="Số liệu">{{ label }}</td>
+      <td role="cell" data-label="Hiện tại từ lõi">{{ live_text }}</td>
+      {% if has_snapshot %}<td role="cell" data-label="Ảnh đã chốt">{{ snap_text }}</td>{% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<ul>
+  {% for line in fixed_lines %}<li>{{ line }}</li>{% endfor %}
+</ul>
+{% if editable %}
+<form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/snapshot', theme) }}"><button type="submit">Chốt ảnh số liệu</button></form>
+{% endif %}
+
+<h2>Khối B: giấy tờ minh chứng</h2>
+{% for r in doc_rows %}
+<details class="disclosure" id="doc-{{ r.type.key }}"{% if r.errors %} open{% endif %}>
+  <summary>{{ r.type.label }}{% if not r.type.required %} (không bắt buộc){% endif %}&nbsp;<span class="{{ pill(r.status) }}">{{ r.status }}{% if r.status == "Sắp hết hạn" %} ({{ r.doc.expires_on | vn_date }}){% endif %}</span>{% if r.doc.number %}&nbsp;· số {{ r.doc.number }}{% endif %}{% if r.doc.expires_on %}&nbsp;· hết hạn {{ r.doc.expires_on | vn_date }}{% endif %}</summary>
+  {% if editable %}
+  {% set form = r.form %}{% set errors = r.errors %}
+  <form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/documents/' ~ r.type.key, theme) }}">
+    <label><input type="checkbox" name="has_doc" value="1"{% if form.has_doc %} checked{% endif %}> Đã có giấy tờ này</label>
+    <label>Số giấy <input name="number" maxlength="80" value="{{ form.number }}"{% if errors.get("number") %} aria-invalid="true"{% endif %}>
+      {{ kit.field_error(errors, "number") }}</label>
+    <label>Ngày cấp <input type="date" name="issued_on" value="{{ form.issued_on }}"{% if errors.get("issued_on") %} aria-invalid="true"{% endif %}>
+      {{ kit.field_error(errors, "issued_on") }}</label>
+    {% if r.type.has_expiry %}
+    <label>Ngày hết hạn <input type="date" name="expires_on" value="{{ form.expires_on }}"{% if errors.get("expires_on") %} aria-invalid="true"{% endif %}>
+      {{ kit.field_error(errors, "expires_on") }}</label>
+    {% endif %}
+    <label>Ghi chú <input name="note" maxlength="500" value="{{ form.note }}"{% if errors.get("note") %} aria-invalid="true"{% endif %}>
+      {{ kit.field_error(errors, "note") }}</label>
+    <button type="submit">Lưu giấy tờ</button>
+  </form>
+  {% else %}
+  <p>{{ "Đã có" if r.doc.has_doc else "Chưa có" }}{% if r.doc.number %} · số {{ r.doc.number }}{% endif %}{% if r.doc.issued_on %} · cấp {{ r.doc.issued_on | vn_date }}{% endif %}{% if r.doc.expires_on %} · hết hạn {{ r.doc.expires_on | vn_date }}{% endif %}{% if r.doc.note %} · {{ r.doc.note }}{% endif %}</p>
+  {% endif %}
+</details>
+{% endfor %}
+
+<h2>Câu chuyện sản phẩm</h2>
+{% if editable %}
+<form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/story', theme) }}">
+  <label>Câu chuyện sản phẩm (vùng trà, truyền thống, người làm ra sản phẩm)
+    <textarea name="story" rows="6" maxlength="5000"{% if story_error %} aria-invalid="true"{% endif %}>{{ story_text }}</textarea>
+    {% if story_error %}<span class="field-error" role="alert">{{ story_error }}</span>{% endif %}
+  </label>
+  <button type="submit">Lưu câu chuyện</button>
+</form>
+{% else %}
+{% if d.story %}<p>{{ d.story }}</p>{% else %}{{ kit.empty("Chưa có câu chuyện sản phẩm.") }}{% endif %}
+{% endif %}
+{% endblock %}
