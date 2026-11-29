@@ -391,3 +391,4 @@ Theo ADR 0006 quyết định 6, Go được ưu tiên cho plugin ngành mới t
 
 - (a) `X-Dxos-Gateway` sai hoặc thiếu trả 403 `INTERNAL_GATEWAY_REQUIRED`, như mọi route nội bộ khác của lõi, không phải 401 như viết ở §4.2.
 - (b) Mã lỗi cho thân yêu cầu sai khuôn là `VALIDATION_ERROR`, mã web đã dùng sẵn, không phải `VALIDATION` như viết ở §5; thông báo nêu trường sai (`op`, `subject` hoặc `details`).
+- (c) Hoàn tác một lần cài hỏng hoặc bị hủy (`install` lỗi, `abort`, `remove` một app chưa đăng ký) xóa dòng loại thực thể trong `telemetry.asset_kinds` mà chính lần cài đó vừa tạo, còn thuộc app đó và chưa có thực thể nào. Không dòng nào của `telemetry.assets`, `telemetry.asset_readings` và `audit.events` bị xóa; loại đã có từ trước được đưa về y như cũ, kể cả `updated_at`.
