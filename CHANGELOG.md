@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`miniapps/workshop-hygiene` 0.1.0 (Sổ vệ sinh xưởng):** a five-item hygiene checklist per shift (start and end), quick scale checks against a reference weight, scale calibration and machine maintenance logs with green/amber/red due states, an A4 print copy, CSV and OCOP metrics JSON for VietGAP and food-safety inspections. Ledger rows are append-only (database triggers); a mistake is fixed by a correction row with a reason, and new rows can only be dated today or the two days before. The agent suggests `followup.create` tasks before calibration and maintenance deadlines and when the core shows lots, leaf tickets or roasting batches with no start-of-shift log; it never writes a log. Farmers can see the purchase scales' calibration state when the manager turns it on.
 
+## [1.27.0] - 2026-11-30
+
+### Added
+
+- **App identity and the audit API for plugins:** a mini-app that declares the new `requires.services` (`audit`, `files`, `notify`; needs `requires.core: ">=1.27.0"`, not allowed for AI-generated apps) can call the core. The app sends its own gateway secret in `X-Dxos-App-Gateway`; `./dxos` writes a per-app `app-<id>-core-1` gateway route that checks it, rewrites the path to `/api/internal/app-core/<id>/...` and rate-limits the app to 300 requests per minute. `sync_gateway` rebuilds that route on every run and refuses a fragment whose core route names another uri or another app.
+- `POST /api/internal/app-core/[appId]/audit/events` appends an event to the SHA-256 audit chain with source `app:<id>`. The cooperative comes only from the verified user token or from `X-Dxos-Htx` checked against the app's enablements, never from the body. `./dxos remove --purge` still deletes no audit row.
+
 ## [1.26.4] - 2026-11-29
 
 ### Changed

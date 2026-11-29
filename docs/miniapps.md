@@ -60,6 +60,7 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `license` | có | thuộc danh sách OSI của CLI: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` |
 | `publisher` | có | 1–80 ký tự |
 | `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.27.0`) |
+| `requires.services` | không | (từ v1.27.0) tập con không trùng của `audit`, `files`, `notify`: dịch vụ lõi app được gọi (xem "Dịch vụ lõi cho app" dưới đây). App khai khoá này phải khai `requires.core: ">=1.27.0"`; app do AI sinh ra (`generated: true`) không được khai |
 | `runtime.build` / `runtime.image` | đúng một trong hai | `build`: thư mục tương đối trong thư mục app (thường là `.`). `image`: phải ghim digest, dạng `<ref>@sha256:<64 ký tự hex>` |
 | `runtime.port` | có | 1–65535, cổng app nghe trong container |
 | `runtime.health` | có | đường dẫn health check (đã cắt tiền tố), ví dụ `/healthz`, phải trả 2xx |
@@ -147,6 +148,17 @@ Gateway chọn tiền tố khớp dài nhất. Trong `tea-tour`, `/guide` (chỉ
 - Nên cấp ít quyền nhất: `tea-tour` cho `/` riêng `manager` và `/guide` riêng `farmer`.
 
 Ví dụ đầy đủ là `miniapps/tea-tour/app.yaml`. Kiểm tra manifest mà không cài: `./dxos validate miniapps/<thư mục>` (nhận nhiều thư mục; CI chạy nó cho mọi thư mục trong `miniapps/`).
+
+### Dịch vụ lõi cho app (từ v1.27.0)
+
+App gọi lõi ở `${DXOS_CORE_INTERNAL_URL}/api/internal/apps/core/...` (mặc định `http://apisix:9081`) và gửi header `X-Dxos-App-Gateway` bằng `DXOS_APP_GATEWAY_SECRET` trong tệp env của chính nó, tức khoá riêng gateway đã dùng để chứng minh mình với app. Khi app khai `requires.services` (hoặc `telemetry.asset_types`), `./dxos` ghi thêm route `app-<id>-core-1` vào mảnh gateway của app: route chỉ khớp khi header đúng bằng khoá của đúng app đó, viết lại đường dẫn thành `/api/internal/app-core/<id>/...` rồi bỏ `X-Dxos-App-Gateway` và gắn khoá nội bộ của lõi, giới hạn 300 yêu cầu mỗi phút cho mỗi app. Mã app nằm trong đường dẫn do gateway viết lại, không nằm trong header do app gửi; không route nào khác dẫn tới `/api/internal/app-core/*`.
+
+Lõi biết `htx_code` theo một trong hai chế độ, và không bao giờ đọc nó từ thân hay tham số:
+
+- **Chế độ người dùng:** app chuyển nguyên `Authorization: Bearer <token người dùng>`; `htx_code` lấy từ token đã kiểm chữ ký. `X-Dxos-Htx` nếu có phải trùng, không thì 403 `HTX_MISMATCH`. Token không hợp lệ hoặc là token dịch vụ: 401, không bao giờ rơi về chế độ app. `actor` là `user:<sub>`.
+- **Chế độ app** (việc chạy nền): không có `Authorization`, bắt buộc `X-Dxos-Htx: <htx_code>` (`^[A-Z0-9_-]{1,20}$`, thiếu hoặc sai: 400 `HTX_REQUIRED`). `actor` là `app:<id>`.
+
+Sau đó lõi kiểm app được bật cho HTX (`APP_NOT_ENABLED`) và đã khai dịch vụ (`SERVICE_NOT_DECLARED`, cùng mã 403). Giai đoạn này có dịch vụ `audit`: `POST /api/internal/apps/core/audit/events` với `{ "op": "TANK_CLEANED", "subject": "sample_tank:T1", "details": { ... } }` ghi một sự kiện vào chuỗi kiểm toán SHA-256 với nguồn `app:<id>`; xem [api-contract.md](./api-contract.md). Gỡ app (kể cả `--purge`) không xóa dòng kiểm toán nào.
 
 ## 3. Đăng nhập, claim và ranh giới tin cậy
 
