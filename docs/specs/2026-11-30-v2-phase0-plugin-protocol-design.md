@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 # Đặc tả thiết kế — OpenCoop DX-OS v2.0, Giai đoạn 0: Giao thức Plugin và Dịch vụ Lõi
 
-> **Trạng thái:** Bản thiết kế viết ngày 2026-11-30, chờ chủ dự án duyệt. Chưa triển khai.
+> **Trạng thái:** Chủ dự án duyệt ngày 2026-11-30. Chưa triển khai; kế hoạch ở [docs/plans/2026-11-30-v2-phase0-plugin-protocol.md](../plans/2026-11-30-v2-phase0-plugin-protocol.md).
 > **Căn cứ:** [ADR 0006](../adr/0006-opencoop-multi-coop-agentic-dxos.md) (quyết định 3, 4, 6), [product-roadmap-v2.md](../product-roadmap-v2.md) (Phase 0: Epic 0.1, 0.2, 0.3 và nghiệm thu), [ADR 0002](../adr/0002-miniapp-architecture.md), [Hướng dẫn viết mini-app](../miniapps.md).
 > **Cách duyệt:** chủ dự án duyệt hướng thiết kế trong phiên làm việc ngày 2026-11-30 và nêu ba ràng buộc bắt buộc (§2, R1–R3). Các điểm lộ trình chưa nói rõ được quyết ở §10 và cần chủ dự án xem lại.
 
