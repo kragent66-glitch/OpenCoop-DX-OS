@@ -40,7 +40,7 @@ cleanup_store() {
 }
 
 # Whatever fails, leave no app behind (the registry, docker/runtime/<project> and the containers outlive this script).
-trap 'rc=$?; cleanup_store; ./dxos remove tea-tour --purge >/dev/null 2>&1 || true; ./dxos remove db-app --purge >/dev/null 2>&1 || true; ./dxos remove workflow-app --purge >/dev/null 2>&1 || true; ./dxos remove core-app --purge >/dev/null 2>&1 || true; ./dxos remove broken-health >/dev/null 2>&1 || true; ./dxos remove hello >/dev/null 2>&1 || true; ./dxos remove hello-node >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; cleanup_store; ./dxos remove tea-tour --purge >/dev/null 2>&1 || true; ./dxos remove db-app --purge >/dev/null 2>&1 || true; ./dxos remove workflow-app --purge >/dev/null 2>&1 || true; ./dxos remove core-app --purge >/dev/null 2>&1 || true; ./dxos remove broken-health >/dev/null 2>&1 || true; ./dxos remove hello >/dev/null 2>&1 || true; ./dxos remove hello-node --purge >/dev/null 2>&1 || true; exit $rc' EXIT
 
 RUNTIME="docker/runtime/${COMPOSE_PROJECT_NAME:-docker}"  # per compose project (R13), as in the Makefile
 GW_FILE="$RUNTIME/gateway/apisix.yaml"
@@ -230,6 +230,7 @@ core_audit() {
     -d "$AUDIT_BODY" "$APP_GW/api/internal/apps/core/audit/events" <<<"header = \"X-Dxos-App-Gateway: $secret\""
 }
 audit_rows() { psql_app "select count(*) from audit.events where source = '$1'"; }
+enabled_for() { psql_app "select coalesce(string_agg(htx_code, ',' order by htx_code), '') from platform.app_enablements where app_id = '$1'"; }
 wait_http 200 "core-app is routed" -- -H "Authorization: Bearer $TM" "$APP_GW/apps/core-app/"
 BEFORE_DB=$(audit_rows app:db-app); BEFORE_CORE=$(audit_rows app:core-app)
 assert_eq "$(core_audit "$DB_SECRET" TC)" 201 "app mode: db-app secret + X-Dxos-Htx TC -> 201"
@@ -822,8 +823,9 @@ hn_pub() { $COMPOSE exec -T mosquitto mosquitto_pub -h localhost -u TC -P "$HN_T
 ./dxos remove hello-node --purge >/dev/null 2>&1 || true  # a fresh schema and counters, whatever an earlier run left
 OUTSIDE_BEFORE="$(hn_outside)"
 # 1. install; the schema has the app's table
-./dxos install miniapps/hello-node >/dev/null && pass "./dxos install miniapps/hello-node exits 0 (item 1)" || fail "./dxos install miniapps/hello-node (acceptance)"
+./dxos install miniapps/hello-node && pass "./dxos install miniapps/hello-node exits 0 (item 1)" || fail "./dxos install miniapps/hello-node (acceptance)"
 assert_eq "$(psql_app "select count(*) from information_schema.columns where table_schema='app_hello_node' and table_name='hook_calls' and column_name='htx_code'")" 1 "schema app_hello_node has the app's table hook_calls with its htx_code column (item 1)"
+assert_eq "$(hn_outside)" "$OUTSIDE_BEFORE" "git status shows no change outside miniapps/hello-node/ after the install (item 9)"
 # Install enables the app for every cooperative ('*'); narrow it to TC so that LB is a cooperative the app is not enabled for (item 6).
 psql_app "delete from platform.app_enablements where app_id='hello-node'; insert into platform.app_enablements (app_id, htx_code, enabled_by) values ('hello-node', 'TC', 'smoke')" >/dev/null
 assert_eq "$(enabled_for hello-node)" TC "hello-node is enabled for TC only"
@@ -862,6 +864,12 @@ TS3=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 assert_eq "$(psql_app "select count(*) from telemetry.registered_assets where tenant_code='TC' and asset_kind='plot' and asset_code='TC-A1'")" 1 "parcel TC-A1 is registered for the plot check"
 hn_pub htx/TC/plot/TC-A1/soil_moisture "{\"ts\":\"$TS3\",\"value\":23.4}" || fail "TC publish failed"
 hn_wait_rows "select count(*) from telemetry.sensor_readings where htx_code='TC' and parcel_code='TC-A1' and sensor='soil_moisture' and ts = '$TS3'" 1 "a plot reading still lands in telemetry.sensor_readings (item 4)"
+sleep 1
+TS6=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+HN_BATCH="SMK-HN-$$"
+psql_app "insert into telemetry.assets (tenant_code, asset_kind, asset_code) values ('TC', 'batch', '$HN_BATCH') on conflict do nothing" >/dev/null  # stays: nothing in telemetry is deleted
+hn_pub "htx/TC/batch/$HN_BATCH/roast_temp" "{\"ts\":\"$TS6\",\"value\":180}" || fail "TC publish failed"
+hn_wait_rows "select count(*) from telemetry.batch_readings where htx_code='TC' and batch_code='$HN_BATCH' and sensor='roast_temp' and ts = '$TS6'" 1 "a batch reading still lands in telemetry.batch_readings (item 4)"
 
 # 5. the app writes an audit event; the chain stays intact
 AUDIT_BEFORE=$(audit_rows "$HN_AUDIT_SOURCE")
@@ -874,15 +882,18 @@ chain_ok "audit chain intact after the app event (item 5)"
 # 6. isolation: only the cooperatives the app is enabled for, only with the app's own key, and no way round the gateway
 AUDIT_ROWS=$(psql_app "select count(*) from audit.events where source like 'app:%'")
 ASSET_ROWS=$(psql_app "select count(*) from telemetry.assets where owner_app = 'hello-node'")
+DB_APP_ROWS=$(audit_rows app:db-app)
 assert_eq "$(hn_code "$HN_SECRET" LB POST /audit/events '{"op":"TANK_CLEANED","subject":"sample_tank:T1"}')" 403 "app mode with X-Dxos-Htx LB, a cooperative the app is not enabled for -> 403 (item 6)"
 assert_eq "$(hn_code "$HN_SECRET" LB PUT /assets/sample_tank/T1 '{"name_vi":"Bể của LB","attributes":{}}')" 403 "app mode PUT /assets for LB -> 403 (item 6)"
 for BAD_SECRET in wrong-secret ""; do
   CODE=$(hn_code "$BAD_SECRET" TC POST /audit/events '{"op":"TANK_CLEANED","subject":"sample_tank:T1"}')
   case "$CODE" in 2??) fail "a wrong or empty app secret got HTTP $CODE";; *) pass "a wrong or empty app secret does not reach the core (HTTP $CODE) (item 6)";; esac
 done
-CODE=$(app_curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Dxos-Htx: TC' -H 'Content-Type: application/json' \
-  -d '{"op":"TANK_CLEANED","subject":"sample_tank:T1"}' "$APP_GW/api/internal/app-core/hello-node/audit/events")
-case "$CODE" in 2??) fail "the app-core path answered HTTP $CODE from outside";; *) pass "POST /api/internal/app-core/hello-node/... straight on the gateway does not reach the core (HTTP $CODE) (item 6)";; esac
+# The rewritten path of ANOTHER app (db-app, not installed here) is not reachable either, not even with hello-node's own valid key.
+CODE=$(app_curl -s -o /dev/null -w '%{http_code}' -X POST -K - -H 'X-Dxos-Htx: TC' -H 'Content-Type: application/json' \
+  -d '{"op":"TANK_CLEANED","subject":"sample_tank:T1"}' "$APP_GW/api/internal/app-core/db-app/audit/events" <<<"header = \"X-Dxos-App-Gateway: $HN_SECRET\"")
+case "$CODE" in 2??) fail "the app-core path of db-app answered HTTP $CODE from outside";; *) pass "POST /api/internal/app-core/db-app/... on the gateway with hello-node's key does not reach the core (HTTP $CODE) (item 6)";; esac
+assert_eq "$(audit_rows app:db-app)" "$DB_APP_ROWS" "no app:db-app audit row came from the refused calls (item 6)"
 assert_eq "$(psql_app "select count(*) from audit.events where source like 'app:%'")" "$AUDIT_ROWS" "the refused calls wrote no audit row"
 assert_eq "$(psql_app "select count(*) from telemetry.assets where owner_app = 'hello-node'")" "$ASSET_ROWS" "the refused calls registered no asset"
 
@@ -895,6 +906,7 @@ assert_eq "$(grep -c 'hello-node' "$GW_FILE" || true)" 0 "no hello-node route le
 # The env file of an app with a database stays after remove, like its schema (--purge deletes it); its key must no longer be honoured.
 CODE=$(hn_code "$HN_SECRET" TC POST /audit/events '{"op":"TANK_CLEANED","subject":"sample_tank:T1"}')
 case "$CODE" in 2??) fail "the key of the removed app got HTTP $CODE";; *) pass "the key of the removed app is refused (HTTP $CODE) (item 7)";; esac
+assert_eq "$(hn_outside)" "$OUTSIDE_BEFORE" "git status shows no change outside miniapps/hello-node/ after the remove (item 9)"
 wait_hook 404 "the webhook answers 404 within 60 s after remove (item 7)"
 assert_eq "$(psql_app "select active::text from telemetry.asset_kinds where kind='sample_tank'")" false "sample_tank is inactive (item 7)"
 assert_eq "$(hn_registered)" 0 "T1 is no longer in registered_assets while the kind is inactive"
@@ -914,7 +926,7 @@ assert_eq "$(hn_reading_rows "$TS1")" "$APP_READS_BEFORE" "the reading of T1 is 
 chain_ok "audit chain intact after the remove (item 7)"
 
 # 8. reinstall: T1 receives readings again, the workflow runs again
-./dxos install miniapps/hello-node >/dev/null && pass "./dxos install miniapps/hello-node again exits 0 (item 8)" || fail "reinstall hello-node"
+./dxos install miniapps/hello-node && pass "./dxos install miniapps/hello-node again exits 0 (item 8)" || fail "reinstall hello-node"
 assert_eq "$(hn_registered)" 1 "the old T1 is registered again with the kind (item 8)"
 wait_http 200 "hello-node answers its public count route again" -- "$APP_GW/apps/hello-node/hooks/count"
 CALLS_BEFORE=$(hn_calls)
@@ -926,7 +938,7 @@ TS5=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 hn_publish_until "$TS5" 150 "a reading for T1 is stored again after the reinstall (item 8)"
 
 # 9. nothing outside miniapps/hello-node/ was needed, installed, removed or reinstalled
-assert_eq "$(hn_outside)" "$OUTSIDE_BEFORE" "git status shows no change outside miniapps/hello-node/ after install, remove and reinstall (item 9)"
+assert_eq "$(hn_outside)" "$OUTSIDE_BEFORE" "git status shows no change outside miniapps/hello-node/ after the reinstall (item 9)"
 
 # --purge drops the app's schema and still leaves the history alone (R2)
 READS_BEFORE=$(hn_all_readings); AUDIT_ALL_BEFORE=$(hn_all_audit)
@@ -966,7 +978,6 @@ wait_request() {
   done
   assert_eq "$got" "$2" "$3"
 }
-enabled_for() { psql_app "select coalesce(string_agg(htx_code, ',' order by htx_code), '') from platform.app_enablements where app_id = '$1'"; }
 installed_count() { psql_app "select count(*) from platform.installed_apps where id = '$1'"; }
 # Descendants of a pid, the pid first: a crashed host takes the whole install with it, so kill the whole tree.
 proc_tree() { local c; echo "$1"; for c in $(pgrep -P "$1" || true); do proc_tree "$c"; done; }

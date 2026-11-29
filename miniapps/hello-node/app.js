@@ -121,17 +121,19 @@ function createServer({ core = callCore } = {}) {
       if (!tanks) return reply(res, 200, page(user, theme))
       if (!isManager(user)) return reply(res, 403, 'Chỉ trưởng HTX dùng trang này')
       let error = ''
+      let pageTheme = theme
       if (req.method === 'POST') {
         const form = await readForm(req)
         const code = form && form.get('code')
         const name = form && form.get('name')
         const posted = form && form.get('theme')
+        if (THEMES.includes(posted)) pageTheme = posted // the error page keeps the theme the form carried
         if (!code || !CODE.test(code) || !name || name.length > 80) error = 'Mã bể gồm chữ, số, "-" hoặc "_" (tối đa 40 ký tự); tên bể 1 đến 80 ký tự.'
         else error = await registerTank(core, req.headers.authorization, code, name)
         if (!error) return reply(res, 303, '', 'text/plain; charset=utf-8', { Location: `${PREFIX}/tanks${THEMES.includes(posted) ? `?theme=${posted}` : ''}` })
       }
       const { assets, error: listError } = await listTanks(core, req.headers.authorization)
-      return reply(res, error ? 422 : 200, tanksPage(user, theme, assets, error || listError))
+      return reply(res, error ? 422 : 200, tanksPage(user, pageTheme, assets, error || listError))
     } catch (err) {
       console.error('request failed:', err.message) // the message only: a stack could carry request headers
       reply(res, 502, 'Chưa kết nối được lõi hoặc cơ sở dữ liệu', 'text/plain; charset=utf-8')

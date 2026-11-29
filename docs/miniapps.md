@@ -602,7 +602,7 @@ Mã lỗi (thân `{"error": {"code", "message"}}`):
 | 400 | `VALIDATION_ERROR` | thân hoặc tham số sai khuôn, thông báo nêu trường |
 | 400 | `HTX_REQUIRED` | chế độ app mà thiếu hoặc sai `X-Dxos-Htx` |
 | 401 | `UNAUTHORIZED` | token người dùng không hợp lệ, hoặc là token dịch vụ; không bao giờ rơi về chế độ app |
-| 403 | `INTERNAL_GATEWAY_REQUIRED` | lời gọi không đi qua route `core` của gateway |
+| 403 | `FORBIDDEN` (`message` là `INTERNAL_GATEWAY_REQUIRED`) | lời gọi không đi qua route `core` của gateway |
 | 403 | `HTX_MISMATCH` | `X-Dxos-Htx` khác HTX của token |
 | 403 | `APP_NOT_ENABLED` | HTX không tồn tại hoặc plugin chưa bật cho HTX đó |
 | 403 | `SERVICE_NOT_DECLARED` | chưa khai dịch vụ trong `requires.services` |
@@ -610,7 +610,7 @@ Mã lỗi (thân `{"error": {"code", "message"}}`):
 | 403 | `KEY_NOT_OWNED` | `key` tệp không nằm dưới `apps/<id>/<htx_code>/` |
 | 404 | `NOT_FOUND` | plugin chưa cài, hoặc thực thể không có |
 | 409 | `ASSET_LIMIT`, `FILE_NOT_CLEAN` | đủ 1.000 thực thể đang hoạt động; tệp chưa quét sạch |
-| 429 | `RATE_LIMITED`, hoặc từ gateway | quá 30 thông báo mỗi giờ mỗi HTX; quá 300 lời gọi lõi mỗi phút mỗi plugin |
+| 429 | `RATE_LIMITED`, hoặc từ gateway | quá 30 thông báo mỗi giờ cho mỗi plugin và HTX; quá 300 lời gọi lõi mỗi phút mỗi plugin |
 
 Giới hạn: `details` của kiểm toán 8 KB; `attributes` 4 KB; 1.000 thực thể đang hoạt động mỗi plugin và HTX; tệp tối đa 50 MB (JPEG, PNG, WebP, PDF, CSV, XLSX), `upload_url` hiệu lực 300 giây và không tự ép dung lượng hay loại; `POST /notifications` tối đa 20 người nhận, `link` chỉ trong `/<vai trò>/apps/<id>/...` không có `?` hay `#`.
 

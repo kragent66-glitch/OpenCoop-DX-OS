@@ -133,6 +133,15 @@ test('POST /tanks keeps the theme and refuses a bad code without calling the cor
   })
 })
 
+test('a form that fails validation re-renders the page with the theme it carried', async () => {
+  await withApp({}, async ({ send }) => {
+    const { body, headers } = form({ code: '../x', name: 'a', theme: 'dark' })
+    const res = await send('POST', '/tanks', { body, headers: { ...headers, Authorization: MANAGER } })
+    assert.equal(res.status, 422)
+    assert.match(await res.text(), /<html lang="vi" data-theme="dark">/)
+  })
+})
+
 test('a core refusal shows an error on the page and writes no audit event', async () => {
   await withApp({ core: (call) => (call.method === 'PUT' ? { status: 403, ok: false, data: null } : { status: 200, ok: true, data: { assets: [] } }) }, async ({ send, calls }) => {
     const { body, headers } = form({ code: 'T4', name: 'Bể 4' })
