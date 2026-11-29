@@ -96,7 +96,7 @@ export function withErrorHandler<TContext = any>(handler: RouteHandler<TContext>
       }
       if (err instanceof ValidationError) {
         return NextResponse.json(
-          { error: { code: 'VALIDATION_ERROR', message: err.message } },
+          { error: { code: err.code, message: err.message } },
           { status: 400 }
         )
       }
@@ -108,7 +108,7 @@ export function withErrorHandler<TContext = any>(handler: RouteHandler<TContext>
       }
       if (err instanceof ForbiddenError) {
         return NextResponse.json(
-          { error: { code: 'FORBIDDEN', message: err.message } },
+          { error: { code: err.code, message: err.message } },
           { status: 403 }
         )
       }
