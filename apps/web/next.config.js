@@ -55,6 +55,16 @@ const withPWA = require("@ducanh2912/next-pwa").default({
       // Mini-app pages are per user and an app can be removed at any time: never answer them from the cache.
       urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/apps/"),
       handler: "NetworkOnly",
+    }, {
+      // Cached API calls and router data requests (RSC) held the browser's six connections per host and left pages and
+      // mini-app frames hanging. They go straight to the network; static assets and HTML pages keep their cache, and the
+      // offline journal queue lives in IndexedDB, not in the service worker.
+      urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/api/"),
+      handler: "NetworkOnly",
+    }, {
+      urlPattern: ({ url, request, sameOrigin }) =>
+        sameOrigin && (request.headers.get("RSC") === "1" || url.searchParams.has("_rsc")),
+      handler: "NetworkOnly",
     }],
   },
 });
