@@ -111,7 +111,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO notifications (id, type, title, body, created_at, is_read) VALUES (gen_random_uuid()::text, 'SYSTEM', 'n8n Workflow Error', 'Workflow ' || '{{$workflow.name}}' || ' failed (Execution ID: ' || '{{$json.execution.id}}' || ')', NOW(), false);"
+        "query": "INSERT INTO notifications (id, type, title, body, created_at, is_read) VALUES (gen_random_uuid()::text, 'SYSTEM', 'n8n Workflow Error', 'Workflow ' || $1 || ' failed (Execution ID: ' || $2 || ')', NOW(), false);",
+        "options": {
+          "queryReplacement": "={{ $json.workflow.name.replace(/,/g, ' ') }},{{ $json.execution.id }}"
+        }
       },
       "id": "b1b2c3d4-0000-5aaa-bbbb-000000000007",
       "name": "Log Error to Postgres",
