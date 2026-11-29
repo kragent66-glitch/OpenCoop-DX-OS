@@ -46,7 +46,15 @@ CROSS_CHECK_AT = time(5, 45)  # Vietnam time, after A3 and before A8 and A9
 STAFF_TASKS_AT = time(5, 50)  # Vietnam time, after A4 and A3 and before A9, which reads the tasks
 CAMPAIGN_AT = time(6, 0)  # Vietnam time, after A2, A4 and A3 (contract C5)
 BULLETIN_AT = time(5, 0)  # Vietnam time
-IMPROVEMENT_AT = time(6, 30)  # Vietnam time, Mondays: after the day's agents, before the 07:00 weekly report (contract C4)
+def _time_env(env, name: str, default: time) -> time:
+    """An HH:MM override of a schedule time; unset or blank keeps the default, a bad value stops the start."""
+    raw = env.get(name, "").strip()
+    return time.fromisoformat(raw) if raw else default
+
+
+# Vietnam time, Mondays: after the day's agents, before the 07:00 weekly report (contract C4). A weekly schedule is not
+# due before this time on a Monday, so the smoke sets DXOS_AGENT_IMPROVEMENT_AT=00:00 to pass at any hour (CI 2026-11-30).
+IMPROVEMENT_AT = _time_env(os.environ, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30))
 STRATEGY_AT = time(6, 15)  # Vietnam time, on a quarter's first day: after A9's campaign at 06:00 (contract C5 of M11)
 ASSISTANT_POLL_SECONDS = 1.5
 # The web expires an assistant request after 60 s; a result must land before that.

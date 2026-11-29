@@ -586,3 +586,16 @@ def test_once_cross_check_refuses_a_cooperative_without_credentials_and_an_unkno
         agent_main.main(argv=["--once", "cross-check", "--htx", "XX"])
     with pytest.raises(SystemExit):
         agent_main.main(argv=["--once", "harvest-ready", "--htx", "TC01"])
+
+
+def test_improvement_time_reads_the_environment_and_refuses_a_bad_value():
+    # The smoke starts the agent with 00:00: on a Monday before 06:30 (Vietnam) the default is not due yet.
+    from datetime import time
+
+    from dxos_agent.__main__ import _time_env
+
+    assert _time_env({}, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30)) == time(6, 30)
+    assert _time_env({"DXOS_AGENT_IMPROVEMENT_AT": " "}, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30)) == time(6, 30)
+    assert _time_env({"DXOS_AGENT_IMPROVEMENT_AT": "00:00"}, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30)) == time(0, 0)
+    with pytest.raises(ValueError):
+        _time_env({"DXOS_AGENT_IMPROVEMENT_AT": "25:00"}, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30))

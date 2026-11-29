@@ -512,6 +512,7 @@ services:
     cpus: "0.5"
     environment:
       DXOS_AGENT_INTERVAL_SECONDS: ${DXOS_AGENT_INTERVAL_SECONDS:-30}
+      DXOS_AGENT_IMPROVEMENT_AT: ${DXOS_AGENT_IMPROVEMENT_AT:-}
       DXOS_GATEWAY_URL: http://apisix:9081
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080/realms/agrimarket
       DXOS_AGENT_ENV_DIR: /run/dxos-agent

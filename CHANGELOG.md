@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **App identity and the audit API for plugins:** a mini-app that declares the new `requires.services` (`audit`, `files`, `notify`; needs `requires.core: ">=1.27.0"`, not allowed for AI-generated apps) can call the core. The app sends its own gateway secret in `X-Dxos-App-Gateway`; `./dxos` writes a per-app `app-<id>-core-1` gateway route that checks it, rewrites the path to `/api/internal/app-core/<id>/...` and rate-limits the app to 300 requests per minute. `sync_gateway` rebuilds that route on every run and refuses a fragment whose core route names another uri or another app.
 - `POST /api/internal/app-core/[appId]/audit/events` appends an event to the SHA-256 audit chain with source `app:<id>`. The cooperative comes only from the verified user token or from `X-Dxos-Htx` checked against the app's enablements, never from the body. `./dxos remove --purge` still deletes no audit row.
 
+### Fixed
+
+- **The improvement smoke passes at any hour.** A weekly agent is not due on a Monday before 06:30 (Vietnam), so the smoke failed in CI runs started in that window. The agent reads an optional `DXOS_AGENT_IMPROVEMENT_AT` (HH:MM) and the smoke starts it with `00:00`.
+
 ## [1.26.4] - 2026-11-29
 
 ### Changed
