@@ -1,0 +1,24 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{#- The assistant's tips and the accepted reminders of one dossier. Needs d, tips, reminders, theme. -#}
+<h2>Trợ lý AI gợi ý</h2>
+{% if tips %}
+<ul>
+{% for t in tips %}
+  <li>{{ t.text }} <a href="{{ href('/dossiers/' ~ d.id ~ '/' ~ t.tab, theme) }}{{ '#doc-' ~ t.doc_key if t.doc_key else ('#story' if t.kind == 'story_missing' else '') }}">Xem</a></li>
+{% endfor %}
+</ul>
+<p class="note-small">Trợ lý chỉ nhắc việc và soạn nháp, không chấm điểm và không nộp hồ sơ. Nhắc hạn và nhắc giấy tờ cũng được gửi sang trợ lý AI của hệ thống để duyệt.</p>
+{% else %}
+<p class="note-small">Hiện chưa có gợi ý nào.</p>
+{% endif %}
+{% if reminders %}
+<h3>Việc đã duyệt cần làm</h3>
+<ul>
+{% for r in reminders %}
+  <li>{% if r.done_at %}<span class="pill neutral">Đã xong</span> {% endif %}{{ r.text }} <span class="note-small">(duyệt {{ r.created_at | vn_time }})</span>
+    {% if not r.done_at %}<span class="actions"><form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/reminders/' ~ r.id ~ '/done', theme) }}"><button class="secondary" type="submit">Đã làm xong</button></form></span>{% endif %}
+  </li>
+{% endfor %}
+</ul>
+{% endif %}

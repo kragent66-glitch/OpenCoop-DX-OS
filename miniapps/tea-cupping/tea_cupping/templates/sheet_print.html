@@ -1,0 +1,27 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% import "kit.html" as kit %}
+{% block title %}Phiếu kết quả {{ lot_label(s) }}{% endblock %}
+{% block body_attrs %} class="print-sheet a4"{% endblock %}
+{% block main %}
+{{ kit.print_bar(back) }}
+<h2>{{ htx_name }}</h2>
+<h1>PHIẾU KẾT QUẢ ĐÁNH GIÁ CẢM QUAN CHÈ</h1>
+<p class="print-only">In ngày {{ today | vn_date }}</p>
+{% set photo_base = prefix ~ '/sessions/' ~ s.id ~ '/photos/' %}
+{% include "sheet_body.html" %}
+{% if link %}
+<p>Xác nhận phiếu tại: <span class="url-text">{{ link }}</span></p>
+{% if qr %}<div class="qr">{{ qr | safe }}</div>{% endif %}
+{% endif %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Người chấm</th><th role="columnheader">Chủ nhiệm HTX</th></tr></thead>
+  <tbody role="rowgroup">
+    <tr role="row">
+      <td role="cell" class="signature" data-label="Người chấm">(Ký, ghi rõ họ tên)</td>
+      <td role="cell" class="signature" data-label="Chủ nhiệm HTX">(Ký, ghi rõ họ tên)</td>
+    </tr>
+  </tbody>
+</table>
+{% endblock %}

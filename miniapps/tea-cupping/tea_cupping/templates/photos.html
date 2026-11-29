@@ -1,0 +1,27 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{#- Photos grouped by kind. Needs photo_list and photo_base (the URL the photo id is appended to);
+    delete buttons only when photo_delete is true (the session page). -#}
+{% if photo_list %}
+<div class="photo-groups">
+{% for kind, kind_label in photo_kinds.items() %}
+  {% set group = photo_list | selectattr("kind", "equalto", kind) | list %}
+  {% if group %}
+  <h3>{{ kind_label }}</h3>
+  <ul class="photo-grid">
+  {% for p in group %}
+    <li>
+      <figure>
+        <a href="{{ photo_base }}{{ p.id }}" target="_blank" rel="noopener"><img src="{{ photo_base }}{{ p.id }}" loading="lazy" width="240" height="{{ (240 * p.height / p.width) | round | int }}" alt="{{ p.caption or kind_label }}"></a>
+        {% if p.caption %}<figcaption>{{ p.caption }}</figcaption>{% endif %}
+      </figure>
+      {% if photo_delete and (is_manager or p.uploaded_by == claims.sub) %}
+      <div class="actions"><form method="post" action="{{ href('/sessions/' ~ s.id ~ '/photos/' ~ p.id ~ '/delete', theme) }}"><button class="secondary" type="submit">Xoá ảnh</button></form></div>
+      {% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+{% endfor %}
+</div>
+{% endif %}

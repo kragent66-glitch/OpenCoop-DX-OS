@@ -1,0 +1,9 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{#- Included by the three record forms: the reason of a correction (needs old, form, errors). -#}
+{% import "kit.html" as kit %}
+  {% if old %}
+  <label>Lý do sửa <input name="reason" maxlength="300" required value="{{ form.get('reason', '') }}"{% if errors.get("reason") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "reason") }}
+  </label>
+  {% endif %}

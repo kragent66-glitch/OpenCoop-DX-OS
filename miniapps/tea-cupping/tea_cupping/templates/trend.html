@@ -1,0 +1,40 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% import "kit.html" as kit %}
+{% block title %}Xu hướng chất lượng{% endblock %}
+{% block head %}
+{% call kit.app_header("Xu hướng chất lượng", "Điểm D của " ~ TREND_N ~ " phiên đã chốt gần nhất theo sản phẩm") %}
+  {% if csv_href %}{{ kit.export_link(csv_href) }}{% endif %}
+{% endcall %}
+{% endblock %}
+{% block main %}
+{% if names %}
+<form class="toolbar" method="get" action="{{ href('/trend') }}">
+  {% if theme %}<input type="hidden" name="theme" value="{{ theme }}">{% endif %}
+  <label>Sản phẩm
+    <select name="product">{% for n in names %}<option value="{{ n }}"{% if n == chosen %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+  </label>
+  <button type="submit">Xem</button>
+</form>
+<p><strong>{{ summary }}</strong></p>
+{{ svg | safe }}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ngày</th><th role="columnheader">Mã lô</th>{% for c in tcvn.CRITERIA %}<th role="columnheader">{{ c.label }}</th>{% endfor %}<th role="columnheader">Điểm D/20</th><th role="columnheader">Xếp loại</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in rows %}
+    <tr role="row">
+      <td role="cell" data-label="Ngày">{{ r.session.cupped_on | vn_date }}</td>
+      <td role="cell" data-label="Mã lô"><a href="{{ href('/sessions/' ~ r.session.id, theme) }}">{{ lot_label(r.session) }}</a></td>
+      {% for c in tcvn.CRITERIA %}<td role="cell" data-label="{{ c.label }}">{{ r.panel.means[c.key] | num(2) }}</td>{% endfor %}
+      <td role="cell" data-label="Điểm D/20">{{ r.panel.total | num }}</td>
+      <td role="cell" data-label="Xếp loại"><span class="{{ grade_pill(r.panel.grade.key) }}">{{ r.panel.grade.label }}</span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="note-small"><span class="pill warn">Mẫu</span> {{ mau_note }}</p>
+{% else %}
+{{ kit.empty("Chưa có phiên nào đã chốt để vẽ xu hướng.") }}
+{% endif %}
+{% endblock %}

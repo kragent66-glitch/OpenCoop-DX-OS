@@ -1,0 +1,42 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}{{ kind.title }}{% endblock %}
+{% block head %}{{ kit.app_header(("Sửa: " if old else "") ~ kind.title, equipment.name ~ " (" ~ equipment.code ~ ") · chu kỳ " ~ equipment.calibration_months ~ " tháng") }}{% endblock %}
+{% block main %}
+<form method="post" action="{{ href(action, theme, back=back) }}">
+  {% if errors.get("form") %}<div class="error" role="alert">{{ errors.form }}</div>{% endif %}
+  <label>Ngày thực hiện (dd/mm/yyyy) <input name="done_on" inputmode="numeric" maxlength="10" required value="{{ form.get('done_on', '') }}"{% if errors.get("done_on") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "done_on") }}
+  </label>
+  <label>Hạn kế tiếp (dd/mm/yyyy; để trống thì tính theo chu kỳ) <input name="next_due" inputmode="numeric" maxlength="10" value="{{ form.get('next_due', '') }}"{% if errors.get("next_due") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "next_due") }}
+  </label>
+  <label>Cách hiệu chuẩn
+    <select name="method"{% if errors.get("method") %} aria-invalid="true"{% endif %}>
+      {% for value, text in methods %}<option value="{{ value }}"{% if form.get("method") == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+    {{ kit.field_error(errors, "method") }}
+  </label>
+  <label>Đơn vị kiểm định (bắt buộc với kiểm định bên ngoài) <input name="provider" maxlength="120" value="{{ form.get('provider', '') }}"{% if errors.get("provider") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "provider") }}
+  </label>
+  <label>Số biên bản <input name="certificate_no" maxlength="60" value="{{ form.get('certificate_no', '') }}">
+    {{ kit.field_error(errors, "certificate_no") }}
+  </label>
+  <label>Số tem kiểm định <input name="stamp_no" maxlength="60" value="{{ form.get('stamp_no', '') }}">
+    {{ kit.field_error(errors, "stamp_no") }}
+  </label>
+  <label>Kết quả
+    <select name="result"{% if errors.get("result") %} aria-invalid="true"{% endif %}>
+      {% for value, text in checklist.CAL_RESULTS %}<option value="{{ value }}"{% if form.get("result") == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+    {{ kit.field_error(errors, "result") }}
+  </label>
+  <label>Ghi chú <input name="note" maxlength="300" value="{{ form.get('note', '') }}">
+    {{ kit.field_error(errors, "note") }}
+  </label>
+  {% include "reason_field.html" %}
+  <button type="submit">{{ "Lưu bản sửa" if old else "Ký và ghi sổ" }}</button>
+</form>
+{% endblock %}

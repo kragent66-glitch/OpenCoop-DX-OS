@@ -1,0 +1,67 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% import "kit.html" as kit %}
+{% block title %}Tổng hợp {{ lot_label(s) }}{% endblock %}
+{% block head %}{% include "session_head.html" %}{% endblock %}
+{% block main %}
+<h2>Tổng hợp hội đồng</h2>
+{% if hidden %}
+<p class="notice" role="status">Chế độ chấm mù: điểm của người khác sẽ hiện sau khi trưởng HTX chốt phiên.</p>
+<p>Đã có {{ count }} phiếu</p>
+{% elif not row.panel %}
+{{ kit.empty("Chưa có phiếu chấm nào.") }}
+{% else %}
+{% if blind_manager_note %}<p class="notice" role="status">Chỉ trưởng HTX xem được bảng này khi chấm mù.</p>{% endif %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Chỉ tiêu</th>{% for j in judges %}<th role="columnheader">{{ j }}</th>{% endfor %}<th role="columnheader">Điểm TB</th><th role="columnheader">Độ lệch</th><th role="columnheader">Điểm TB × hệ số</th><th role="columnheader">Nhận xét</th><th role="columnheader">Cần thảo luận</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for l in lines %}
+    <tr role="row">
+      <td role="cell" data-label="Chỉ tiêu">{{ l.c.label }} (×{{ l.c.k | num }})</td>
+      {% for sc in l.scores %}<td role="cell" data-label="{{ judges[loop.index0] }}">{{ sc }}</td>{% endfor %}
+      <td role="cell" data-label="Điểm TB">{{ l.mean | num(2) }}</td>
+      <td role="cell" data-label="Độ lệch">{{ l.spread | num }}</td>
+      <td role="cell" data-label="Điểm TB × hệ số">{{ l.weighted | num(2) }}</td>
+      <td role="cell" data-label="Nhận xét">{{ remark(l.c.key, l.mean) }}</td>
+      <td role="cell" data-label="Cần thảo luận">{% if l.flag %}<span class="flag">Cần thảo luận lại</span>{% else %}—{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="big-score"><strong>{{ row.panel.total | num }}/20</strong>
+  <span class="{{ grade_pill(row.panel.grade.key) }}">{{ row.panel.grade.label }}</span>
+  <span>{{ row.panel.grade.note }}</span>{% if not s.locked %} <span class="pill neutral">Tạm tính, chưa chốt</span>{% endif %}</p>
+{% if row.panel.grade.warn %}<div class="error" role="alert">{{ warning_note }}</div>{% endif %}
+{% if alert %}<div class="notice" role="status">{{ alert }}</div>{% endif %}
+{% if tags %}
+<h3>Mô tả cảm quan</h3>
+<ul>{% for c, items in tags %}<li><strong>{{ c.label }}:</strong> {% for label, n in items %}{{ label }}{% if n > 1 %} ({{ n }}){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</li>{% endfor %}</ul>
+{% endif %}
+{% if s.locked and s.summary %}<h3>Nhận xét của trưởng HTX</h3><p>{{ s.summary }}</p>{% endif %}
+
+{% if is_manager %}
+  {% if not s.locked %}
+  <h3>Chốt phiên</h3>
+  <form method="post" action="{{ href('/sessions/' ~ s.id ~ '/lock', theme) }}">
+    <label>Nhận xét của trưởng HTX (không bắt buộc) <textarea name="summary" maxlength="2000">{{ summary }}</textarea>
+      {{ kit.field_error(errors, "summary") }}
+    </label>
+    {% if row.panel.flags %}<p class="flag">Có chỉ tiêu lệch hơn 1 điểm giữa các người chấm. Vẫn chốt?</p>{% endif %}
+    <button type="submit">Chốt phiên</button>
+  </form>
+  {% elif not s.published %}
+  <form method="post" action="{{ href('/sessions/' ~ s.id ~ '/unlock', theme) }}"><button class="secondary" type="submit">Mở lại phiên</button></form>
+  {% else %}
+  <p class="note-small">Phiếu đã phát hành. Thu hồi phiếu ở thẻ Phiếu kết quả trước khi mở lại phiên.</p>
+  {% endif %}
+{% elif not s.locked %}
+<p class="note-small">Chỉ trưởng HTX chốt được phiên.</p>
+{% endif %}
+{% endif %}
+{% if photo_list %}
+<h2>Ảnh của phiên</h2>
+{% set photo_base = prefix ~ '/sessions/' ~ s.id ~ '/photos/' %}{% set photo_delete = false %}
+{% include "photos.html" %}
+{% endif %}
+{% endblock %}
