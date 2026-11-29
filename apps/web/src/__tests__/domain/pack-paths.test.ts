@@ -77,3 +77,15 @@ describe('coverage against the real directory tree', () => {
     for (const dir of TEA_API) expect(real).toContain(dir)
   })
 })
+
+describe('menus and the path table agree both ways', () => {
+  const ROLES = ['manager', 'officer', 'farmer', 'accountant'] as const
+  test.each(ROLES)('every core %s entry maps to no pack', (role) => {
+    for (const entry of menuFor(role, [])) expect({ href: entry.href, pack: packForPath(entry.href) }).toEqual({ href: entry.href, pack: null })
+  })
+  test.each(ROLES)('every tea %s entry maps to the tea pack', (role) => {
+    for (const entry of menuFor(role, ['tea-core']).filter((item) => item.pack === 'tea-core')) {
+      expect({ href: entry.href, pack: packForPath(entry.href) }).toEqual({ href: entry.href, pack: 'tea-core' })
+    }
+  })
+})

@@ -208,3 +208,5 @@ Trang truy xuất công khai đi qua web như mọi route công khai của app. 
 ## Ghi chú sau triển khai
 
 (a) Route đổi gói là `PUT /api/platform/htx/[code]/packs`. Đoạn động được đặt tên `code`, như các route anh em đã đặt (`[code]/agent-settings`), vì Next.js không cho hai tên khác nhau ở cùng một cấp.
+
+(c) `AppShell.tsx` giữ danh sách đường dẫn chè chính xác: đó là móc CSS, không hiện chữ và không là liên kết. Bảng tiền tố của gói chè được viết tay và được kiểm thử hai chiều với menu và với cây thư mục thật, thay vì sinh từ menu. Việc chuyển trang về tổng quan chạy khi tải trang đầy đủ; điều hướng phía client tới trang chè trong ứng dụng không bị chuyển, và API của trang đó trả 403 `PACK_NOT_ENABLED`; vì vậy kết quả tìm kiếm và menu không bao giờ dẫn HTX không có gói tới trang chè.

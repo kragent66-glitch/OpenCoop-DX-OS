@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { menuFor, type Role } from '@/lib/navigation/role-menus'
+import { toNavItems } from '@/lib/navigation/nav-items'
 
 type Pinned = { label: string; href: string; group: string; icon: string; hidden?: true }
 const e = (label: string, href: string, group: string, icon: string, hidden?: true): Pinned =>
@@ -109,5 +110,22 @@ describe('menuFor without a pack', () => {
     const tea = menuFor(role, ['tea-core']).filter((entry) => !menuFor(role, []).some((core) => core.href === entry.href))
     expect(tea.length).toBeGreaterThan(0)
     for (const entry of tea) expect(entry.pack).toBe('tea-core')
+  })
+})
+
+describe('icons and badges', () => {
+  test.each(ROLES)('every icon name of the %s menu has an icon in the shell map', (role) => {
+    for (const entry of menuFor(role, ['tea-core'])) {
+      const [item] = toNavItems([entry])
+      expect({ href: entry.href, icon: (item.icon as { type: unknown }).type }).toEqual({ href: entry.href, icon: expect.anything() })
+      expect(typeof (item.icon as { type: unknown }).type).not.toBe('undefined')
+      expect(entry.icon).toBeDefined()
+    }
+  })
+
+  test.each([[['tea-core']], [[]]])('farmer badges stay on the same entries (packs %j)', (packs) => {
+    const items = toNavItems(menuFor('farmer', packs), { '/farmer/journal': 3, '/farmer/diagnosis': 2, '/farmer/notifications': 5, '/farmer/profile': 0 })
+    const badges = Object.fromEntries(items.filter((i) => i.badge != null).map((i) => [i.href, i.badge]))
+    expect(badges).toEqual(packs.length ? { '/farmer/journal': 3, '/farmer/diagnosis': 2, '/farmer/notifications': 5 } : { '/farmer/notifications': 5 })
   })
 })
