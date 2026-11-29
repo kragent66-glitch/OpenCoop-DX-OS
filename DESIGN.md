@@ -349,7 +349,7 @@ Bo góc vừa phải: 6px cho điều khiển nhỏ, 10px cho nút và ô nhập
 
 - Trên `/manager/dashboard`, banner đồi chè đặt tên HTX, lời chào, ngày theo giờ Việt Nam và lứa hái trên nền xanh đậm. Tranh toàn cảnh phủ khung bằng `cover` để giữ tỷ lệ người và luống chè. Tên trên biển gỗ lấy từ hồ sơ HTX. Ở màn hình hẹp, chỉ dòng tên ở đầu banner được hiển thị để dành chỗ cho lời chào.
 - Sáu thẻ điều hành nằm trên một hàng khi đủ rộng, sau đó là liên kết nghiệp vụ, thông báo, thời tiết và nhật ký chờ duyệt. Chỉ số H-P-D-I nằm dưới nhật ký. Nội dung dài được xuống dòng và bảng nhật ký cuộn trong khung.
-- Nền đồi chè sáng được dùng chung với Lịch thu hái. Từ 1500px, cả ba trang quản lý dùng cùng hình người hái chè, neo ở chân màn hình sát sidebar. Hình ẩn khi thu gọn sidebar hoặc mở hộp thoại. Trên Tổng quan, giỏ chè nằm ở chân trang và hai mép khung nhật ký chờ duyệt thẳng hàng với khung thông báo và thời tiết. Màu chữ, bề mặt và đường viền theo token sáng/tối. Tổng quan, Lịch thu hái và Duyệt nhật ký dùng chung sidebar rộng 240px từ màn hình 1024px, thu gọn còn 74px. Logo, thẻ HTX, các hàng menu và hồ sơ có cùng kích thước khi chuyển trang. Giao diện cảm ứng giữ vùng chạm rộng.
+- Nền đồi chè sáng được dùng chung với Lịch thu hái. Từ 1500px, nhân vật ở cả ba trang quản lý có cùng chiều cao và điểm neo ở chân màn hình sát sidebar. Hình ẩn khi thu gọn sidebar hoặc mở hộp thoại. Trên Tổng quan, giỏ chè nằm ở chân trang và hai mép khung nhật ký chờ duyệt thẳng hàng với khung thông báo và thời tiết. Màu chữ, bề mặt và đường viền theo token sáng/tối. Tổng quan, Lịch thu hái và Duyệt nhật ký dùng chung sidebar rộng 240px từ màn hình 1024px, thu gọn còn 74px. Logo, thẻ HTX, các hàng menu và hồ sơ có cùng kích thước khi chuyển trang. Giao diện cảm ứng giữ vùng chạm rộng.
 
 ## Manager harvest calendar
 
@@ -357,7 +357,7 @@ Trang `/manager/schedule` dùng tranh đồi chè sáng với mây và lá trà 
 
 ## Manager journal approval
 
-Trang `/manager/journal-approve` có bốn thẻ lọc trạng thái tương tác, tiếp đến là bộ lọc hoạt động, nông hộ, khoảng ngày và bảng nhật ký. Nút xuất CSV và duyệt nằm cạnh tiêu đề trên desktop. Nền đồi chè nằm sau hình người hái chè dùng chung; bảng dữ liệu cuộn ngang trong khung trên điện thoại.
+Trang `/manager/journal-approve` có bốn thẻ lọc trạng thái tương tác, tiếp đến là bộ lọc hoạt động, nông hộ, khoảng ngày và bảng nhật ký. Nút xuất CSV và duyệt nằm cạnh tiêu đề trên desktop. Cậu bé đội nón cầm bảng kiểm, bên cạnh có giỏ chè; bảng dữ liệu cuộn ngang trong khung trên điện thoại.
 
 ## Officer overview
 

@@ -149,15 +149,19 @@
     content: '';
     position: fixed;
     bottom: 0;
-    left: calc(var(--sidebar-width) + min(2.5vw, 45px));
-    transform: translateX(-100%);
-    width: clamp(120px, 8vw, 146px);
+    left: calc(var(--sidebar-width) + min(2.5vw, 45px) - clamp(120px, 8vw, 146px));
+    height: calc(clamp(120px, 8vw, 146px) * 185 / 146);
     aspect-ratio: 146 / 185;
     background: url('../../../app/manager/dashboard/tea-picker.webp') center / contain no-repeat;
     clip-path: polygon(33% 2%, 50% 2%, 61% 5%, 76% 7%, 84% 11%, 83% 18%, 72% 27%, 73% 38%, 66% 44%, 80% 47%, 88% 45%, 89% 50%, 99% 54%, 96% 62%, 91% 74%, 84% 80%, 83% 87%, 92% 84%, 100% 83%, 100% 100%, 0 100%, 0 85%, 11% 85%, 24% 91%, 27% 81%, 23% 78%, 25% 67%, 28% 55%, 31% 47%, 19% 49%, 5% 46%, 1% 42%, 2% 36%, 9% 25%, 12% 16%, 18% 9%);
     mask-image: linear-gradient(to bottom, currentColor 80%, transparent);
     z-index: var(--z-index-modal);
     pointer-events: none;
+  }
+  .shell[data-manager-page='/manager/journal-approve']:not([data-collapsed])::after {
+    aspect-ratio: 400 / 380;
+    background-image: url('../../../app/manager/journal-approve/_components/journal-reviewer.webp');
+    clip-path: none;
   }
   :global(body:has(dialog[open], [role='dialog'])) .shell[data-manager-page]::after { display: none; }
 }

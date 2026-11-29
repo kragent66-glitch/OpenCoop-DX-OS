@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Manager overview, harvest schedule and journal approval share one fixed tea picker. The pending journal panel aligns with the overview panels above it.
+- Manager journal approval shows the child holding a checklist at the same height and position as the tea picker on overview and harvest schedule. The pending journal panel aligns with the overview panels above it.
 
 - The sidebar keeps the same width and menu spacing when switching between manager overview, harvest schedule and journal approval.
 
