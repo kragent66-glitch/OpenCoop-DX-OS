@@ -38,4 +38,4 @@ store:
   about: |
     Đây là ứng dụng mẫu dành cho người viết mini-app không dùng Python, không phải công cụ làm việc của hợp tác xã. Nó cũng là bài nghiệm thu giao thức plugin của lõi.
 
-    Trang đầu chào người đang đăng nhập bằng tên, mã HTX và vai trò. Trưởng HTX có thêm trang Bể mẫu: đăng ký một bể và xem danh sách bể của HTX mình; mỗi lần đăng ký ứng dụng ghi một sự kiện vào chuỗi kiểm toán. Ứng dụng khai loại thực thể "bể mẫu" với một cảm biến mực nước (0 đến 300 cm) nên bộ nhận MQTT nhận số đo của bể, và mang theo một workflow n8n gọi lại chính nó. Ứng dụng chỉ đọc và ghi dữ liệu bể của HTX qua lõi, và chỉ đếm số lần gọi webhook trong bảng riêng của mình.
+    Trang đầu chào người đang đăng nhập bằng tên, mã HTX và vai trò. Trưởng HTX có thêm trang Bể mẫu: đăng ký một bể và xem danh sách bể của HTX mình; mỗi lần đăng ký ứng dụng ghi một sự kiện vào chuỗi kiểm toán. Ứng dụng khai loại thực thể "bể mẫu" với một cảm biến mực nước (0 đến 300 cm) nên bộ nhận MQTT nhận số đo của bể, và mang theo một workflow n8n gọi lại chính nó. Ứng dụng chỉ đọc và ghi dữ liệu bể của HTX qua lõi, và chỉ đếm số lần gọi webhook trong bộ nhớ.

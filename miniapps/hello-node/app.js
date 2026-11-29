@@ -6,10 +6,10 @@
 const crypto = require('node:crypto')
 const http = require('node:http')
 const { callCore } = require('./core.js')
-const database = require('./db.js')
 
 const ROLES = ['farmer', 'officer', 'accountant', 'manager']
 const PREFIX = '/apps/hello-node' // every link and form goes back through the web proxy and the gateway
+let hookCalls = 0 // in memory: this sample queries no database, a restart of the container resets it
 const KIND = 'sample_tank'
 const CODE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/ // the core's rule for an asset code
 const THEMES = ['light', 'dark'] // the shell passes ?theme=; without it /dxos-app.css follows the system setting
@@ -99,19 +99,21 @@ async function listTanks(core, authorization) {
   return res.ok && res.data && Array.isArray(res.data.assets) ? { assets: res.data.assets, error: '' } : { assets: [], error: `Chưa lấy được danh sách bể (mã ${res.status}).` }
 }
 
-// core and db are replaceable so the routes can be tested without a core or a database.
-function createServer({ core = callCore, db = database.fromEnv() } = {}) {
+// core is replaceable so the routes can be tested without a core.
+function createServer({ core = callCore } = {}) {
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost')
       if (req.method === 'GET' && url.pathname === '/healthz') return reply(res, 200, 'ok', 'text/plain; charset=utf-8') // the Docker check, the only open path
       if (!fromGateway(req.headers['x-dxos-app-gateway'])) return reply(res, 403, 'Forbidden', 'text/plain; charset=utf-8')
       const theme = THEMES.includes(url.searchParams.get('theme')) ? url.searchParams.get('theme') : ''
-      // The public route the n8n workflow calls: no user and no cooperative, so it only counts the call in the app's own table.
-      if (req.method === 'POST' && url.pathname === '/hooks/ping') {
+      // The public routes: no user and no cooperative. The n8n workflow posts to /hooks/ping, which only counts the call; /hooks/count reads it.
+      if (url.pathname === '/hooks/ping' && req.method === 'POST') {
         req.resume()
-        return reply(res, 200, JSON.stringify({ calls: await db.hookCall() }), 'application/json')
+        hookCalls += 1
+        return reply(res, 200, JSON.stringify({ calls: hookCalls }), 'application/json')
       }
+      if (url.pathname === '/hooks/count' && req.method === 'GET') return reply(res, 200, JSON.stringify({ calls: hookCalls }), 'application/json')
       const tanks = url.pathname === '/tanks' && (req.method === 'GET' || req.method === 'POST')
       if (!tanks && !(req.method === 'GET' && url.pathname === '/')) return reply(res, 404, 'Không có trang này')
       const user = claims(req.headers.authorization)

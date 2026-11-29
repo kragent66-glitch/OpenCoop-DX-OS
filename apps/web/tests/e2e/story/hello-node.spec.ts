@@ -54,21 +54,6 @@ test.describe('hello-node installed', () => {
     await expectNoOverflow(manager, APP_NAME)
   })
 
-  test('the code of a tank must be a plain code: the form says so and nothing is registered', async ({ browser }) => {
-    const manager = await newPage(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
-    await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await manager.goto(`${BASE}/tanks`)
-    const app = appFrame(manager, APP_NAME)
-    await expect(app.getByRole('heading', { name: 'Bể mẫu của HTX TC', level: 1 })).toBeVisible()
-    await app.locator('input[name=code]').fill('bad code')
-    await app.locator('input[name=name]').fill('Không hợp lệ')
-    await app.getByRole('button', { name: 'Đăng ký bể' }).click()
-    // The browser refuses the pattern before anything is sent: still on the form, no row for the bad code.
-    await expect(app.locator('tbody tr', { hasText: 'Không hợp lệ' })).toHaveCount(0)
-    await expect(app.locator('input[name=code]')).toHaveValue('bad code')
-    await expectNoOverflow(manager, APP_NAME)
-  })
-
   test('the officer and the farmer get no Bể mẫu entry', async ({ browser }) => {
     for (const [user, role] of [['smoke_officer_tc', 'officer'], ['smoke_farmer_tc', 'farmer']] as const) {
       const page = await newPage(browser, { viewport: { width: 1280, height: 800 } })

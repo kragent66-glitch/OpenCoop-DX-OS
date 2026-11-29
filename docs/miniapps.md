@@ -620,6 +620,8 @@ Giới hạn: `details` của kiểm toán 8 KB; `attributes` 4 KB; 1.000 thực
 
 **7. Worker và bảng số liệu.** `agent.workers` (§2, khối `agent`): agent gọi `GET /apps/<id><path>` bằng token agent của từng HTX, plugin trả `{"suggestions": [...]}`; trong lúc xử lý, plugin gọi lõi ở chế độ app với `X-Dxos-Htx` lấy từ claim `htx_code` của token agent. `dashboards`: `GET /apps/<id><path>` trả `{"cards": [...]}`.
 
+**Cơ sở dữ liệu.** URL ở `DXOS_APP_DB_URL` (role `app_<id>`, `search_path` là schema của plugin). Dùng driver được duy trì của ngôn ngữ (`pg` cho Node.js, `pgx` cho Go) với truy vấn tham số hoá, không tự ghép SQL; `hello-node` không có dependency nên tạo schema và bảng bằng migration nhưng không truy vấn chúng.
+
 **8. Vòng đời và dữ liệu.** `./dxos install` kiểm manifest, tạo schema `app_<id>` (mọi bảng có `htx_code text NOT NULL`), đăng ký loại thực thể, ghi route, chạy container, nạp và bật workflow. `./dxos remove` gỡ container, route và workflow nhưng **không bao giờ** xoá dòng nào của `audit.events`, `telemetry.assets` hay `telemetry.asset_readings` (cả với `--purge`, chỉ xoá schema riêng của plugin): loại thực thể chuyển sang ngừng, nên số đo mới bị từ chối `unknown_kind`; cài lại thì thực thể cũ nhận số đo lại. Khoá gateway của plugin đã gỡ không còn được lõi nhận.
 
 **Khung Go tối thiểu** (cùng một hợp đồng; `-healthcheck` thay cho `wget` mà image không có):

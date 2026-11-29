@@ -90,9 +90,7 @@ async function withApp(deps, run) {
     calls.push(call)
     return deps.core ? deps.core(call) : { status: 200, ok: true, data: { assets: [] } }
   }
-  let hookCalls = 0
-  const db = { hookCall: async () => ++hookCalls }
-  const app = createServer({ core, db })
+  const app = createServer({ core })
   await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${app.address().port}`
   const send = (method, path, { headers = {}, body } = {}) =>
@@ -180,13 +178,16 @@ test('an unreachable core is a 502 that names no secret', async () => {
   })
 })
 
-test('POST /hooks/ping is public, counts every call and can be repeated', async () => {
+test('POST /hooks/ping is public, counts every call in memory, and /hooks/count reads it', async () => {
   await withApp({}, async ({ send, calls }) => {
+    const before = (await (await send('GET', '/hooks/count')).json()).calls
     const first = await send('POST', '/hooks/ping', { body: '{"x":1}' })
     const second = await send('POST', '/hooks/ping')
-    assert.deepEqual([first.status, (await first.json()).calls], [200, 1])
-    assert.deepEqual([second.status, (await second.json()).calls], [200, 2])
+    assert.deepEqual([first.status, (await first.json()).calls], [200, before + 1])
+    assert.deepEqual([second.status, (await second.json()).calls], [200, before + 2])
+    assert.equal((await (await send('GET', '/hooks/count')).json()).calls, before + 2)
     assert.equal(calls.length, 0) // no user, no cooperative: the core is not called
     assert.equal((await send('POST', '/hooks/ping', { headers: { 'X-Dxos-App-Gateway': 'wrong' } })).status, 403)
+    assert.equal((await send('GET', '/hooks/count', { headers: { 'X-Dxos-App-Gateway': 'wrong' } })).status, 403)
   })
 })

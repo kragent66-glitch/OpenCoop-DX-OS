@@ -774,7 +774,8 @@ echo "[hello-node acceptance (spec 2026-11-30, section 7)]"
 HN_ENV="$RUNTIME/apps/hello-node.env"
 HN_AUDIT_SOURCE=app:hello-node
 HN_HOOK="http://n8n:5678/webhook/app-hello-node/ping"
-hn_calls() { psql_app "select count(*) from app_hello_node.hook_calls"; }
+# The count lives in the app's memory (a restart resets it): read it through its public route.
+hn_calls() { app_curl -s "$APP_GW/apps/hello-node/hooks/count" | jq -r .calls; }
 hn_registered() { psql_app "select count(*) from telemetry.registered_assets where tenant_code='TC' and asset_kind='sample_tank' and asset_code='T1'"; }
 hn_reading_rows() { psql_app "select count(*) from telemetry.asset_readings where htx_code='TC' and asset_kind='sample_tank' and asset_code='T1' and sensor='level' and ts = '$1'"; }
 hn_rejects() { psql_app "select count(*) from telemetry.ingest_rejects where topic='htx/TC/sample_tank/T1/level' and reason='$1'"; }
@@ -822,7 +823,7 @@ hn_pub() { $COMPOSE exec -T mosquitto mosquitto_pub -h localhost -u TC -P "$HN_T
 OUTSIDE_BEFORE="$(hn_outside)"
 # 1. install; the schema has the app's table
 ./dxos install miniapps/hello-node >/dev/null && pass "./dxos install miniapps/hello-node exits 0 (item 1)" || fail "./dxos install miniapps/hello-node (acceptance)"
-assert_eq "$(psql_app "select count(*) from information_schema.tables where table_schema='app_hello_node' and table_name='hook_calls'")" 1 "schema app_hello_node has the app's table hook_calls (item 1)"
+assert_eq "$(psql_app "select count(*) from information_schema.columns where table_schema='app_hello_node' and table_name='hook_calls' and column_name='htx_code'")" 1 "schema app_hello_node has the app's table hook_calls with its htx_code column (item 1)"
 # Install enables the app for every cooperative ('*'); narrow it to TC so that LB is a cooperative the app is not enabled for (item 6).
 psql_app "delete from platform.app_enablements where app_id='hello-node'; insert into platform.app_enablements (app_id, htx_code, enabled_by) values ('hello-node', 'TC', 'smoke')" >/dev/null
 assert_eq "$(enabled_for hello-node)" TC "hello-node is enabled for TC only"
@@ -831,11 +832,13 @@ HN_SECRET=$(sed -n 's/^DXOS_APP_GATEWAY_SECRET=//p' "$HN_ENV")  # compared and h
 
 # 2. the n8n webhook reaches the app, which counts the call in its own table
 HOOK_URL="$HN_HOOK"
+wait_http 200 "hello-node answers its public count route" -- "$APP_GW/apps/hello-node/hooks/count"
+CALLS0=$(hn_calls)
 wait_hook 200 "the webhook app-hello-node/ping answers 200 (item 2)"
-for _ in $(seq 1 30); do [ "$(hn_calls)" -ge 1 ] && break; sleep 1; done
-assert_eq "$(hn_calls)" 1 "the workflow called the app's public route once (item 2)"
+for _ in $(seq 1 30); do [ "$(hn_calls)" -gt "$CALLS0" ] && break; sleep 1; done
+assert_eq "$(hn_calls)" "$((CALLS0 + 1))" "the workflow called the app's public route once (item 2)"
 assert_app_http 200 "POST /apps/hello-node/hooks/ping through the gateway can be repeated" -- -X POST "$APP_GW/apps/hello-node/hooks/ping"
-assert_eq "$(hn_calls)" 2 "the second call was counted too"
+assert_eq "$(hn_calls)" "$((CALLS0 + 2))" "the second call was counted too"
 
 # 3. the kind is declared and the app registers T1 for TC (app mode: the app's key and X-Dxos-Htx)
 assert_eq "$(psql_app "select count(*) from telemetry.asset_kinds where kind='sample_tank' and owner_app='hello-node' and active")" 1 "sample_tank is an active kind owned by hello-node (item 3)"
@@ -913,6 +916,7 @@ chain_ok "audit chain intact after the remove (item 7)"
 # 8. reinstall: T1 receives readings again, the workflow runs again
 ./dxos install miniapps/hello-node >/dev/null && pass "./dxos install miniapps/hello-node again exits 0 (item 8)" || fail "reinstall hello-node"
 assert_eq "$(hn_registered)" 1 "the old T1 is registered again with the kind (item 8)"
+wait_http 200 "hello-node answers its public count route again" -- "$APP_GW/apps/hello-node/hooks/count"
 CALLS_BEFORE=$(hn_calls)
 wait_hook 200 "reinstall brings the webhook back: 200 (item 8)"
 for _ in $(seq 1 30); do [ "$(hn_calls)" -gt "$CALLS_BEFORE" ] && break; sleep 1; done
