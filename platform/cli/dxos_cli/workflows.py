@@ -145,13 +145,22 @@ def _node_errors(app_id: str, n: int, node, public_prefixes) -> list[str]:
     return out
 
 
+def _no_constant(name):
+    raise ValueError(f"giá trị {name} không hợp lệ trong JSON")
+
+
+def parse(text: str):
+    """json.loads that refuses NaN and Infinity: n8n's parser rejects them, and normalize would write them back."""
+    return json.loads(text, parse_constant=_no_constant)
+
+
 def workflow_errors(app_id: str, name: str, text: str, public_prefixes=None) -> list[str]:
     """Why this file may not reach n8n; empty when it may. `public_prefixes` (the app's routes.public) limits the url paths."""
     where = f"workflow '{name}'"
     if len(text.encode("utf-8")) > MAX_BYTES:
         return [f"{where}: tệp lớn hơn {MAX_BYTES // 1024} KB"]
     try:
-        data = json.loads(text)
+        data = parse(text)
     except (ValueError, RecursionError) as exc:
         return [f"{where}: không phải JSON hợp lệ: {exc}"]
     if not isinstance(data, dict):

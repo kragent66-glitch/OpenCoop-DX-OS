@@ -585,3 +585,14 @@ def test_read_text_refuses_a_file_over_256_kb_without_reading_it(app_dir):
     assert len(errs) == 1 and "256 KB" in errs[0]
     big.write_text(" " * (256 * 1024), encoding="utf-8")
     assert len(workflows.read_text(app_dir, "workflows/big.json")) == 256 * 1024
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_nan_and_infinity_are_invalid_json_anywhere_in_the_file(valid, constant):
+    text = json.dumps(with_node(valid, GOOD_NODES[4]))
+    in_version = text.replace('"typeVersion": 1', f'"typeVersion": {constant}')
+    assert in_version != text
+    errs = errors(in_version)
+    assert len(errs) == 1 and "JSON" in errs[0] and constant in errs[0]
+    in_parameter = json.dumps(with_node(valid, GOOD_NODES[0])).replace('"timeout": 5000', f'"timeout": {constant}')
+    assert any("JSON" in e for e in errors(in_parameter, ["/hooks"]))

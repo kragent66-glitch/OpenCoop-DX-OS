@@ -223,7 +223,7 @@ class WorkflowStep:
         errors, texts = workflows.checked(self.root / self.app_dir, self.manifest)  # all checked before the first write
         if errors:
             raise InstallError("; ".join(errors))
-        prepared = {name: workflows.normalize(self.app_id, name, json.loads(text)) for name, text in texts.items()}
+        prepared = {name: workflows.normalize(self.app_id, name, workflows.parse(text)) for name, text in texts.items()}
         self.stage.mkdir(parents=True, exist_ok=True)
         for name in set(self._staged()) - set(prepared):
             self._archive(name)  # no longer in the manifest: the shell unpublishes it and archives it
