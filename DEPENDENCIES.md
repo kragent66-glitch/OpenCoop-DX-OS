@@ -168,6 +168,14 @@ Python standard library only (`http.server`, `unittest`); no third-party package
 
 No new package: each app's `requirements.txt` and `requirements-dev.txt` are identical to `tea-tour`'s (the packages and pins in the table above), and each stores its data in its own schema (`app_leaf_purchase`, `app_tea_shop`, `app_farm_supply`).
 
+### Mini-app `ocop-dossier` (`miniapps/ocop-dossier`)
+
+Same pins as `leaf-purchase`, plus:
+
+| Package | Version | License | Purpose |
+|---------|---------|---------|---------|
+| [Pillow](https://github.com/python-pillow/Pillow) | 13.0.0 | MIT-CMU | Reads uploaded document scans, shrinks them and re-encodes them as JPEG without metadata (drops the phone's GPS position) |
+
 ## Project site (`site/`)
 
 | Component | Version | License | Purpose |
