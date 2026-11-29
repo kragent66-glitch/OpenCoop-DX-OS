@@ -117,10 +117,6 @@
 }
 
 @media (min-width: 1024px) {
-  .shell[data-manager-page='/manager/schedule']:not([data-collapsed]) {
-    --sidebar-width: 225px;
-  }
-
   .shell[data-manager-page='/manager/schedule'] .pageContent {
     max-width: 1390px;
     padding: 9px clamp(24px, 3vw, 54px) 64px clamp(24px, 2.5vw, 45px);
@@ -141,7 +137,6 @@
 }
 
 @media (min-width: 1024px) {
-  .shell[data-manager-page='/manager/journal-approve']:not([data-collapsed]) { --sidebar-width: 270px; }
   .shell[data-manager-page='/manager/journal-approve']::before { left: var(--sidebar-width); background-position: left bottom; }
   .shell[data-manager-page='/manager/journal-approve'] .pageContent {
     max-width: 1428px;

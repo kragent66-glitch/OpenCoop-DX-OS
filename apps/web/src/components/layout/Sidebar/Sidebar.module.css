@@ -465,8 +465,8 @@ div.popupItem {
   :global([data-manager-page]) .sidebar:not(.rail) .brandText small { font-size: 11px; }
   :global([data-manager-page]) .sidebar:not(.rail) .nav { gap: 1px; }
   :global([data-manager-page]) .sidebar:not(.rail) .brandIcon { width: 32px; height: 32px; border-radius: 7px; }
-  :global([data-manager-page]) .sidebar:not(.rail) .coop { margin-top: 8px; padding-block: 7px; }
-  :global([data-manager-page]) .sidebar:not(.rail) .groupTitle { padding-block: 6px 3px; }
+  :global([data-manager-page]) .sidebar:not(.rail) .coop { margin-block: 6px 2px; padding-block: 5px; }
+  :global([data-manager-page]) .sidebar:not(.rail) .groupTitle { padding-block: 4px 2px; letter-spacing: .04em; }
   :global([data-manager-page]) .sidebar:not(.rail) .navItem { min-height: 25px; height: auto; padding-block: 2px; font-size: 13px; }
   :global([data-manager-page]) .sidebar:not(.rail) .icon svg { width: 17px; height: 17px; }
 }
@@ -481,36 +481,13 @@ div.popupItem {
     );
   }
 
-  :global([data-manager-page='/manager/schedule']) .sidebar:not(.rail) .brand {
-    min-height: var(--topbar-height);
-    height: auto;
-    padding: 6px 12px;
-    gap: 6px;
-  }
-
-  :global([data-manager-page='/manager/schedule']) .sidebar:not(.rail) .brandIcon {
-    flex: 0 0 32px;
-    height: 32px;
-  }
-
-  :global([data-manager-page='/manager/schedule']) .sidebar:not(.rail) .brandText strong {
-    font-size: 14px;
-  }
-
-  :global([data-manager-page='/manager/schedule']) .sidebar:not(.rail) .coop {
-    padding-inline: 8px;
-    gap: 8px;
-  }
-
-  :global([data-manager-page='/manager/schedule']) .sidebar:not(.rail) .coopText strong { font-size: 12px; }
-
-  :global([data-manager-page='/manager/schedule']) .sidebar :is(.navItem, .fold, .profile):focus-visible {
+  :global([data-manager-page]) .sidebar :is(.navItem, .fold, .profile):focus-visible {
     outline: 2px solid var(--sidebar-foreground);
     outline-offset: 2px;
   }
 
   /* Keep the icon rail's link and account names available to screen readers. */
-  :global([data-manager-page='/manager/schedule']) .rail :is(.label, .profileText) {
+  :global([data-manager-page]) .rail :is(.label, .profileText) {
     display: block;
     position: absolute;
     width: 1px;
@@ -519,34 +496,13 @@ div.popupItem {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-}
 
-@media (min-width: 1024px) and (pointer: fine) {
-  :global([data-manager-page='/manager/schedule']) .sidebar:not(.rail) .nav { gap: 0; }
-  :global([data-manager-page='/manager/schedule']) .sidebar:not(.rail) .navItem {
-    min-height: 24px;
-    padding: 1px 16px;
-    font-size: 12.5px;
-  }
-  :global([data-manager-page='/manager/schedule']) .sidebar:not(.rail) .groupTitle {
-    padding: 5px 8px 2px;
-    color: var(--color-sidebar-muted);
-  }
-}
-
-@media (min-width: 1024px) and (pointer: fine) {
-  :global([data-manager-page='/manager/dashboard']) .sidebar:not(.rail) .coop { margin-block: 6px 2px; padding-block: 5px; }
-  :global([data-manager-page='/manager/dashboard']) .sidebar:not(.rail) .groupTitle { padding-block: 4px 2px; letter-spacing: .04em; }
-}
-
-
-@media (min-width: 1024px) {
-  :global([data-manager-page='/manager/journal-approve']) .sidebar:not(.rail) .coop {
+  :global([data-manager-page]) .sidebar:not(.rail) .coop {
     min-height: 62px;
     border-color: color-mix(in srgb, var(--sidebar-foreground) 26%, transparent);
     background: linear-gradient(100deg, var(--color-sidebar-deep) 47%, transparent), url('../../features/schedule/harvest-hills.webp') right bottom / 80% auto no-repeat, var(--color-sidebar-deep);
   }
-  :global([data-manager-page='/manager/journal-approve']) .sidebar:not(.rail) .profile {
+  :global([data-manager-page]) .sidebar:not(.rail) .profile {
     padding: 10px 8px;
     border: 1px solid color-mix(in srgb, var(--sidebar-foreground) 30%, transparent);
   }
