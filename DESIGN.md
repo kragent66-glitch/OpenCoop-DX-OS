@@ -367,6 +367,10 @@ Trang Vùng trồng dùng bản đồ thật và bộ lọc bên phải trên de
 
 Trang Danh mục thuốc dùng tiêu đề minh họa lọ thuốc, đồi chè và giỏ chè. Bảng có các hàng xen kẽ, hiện tên thương mại, hoạt chất, nhóm, đơn vị vật tư liên kết, số ngày cách ly hiệu lực, đối tượng và nguồn nhãn của HTX. Khi thiếu đơn vị, ô hiển thị dấu gạch ngang. Nút cập nhật và gỡ nhãn nằm trên hàng của sản phẩm. Bảng cuộn ngang trong khung trên điện thoại, các hành động cảm ứng cao ít nhất 44px.
 
+## Manager purchase prices
+
+Trang Giá thu mua dùng chung sidebar và tranh đồi chè với các trang quản lý. Người dùng chọn loại chè để sửa giá, sau đó công bố bảng giá trong ngày. Khung Phiên bản lịch sử có nhãn “Chưa hỗ trợ” và các điều khiển bị khóa. Quản lý phẩm cấp nằm ngay dưới khung này và có thể mở bằng bàn phím.
+
 ## Officer overview
 
 - `/officer/dashboard` follows `design-handoff/officer-web/overview-target.png`: greeting/weather, four linked figures, urgent queue, journal plus disease/harvest lists, schematic plus activity chart, households plus sample shop/tours. Body is 13px, 10–12px gaps, compact panels; two-column groups stack below 1200px. Narrow tables scroll inside their panel, not the page. Existing colour/background tokens are unchanged; all new styles are local to this dashboard.

@@ -96,3 +96,91 @@
   :global(body) .printArea * { visibility: visible; }
   :global(body) .printArea { position: absolute; left: 0; top: 0; width: 80mm; }
 }
+
+.pricePage { display: grid; min-width: 0; gap: clamp(16px, 1.6vw, 28px); }
+.pricePage::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, light-dark(color-mix(in srgb, var(--color-surface-card) 28%, transparent), color-mix(in srgb, var(--color-surface-page) 90%, transparent)), light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 76%, transparent))),
+    var(--color-surface-page) url('../schedule/harvest-landscape.webp') center bottom / cover no-repeat;
+}
+.priceHero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  position: relative;
+  isolation: isolate;
+  min-height: 120px;
+  margin-bottom: calc(-1 * clamp(16px, 1.6vw, 28px));
+}
+.priceHero::before {
+  content: '';
+  flex: 0 0 clamp(60px, 6vw, 96px);
+  aspect-ratio: 1.25;
+  background: url('../../../app/manager/leaf-prices/price-coins.webp') center / contain no-repeat;
+}
+.priceHero::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 38%;
+  z-index: -1;
+  background:
+    linear-gradient(to right, light-dark(transparent, var(--color-surface-page)), transparent 75%),
+    url('../schedule/harvest-hills.webp') right bottom / 100% auto no-repeat;
+  mask-image: linear-gradient(to right, transparent, currentColor 22%);
+}
+.priceHero h1 { margin: 0; color: var(--color-ink-heading); font-size: clamp(26px, 2.25vw, 38px); font-weight: 800; line-height: 1.15; }
+.priceHero p { margin: 4px 0 0; color: var(--color-ink-primary); }
+.pricePage > section { padding: 4px; border-radius: 20px; }
+.pricePage > section > :first-child:has(h2) {
+  padding: 10px clamp(14px, 1.4vw, 26px);
+  gap: 14px;
+  border: 0;
+  border-radius: 15px;
+  background: linear-gradient(110deg, var(--color-primary-subtle), var(--color-table-head));
+  font-size: clamp(17px, 1.3vw, 21px);
+}
+.pricePage > section > :first-child:has(h2)::before { display: none; }
+.pricePage h2 { display: flex; align-items: center; gap: 12px; }
+.historyStatus { font-weight: 500; font-size: 12px; color: var(--color-ink-secondary); }
+.pricePage .priceRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(160px, 15vw, 230px);
+  gap: 6px 24px;
+  padding: 16px min(11%, 155px) 10px clamp(14px, 1.5vw, 26px);
+  border: 0;
+  background: url('../schedule/harvest-icon.webp') right bottom / min(10%, 125px) 96% no-repeat;
+}
+.pricePage .priceInput { max-width: none; }
+.pricePage .priceRow small { grid-column: 1 / -1; }
+.pricePage .publishBar > p:first-child { margin: 0; color: var(--color-primary); }
+.pricePage :is(input, select) { min-height: 44px; font-size: 16px; }
+.pricePage .publishBar { padding: 12px clamp(14px, 1.5vw, 26px) 16px; }
+.pricePage .publishBar > [role='group'], .pricePage .publishBar > [role='alert'] { flex-basis: 100%; }
+.pricePage .carryActions { align-items: center; }
+.pricePage .publishBar > .carryActions { margin-inline-start: auto; }
+.pricePage button svg { vertical-align: middle; flex-shrink: 0; }
+.historyFields { min-width: 0; margin: 0; padding: 16px clamp(14px, 1.5vw, 26px) 20px; border: 0; display: grid; gap: 16px; }
+.historyFields > div { display: flex; gap: 12px; align-items: flex-end; }
+.historyFields label { flex: 1; }
+.historyFields button { min-height: 44px; }
+.gradeDetails { border-radius: 14px; background: var(--color-surface-card); border: 1px solid var(--color-border); }
+.gradeDetails summary { width: fit-content; padding: 12px 20px; min-height: 44px; cursor: pointer; color: var(--color-primary); font-size: 14px; font-weight: 650; }
+.gradeDetails summary:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -3px; border-radius: inherit; }
+.gradeDetails > section { border: 0; box-shadow: none; }
+@media (min-width: 1024px) {
+  .pricePage::before { left: var(--sidebar-width); }
+}
+@media (max-width: 767px) {
+  .priceHero { min-height: 106px; gap: 8px; padding-bottom: 10px; }
+  .priceHero::after { inset-inline-start: 65%; opacity: .13; }
+  .priceHero p { font-size: 14px; }
+  .pricePage .priceRow { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; background: none; }
+  .pricePage .carryActions > button { flex: 1 1 210px; padding: 10px 14px; }
+  .historyFields > div { flex-wrap: wrap; }
+  .historyFields label { flex-basis: 100%; }
+}
