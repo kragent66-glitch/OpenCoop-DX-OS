@@ -9,7 +9,8 @@ export interface AppNotifyContext {
   manifest: Record<string, unknown>
 }
 
-export type AppNotifyRole = 'farmer' | 'officer' | 'accountant' | 'manager'
+export const APP_NOTIFY_ROLES = ['farmer', 'officer', 'accountant', 'manager'] as const
+export type AppNotifyRole = (typeof APP_NOTIFY_ROLES)[number]
 export type AppNotifyChannel = 'in_app' | 'telegram'
 
 export interface AppNotification {

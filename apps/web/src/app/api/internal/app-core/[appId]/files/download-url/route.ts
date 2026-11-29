@@ -16,7 +16,8 @@ const files = new MinioAppFileStore()
 async function getDownloadUrl(request: Request, context: { params: Promise<{ appId: string }> }) {
   const { appId } = await context.params
   const caller = await requireAppCaller(request, appId, 'files')
-  const key = requireKey(((await jsonBody(request)) as { key?: unknown }).key)
+  const body = await jsonBody(request)
+  const key = requireKey(typeof body === 'object' && body !== null ? (body as { key?: unknown }).key : undefined)
   assertOwnFileKey(caller, key)
   if ((await files.scanStatus(key)) !== 'clean') throw new ConflictError('FILE_NOT_CLEAN', 'File has not been scanned clean')
   return NextResponse.json({ download_url: await files.createDownloadUrl(key) })

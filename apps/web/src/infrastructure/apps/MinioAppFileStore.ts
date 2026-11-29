@@ -9,7 +9,7 @@ const BUCKET = 'agrimarket-private' // the bucket MinioDocumentAdapter writes to
 
 /**
  * dxos-scanner writes audit.file_scans.status 'clean', 'infected' or 'unscannable' and moves the latter two to the
- * quarantine bucket. A replaced object gets a new row (new etag), so the newest scan decides.
+ * quarantine bucket. A replaced object gets a new row (new etag).
  */
 export class MinioAppFileStore implements AppFileStore {
   constructor(private readonly documents = new MinioDocumentAdapter()) {}
@@ -18,12 +18,24 @@ export class MinioAppFileStore implements AppFileStore {
     return (await this.documents.generateUploadUrl(key, expiresInSeconds)).url
   }
 
+  /**
+   * Like the scanner, a clean verdict counts only for the etag the object has now and an unchanged LastModified, so
+   * bytes put after the scan (the upload URL lives 300 s) are `pending` until scanned. A quarantined object is gone
+   * from the bucket: no object plus a non-clean newest row is `quarantined`; no object and no row is `pending`.
+   */
   async scanStatus(key: string): Promise<AppFileScanStatus> {
-    const rows = await prisma.$queryRaw<{ status: string | null }[]>`
-      SELECT status FROM audit.file_scans WHERE bucket = ${BUCKET} AND key = ${key}
-      ORDER BY scanned_at DESC LIMIT 1`
+    const object = await this.documents.statDocument(key)
+    if (object === null) {
+      const newest = await prisma.$queryRaw<{ status: string | null }[]>`
+        SELECT status FROM audit.file_scans WHERE bucket = ${BUCKET} AND key = ${key}
+        ORDER BY scanned_at DESC LIMIT 1`
+      return newest.length > 0 && newest[0].status !== 'clean' ? 'quarantined' : 'pending'
+    }
+    const rows = await prisma.$queryRaw<{ status: string | null; uploaded_at: Date | null }[]>`
+      SELECT status, uploaded_at FROM audit.file_scans WHERE bucket = ${BUCKET} AND key = ${key} AND etag = ${object.etag}`
     if (rows.length === 0) return 'pending'
-    return rows[0].status === 'clean' ? 'clean' : 'quarantined'
+    if (rows[0].status !== 'clean') return 'quarantined'
+    return rows[0].uploaded_at?.getTime() === object.lastModified.getTime() ? 'clean' : 'pending'
   }
 
   createDownloadUrl(key: string): Promise<string> {

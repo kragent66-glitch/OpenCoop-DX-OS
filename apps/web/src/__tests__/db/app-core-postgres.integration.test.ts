@@ -10,6 +10,10 @@
 export {}
 
 const url = process.env.APP_CORE_TEST_DATABASE_URL
+// The suite truncates tables: it runs only against a database on this machine.
+if (url && !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
+  throw new Error('APP_CORE_TEST_DATABASE_URL must point at 127.0.0.1 or localhost: this suite truncates tables')
+}
 const maybe = url ? describe : describe.skip
 
 maybe('plugin notification limit and file scan status on a real Postgres', () => {
@@ -17,11 +21,14 @@ maybe('plugin notification limit and file scan status on a real Postgres', () =>
   let notifier: import('@/infrastructure/apps/CoreAppNotifier').CoreAppNotifier
   let files: import('@/infrastructure/apps/MinioAppFileStore').MinioAppFileStore
 
+  // What the object store says about the object now (the integration test has no MinIO).
+  let object: { etag: string; lastModified: Date } | null = { etag: 'e1', lastModified: new Date('2026-11-30T01:00:00Z') }
   const rows = async (where = 'true') =>
     (await prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM platform.app_notifications WHERE ${where}`))[0].n
   const scan = (key: string, etag: string, status: string, at: string) =>
     prisma.$executeRawUnsafe(
-      `INSERT INTO audit.file_scans (bucket, key, etag, status, scanned_at) VALUES ('agrimarket-private', '${key}', '${etag}', '${status}', '${at}')`,
+      `INSERT INTO audit.file_scans (bucket, key, etag, status, uploaded_at, scanned_at)
+       VALUES ('agrimarket-private', '${key}', '${etag}', '${status}', '2026-11-30T01:00:00Z', '${at}')`,
     )
 
   beforeAll(() => {
@@ -30,10 +37,11 @@ maybe('plugin notification limit and file scan status on a real Postgres', () =>
     const { CoreAppNotifier } = require('@/infrastructure/apps/CoreAppNotifier')
     const { MinioAppFileStore } = require('@/infrastructure/apps/MinioAppFileStore')
     notifier = new CoreAppNotifier({}, {})
-    files = new MinioAppFileStore({})
+    files = new MinioAppFileStore({ statDocument: async () => object } as never)
   })
 
   beforeEach(async () => {
+    object = { etag: 'e1', lastModified: new Date('2026-11-30T01:00:00Z') }
     await prisma.$executeRawUnsafe('TRUNCATE platform.app_notifications, audit.file_scans')
   })
 
@@ -64,7 +72,6 @@ maybe('plugin notification limit and file scan status on a real Postgres', () =>
   })
 
   it('scan status: no row is pending, a clean row is clean, any other verdict is quarantined', async () => {
-    expect(await files.scanStatus('apps/a/TC/u/none.jpg')).toBe('pending')
     await scan('apps/a/TC/u/ok.jpg', 'e1', 'clean', '2026-11-30T01:00:00Z')
     await scan('apps/a/TC/u/bad.jpg', 'e1', 'infected', '2026-11-30T01:00:00Z')
     await scan('apps/a/TC/u/big.jpg', 'e1', 'unscannable', '2026-11-30T01:00:00Z')
@@ -73,15 +80,32 @@ maybe('plugin notification limit and file scan status on a real Postgres', () =>
     expect(await files.scanStatus('apps/a/TC/u/big.jpg')).toBe('quarantined')
   })
 
-  it('scan status follows the newest scan of a key, and another bucket does not count', async () => {
-    await scan('apps/a/TC/u/f.jpg', 'e1', 'clean', '2026-11-30T01:00:00Z')
-    await scan('apps/a/TC/u/f.jpg', 'e2', 'infected', '2026-11-30T02:00:00Z')
-    expect(await files.scanStatus('apps/a/TC/u/f.jpg')).toBe('quarantined')
-    await scan('apps/a/TC/u/f.jpg', 'e3', 'clean', '2026-11-30T03:00:00Z')
-    expect(await files.scanStatus('apps/a/TC/u/f.jpg')).toBe('clean')
+  it('scan status follows the row of the etag the object has now, not the newest row', async () => {
+    const key = 'apps/a/TC/u/f.jpg'
+    await scan(key, 'e1', 'clean', '2026-11-30T01:00:00Z')
+    expect(await files.scanStatus(key)).toBe('clean')
+    object = { etag: 'e2', lastModified: new Date('2026-11-30T02:00:00Z') } // the upload URL was used again
+    expect(await files.scanStatus(key)).toBe('pending')
+    await scan(key, 'e2', 'infected', '2026-11-30T02:00:05Z')
+    expect(await files.scanStatus(key)).toBe('quarantined')
+  })
+
+  it('a clean row of the current etag with another LastModified is pending; a missing object follows its newest row', async () => {
+    const key = 'apps/a/TC/u/g.jpg'
+    await scan(key, 'e1', 'clean', '2026-11-30T01:00:00Z')
+    object = { etag: 'e1', lastModified: new Date('2026-11-30T05:00:00Z') }
+    expect(await files.scanStatus(key)).toBe('pending')
+    object = null
+    expect(await files.scanStatus(key)).toBe('pending') // gone, newest row clean
+    await scan(key, 'e2', 'unscannable', '2026-11-30T03:00:00Z')
+    expect(await files.scanStatus(key)).toBe('quarantined') // gone (moved to quarantine), newest row not clean
+    expect(await files.scanStatus('apps/a/TC/u/none.jpg')).toBe('pending')
+  })
+
+  it('another bucket does not count', async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO audit.file_scans (bucket, key, etag, status) VALUES ('other-bucket', 'apps/a/TC/u/g.jpg', 'e1', 'clean')`,
+      `INSERT INTO audit.file_scans (bucket, key, etag, status, uploaded_at) VALUES ('other-bucket', 'apps/a/TC/u/h.jpg', 'e1', 'clean', '2026-11-30T01:00:00Z')`,
     )
-    expect(await files.scanStatus('apps/a/TC/u/g.jpg')).toBe('pending')
+    expect(await files.scanStatus('apps/a/TC/u/h.jpg')).toBe('pending')
   })
 })

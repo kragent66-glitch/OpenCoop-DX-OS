@@ -4,18 +4,18 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { ValidationError } from '@/domain/errors'
+import { APP_NOTIFY_ROLES as ROLES } from '@/domain/apps/ports/AppNotifier'
 import { CoreAppNotifier } from '@/infrastructure/apps/CoreAppNotifier'
+import { escapeRe } from '@/lib/api/app-files'
 import { requireAppCaller } from '@/lib/api/internal-app-auth'
 import { jsonBody } from '@/lib/api/route-helpers'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
 export const dynamic = 'force-dynamic'
 
-const ROLES = ['farmer', 'officer', 'accountant', 'manager'] as const
-
 /** Only the calling app's own area: `/<role>/apps/<appId>[/...]`, no `..`, no `//`, no `%` (an encoded dot segment), no backslash. */
 function linkInAppArea(link: string, appId: string): boolean {
-  const area = new RegExp(`^/(${ROLES.join('|')})/apps/${appId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/[A-Za-z0-9._~/-]*)?$`)
+  const area = new RegExp(`^/(${ROLES.join('|')})/apps/${escapeRe(appId)}(/[A-Za-z0-9._~/-]*)?$`)
   return area.test(link) && !/(^|\/)\.\.(\/|$)|\/\//.test(link)
 }
 

@@ -41,7 +41,7 @@ describe('CoreAppNotifier.send', () => {
     expect(inApp.notifyRecipients).toHaveBeenCalledWith(['u-1', 'u-2'], {
       type: 'SYSTEM', title: base.title, body: base.body, deepLinkUrl: base.link,
     })
-    expect(telegram.userLinkRecipients).toHaveBeenCalledWith('TC', ['manager'])
+    expect(telegram.userLinkRecipients).toHaveBeenCalledWith('TC', ['farmer', 'officer', 'accountant', 'manager'])
     expect(telegram.enqueue).toHaveBeenCalledWith([
       { htxCode: 'TC', chatId: '111', op: 'send', text: '[Trại tôm] Bể T1 cạn nước\nMực nước 12 cm.', purpose: 'report' },
     ]) // u-9 has a link but is not a member of the cooperative
@@ -68,6 +68,27 @@ describe('CoreAppNotifier.send', () => {
   it('no Telegram link in the cooperative: telegram 0 and the call still succeeds', async () => {
     telegram.userLinkRecipients.mockResolvedValue([])
     expect(await notifier().send(ctx, { ...base, audience: { roles: ['manager'] } })).toEqual({ limited: false, queued: { in_app: 2, telegram: 0 } })
+  })
+
+  it('a member of two roles linked to Telegram under the other one is still reached by a role audience', async () => {
+    telegram.userLinkRecipients.mockResolvedValue([{ ...link('u-2', '222'), role: 'accountant' }])
+    const res = await notifier().send(ctx, { ...base, audience: { roles: ['manager'] } })
+    expect(res).toEqual({ limited: false, queued: { in_app: 2, telegram: 1 } })
+  })
+
+  it('nobody to notify: 202 with zeros and no slot is taken', async () => {
+    mockMembers.mockResolvedValue([])
+    const res = await notifier().send(ctx, { ...base, audience: { users: ['stranger'] } })
+    expect(res).toEqual({ limited: false, queued: { in_app: 0, telegram: 0 } })
+    expect(mockTxExec).not.toHaveBeenCalled()
+    expect(inApp.notifyRecipients).not.toHaveBeenCalled()
+  })
+
+  it('a Telegram failure after the in-app rows were written is not an error: telegram 0', async () => {
+    telegram.enqueue.mockRejectedValue(new Error('db down'))
+    const res = await notifier().send(ctx, { ...base, audience: { roles: ['manager'] } })
+    expect(inApp.notifyRecipients).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ limited: false, queued: { in_app: 2, telegram: 0 } })
   })
 
   it('only the requested channels are used', async () => {

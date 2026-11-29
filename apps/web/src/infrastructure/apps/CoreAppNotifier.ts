@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { APP_NOTIFY_ROLES } from '@/domain/apps/ports/AppNotifier'
 import type { AppNotification, AppNotifier, AppNotifyContext, AppNotifyResult } from '@/domain/apps/ports/AppNotifier'
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
+import { logger } from '@/lib/logger'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaNotificationRepository } from '@/infrastructure/db/notification/prisma-notification-repository'
 import { PrismaTelegramRepository } from '@/infrastructure/db/telegram/PrismaTelegramRepository'
@@ -32,32 +34,40 @@ export class CoreAppNotifier implements AppNotifier {
     })
     const memberIds = Array.from(new Set(members.map((m) => m.keycloak_user_id)))
 
+    // Nobody to notify: no slot is taken.
+    if (memberIds.length === 0) return { limited: false, queued: { in_app: 0, telegram: 0 } }
     if (!(await this.reserve(ctx.appId, ctx.htxCode, n.title, n.channels))) return { limited: true }
 
     let inApp = 0
-    if (n.channels.includes('in_app') && memberIds.length > 0) {
+    if (n.channels.includes('in_app')) {
       // type SYSTEM: the NotificationType enum has no app value, and a migration is outside this task.
       await this.inApp.notifyRecipients(memberIds, { type: 'SYSTEM', title: n.title, body: n.body, deepLinkUrl: n.link })
       inApp = memberIds.length
     }
 
     let telegram = 0
-    if (n.channels.includes('telegram') && memberIds.length > 0) {
-      const links = await this.linksOf(ctx.htxCode, n, memberIds)
-      const appName = typeof ctx.manifest.name === 'string' ? ctx.manifest.name : ctx.appId
-      await this.telegram.enqueue(
-        links.map((l) => ({ htxCode: ctx.htxCode, chatId: l.chatId, op: 'send' as const, text: `[${appName}] ${n.title}\n${n.body}`, purpose: 'report' as const })),
-      )
-      telegram = links.length
+    if (n.channels.includes('telegram')) {
+      // The in-app rows exist now: a Telegram failure must not become a 500, since a retry would duplicate them.
+      try {
+        const links = await this.linksOf(ctx.htxCode, n, memberIds)
+        const appName = typeof ctx.manifest.name === 'string' ? ctx.manifest.name : ctx.appId
+        await this.telegram.enqueue(
+          links.map((l) => ({ htxCode: ctx.htxCode, chatId: l.chatId, op: 'send' as const, text: `[${appName}] ${n.title}\n${n.body}`, purpose: 'report' as const })),
+        )
+        telegram = links.length
+      } catch (error) {
+        logger.error('App notification: Telegram queue failed', { appId: ctx.appId, htxCode: ctx.htxCode, error })
+      }
     }
     return { limited: false, queued: { in_app: inApp, telegram } }
   }
 
-  /** Active Telegram user links of the members: by role for a role audience, by user for a user audience; only this cooperative's. */
+  /** Active Telegram user links of the members: for a role audience, by user for a user audience; only this cooperative's. */
   private async linksOf(htxCode: string, n: AppNotification, memberIds: string[]) {
     if ('roles' in n.audience) {
+      // A link has one role while a member can have several: ask for every role and keep the members of the audience.
       const mine = new Set(memberIds)
-      return (await this.telegram.userLinkRecipients(htxCode, n.audience.roles)).filter((l) => l.userId !== null && mine.has(l.userId))
+      return (await this.telegram.userLinkRecipients(htxCode, APP_NOTIFY_ROLES)).filter((l) => l.userId !== null && mine.has(l.userId))
     }
     const links = await Promise.all(memberIds.map((id) => this.telegram.activeUserLinkByUser(id)))
     return links.filter((l): l is NonNullable<typeof l> => l !== null && l.htxCode === htxCode)

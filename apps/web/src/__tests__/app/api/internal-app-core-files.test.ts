@@ -93,6 +93,21 @@ describe('POST /files', () => {
     expect((await res.json()).key).toMatch(/\/hoa-don-dot-2-\.\.-ban-goc\.pdf$/)
   })
 
+  it.each([
+    ['a name with no Latin letters', '报告.pdf', 'file.pdf'],
+    ['a name that is only an extension', '.pdf', 'file.pdf'],
+    ['a compatibility ligature', 'ﬁle.pdf', 'file.pdf'],
+  ])('%s keeps its extension and gets the stem `file` where the stem is empty', async (_n, filename, expected) => {
+    const res = await create({ ...valid, filename, content_type: 'application/pdf' })
+    expect(res.status).toBe(201)
+    expect((await res.json()).key).toMatch(new RegExp(`/${expected.replace('.', '\\.')}$`))
+  })
+
+  it('400 for a name with no usable stem and no usable extension', async () => {
+    expect((await create({ ...valid, filename: '报告' })).status).toBe(400)
+    expect((await create({ ...valid, filename: '.' })).status).toBe(400)
+  })
+
   it('403 SERVICE_NOT_DECLARED when the app did not declare files', async () => {
     mockFindManifest.mockResolvedValue({ id: APP, requires: { services: ['audit'] } })
     const res = await create(valid)
@@ -114,6 +129,7 @@ describe.each([
   ])('403 for %s, before storage is touched', async (_n, key) => {
     const res = await call(key)
     expect(res.status).toBe(403)
+    expect((await res.json()).error.code).toBe('KEY_NOT_OWNED')
     expect(mockScanStatus).not.toHaveBeenCalled()
     expect(mockDownloadUrl).not.toHaveBeenCalled()
   })
@@ -141,6 +157,14 @@ describe('POST /files/download-url', () => {
     expect(res.status).toBe(409)
     expect((await res.json()).error.code).toBe('FILE_NOT_CLEAN')
     expect(mockDownloadUrl).not.toHaveBeenCalled()
+  })
+
+  it('400 naming key for a body that is null, a list or has no key', async () => {
+    for (const body of [null, [], {}, { key: 5 }]) {
+      const res = await download(body)
+      expect(res.status).toBe(400)
+      expect((await res.json()).error.message).toContain('key')
+    }
   })
 
   it('200 with a download URL once the file is clean', async () => {

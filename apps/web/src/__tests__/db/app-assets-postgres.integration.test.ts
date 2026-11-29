@@ -10,6 +10,10 @@
 export {}
 
 const url = process.env.APP_ASSETS_TEST_DATABASE_URL
+// The suite truncates tables: it runs only against a database on this machine.
+if (url && !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
+  throw new Error('APP_ASSETS_TEST_DATABASE_URL must point at 127.0.0.1 or localhost: this suite truncates tables')
+}
 const maybe = url ? describe : describe.skip
 
 maybe('plugin asset repository on a real Postgres', () => {
