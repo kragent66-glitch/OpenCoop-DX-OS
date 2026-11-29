@@ -336,7 +336,7 @@ Mọi Pull Request vào `main` đi qua **CI Quality Gate** trên GitHub Actions:
 ## 📂 Cấu trúc thư mục
 
 ```text
-OpenTea-DX-OS/
+OpenCoop-DX-OS/
 ├── apps/
 │   ├── web/                # Next.js 14: giao diện, API, schema Prisma và migration
 │   ├── disease-api/        # FastAPI: nhận diện bệnh hại cây trồng
@@ -358,7 +358,8 @@ OpenTea-DX-OS/
 
 - 🗂️ **[Mục lục tài liệu](./docs/README.md)** — bản đồ tài liệu theo vai trò.
 - 📖 **[Project context](./docs/project-context.md)** — công nghệ, thuật ngữ ngành chè và các luật cốt lõi.
-- 🧭 **[Lộ trình sản phẩm](./docs/product-roadmap.md)** — giai đoạn GĐ0–GĐ4 và các chỉ số.
+- 🧭 **[Lộ trình sản phẩm v1.x](./docs/product-roadmap.md)** — giai đoạn GĐ0–GĐ4 chuỗi giá trị chè.
+- 🚀 **[Lộ trình sản phẩm v2.0 (OpenCoop DX-OS)](./docs/product-roadmap-v2.md)** & **[ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md)** — định hướng đa HTX, plugin ngành & Xưởng AI Agentic.
 - 🏛️ **[Rules and limits](./docs/rules-and-limits.md)** — ràng buộc nghiệp vụ và giới hạn đã biết.
 - 🔌 **[API contract](./docs/api-contract.md)** — endpoint của web app và gateway.
 - 🗄️ **[Database schema](./docs/database-schema.md)** — cấu trúc PostgreSQL, đối chiếu với `schema.prisma`.
