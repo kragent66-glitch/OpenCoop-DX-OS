@@ -160,6 +160,27 @@ Lõi biết `htx_code` theo một trong hai chế độ, và không bao giờ đ
 
 Sau đó lõi kiểm app được bật cho HTX (`APP_NOT_ENABLED`) và đã khai dịch vụ (`SERVICE_NOT_DECLARED`, cùng mã 403). Giai đoạn này có dịch vụ `audit`: `POST /api/internal/apps/core/audit/events` với `{ "op": "TANK_CLEANED", "subject": "sample_tank:T1", "details": { ... } }` ghi một sự kiện vào chuỗi kiểm toán SHA-256 với nguồn `app:<id>`; xem [api-contract.md](./api-contract.md). Gỡ app (kể cả `--purge`) không xóa dòng kiểm toán nào.
 
+#### Loại thực thể và cảm biến của plugin (`telemetry.asset_types`)
+
+App khai loại thực thể của mình để bộ nhận MQTT nhận số đo cho loại đó, không cần sửa lõi:
+
+```yaml
+requires: { core: ">=1.27.0" }
+telemetry:
+  asset_types:
+    - kind: sample_tank          # ^[a-z][a-z0-9_]{1,30}$, không được là plot hay batch
+      label_vi: Bể mẫu           # 1-60 ký tự
+      ngsi_type: Tank            # tùy chọn, ^[A-Z][A-Za-z0-9]{1,40}$; thiếu thì dùng kind viết hoa chữ đầu
+      sensors:                   # 1-12 cảm biến, tên ^[a-z][a-z0-9_]{1,40}$, không trùng
+        - { name: level, unit: cm, min: 0, max: 300 }   # min < max, đều hữu hạn
+```
+
+Tối đa 5 loại mỗi app, mỗi loại thuộc đúng một app (cài app khai loại đang do app khác giữ là lỗi, không cài). Manifest dùng khóa này phải khai `requires.core` từ `>=1.27.0`, và app `generated: true` không được dùng. `./dxos install` đăng ký loại vào `telemetry.asset_kinds` (bước `telemetry`, sau `database`, trước `gateway`); lỗi ở bước sau hoàn tác đúng thứ lần cài này tạo ra, loại đã có từ trước (cài lại) trở về y như cũ. `upgrade` cập nhật loại và chuyển loại bị bỏ khỏi manifest sang ngừng; `remove` (kể cả `--purge`) chỉ chuyển loại sang ngừng, không xóa thực thể hay số đo.
+
+**Đăng ký thực thể** (cần `telemetry.asset_types`, chỉ với loại do chính app khai): `PUT /assets/{kind}/{code}` với `{ "name_vi", "attributes" }` (201 khi tạo, 200 khi cập nhật hoặc bật lại), `GET /assets?kind=`, `DELETE /assets/{kind}/{code}` (204, chỉ chuyển sang ngừng), `GET /assets/{kind}/{code}/readings`, `GET /ngsi-ld/entities?type=`; chi tiết ở [api-contract.md](./api-contract.md). Mỗi app tối đa 1.000 thực thể đang hoạt động cho một HTX.
+
+**Gửi số đo:** thiết bị của HTX đăng nhập broker bằng tài khoản mang mã HTX và xuất bản `htx/<htx_code>/<asset_kind>/<asset_code>/<sensor>` với thân `{"value": <số>, "ts": "<ISO 8601 có múi giờ>"}`. Bộ nhận tra loại trong `telemetry.asset_kinds` (nhớ 30 giây, nên loại mới nhận số đo sau tối đa 30 giây) rồi kiểm theo thứ tự `bad_topic`, `bad_json`, `bad_ts`, `future_ts`, `unknown_kind`, `unknown_sensor`, `out_of_range`, `unknown_asset`; số đo hợp lệ vào `telemetry.asset_readings`, tin sai vào `telemetry.ingest_rejects`. `plot` và `batch` giữ nguyên ngưỡng, lý do từ chối và bảng lưu.
+
 ## 3. Đăng nhập, claim và ranh giới tin cậy
 
 Trên route cần đăng nhập, app nhận `Authorization: Bearer <access token>` của người dùng. Token đã được APISIX kiểm chữ ký, hạn dùng, `aud` và vai trò. Phần payload (JWT, base64url) có các claim:

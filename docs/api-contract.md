@@ -1597,6 +1597,17 @@ Cần dịch vụ `audit`. **Request:** `{ "op": "TANK_CLEANED", "subject": "sam
 
 **Response:** 201 `{ "event_id": "41", "event_hash": "<64 ký tự hex>", "recorded_at": "<ISO 8601>" }`. **Errors:** 400 `VALIDATION_ERROR` (thân sai khuôn) hoặc `HTX_REQUIRED`; 401 `UNAUTHORIZED`; 403 `INTERNAL_GATEWAY_REQUIRED`, `HTX_MISMATCH`, `APP_NOT_ENABLED`, `SERVICE_NOT_DECLARED`; 404 `NOT_FOUND`; 429 từ gateway (300 yêu cầu mỗi phút cho mỗi app).
 
+#### Thực thể và số đo: `assets` và `ngsi-ld/entities`
+Cần khai `telemetry.asset_types` trong manifest (không cần `requires.services`), và chỉ dùng được với loại do chính app khai: loại khác, kể cả `plot` và `batch`, trả 403 `KIND_NOT_OWNED`. `kind` khớp `^[a-z][a-z0-9_]{1,30}$`, `code` khớp `^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$` (sai: 400 `VALIDATION_ERROR`, thông báo nêu trường). Mọi câu lệnh SQL lọc theo HTX của ngữ cảnh và theo loại của app.
+
+| Route | Việc làm |
+|---|---|
+| `PUT /assets/[kind]/[code]` | Thân `{ "name_vi": 1-80 ký tự, "attributes": {...} tối đa 4 KB }`. Đăng ký hoặc cập nhật, bật lại thực thể đang ngừng. 201 khi tạo, 200 khi cập nhật, thân `{ kind, code, name_vi, attributes, active: true }`. Đủ 1.000 thực thể đang hoạt động của app trong HTX: 409 `ASSET_LIMIT` |
+| `GET /assets?kind=` | `{ "assets": [{ kind, code, name_vi, attributes, active, registered_at }] }`, gồm cả thực thể đã ngừng |
+| `DELETE /assets/[kind]/[code]` | 204; chuyển sang ngừng, không xóa dòng hay số đo. 404 khi không có thực thể |
+| `GET /assets/[kind]/[code]/readings?sensor=&from=&to=&limit=` | `{ "readings": [{ sensor, ts, value }] }`, mới nhất trước. `sensor` phải là cảm biến loại đó khai (sai: 400); `from`, `to` là ISO 8601; `limit` nguyên từ 1, mặc định và tối đa 1.000 (lớn hơn thì cắt về 1.000) |
+| `GET /ngsi-ld/entities?type=` | Mảng thực thể đang hoạt động, NGSI-LD dạng chuẩn hóa: `id` là `urn:ngsi-ld:<type>:<htx_code>:<code>`, `type` là `ngsi_type` hoặc `kind` viết hoa chữ đầu, `name`, mỗi thuộc tính và số đo mới nhất của từng cảm biến là `{ "type": "Property", "value" }` (số đo thêm `observedAt`). Thuộc tính tên `id` hay `type` bị bỏ; cảm biến chưa có số đo thì không xuất hiện. Không có `@context` |
+
 ### `GET /api/reports/season.csv`
 Một phần của báo cáo vụ/năm dưới dạng CSV (UTF-8 có BOM), `Content-Disposition: attachment; filename="bao-cao-<section>-<from>_<to>.csv"`. **Vai:** `manager`, `accountant`. **Query bắt buộc:** `from`, `to` (ngày thật, `from` không sau `to`, tối đa ba năm = 1.098 ngày), `section` (`members`, `purchases`, `member_money`, `processing`, `lots`, `sales`, `safety`). Cột tiếng Việt, mỗi phần một bảng. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; **503 `SECTION_UNAVAILABLE`** ("Phần này chưa có dữ liệu để xuất") khi phần đó không tải được hoặc chưa có bảng xuất.
 
