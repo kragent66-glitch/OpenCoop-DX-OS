@@ -98,7 +98,7 @@
 }
 
 .shell[data-manager-page] { --topbar-height: 56px; }
-.shell:is([data-manager-page='/manager/dashboard'], [data-manager-page='/manager/farm-zones'], [data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing']) { isolation: isolate; }
+.shell:is([data-manager-page='/manager/dashboard'], [data-manager-page='/manager/farm-zones'], [data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing'], [data-manager-page='/manager/certificates']) { isolation: isolate; }
 .shell[data-manager-page] .content > header {
   background-color: color-mix(in srgb, var(--color-surface-card) 72%, transparent);
   backdrop-filter: blur(10px);
@@ -117,7 +117,7 @@
 }
 
 @media (min-width: 1024px) {
-  .shell:is([data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing']) .pageContent { padding-top: 0; }
+  .shell:is([data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing'], [data-manager-page='/manager/certificates']) .pageContent { padding-top: 0; }
   .shell[data-manager-page='/manager/inputs'] .pageContent { padding-inline-end: clamp(24px, 2vw, 42px); }
   .shell[data-manager-page='/manager/farm-zones'] .pageContent {
     max-width: 1320px;
@@ -151,7 +151,7 @@
 }
 
 @media (min-width: 1500px) {
-  .shell[data-manager-page]:not([data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing'], [data-collapsed])::after {
+  .shell[data-manager-page]:not([data-manager-page='/manager/pesticides'], [data-manager-page='/manager/leaf-prices'], [data-manager-page='/manager/leaf-tickets'], [data-manager-page='/manager/inputs'], [data-manager-page='/manager/settlements'], [data-manager-page='/manager/reports'], [data-manager-page='/manager/processing'], [data-manager-page='/manager/certificates'], [data-collapsed])::after {
     content: '';
     position: fixed;
     bottom: 0;

@@ -391,6 +391,10 @@ Trang chọn báo cáo vụ / năm dùng nền đồi chè chung. Đặt hai l�
 
 Trang Xưởng sao sấy đặt kế hoạch mẻ ở đầu trang, bộ chọn mẻ cạnh kết quả và dự báo 14 ngày bên dưới. Trên điện thoại, các khối xếp dọc. Khối lượng tươi lấy từ phiếu cân, chè khô ghi theo hạng trong chi tiết mẻ. Máy sao và nhà xưởng ở tiêu đề dùng làm minh họa.
 
+## Manager certificates
+
+Trang Chứng nhận đặt danh sách bên trái và biểu mẫu thêm chứng nhận bên phải. Khi danh sách trống, hình tờ chứng nhận và lời hướng dẫn nằm giữa thẻ. Các trường bắt buộc, gồm tệp PDF, JPG hoặc PNG, được đánh dấu. Phạm vi chứng nhận là tùy chọn. Trên điện thoại, hai khối xếp dọc.
+
 ## Officer overview
 
 - `/officer/dashboard` follows `design-handoff/officer-web/overview-target.png`: greeting/weather, four linked figures, urgent queue, journal plus disease/harvest lists, schematic plus activity chart, households plus sample shop/tours. Body is 13px, 10–12px gaps, compact panels; two-column groups stack below 1200px. Narrow tables scroll inside their panel, not the page. Existing colour/background tokens are unchanged; all new styles are local to this dashboard.

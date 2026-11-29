@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The manager certificate page places the register beside the upload form and shows an illustrated empty state.
+
 - The manager workshop groups batch planning, selection and processing results above the two-week forecast. The seasonal report picker uses smaller type.
 
 - The manager report picker groups the annual shortcuts and custom date range in two illustrated panels.
