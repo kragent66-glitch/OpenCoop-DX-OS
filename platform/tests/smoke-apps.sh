@@ -766,6 +766,172 @@ assert_eq "$(psql_app "select count(*) from pg_namespace where nspname='app_htx_
 assert_eq "$(psql_app "select count(*) from pg_roles where rolname='app_htx_dashboard'")" 0 "remove left no role behind"
 psql_app "delete from telemetry.sensor_readings where parcel_code in ('TC-A1','TC-B1','TC-B2','LB-A1')" >/dev/null
 
+echo "[hello-node acceptance (spec 2026-11-30, section 7)]"
+# One real plugin proves the whole protocol: a migration, the sample_tank asset kind, an n8n webhook, audit through the core and
+# MQTT readings, with nothing outside miniapps/hello-node/ changed. User mode cannot be reached from here (the core accepts a
+# forwarded user token only from the web's own client, so a smoke token answers 401): this section calls the core in app mode, with
+# the app's own secret and X-Dxos-Htx; the user-mode flow (POST /tanks) is the browser story apps/web/tests/e2e/story/hello-node.spec.ts.
+HN_ENV="$RUNTIME/apps/hello-node.env"
+HN_AUDIT_SOURCE=app:hello-node
+HN_HOOK="http://n8n:5678/webhook/app-hello-node/ping"
+hn_calls() { psql_app "select count(*) from app_hello_node.hook_calls"; }
+hn_registered() { psql_app "select count(*) from telemetry.registered_assets where tenant_code='TC' and asset_kind='sample_tank' and asset_code='T1'"; }
+hn_reading_rows() { psql_app "select count(*) from telemetry.asset_readings where htx_code='TC' and asset_kind='sample_tank' and asset_code='T1' and sensor='level' and ts = '$1'"; }
+hn_rejects() { psql_app "select count(*) from telemetry.ingest_rejects where topic='htx/TC/sample_tank/T1/level' and reason='$1'"; }
+hn_all_readings() { psql_app "select count(*) from telemetry.asset_readings"; }
+hn_all_audit() { psql_app "select count(*) from audit.events"; }
+hn_outside() { git status --porcelain | grep -v -F ' miniapps/hello-node/' | LC_ALL=C sort || true; }
+chain_ok() { assert_eq "$(psql_app "select first_bad_id is null from audit.verify_chain()")" t "$1"; }
+# hn_core <secret> <htx> <method> <path> [json body]: prints the body, then the HTTP code on the last line. The secret goes to curl on
+# stdin, never on a command line.
+hn_core() {
+  local secret="$1" htx="$2" method="$3" path="$4" body="${5:-}"
+  local args=(-s -w $'\n%{http_code}' -X "$method" -K - -H "X-Dxos-Htx: $htx")
+  [ -z "$body" ] || args+=(-H 'Content-Type: application/json' -d "$body")
+  app_curl "${args[@]}" "$APP_GW/api/internal/apps/core$path" <<<"header = \"X-Dxos-App-Gateway: $secret\""
+}
+hn_code() { local out; out="$(hn_core "$@")"; printf '%s' "${out##*$'\n'}"; }
+# hn_publish_until <ts> <value> <msg>: the ingest worker caches the asset kinds for 30 s, so publish the same message every 5 s for up
+# to 60 s until the reading is stored. The key (cooperative, kind, asset, sensor, ts) makes the repeats one row.
+hn_publish_until() {
+  local rows="" _
+  for _ in $(seq 1 12); do
+    hn_pub htx/TC/sample_tank/T1/level "{\"ts\":\"$1\",\"value\":$2}" || fail "TC publish failed"
+    sleep 5
+    rows="$(hn_reading_rows "$1")"
+    [ "$rows" = 1 ] && break
+  done
+  assert_eq "$rows" 1 "$3"
+}
+# hn_wait_rows <sql> <expected> <msg> [seconds]: poll a count.
+hn_wait_rows() {
+  local got="" _
+  for _ in $(seq 1 "${4:-30}"); do
+    got="$(psql_app "$1")"
+    [ "$got" = "$2" ] && break
+    sleep 1
+  done
+  assert_eq "$got" "$2" "$3"
+}
+HN_DEVICES=$(set -a; source docker/.env.local >/dev/null 2>&1 || true; printf '%s' "${DXOS_MQTT_DEVICES:-}")  # in a subshell: the other variables of the file are not kept
+HN_TC_PW=$(printf '%s' "$HN_DEVICES" | tr ',' '\n' | sed -n 's/^TC://p')
+[ -n "$HN_TC_PW" ] || fail "DXOS_MQTT_DEVICES of docker/.env.local has no TC device"
+hn_pub() { $COMPOSE exec -T mosquitto mosquitto_pub -h localhost -u TC -P "$HN_TC_PW" -q 1 -t "$1" -m "$2"; }
+
+./dxos remove hello-node --purge >/dev/null 2>&1 || true  # a fresh schema and counters, whatever an earlier run left
+OUTSIDE_BEFORE="$(hn_outside)"
+# 1. install; the schema has the app's table
+./dxos install miniapps/hello-node >/dev/null && pass "./dxos install miniapps/hello-node exits 0 (item 1)" || fail "./dxos install miniapps/hello-node (acceptance)"
+assert_eq "$(psql_app "select count(*) from information_schema.tables where table_schema='app_hello_node' and table_name='hook_calls'")" 1 "schema app_hello_node has the app's table hook_calls (item 1)"
+# Install enables the app for every cooperative ('*'); narrow it to TC so that LB is a cooperative the app is not enabled for (item 6).
+psql_app "delete from platform.app_enablements where app_id='hello-node'; insert into platform.app_enablements (app_id, htx_code, enabled_by) values ('hello-node', 'TC', 'smoke')" >/dev/null
+assert_eq "$(enabled_for hello-node)" TC "hello-node is enabled for TC only"
+HN_SECRET=$(sed -n 's/^DXOS_APP_GATEWAY_SECRET=//p' "$HN_ENV")  # compared and handed to curl on stdin, never printed
+[ -n "$HN_SECRET" ] || fail "hello-node has no gateway secret in its env file"
+
+# 2. the n8n webhook reaches the app, which counts the call in its own table
+HOOK_URL="$HN_HOOK"
+wait_hook 200 "the webhook app-hello-node/ping answers 200 (item 2)"
+for _ in $(seq 1 30); do [ "$(hn_calls)" -ge 1 ] && break; sleep 1; done
+assert_eq "$(hn_calls)" 1 "the workflow called the app's public route once (item 2)"
+assert_app_http 200 "POST /apps/hello-node/hooks/ping through the gateway can be repeated" -- -X POST "$APP_GW/apps/hello-node/hooks/ping"
+assert_eq "$(hn_calls)" 2 "the second call was counted too"
+
+# 3. the kind is declared and the app registers T1 for TC (app mode: the app's key and X-Dxos-Htx)
+assert_eq "$(psql_app "select count(*) from telemetry.asset_kinds where kind='sample_tank' and owner_app='hello-node' and active")" 1 "sample_tank is an active kind owned by hello-node (item 3)"
+CODE=$(hn_code "$HN_SECRET" TC PUT /assets/sample_tank/T1 '{"name_vi":"Bể mẫu T1","attributes":{}}')
+case "$CODE" in 200|201) pass "app mode: PUT /assets/sample_tank/T1 for TC -> $CODE (item 3)";; *) fail "PUT /assets/sample_tank/T1 got HTTP $CODE";; esac
+assert_eq "$(hn_registered)" 1 "(TC, sample_tank, T1) is in telemetry.registered_assets (item 3)"
+assert_eq "$(psql_app "select count(*) from telemetry.registered_assets where tenant_code='LB' and asset_kind='sample_tank'")" 0 "no sample_tank is registered for LB"
+
+# 4. MQTT: a valid level is stored, an out-of-range one is rejected, a plot reading still lands in its own table
+TS1=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+hn_publish_until "$TS1" 120 "htx/TC/sample_tank/T1/level 120 gives one row in telemetry.asset_readings (item 4)"
+assert_eq "$(psql_app "select value from telemetry.asset_readings where htx_code='TC' and asset_kind='sample_tank' and asset_code='T1' and sensor='level' and ts = '$TS1'")" 120 "the stored value is 120"
+sleep 1
+TS2=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+OOR_BEFORE=$(hn_rejects out_of_range)
+hn_pub htx/TC/sample_tank/T1/level "{\"ts\":\"$TS2\",\"value\":301}" || fail "TC publish failed"
+hn_wait_rows "select count(*) from telemetry.ingest_rejects where topic='htx/TC/sample_tank/T1/level' and reason='out_of_range'" "$((OOR_BEFORE + 1))" "301 cm is rejected as out_of_range (item 4)"
+assert_eq "$(hn_reading_rows "$TS2")" 0 "the rejected reading was not stored"
+sleep 1
+TS3=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+assert_eq "$(psql_app "select count(*) from telemetry.registered_assets where tenant_code='TC' and asset_kind='plot' and asset_code='TC-A1'")" 1 "parcel TC-A1 is registered for the plot check"
+hn_pub htx/TC/plot/TC-A1/soil_moisture "{\"ts\":\"$TS3\",\"value\":23.4}" || fail "TC publish failed"
+hn_wait_rows "select count(*) from telemetry.sensor_readings where htx_code='TC' and parcel_code='TC-A1' and sensor='soil_moisture' and ts = '$TS3'" 1 "a plot reading still lands in telemetry.sensor_readings (item 4)"
+
+# 5. the app writes an audit event; the chain stays intact
+AUDIT_BEFORE=$(audit_rows "$HN_AUDIT_SOURCE")
+OUT=$(hn_core "$HN_SECRET" TC POST /audit/events '{"op":"TANK_CLEANED","subject":"sample_tank:T1","details":{"by":"ca sáng"}}')
+assert_eq "${OUT##*$'\n'}" 201 "app mode: POST /audit/events for TC -> 201 (item 5)"
+assert_eq "$(audit_rows "$HN_AUDIT_SOURCE")" "$((AUDIT_BEFORE + 1))" "one audit row with source app:hello-node (item 5)"
+assert_eq "$(psql_app "select new_data->>'htx_code' from audit.events where source = '$HN_AUDIT_SOURCE' order by id desc limit 1")" TC "the row's htx_code is TC (item 5)"
+chain_ok "audit chain intact after the app event (item 5)"
+
+# 6. isolation: only the cooperatives the app is enabled for, only with the app's own key, and no way round the gateway
+AUDIT_ROWS=$(psql_app "select count(*) from audit.events where source like 'app:%'")
+ASSET_ROWS=$(psql_app "select count(*) from telemetry.assets where owner_app = 'hello-node'")
+assert_eq "$(hn_code "$HN_SECRET" LB POST /audit/events '{"op":"TANK_CLEANED","subject":"sample_tank:T1"}')" 403 "app mode with X-Dxos-Htx LB, a cooperative the app is not enabled for -> 403 (item 6)"
+assert_eq "$(hn_code "$HN_SECRET" LB PUT /assets/sample_tank/T1 '{"name_vi":"Bể của LB","attributes":{}}')" 403 "app mode PUT /assets for LB -> 403 (item 6)"
+for BAD_SECRET in wrong-secret ""; do
+  CODE=$(hn_code "$BAD_SECRET" TC POST /audit/events '{"op":"TANK_CLEANED","subject":"sample_tank:T1"}')
+  case "$CODE" in 2??) fail "a wrong or empty app secret got HTTP $CODE";; *) pass "a wrong or empty app secret does not reach the core (HTTP $CODE) (item 6)";; esac
+done
+CODE=$(app_curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Dxos-Htx: TC' -H 'Content-Type: application/json' \
+  -d '{"op":"TANK_CLEANED","subject":"sample_tank:T1"}' "$APP_GW/api/internal/app-core/hello-node/audit/events")
+case "$CODE" in 2??) fail "the app-core path answered HTTP $CODE from outside";; *) pass "POST /api/internal/app-core/hello-node/... straight on the gateway does not reach the core (HTTP $CODE) (item 6)";; esac
+assert_eq "$(psql_app "select count(*) from audit.events where source like 'app:%'")" "$AUDIT_ROWS" "the refused calls wrote no audit row"
+assert_eq "$(psql_app "select count(*) from telemetry.assets where owner_app = 'hello-node'")" "$ASSET_ROWS" "the refused calls registered no asset"
+
+# 7. remove: the app goes, the history stays
+READS_BEFORE=$(hn_all_readings); AUDIT_ALL_BEFORE=$(hn_all_audit); APP_READS_BEFORE=$(hn_reading_rows "$TS1")
+./dxos remove hello-node >/dev/null && pass "./dxos remove hello-node exits 0 (item 7)" || fail "./dxos remove hello-node (acceptance)"
+assert_eq "$(app_containers hello-node)" 0 "app-hello-node container removed (item 7)"
+assert_eq "$(grep -c 'hello-node' "$GW_FILE" || true)" 0 "no hello-node route left in the gateway file, the core route included (item 7)"
+[ ! -e "$RUNTIME/gateway/apps/hello-node.yaml" ] && [ ! -e "$RUNTIME/apps/hello-node.compose.yml" ] && pass "the gateway fragment and the compose file are gone (item 7)" || fail "gateway fragment or compose file left after remove"
+# The env file of an app with a database stays after remove, like its schema (--purge deletes it); its key must no longer be honoured.
+CODE=$(hn_code "$HN_SECRET" TC POST /audit/events '{"op":"TANK_CLEANED","subject":"sample_tank:T1"}')
+case "$CODE" in 2??) fail "the key of the removed app got HTTP $CODE";; *) pass "the key of the removed app is refused (HTTP $CODE) (item 7)";; esac
+wait_hook 404 "the webhook answers 404 within 60 s after remove (item 7)"
+assert_eq "$(psql_app "select active::text from telemetry.asset_kinds where kind='sample_tank'")" false "sample_tank is inactive (item 7)"
+assert_eq "$(hn_registered)" 0 "T1 is no longer in registered_assets while the kind is inactive"
+sleep 1
+TS4=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+UK_BEFORE=$(hn_rejects unknown_kind)
+for _ in $(seq 1 12); do
+  hn_pub htx/TC/sample_tank/T1/level "{\"ts\":\"$TS4\",\"value\":120}" || fail "TC publish failed"
+  sleep 5
+  [ "$(hn_rejects unknown_kind)" -gt "$UK_BEFORE" ] && break
+done
+[ "$(hn_rejects unknown_kind)" -gt "$UK_BEFORE" ] && pass "a new reading is rejected as unknown_kind (item 7)" || fail "no unknown_kind reject within 60 s after remove"
+assert_eq "$(hn_reading_rows "$TS4")" 0 "the reading after remove was not stored"
+[ "$(hn_all_readings)" -ge "$READS_BEFORE" ] && pass "count(*) of telemetry.asset_readings is not lower than before the remove (item 7)" || fail "asset_readings lost rows on remove"
+[ "$(hn_all_audit)" -ge "$AUDIT_ALL_BEFORE" ] && pass "count(*) of audit.events is not lower than before the remove (item 7)" || fail "audit.events lost rows on remove"
+assert_eq "$(hn_reading_rows "$TS1")" "$APP_READS_BEFORE" "the reading of T1 is still there"
+chain_ok "audit chain intact after the remove (item 7)"
+
+# 8. reinstall: T1 receives readings again, the workflow runs again
+./dxos install miniapps/hello-node >/dev/null && pass "./dxos install miniapps/hello-node again exits 0 (item 8)" || fail "reinstall hello-node"
+assert_eq "$(hn_registered)" 1 "the old T1 is registered again with the kind (item 8)"
+CALLS_BEFORE=$(hn_calls)
+wait_hook 200 "reinstall brings the webhook back: 200 (item 8)"
+for _ in $(seq 1 30); do [ "$(hn_calls)" -gt "$CALLS_BEFORE" ] && break; sleep 1; done
+[ "$(hn_calls)" -gt "$CALLS_BEFORE" ] && pass "the restored workflow called the app again (item 8)" || fail "the restored workflow did not reach the app"
+sleep 1
+TS5=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+hn_publish_until "$TS5" 150 "a reading for T1 is stored again after the reinstall (item 8)"
+
+# 9. nothing outside miniapps/hello-node/ was needed, installed, removed or reinstalled
+assert_eq "$(hn_outside)" "$OUTSIDE_BEFORE" "git status shows no change outside miniapps/hello-node/ after install, remove and reinstall (item 9)"
+
+# --purge drops the app's schema and still leaves the history alone (R2)
+READS_BEFORE=$(hn_all_readings); AUDIT_ALL_BEFORE=$(hn_all_audit)
+./dxos remove hello-node --purge >/dev/null && pass "./dxos remove hello-node --purge exits 0" || fail "./dxos remove hello-node --purge (acceptance)"
+assert_eq "$(psql_app "select count(*) from pg_namespace where nspname='app_hello_node'")" 0 "--purge dropped schema app_hello_node"
+[ "$(hn_all_readings)" -ge "$READS_BEFORE" ] && [ "$(hn_all_audit)" -ge "$AUDIT_ALL_BEFORE" ] && pass "--purge deleted no row of telemetry.asset_readings or audit.events (R2)" || fail "--purge lost history rows"
+chain_ok "audit chain intact after --purge (R2)"
+wait_hook 404 "the webhook answers 404 after the last remove"
+
 echo "[store queue]"
 fresh_tokens
 # The App Store page queues rows in platform.app_requests; ./dxos worker installs, enables and removes per HTX.
