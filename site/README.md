@@ -1,6 +1,6 @@
 # Trang giới thiệu dự án (site/)
 
-Thư mục này là trang công khai của dự án, phục vụ tại `https://opentea.ahvlabs.com/` (nginx trên máy chủ demo, dựng bằng `scripts/build-site.sh`). GitHub Pages chỉ còn chuyển hướng địa chỉ cũ `https://maiychrus25.github.io/OpenTea-DX-OS/` sang đó, giữ nguyên đường dẫn.
+Thư mục này là trang công khai của dự án, phục vụ tại `https://opentea.ahvlabs.com/` (nginx trên máy chủ demo, dựng bằng `scripts/build-site.sh`). GitHub Pages chỉ còn chuyển hướng địa chỉ cũ `https://maiychrus25.github.io/OpenCoop-DX-OS/` sang đó, giữ nguyên đường dẫn.
 
 ## Nguồn sự thật
 
@@ -43,9 +43,9 @@ python3 -m pip install "markdown==3.7"       # cần cho trang tài liệu (xem 
 Xem trước đúng đường dẫn con như trên GitHub Pages:
 
 ```bash
-bash scripts/build-site.sh /tmp/preview/OpenTea-DX-OS
+bash scripts/build-site.sh /tmp/preview/OpenCoop-DX-OS
 cd /tmp/preview && python3 -m http.server 8000
-# mở http://localhost:8000/OpenTea-DX-OS/  và  /OpenTea-DX-OS/en/  và  /OpenTea-DX-OS/docs/
+# mở http://localhost:8000/OpenCoop-DX-OS/  và  /OpenCoop-DX-OS/en/  và  /OpenCoop-DX-OS/docs/
 ```
 
 Mọi đường dẫn trong trang là tương đối, nên trang hoạt động cả ở thư mục gốc lẫn dưới đường dẫn con.

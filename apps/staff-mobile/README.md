@@ -2,7 +2,7 @@
 
 # 🍃 Tea Work
 
-**The staff app of a tea cooperative: receive tasks, report progress, check in, request leave and read payslips — built on the [OpenTea DX-OS](https://github.com/maiychrus25/OpenTea-DX-OS) open core.**
+**The staff app of a tea cooperative: receive tasks, report progress, check in, request leave and read payslips — built on the [OpenTea DX-OS](https://github.com/maiychrus25/OpenCoop-DX-OS) open core.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-176c4b.svg)](./LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)

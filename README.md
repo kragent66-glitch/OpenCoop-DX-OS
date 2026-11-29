@@ -156,14 +156,14 @@ Danh sách đầy đủ, kèm phiên bản và giấy phép từng gói, nằm t
 
 1. **Lấy mã nguồn và tạo file cấu hình:**
    ```bash
-   git clone https://github.com/maiychrus25/OpenTea-DX-OS.git
-   cd OpenTea-DX-OS
+   git clone https://github.com/maiychrus25/OpenCoop-DX-OS.git
+   cd OpenCoop-DX-OS
    cp .env.example .env.local
    cp docker/.env.local.example docker/.env.local
    ```
    Thay mọi mật khẩu và secret mặc định trong `docker/.env.local` trước khi dùng cho dữ liệu thật.
 
-   Tải ba tệp model (nhận diện bệnh lá, mô hình chè, giọng đọc tiếng Việt). Chúng không nằm trong Git mà ở bản [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11); script kiểm SHA-256 của từng tệp theo `models.sha256`:
+   Tải ba tệp model (nhận diện bệnh lá, mô hình chè, giọng đọc tiếng Việt). Chúng không nằm trong Git mà ở bản [`models-2026.11`](https://github.com/maiychrus25/OpenCoop-DX-OS/releases/tag/models-2026.11); script kiểm SHA-256 của từng tệp theo `models.sha256`:
    ```bash
    bash download-model.sh          # Windows: .\download-model.ps1
    ```
@@ -270,7 +270,7 @@ Các tính năng thử nghiệm (mini-app factory, autopilot, agent chiến lư�
 ## 📦 Bản phát hành (Releases)
 
 - Phiên bản theo [Semantic Versioning](https://semver.org/), ghi trong [CHANGELOG.md](./CHANGELOG.md) theo [Keep a Changelog](https://keepachangelog.com/).
-- Mỗi bản trên [GitHub Releases](https://github.com/maiychrus25/OpenTea-DX-OS/releases) có ghi chú, gói `opentea-dx-os-X.Y.Z.tar.gz` (kèm `SHA256SUMS`) và các image GHCR cùng tag `X.Y.Z`:
+- Mỗi bản trên [GitHub Releases](https://github.com/maiychrus25/OpenCoop-DX-OS/releases) có ghi chú, gói `opentea-dx-os-X.Y.Z.tar.gz` (kèm `SHA256SUMS`) và các image GHCR cùng tag `X.Y.Z`:
 
   | Image | Ghi chú |
   | --- | --- |
@@ -372,7 +372,7 @@ OpenCoop-DX-OS/
 
 ## 🐛 Báo lỗi và đóng góp
 
-- **Báo lỗi và đề xuất:** tạo issue tại [GitHub Issues](https://github.com/maiychrus25/OpenTea-DX-OS/issues).
+- **Báo lỗi và đề xuất:** tạo issue tại [GitHub Issues](https://github.com/maiychrus25/OpenCoop-DX-OS/issues).
 - **Đóng góp:** đọc [CONTRIBUTING.md](./CONTRIBUTING.md) và [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) trước khi gửi Pull Request.
 - **Lỗ hổng bảo mật:** không mở issue công khai; xem [SECURITY.md](./SECURITY.md).
 - **Commit:** [Conventional Commits](https://www.conventionalcommits.org/) bằng tiếng Anh, ví dụ `feat(journal): add withdrawal-day validation`.

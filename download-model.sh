@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BASE_URL="${DXOS_MODELS_BASE_URL:-https://github.com/maiychrus25/OpenTea-DX-OS/releases/download/models-2026.11}"
+BASE_URL="${DXOS_MODELS_BASE_URL:-https://github.com/maiychrus25/OpenCoop-DX-OS/releases/download/models-2026.11}"
 
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi

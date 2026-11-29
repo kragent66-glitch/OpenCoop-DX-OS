@@ -2,7 +2,7 @@
 
 # 🍃 Tea Staff Manager
 
-**Staff, task and payroll management for tea cooperatives — a desktop app built on the [OpenTea DX-OS](https://github.com/maiychrus25/OpenTea-DX-OS) open core.**
+**Staff, task and payroll management for tea cooperatives — a desktop app built on the [OpenTea DX-OS](https://github.com/maiychrus25/OpenCoop-DX-OS) open core.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-176c4b.svg)](./LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
@@ -30,7 +30,7 @@ Both apps follow the conventions of the OpenTea DX-OS core so they can later sha
 | **Reports** | KPI tiles (overdue, not yet accepted, due in 3 days, pending leave, not checked in today, incomplete profiles) and charts drawn natively in WPF: task status bars, priority donut, daily task and attendance trends, six-month payroll fund and completed work per team, plus lists of what needs the owner. Period: 7, 30 or 90 days. |
 | **Core sync** | Optional. Pulls the tasks a manager approved in OpenTea DX-OS (suggested by the AI assistant) every minute, creates them with a *Từ trợ lý AI* marker, and reports back the roster and today's attendance. See [docs/core-integration.md](docs/core-integration.md). |
 | **Automation and AI suggestions** | An *Automation* page runs the cooperative's routine every minute: recurring work (picking rounds, machine checks, watering) becomes the day's tasks; rejected tasks and tasks of staff on approved leave get a replacement; forgotten check-outs are closed at 17:00; overdue work is flagged once; draft payslips are prepared on the first days of the month; one-day annual leave can be approved by rule. An explainable ranking scores who fits a task from the cooperative's own history (similar work done, on-time rate, overlapping work, team, place, past rejections, leave, today's attendance) and shows those facts. Following the DX-OS AI rule, changes of who does what are either rules the owner switched on or one-click suggestions. |
-| **Field sensors** | Alerts from **[Tea IoT Station](https://github.com/maiychrus25/OpenTea-DX-OS/tree/main/apps/tea-iot)** (dry soil, frost, heat) arrive on `POST /api/iot/alerts` and become task suggestions with the sensor evidence and the best-placed worker. |
+| **Field sensors** | Alerts from **[Tea IoT Station](https://github.com/maiychrus25/OpenCoop-DX-OS/tree/main/apps/tea-iot)** (dry soil, frost, heat) arrive on `POST /api/iot/alerts` and become task suggestions with the sensor evidence and the best-placed worker. |
 | **Live activity** | When staff accept, reject or finish a task, check in or send a leave request from the phone, the owner sees a toast, hears the system sound, the taskbar flashes and red counters appear on *Giao việc* and *Nghỉ phép*. |
 | **Employees** | Full HR profile: personal data, team, position, contract type, monthly or daily wage, allowance, bank account, annual leave quota, status. Accent-insensitive search (`nguyen` finds `Nguyễn`), filters, CSV export, mobile account and password reset. |
 | **Teams / departments** | Group staff into production teams (picking, processing, garden care, warehouse, office). |
@@ -116,7 +116,7 @@ tests/
 - **Ports and adapters** — the core depends only on repository and identity interfaces (`IEmployeeRepository`, `IIdentityProvider`, …). Swapping SQLite for the DX-OS PostgreSQL schema or the local login for Keycloak is a configuration change.
 - **Multi-tenant by design** — every table carries `htx_code` and every query is filtered by the signed-in cooperative, the same rule the DX-OS core enforces for mini-apps.
 - **Live sync** — changes coming from phones raise an `IDataChangeNotifier` event and the visible screen reloads itself.
-- **Design** — colours, radii and typography follow the core's [`DESIGN.md`](https://github.com/maiychrus25/OpenTea-DX-OS/blob/main/DESIGN.md): tea green `#176c4b`, white cards on a soft green background, one amber accent.
+- **Design** — colours, radii and typography follow the core's [`DESIGN.md`](https://github.com/maiychrus25/OpenCoop-DX-OS/blob/main/DESIGN.md): tea green `#176c4b`, white cards on a soft green background, one amber accent.
 
 More detail: [docs/architecture.md](docs/architecture.md) · staff API contract: [docs/mobile-api.md](docs/mobile-api.md).
 

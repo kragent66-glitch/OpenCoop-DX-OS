@@ -8,7 +8,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 | Phiên bản | Hỗ trợ vá bảo mật |
 | --- | --- |
-| Bản phát hành mới nhất trên [GitHub Releases](https://github.com/maiychrus25/OpenTea-DX-OS/releases) | ✅ |
+| Bản phát hành mới nhất trên [GitHub Releases](https://github.com/maiychrus25/OpenCoop-DX-OS/releases) | ✅ |
 | Nhánh `main` | ✅ (bản vá đi vào bản phát hành kế tiếp) |
 | Các bản cũ hơn | ❌ |
 

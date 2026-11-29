@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 # Where the Android APK and the web build live. Set by the operator in the container environment; the defaults point
 # at the repository's releases page. Only http(s) links are accepted, anything else falls back to the default.
-DEFAULT_APK = "https://github.com/maiychrus25/OpenTea-DX-OS/releases/latest"
+DEFAULT_APK = "https://github.com/maiychrus25/OpenCoop-DX-OS/releases/latest"
 THEMES = ("light", "dark")
 HTX = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 # APISIX sends this app's own secret on every route (dxos writes it to the app's env). Same rule as appkit.require_gateway,

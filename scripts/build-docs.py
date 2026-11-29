@@ -21,7 +21,7 @@ from html import escape
 import markdown
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GITHUB = "https://github.com/maiychrus25/OpenTea-DX-OS"
+GITHUB = "https://github.com/maiychrus25/OpenCoop-DX-OS"
 BRANCH = "main"
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
 

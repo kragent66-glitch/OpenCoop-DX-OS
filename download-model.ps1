@@ -5,7 +5,7 @@
 # and checks each SHA-256. A file in place with the pinned hash is kept; one with another hash is reported and left alone;
 # a download with another hash is deleted and the script fails. DXOS_MODELS_BASE_URL points elsewhere (a mirror).
 $ErrorActionPreference = "Stop"
-$BaseUrl = if ($env:DXOS_MODELS_BASE_URL) { $env:DXOS_MODELS_BASE_URL } else { "https://github.com/maiychrus25/OpenTea-DX-OS/releases/download/models-2026.11" }
+$BaseUrl = if ($env:DXOS_MODELS_BASE_URL) { $env:DXOS_MODELS_BASE_URL } else { "https://github.com/maiychrus25/OpenCoop-DX-OS/releases/download/models-2026.11" }
 $Failed = $false
 
 foreach ($Line in Get-Content (Join-Path $PSScriptRoot "models.sha256")) {

@@ -19,7 +19,7 @@ Cấu trúc thư mục mẫu và bộ cẩm nang chè cho hợp tác xã mới. 
 
 ## Tác giả và nguồn
 
-Bộ cẩm nang (các tệp ngoài bốn README cấu trúc gốc) lấy từ **khảo sát tài nguyên HTX của Nguyễn Bá Quyến**, [PR #99](https://github.com/maiychrus25/OpenTea-DX-OS/pull/99). Mỗi tệp ghi tác giả ở đầu và giữ nguồn, ghi chú riêng của mình. Các ghi chú là tóm tắt, không thay văn bản gốc; số liệu theo thời điểm công bố (gom ngày 27/11/2026).
+Bộ cẩm nang (các tệp ngoài bốn README cấu trúc gốc) lấy từ **khảo sát tài nguyên HTX của Nguyễn Bá Quyến**, [PR #99](https://github.com/maiychrus25/OpenCoop-DX-OS/pull/99). Mỗi tệp ghi tác giả ở đầu và giữ nguồn, ghi chú riêng của mình. Các ghi chú là tóm tắt, không thay văn bản gốc; số liệu theo thời điểm công bố (gom ngày 27/11/2026).
 
 Tệp CSV không có dòng đầu ghi nguồn, nên được ghi chung ở đây: các tệp trong `3-resources/tea-region-data/` đều có cột `nguon` cho từng dòng và cùng thuộc khảo sát trên.
 
