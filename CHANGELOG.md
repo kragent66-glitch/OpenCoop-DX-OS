@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.3] - 2026-11-29
+
+The 1.26.2 fixes, released. The v1.26.2 tag stays, but its release gate failed and nothing was published under it.
+
+### Fixed
+
+- **The platform smoke waits 180 s for the agent's first TC journal-review run.** Credentials load in sorted order, so LB's agents call the CPU Ollama before TC runs; one slow LB round kept TC past the old 90 s and failed the v1.26.2 release gate twice.
+
 ## [1.26.2] - 2026-11-29
 
 ### Fixed
