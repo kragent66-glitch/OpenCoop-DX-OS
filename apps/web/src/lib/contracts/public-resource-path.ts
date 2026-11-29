@@ -10,7 +10,8 @@ export function isPublicResourcePath(pathname: string): boolean {
   // Normalize: strip trailing slash, NFC, lower-case via i flag
   const normalized = pathname.replace(/\/+$/, '')
   if (!normalized || normalized.length > 200) return false
-  return /^\/(?:lot|htx|q)\/[^/]+$/i.test(normalized)
+  // /01/<gtin>/10/<lot> is the GS1 Digital Link of a printed tag; the route validates the GTIN.
+  return /^\/(?:lot|htx|q)\/[^/]+$/i.test(normalized) || /^\/01\/\d{8,14}\/10\/[^/]+$/.test(normalized)
 }
 
 export function isPublicApiPath(pathname: string): boolean {
@@ -21,7 +22,7 @@ export function isPublicApiPath(pathname: string): boolean {
   }
   const normalized = pathname.split('?')[0].replace(/\/+$/, '')
   if (!normalized || normalized.length > 300) return false
-  return /^\/api\/lot\/[^/]+\/certificate$/i.test(normalized) || /^\/api\/register$/i.test(normalized)
+  return /^\/api\/lot\/[^/]+\/certificate$/i.test(normalized) || /^\/api\/register$/i.test(normalized) || /^\/api\/public\/verify-key$/i.test(normalized)
 }
 
 /** Mini-app proxy paths, `/apps/<id>` and below: the route decides public or protected from the manifest. */

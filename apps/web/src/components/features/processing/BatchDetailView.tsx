@@ -31,10 +31,12 @@ interface Props {
   batchId: string
   /** The list page, for the back link. */
   listHref: string
+  /** The lot-from-batches page of the same role, for the CTA of a finished batch. */
+  lotsHref: string
 }
 
 /** One processing batch: its tickets, outputs, live recovery band, finish (with the deviation note) and cancel. */
-export function BatchDetailView({ batchId, listHref }: Props) {
+export function BatchDetailView({ batchId, listHref, lotsHref }: Props) {
   const [detail, setDetail] = useState<BatchDetail | null>(null)
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -180,6 +182,11 @@ export function BatchDetailView({ batchId, listHref }: Props) {
           {batch.shift ? ` · Ca: ${batch.shift}` : ''}
         </p>
         {batch.notes && <p className={styles.pad}>{batch.notes}</p>}
+        {batch.status === 'FINISHED' && (
+          <p className={styles.pad}>
+            <Link href={`${lotsHref}?batchId=${encodeURIComponent(batchId)}`} className={styles.link}>Đóng lô từ mẻ này →</Link>
+          </p>
+        )}
         {batch.status === 'CANCELLED' && <p role="status" className={`${styles.pad} ${styles.error}`}>Đã huỷ: {batch.cancel_reason}</p>}
         {batch.status === 'FINISHED' && batch.deviation_note && <p className={styles.pad}>Giải trình lệch chuẩn: {batch.deviation_note}</p>}
       </section>

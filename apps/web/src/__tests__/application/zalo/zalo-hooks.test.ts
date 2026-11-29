@@ -18,7 +18,7 @@ const sink = () => { const events: ZaloEvent[] = []; return { events, enqueue: j
 describe('price hook', () => {
   const day = (prices: { g: string; n: string; p: number | null }[]): TodayPrices => ({
     date: '2026-11-28', published_at: null,
-    prices: prices.map((x) => ({ grade_id: x.g, grade_name: x.n, price_vnd_per_kg: x.p, yesterday_vnd_per_kg: null })),
+    prices: prices.map((x) => ({ grade_id: x.g, grade_name: x.n, price_vnd_per_kg: x.p, yesterday_vnd_per_kg: null, prior_date: null })),
   })
   const port = (today: TodayPrices): jest.Mocked<LeafPricePort> => ({
     listGrades: jest.fn(), createGrade: jest.fn(), updateGrade: jest.fn(), pricesFor: jest.fn().mockResolvedValue(today), upsertPrices: jest.fn().mockResolvedValue(true),

@@ -7,6 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`docker/docker-compose.public.yml`** for a public host behind a reverse proxy. It pins every published port to `127.0.0.1`, because Docker's ports bypass the host firewall, and it sets Keycloak's public URL from `KC_PUBLIC_URL` with forwarded headers. A test fails when a new published port is not pinned.
+- **H-P-D-I share radar on the manager board:** the maturity card now splits 100% into H, P, D and I from real records (P from weighings that passed the withdrawal gate, D from sensor parcels with a reading in 24 hours, I from AI proposals a person approved; each capped at 30%, H is the rest) and draws it as a plain SVG radar with the evidence under it.
+- **Headless Tier 1:**
+  - `make up-headless` starts the platform without `web` or any UI;
+  - MQTT ingest now checks `telemetry.registered_assets`, a platform view over the new `telemetry.assets` table (any domain registers assets there) and the tea parcels and batches, so it no longer reads tea tables;
+  - existing stacks get both with `make platform-up`.
+- **Non-tea book template:** `custom-books` gains `craftlog`, a production log for a bamboo and rattan craft village.
+- **One-click backward lineage from a lot:** `GET /api/lineage?kind=lot&code=...&direction=backward` walks lot, processing batches, fresh leaf tickets, crop cycles and journal entries (legacy lots go parcel to cycle to journal), each node with the SHA-256 of its latest audit row, in one batched read per level. A "Truy hồi" button on every lot row on `/manager/lots` and `/officer/lots` opens the recall panel with the trace and the line "Chuỗi kiểm toán: N/M bản ghi có dấu SHA-256". The default forward drill and the signed evidence bundle are unchanged.
+- **`make demo-up OPENTEA_VERSION=X.Y.Z [DEMO_PASSWORD=...]`:** one command for a stage demo from the published images. It fetches and checks the model files, pulls the release, starts the stack in the README order, seeds the base sample data on a fresh database only, prepares the five demo accounts and loads the TC demo story.
+- **REUSE 3.3 compliance:**
+  - `REUSE.toml` and `LICENSES/` (MIT, Apache-2.0, CC-BY-4.0, OFL-1.1) cover every file;
+  - third-party material is named: the ICTU-OpenAgri model, the Piper voice, the Be Vietnam Pro font and the Gradle wrapper;
+  - CI runs `reuse lint` and a gitleaks scan of the whole history.
+- **GS1 Digital Link, EPCIS 2.0 and NGSI-LD:**
+  - `/01/{gtin}/10/{lot}` checks the GTIN check digit, then redirects to `/q/{lot}`; with `Accept: application/ld+json` or `?format=epcis` it returns EPCIS 2.0 JSON-LD for lots whose QR was exported. The GTIN is not stored.
+  - `GET /api/ngsi-ld/v1/entities` lists the cooperative's parcels and processing batches as NGSI-LD, read only, for manager and officer.
+  - `GET /api/iot/ngsi-ld/parcels/{code}` is one parcel's digital twin: location, current cycle and the latest value of each sensor with its `observedAt`.
+- **Workshop roasting telemetry:** MQTT topic `htx/<HTX>/batch/<batch_code>/<sensor>` (`roast_temp`, `dry_temp`, `dry_humidity`) into `telemetry.batch_readings`; `/q` shows "Mẻ sao đạt chuẩn nhiệt" for a verified curve, and a flat stream never earns it. Existing stacks get the table with `make platform-up`.
+- **Lineage, recall drill and signed evidence:**
+  - `GET /api/lineage` runs a read-only recall drill from a parcel, a pesticide, a batch or a lot, down to the orders it reached.
+  - `GET /api/lineage/bundle` downloads a lot's evidence bundle, signed with Ed25519; `GET /api/public/verify-key` publishes the key that checks it.
+  - The "Truy vết và thu hồi thử" panel is on the lots pages of the head and the officer.
+  - Production needs `DXOS_EVIDENCE_SIGNING_KEY`; without it the bundle answers 503.
+- **Chat mode "Vận hành HTX" (`type: cooperative`)** for the manager, officer and accountant, with a new `/accountant/chat` page.
+  - It answers from the HTX's own board figures; a sentence with a number outside them is dropped, and with the model down the figures themselves answer.
+  - The accountant gets this mode only; `market` and `technical` stay 403 for that role.
+- **H-P-D-I self-assessment card** below the six manager board blocks, with an honest empty state under 5 records and the source of every figure.
+- **Wind tunnel on the cross-check thresholds:** `GET /api/agent/settings/cross-check?preview_*` returns the alerts the last 30 days would raise now and with the previewed values. Read only.
+- **One-click handoffs between existing screens:** no schema change.
+  - Cross-check notices (A13) show their evidence in plain Vietnamese (kg, day, parcel code, household) and link to the screen where the person acts. An officer can now decide internal staff notices (A2, A9, A13) as well as a manager, and gets their Telegram prompts; notices to households stay manager-only.
+  - Price board: "Giữ nguyên giá kỳ trước cho hôm nay" publishes the latest earlier price of each grade not priced today, through the existing publish use case, after a confirmation that names the grades with no earlier price. The board shows the date of that price, and the weighing form shows a banner while nothing is published today.
+  - A finished processing batch links to "Đóng lô từ mẻ này →", which preselects the batch in the lot-from-batches form. Nothing is created until the person confirms.
+  - The farmer diagnosis result links to a new spraying entry for the parcel that was diagnosed.
+  - `/officer/journal` shows the open A1 verdict per entry ("AI A1: Đạt quy tắc" or "AI A1: Cần kiểm tra") from one batched read, `GET /api/journal/review-status`.
+
+### Changed
+
+- **CI: the 56-minute platform job is five parallel jobs.**
+  - Platform Unit Tests (about 3 min) needs no stack.
+  - The other four each start their own stack: Platform Smoke Test (smokes and agentic, about 24 min), Browser Smoke (Core), Browser Smoke (Store & Apps), and Mini-app Smoke.
+  - `apps-smoke` checks the platform after removing the apps without the web checks: 149 PASS. The Platform Smoke Test job runs those 42 web checks.
+- **The project site moved to https://opentea.ahvlabs.com and the live demo is https://app.ahvlabs.com.** The site has a "Dùng thử bản demo" button. GitHub Pages now only redirects the old `maiychrus25.github.io/OpenTea-DX-OS/<path>` links to the same path on the new site (`scripts/build-pages-redirect.sh`).
+- **`audit.events` gets an index on `(table_name, row_id, id DESC)`.** The backward lineage reads the newest event of given rows; without the index it would scan the whole append-only log. `make platform-up` adds it.
+- **The three model files left the Git tree** (about 80 MB: `leaf_disease_model.keras`, `tea_leaf_model.keras`, `vi_VN-vais1000-medium.onnx`).
+  - They live on the release [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11).
+  - `download-model.sh` and `download-model.ps1` fetch them and check each SHA-256 against `models.sha256`.
+  - A file that is already in place with another hash is reported and kept.
+  - The release bundle drops from about 80 MB to under 1 MB.
+- **Seven scratch scripts were removed from `apps/web`.** They held a hard-coded Keycloak `admin/admin` login and test phone numbers.
+- **The autopilot probation is a hard block:** a kind is opened and runs on its own only with at least 10 human decisions in 30 days and a match rate of 90% or more. Before, 90% was only a warning.
+
+### Fixed
+
+- **`GET /api/seed-farmer` answers 404 in production.** It is a development helper that let any signed-in user create a household linked to their own account.
+- **Telegram:** once a proposal is decided from its card, the card turns into the result and loses the Duyệt and Từ chối buttons.
+
+### Upgrade notes
+
+- After pulling, run `bash download-model.sh` (Windows: `.\download-model.ps1`). Git removes the three model files from your working tree when you pull, because they are no longer tracked; until you run it, `disease-api` and `piper` have no model.
+
+
 ## [1.24.0] - 2026-11-29
 
 ### Added

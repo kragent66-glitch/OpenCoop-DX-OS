@@ -19,8 +19,13 @@ BUNDLE_PATHS=(
   CHANGELOG.md
   .env.example
   download-model.sh
+  download-model.ps1
+  models.sha256
+  REUSE.toml
+  LICENSES
   docker/docker-compose.yml
   docker/docker-compose.release.yml
+  docker/docker-compose.public.yml
   docker/.env.local.example
   docker/postgres-init.sql
   docker/keycloak

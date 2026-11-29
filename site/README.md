@@ -1,6 +1,6 @@
 # Trang giới thiệu dự án (site/)
 
-Thư mục này là trang công khai của dự án, xuất bản bằng GitHub Pages tại `https://maiychrus25.github.io/OpenTea-DX-OS/`.
+Thư mục này là trang công khai của dự án, phục vụ tại `https://opentea.ahvlabs.com/` (nginx trên máy chủ demo, dựng bằng `scripts/build-site.sh`). GitHub Pages chỉ còn chuyển hướng địa chỉ cũ `https://maiychrus25.github.io/OpenTea-DX-OS/` sang đó, giữ nguyên đường dẫn.
 
 ## Nguồn sự thật
 

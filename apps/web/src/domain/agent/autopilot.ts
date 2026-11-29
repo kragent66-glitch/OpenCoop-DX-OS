@@ -57,6 +57,18 @@ export interface KindMatchRate {
   matched: number
 }
 
+/** A kind runs on its own only after this many decisions of a person (not expired) in the last 30 days... */
+export const MIN_PROBATION_DECISIONS = 10
+/** ...and at least this share of them matched what the AI would have done (spec §11.3). */
+export const MIN_PROBATION_MATCH_RATE = 0.9
+/** The window of the sample. */
+export const MATCH_WINDOW_MS = 30 * 24 * 60 * 60_000
+
+/** The probation: a hard block, not a warning. No sample is no pass. */
+export function probationPassed(rate: KindMatchRate | undefined): boolean {
+  return !!rate && rate.sample >= MIN_PROBATION_DECISIONS && rate.matched / rate.sample >= MIN_PROBATION_MATCH_RATE
+}
+
 /** Counts of the Vietnam day so far and the figures the brakes read. */
 export interface AutopilotDayCounts {
   autoRuns: number

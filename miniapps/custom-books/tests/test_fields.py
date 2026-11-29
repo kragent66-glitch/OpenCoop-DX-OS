@@ -214,8 +214,15 @@ def test_display():
     assert fl.display(ALL[0], None, {}) == ""
 
 
+def test_the_craft_template_is_not_about_tea():
+    t = book_templates.TEMPLATES["craftlog"]
+    assert "mây tre đan" in t.name and {f.type for f in t.fields} >= {"date", "choice", "number", "yes_no", "money"}
+    assert [f.label for f in t.fields if f.summary] == ["Số lượng làm", "Số lượng đạt"]
+    assert not any(f.type == "household" for f in t.fields)
+
+
 def test_every_template_is_a_valid_design():
-    assert set(book_templates.TEMPLATES) == {"cashbook", "meeting", "handover", "visitors"}
+    assert set(book_templates.TEMPLATES) == {"cashbook", "meeting", "handover", "visitors", "craftlog"}
     for t in book_templates.TEMPLATES.values():
         assert 4 <= len(t.fields) <= 8 and any(f.type == "date" for f in t.fields), t.key
         assert t.icon in fl.ICONS and t.officer_access in fl.ACCESS_LEVELS and t.farmer_access in fl.ACCESS_LEVELS

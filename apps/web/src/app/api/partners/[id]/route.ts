@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
 import { NextResponse } from 'next/server'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'

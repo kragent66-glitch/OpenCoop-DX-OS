@@ -1,46 +1,48 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 OpenTea Developers
-# Licensed under the MIT License. See LICENSE file in the project root for full license information.
-
-# download-model.sh
-# Downloads the disease detection model from ICTU-OpenAgri (MIT License)
-# Run this script once before starting disease-api service.
-
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+#
+# Downloads the model files that are not kept in Git (models.sha256 lists them with their SHA-256) from the
+# models-2026.11 release on GitHub, and checks every file:
+#   - a file already in place with the pinned hash is kept;
+#   - a file in place with another hash is reported and left alone (a model you trained yourself is never overwritten);
+#   - a download with another hash is deleted and the script fails.
+# Sources and licences: ai-models/ATTRIBUTION.md, REUSE.toml. DXOS_MODELS_BASE_URL points elsewhere (a mirror, tests).
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODEL_DIR="${SCRIPT_DIR}/ai-models"
-MODEL_FILE="${MODEL_DIR}/leaf_disease_model.keras"
-CLASS_NAMES_FILE="${MODEL_DIR}/class_names.txt"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BASE_URL="${DXOS_MODELS_BASE_URL:-https://github.com/maiychrus25/OpenTea-DX-OS/releases/download/models-2026.11}"
 
-BASE_URL="https://raw.githubusercontent.com/CuongKenn/ICTU-OpenAgri/main/backend/ml_models"
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
 
-mkdir -p "${MODEL_DIR}"
+failed=0
+while read -r want path; do
+  [ -n "${path:-}" ] || continue
+  file="$ROOT/$path"
+  name="$(basename "$path")"
+  if [ -f "$file" ]; then
+    if [ "$(sha256_of "$file")" = "$want" ]; then
+      echo "[OK] $path"
+    else
+      echo "[KHÁC] $path đã có nhưng SHA-256 khác bản phát hành; giữ nguyên tệp. Xoá nó rồi chạy lại để tải bản chuẩn." >&2
+      failed=1
+    fi
+    continue
+  fi
+  mkdir -p "$(dirname "$file")"
+  echo "[DOWNLOAD] $path"
+  if ! curl -fsSL --retry 3 -o "$file.part" "$BASE_URL/$name"; then
+    rm -f "$file.part"; echo "[LỖI] không tải được $name từ $BASE_URL" >&2; failed=1; continue
+  fi
+  got="$(sha256_of "$file.part")"
+  if [ "$got" != "$want" ]; then
+    rm -f "$file.part"; echo "[LỖI] $name có SHA-256 $got, cần $want; đã xoá bản tải về" >&2; failed=1; continue
+  fi
+  mv "$file.part" "$file"
+  echo "[OK] $path"
+done < "$ROOT/models.sha256"
 
-echo "=== DX-AgriMarket: Disease Detection Model Downloader ==="
-echo "Source: CuongKenn/ICTU-OpenAgri (MIT License)"
-echo ""
-
-# Download model
-if [ -f "${MODEL_FILE}" ]; then
-  SIZE=$(du -h "${MODEL_FILE}" | cut -f1)
-  echo "[SKIP] leaf_disease_model.keras already exists (${SIZE})"
-else
-  echo "[DOWNLOAD] leaf_disease_model.keras (~10 MB)..."
-  curl -fSL "${BASE_URL}/leaf_disease_model.keras" -o "${MODEL_FILE}"
-  SIZE=$(du -h "${MODEL_FILE}" | cut -f1)
-  echo "[OK] Downloaded: ${SIZE}"
-fi
-
-# Download class names
-if [ -f "${CLASS_NAMES_FILE}" ]; then
-  echo "[SKIP] class_names.txt already exists"
-else
-  echo "[DOWNLOAD] class_names.txt..."
-  curl -fSL "${BASE_URL}/class_names.txt" -o "${CLASS_NAMES_FILE}"
-  echo "[OK] Downloaded class_names.txt"
-fi
-
-echo ""
-echo "=== Done! Model files are ready in ai-models/ ==="
-echo "You can now start disease-api with: docker compose up disease-api"
+[ "$failed" = 0 ] || exit 1
+echo "Đủ model. Chạy disease-api và piper bình thường."

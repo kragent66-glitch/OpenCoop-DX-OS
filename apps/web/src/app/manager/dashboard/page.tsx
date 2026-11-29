@@ -14,6 +14,7 @@ import { NotFoundError } from '@/domain/errors'
 import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
 import { loadDirectorBoard } from '@/lib/board/director-board-data'
+import { loadHpdiMaturity } from '@/lib/board/hpdi-data'
 import { HeroBanner, Panel, EmptyState } from '@/components/ui'
 
 import { NoticesAndWeather, RainAlert } from '@/components/features/dashboard/NoticesAndWeather'
@@ -87,10 +88,11 @@ export default async function ManagerDashboard() {
 
   let pending: { id: string; activity_type: string; entry_date: Date; activities?: { product_name: string | null }[]; parcel: { parcel_code: string; household: { name: string } } }[] = []
   let board = null as Awaited<ReturnType<typeof loadDirectorBoard>> | null
+  let hpdi: Awaited<ReturnType<typeof loadHpdiMaturity>> = null
   let analysisEnabled = false
 
   if (hasProfile && profileId) {
-    const [entries, loaded, enabled] = await Promise.all([
+    const [entries, loaded, loadedHpdi, enabled] = await Promise.all([
       prisma.journalEntry.findMany({
         where: { parcel: { household: { htx_profile_id: profileId } }, status: 'PENDING_APPROVAL' },
         orderBy: { entry_date: 'desc' },
@@ -104,10 +106,12 @@ export default async function ManagerDashboard() {
         }
       }),
       loadDirectorBoard(profileId, new Date(), 'manager'),
+      loadHpdiMaturity(profileId, htxCode, new Date()),
       new PrismaInstalledAppRepository().isEnabledFor(ANALYSIS_APP_ID, htxCode).catch(() => false),
     ])
     pending = entries
     board = loaded
+    hpdi = loadedHpdi
     analysisEnabled = enabled
   }
 
@@ -124,7 +128,7 @@ export default async function ManagerDashboard() {
 
           <RainAlert />
 
-          <DirectorBoardView board={board} role="manager" />
+          <DirectorBoardView board={board} role="manager" hpdi={hpdi} />
 
           <nav className={boardStyles.linkRow} aria-label="Liên kết khác">
             {analysisEnabled && (

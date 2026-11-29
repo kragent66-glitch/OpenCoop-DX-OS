@@ -353,10 +353,10 @@ def page_html(lang, slug, title, desc, body, toc, edit_url, prev_next, sidebar_h
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>%(title)s · OpenTea DX-OS</title>
 <meta name="description" content="%(desc)s">
-<link rel="canonical" href="https://maiychrus25.github.io/OpenTea-DX-OS/%(canon)s">
+<link rel="canonical" href="https://opentea.ahvlabs.com/%(canon)s">
 <meta property="og:title" content="%(title)s · OpenTea DX-OS">
 <meta property="og:description" content="%(desc)s">
-<meta property="og:image" content="https://maiychrus25.github.io/OpenTea-DX-OS/og-image.png">
+<meta property="og:image" content="https://opentea.ahvlabs.com/og-image.png">
 <link rel="icon" type="image/png" sizes="512x512" href="%(root)smedia/icon-512.png">
 <link rel="stylesheet" href="%(root)sassets/site.css">
 <link rel="stylesheet" href="%(root)sassets/docs.css">
@@ -539,8 +539,10 @@ def selftest():
         got = links.resolve(href, src_dir, None)
         assert got == want, (href, got, want)
     assert "miniapps/leaf-purchase/store/manager-period.png" in links.assets
+    # REUSE-IgnoreStart
     assert clean("<!-- SPDX-License-Identifier: MIT -->\nBody") == "\nBody"
     assert "SPDX" not in clean("# SPDX-License-Identifier: MIT\n# Title")
+    # REUSE-IgnoreEnd
     print("selftest ok")
 
 

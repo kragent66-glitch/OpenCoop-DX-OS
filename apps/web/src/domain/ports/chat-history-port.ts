@@ -1,6 +1,8 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
+export type ChatMode = 'market' | 'technical' | 'cooperative'
+
 export interface ChatMessageEntity {
   role: 'user' | 'assistant'
   content: string
@@ -21,7 +23,7 @@ export interface ChatHistoryPort {
     userId: string,
     role: 'user' | 'assistant',
     content: string,
-    chatType: 'market' | 'technical',
+    chatType: ChatMode,
     sources?: string[]
   ): Promise<void>
 
@@ -31,7 +33,7 @@ export interface ChatHistoryPort {
   getHistory(
     userId: string,
     sessionId: string,
-    chatType: 'market' | 'technical'
+    chatType: ChatMode
   ): Promise<ChatMessageEntity[]>
 
   /**
@@ -39,6 +41,6 @@ export interface ChatHistoryPort {
    */
   getSessions(
     userId: string,
-    chatType: 'market' | 'technical'
+    chatType: ChatMode
   ): Promise<ChatSessionEntity[]>
 }

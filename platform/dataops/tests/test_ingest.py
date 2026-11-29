@@ -25,7 +25,7 @@ class FakeCursor:
 class FakeDb:
     """Autocommit psycopg stand-in. `store` and `rejects` outlive connections, like the real tables."""
 
-    def __init__(self, log, store, rejects, parcels=(("TC", "P-TC-001"),)):
+    def __init__(self, log, store, rejects, parcels=(("TC", "plot", "P-TC-001"),)):
         self.log = log
         self.store = store
         self.rejects = rejects
@@ -36,8 +36,8 @@ class FakeDb:
     def execute(self, sql, params=()):
         if self.fail:
             raise RuntimeError("db down")
-        if "FROM public.parcels" in sql:
-            return FakeCursor(row=(1,) if (params[1], params[0]) in self.parcels else None)
+        if "FROM telemetry.registered_assets" in sql:
+            return FakeCursor(row=(1,) if (params[2], params[0], params[1]) in self.parcels else None)
         if "INSERT INTO telemetry.sensor_readings" in sql:
             key = params[:4]
             self.log.append(("insert", key))

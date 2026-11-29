@@ -439,7 +439,7 @@ Trong cửa sổ, bất kỳ người duyệt nào cũng chặn được bằng 
 
 **Dừng:** nút `Dừng ngay` trên web, lệnh `/dung` trên Telegram (quản lý hoặc cán bộ), hoặc một phanh. Mọi cửa sổ đang chờ được xoá, đề xuất ở lại `proposed` cho người duyệt, và mọi quản lý, cán bộ đã liên kết nhận tin. Bật lại chỉ làm được trên web.
 
-**Bật:** chỉ quản lý, và phải đăng nhập lại trong 5 phút gần nhất. Màn hình bật hiện tỉ lệ khớp 30 ngày của từng loại (cảnh báo dưới 90%); nội dung màn hình được lưu trong sự kiện audit `autopilot.enabled`. Ở chế độ thường, mỗi đề xuất vẫn ghi `shadow_auto` (nó có tự chạy nếu chế độ bật hay không) mà không đổi đường đi của đề xuất.
+**Bật:** chỉ quản lý, và phải đăng nhập lại trong 5 phút gần nhất. Màn hình bật hiện tỉ lệ khớp 30 ngày của từng loại. **Thử việc (chặn cứng):** một loại chỉ được mở và chỉ tự chạy khi có ít nhất 10 quyết định của người trong 30 ngày (không tính đề xuất hết hạn, không tính lần tự chạy) và khớp từ 90%; chưa đủ thì bật báo `VALIDATION_ERROR`, còn đề xuất đã hẹn giờ của loại đó quay về cho người duyệt. Loại `never` vẫn không bao giờ tự chạy. Chế độ này vẫn chỉ có trong labs; nội dung màn hình được lưu trong sự kiện audit `autopilot.enabled`. Ở chế độ thường, mỗi đề xuất vẫn ghi `shadow_auto` (nó có tự chạy nếu chế độ bật hay không) mà không đổi đường đi của đề xuất.
 
 **Giám sát:** tin `Sẽ tự chạy lúc <HH:mm>` kèm nút `Chặn` và `Xem`; `/tuvanhanh` cho trạng thái và số liệu hôm nay; tin chiến dịch 06:00 bắt đầu bằng `Chiến dịch hôm nay sẽ tự chạy`; báo cáo 18:00 có mục `Tự vận hành`.
 
@@ -535,6 +535,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 | Hạn của đề xuất app | 72 giờ |
 | Cửa sổ chặn khi tự vận hành | hành động `money: true` là loại phải mở khoá riêng, cửa sổ 2 giờ; hành động khác `risk` trung bình 15 phút |
 | Quyền duyệt | vai trò trong `approver_roles` của hành động (`officer`, `manager`) |
+| Quyền duyệt thông báo nội bộ (`notification.internal`, của A2, A9 và A13) | `officer` và `manager`, vì thông báo này chỉ gửi tới cán bộ và trưởng HTX; thông báo tới hộ (`notification.households`) và các loại khác vẫn chỉ `manager` |
 | Thứ tự trong chiến dịch ngày (A9) | sau bản tin, trước các loại chưa biết |
 | Tên hành động | `^[a-z][a-z0-9_.]{2,40}$` |
 | `payload` | chỉ các từ khoá `type`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `required`, `additionalProperties: false`; tối đa 20 thuộc tính |
@@ -574,7 +575,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 Bàn cân ghi phiếu cân búp tươi (`fresh_leaf_tickets`) theo phẩm cấp và giá của ngày. Phiếu không sửa được: sai thì huỷ và cân lại.
 
 - **Phẩm cấp (`leaf_grades`).** Mỗi HTX tự đặt danh sách phẩm cấp (tên tối đa 60 ký tự, không trùng trong HTX, `sort_order` 0 đến 1000). Chỉ `manager` thêm, đổi tên hoặc ẩn (`active = false`). Phẩm cấp ẩn không cân được. Mọi vai của HTX đọc được danh sách.
-- **Giá hằng ngày (`daily_leaf_prices`).** Mỗi phẩm cấp có một giá cho mỗi ngày lịch giờ Việt Nam, số nguyên đồng/kg từ 1 đến 10.000.000. Chỉ `manager` công bố, bằng `PUT /api/leaf-prices/today`; công bố lại trong ngày thì ghi đè các dòng. Phẩm cấp phải đang dùng và thuộc HTX, nếu không cả yêu cầu bị từ chối và không ghi gì. Giá hôm qua chỉ để so sánh. Phiếu chép giá lúc ghi, nên đổi giá sau đó không đổi phiếu cũ.
+- **Giá hằng ngày (`daily_leaf_prices`).** Mỗi phẩm cấp có một giá cho mỗi ngày lịch giờ Việt Nam, số nguyên đồng/kg từ 1 đến 10.000.000. Chỉ `manager` công bố, bằng `PUT /api/leaf-prices/today`; công bố lại trong ngày thì ghi đè các dòng. Phẩm cấp phải đang dùng và thuộc HTX, nếu không cả yêu cầu bị từ chối và không ghi gì. Giá kỳ trước là giá công bố gần nhất trước hôm nay, dù cách bao nhiêu ngày (`yesterday_vnd_per_kg`, `prior_date`); nó chỉ để so sánh và để điền sẵn ô nhập, không thành giá hôm nay. Nút "Giữ nguyên giá kỳ trước cho hôm nay" chỉ công bố các phẩm cấp chưa có giá hôm nay, qua đúng `PUT /api/leaf-prices/today` (cùng kiểm tra và nhật ký); phẩm cấp chưa từng có giá để trống và được nêu tên trong xác nhận. Phiếu chép giá lúc ghi, nên đổi giá sau đó không đổi phiếu cũ.
 - **`NO_PRICE_TODAY`.** Phẩm cấp chưa có giá của ngày cân thì trả 409 `NO_PRICE_TODAY`, không tạo phiếu.
 - **Số phiếu.** `{HTX}-PC-YYYYMMDD-NNN`, ví dụ `TC-PC-20261128-001`. `YYYYMMDD` là ngày giờ Việt Nam của `weighed_at`; `NNN` đánh từ 001 theo từng HTX và từng ngày, lấy số kế tiếp dưới khoá tư vấn (advisory lock) của HTX và ngày; số phiếu duy nhất toàn bảng.
 - **Đầu vào.** `household_id`, `parcel_id`, `grade_id`, `gross_kg`, `deduction_pct`, `client_id` (tuỳ chọn, UUID). `gross_kg` lớn hơn 0 và tối đa 5000; `deduction_pct` từ 0 đến 30; cả hai tối đa một chữ số thập phân. `deduction_pct` là một ô trừ chung (mưa, tạp chất, nước); không có ô riêng cho từng lý do. Thân request không nhận khoá lạ (400 `VALIDATION_ERROR`): không có trường ngày, giờ hay cờ bỏ qua cách ly. `weighed_at` là giờ máy chủ.
@@ -809,6 +810,14 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
   - mỗi kết quả chè trả `model_version`, và web lưu nó vào báo cáo;
   - CI kiểm băm khớp sổ.
 
+### 3.37 Truy vết, thu hồi thử và gói bằng chứng (v1.25)
+
+- Thu hồi thử là mô phỏng chỉ đọc (`dry_run: true`): một lần đọc theo HTX, không ghi, không cần dòng nhật ký kiểm toán.
+- Duyệt đồ thị tối đa 4 bước, có tập đã thăm nên vòng lặp không treo. Lô cũ (chỉ có `lot_parcels`, không có `batch_sources`) được duyệt qua thửa; lô có mẻ bỏ qua `lot_parcels`, nên mỗi dòng đơn hàng chỉ tính một lần. Mục tiêu dưới 1 giây trên dữ liệu demo.
+- Vai: truy vết cho `manager`, `officer`, `accountant`; gói bằng chứng cho `manager`, `officer`. Tên khách lẻ bị che trừ `manager` và `accountant`.
+- Truy hồi nguồn gốc của một lô (`direction=backward`): lô → mẻ → phiếu cân hợp lệ → lứa → nhật ký, tối đa 4 bước, mỗi tầng một truy vết gộp theo HTX (không truy vấn từng dòng), mục tiêu dưới 1 giây (`elapsed_ms` trong kết quả). Mỗi nút kèm dấu SHA-256 của bản ghi `audit.events` mới nhất của nó; dòng "Chuỗi kiểm toán: N/M" đếm nút khác nhau, mỗi nút một lần. Một lứa chỉ liệt kê nhật ký một lần, mỗi lứa hiện tối đa 50 nhật ký gần nhất (`truncated: true` khi bị cắt). Không có schema `audit` (CSDL dev trần) thì các nút không có dấu, cây vẫn trả. Gói bằng chứng ký chưa gồm cây này.
+- Khoá ký bằng chứng: `DXOS_EVIDENCE_SIGNING_KEY` là PEM PKCS#8 Ed25519 (`openssl genpkey -algorithm ed25519`). Khoá tạm trong bộ nhớ chỉ có khi `NODE_ENV` khác `production`; production thiếu khoá thì gói trả 503 và `verify-key` trả 404 (khoá mất theo tiến trình thì gói không kiểm chứng được).
+
 ## 4. Security Rules
 
 ### 4.1 Authentication
@@ -942,6 +951,14 @@ Rule: Pre-signed read URL expires: 60 minutes
 ```
 
 > Bảng cũ liệt kê thêm bucket `agrimarket-public` (thư mục `qr-codes/`) và các thư mục `disease-photos/`, `documents/`, `journal-photos/`. Mã hiện không dùng bucket công khai nào và không ghi vào các thư mục đó: chỉ có `agrimarket-private` với khoá `para/<htx>/...`; trang `/q` và `/htx` công khai đọc dữ liệu qua máy chủ chứ không đọc thẳng từ bucket.
+
+### 3.14 Số đo xưởng sao sấy (v1.25.0)
+
+- Chủ đề MQTT `htx/<HTX>/batch/<batch_code>/<sensor>`; tài khoản thiết bị chỉ được ghi dưới HTX của mình (cùng ACL với chủ đề `plot`).
+- Cảm biến và khoảng hợp lệ: `roast_temp` 0 đến 400 °C, `dry_temp` 0 đến 200 °C, `dry_humidity` 0 đến 100 %. Mã mẻ phải thuộc đúng HTX, nếu không bị ghi vào `telemetry.ingest_rejects` lý do `unknown_batch`.
+- Huy hiệu "Mẻ sao đạt chuẩn nhiệt" trên `/q`: đỉnh nhiệt chảo 240 đến 310 °C, giữ trong dải 240 đến 300 °C ít nhất 2 phút, và không bị đánh dấu `synthetic_flatline` (5 số đo trở lên của một cảm biến nhiệt mà không đổi giá trị). Không có số đo thì không hiện gì.
+- Nhận số đo chỉ tra view `telemetry.registered_assets (tenant_code, asset_kind, asset_code)`, `asset_kind` là `plot` hoặc `batch` (đoạn của chủ đề). View là bảng `telemetry.assets` (nơi một miền khác, hoặc bản triển khai không giao diện, đăng ký tài sản bằng một lệnh INSERT) hợp với thửa đất (`parcels`) và mẻ (`processing_batches`) của ứng dụng chè. Lý do từ chối `unknown_parcel` và `unknown_batch` giữ nguyên. `make up-headless` dựng Tầng 1 không có `web`.
+- GTIN in trên tem không được lưu; `/01/{gtin}/10/{lot}` chỉ kiểm tra độ dài và số kiểm tra.
 
 ---
 
@@ -1084,3 +1101,15 @@ export async function POST(req: Request) {
 | Keycloak session timeout configuration | Trước final production |
 | robots.txt + sitemap.xml | Trước go-live |
 | HTTPS / SSL termination | Trước public deployment |
+
+### Chỉ số H-P-D-I trên bảng điều hành (v1.25)
+
+- Thẻ "Mức trưởng thành H-P-D-I" nằm dưới sáu khối của bảng, chỉ cho `manager`, mang nhãn "Chỉ số tự đánh giá, tính từ dữ liệu của HTX" (không phải thang chính thức).
+- Dưới 5 bản ghi (nhật ký cộng phiếu cân) thẻ báo "Chưa đủ dữ liệu để tính", không tính điểm.
+- Điểm mỗi không gian là trung bình các chỉ số con có dữ liệu, mỗi chỉ số con hiện số liệu nguồn: H = hộ có tài khoản; P = mẻ sao xong trong khoảng chuẩn (30 ngày) và nhật ký đã được cán bộ xem; D = phiếu cân hợp lệ gắn lứa và phiếu không bị huỷ (30 ngày); I = tỉ lệ khớp quyết định của người với AI (30 ngày, cần ít nhất 10 quyết định).
+- **Cơ cấu H-P-D-I (radar).** Dưới điểm từng không gian, thẻ vẽ radar SVG bốn trục H, P, D, I và liệt kê số liệu nguồn của từng phần; bốn phần cộng lại đúng 100%. Giữ nguyên điểm 0-100 ở trên, radar là phần bổ sung. Cửa sổ là 30 ngày lịch giờ Việt Nam kết thúc hôm nay.
+  - P = 30 × (phiếu cân trong cửa sổ trên nương không còn lần phun nào đang trong thời gian cách ly lúc cân ÷ mọi phiếu cân trong cửa sổ, kể cả phiếu đã huỷ). Lần cân bị chặn `PARCEL_IN_WITHDRAWAL` không tạo phiếu và không ghi audit nên không có trong mẫu số; vì khoá cách ly là tuyệt đối nên tỉ lệ này chỉ dưới 100% khi dữ liệu cũ hoặc nhật ký phun được sửa sau khi cân.
+  - D = 30 × (thửa có ít nhất một số đo trong `telemetry.sensor_readings` trong 24 giờ qua ÷ thửa của HTX từng có số đo). Chưa thửa nào có cảm biến thì D = 0 và thẻ ghi rõ lý do.
+  - I = 30 × (đề xuất trong `platform.agent_proposals` do người quyết định trong cửa sổ (`decided_at`) mà không bị từ chối ÷ mọi đề xuất do người quyết định). Quyết định kênh `autopilot` và các đề xuất hết hạn hoặc cũ không tính. Chưa có quyết định nào thì I = 0.
+  - H = 100 − (P + D + I), nên không bao giờ dưới 10. Mỗi phần làm tròn một chữ số thập phân; H lấy phần còn lại để tổng đúng 100.
+  - Bảng hoặc dữ liệu nguồn chưa có thì phần đó tính 0 và thẻ vẫn hiện. Dưới 5 bản ghi thì áp dụng trạng thái "Chưa đủ dữ liệu để tính", không vẽ radar.

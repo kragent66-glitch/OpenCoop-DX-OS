@@ -293,7 +293,7 @@ Khi manifest khai `database`, `dxos install`:
 
 ### Mẫu sổ của `custom-books` (0.3.0)
 
-`custom-books` chỉ còn các mẫu không trùng bản ghi lõi: `cashbook` (sổ thu chi), `meeting` (biên bản họp), `handover` (giao nhận vật tư), `visitors` (khách tham quan) và `blank` (sổ trống). Bốn mẫu `picking`, `spraying`, `fertilising`, `pest` đã gỡ vì trùng nhật ký và lịch thu hái của lõi. Sổ đã tạo từ các mẫu đó vẫn chạy như sổ thường; đề xuất `book.create` còn mở với khoá đã gỡ bị từ chối khi duyệt. Ảnh cửa hàng `store/*.png` còn cho thấy mẫu đã gỡ, xem `docs/dev-setup.md`.
+`custom-books` chỉ còn các mẫu không trùng bản ghi lõi: `cashbook` (sổ thu chi), `meeting` (biên bản họp), `handover` (giao nhận vật tư), `visitors` (khách tham quan), `craftlog` (sổ sản xuất làng nghề mây tre đan, mẫu ngoài ngành chè) và `blank` (sổ trống). Bốn mẫu `picking`, `spraying`, `fertilising`, `pest` đã gỡ vì trùng nhật ký và lịch thu hái của lõi. Sổ đã tạo từ các mẫu đó vẫn chạy như sổ thường; đề xuất `book.create` còn mở với khoá đã gỡ bị từ chối khi duyệt. Ảnh cửa hàng `store/*.png` còn cho thấy mẫu đã gỡ, xem `docs/dev-setup.md`.
 
 ### App chỉ đọc không database: `htx-dashboard`
 

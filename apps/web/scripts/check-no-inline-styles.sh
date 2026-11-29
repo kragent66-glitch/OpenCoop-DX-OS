@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
 # Checks for inline styles, Tailwind classes, and style={} props in component files
 echo "=== Checking for inline style violations ==="
 

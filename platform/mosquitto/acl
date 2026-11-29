@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 # A device account is named after its htx_code and may only publish under its own HTX.
 pattern write htx/%u/plot/+/+
+pattern write htx/%u/batch/+/+
 
 user dxos-ingest
 topic read htx/+/plot/+/+
+topic read htx/+/batch/+/+

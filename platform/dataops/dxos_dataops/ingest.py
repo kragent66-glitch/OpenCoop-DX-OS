@@ -13,18 +13,20 @@ from .payload import Rejected, parse_message
 
 log = logging.getLogger("dxos_ingest")
 
-TOPIC_FILTER = "htx/+/plot/+/+"
+TOPIC_FILTERS = ("htx/+/plot/+/+", "htx/+/batch/+/+")
 HEARTBEAT_SECONDS = 30
 MAX_REJECT_PAYLOAD = 256
 
-PARCEL_SQL = """
-SELECT 1 FROM public.parcels p
-JOIN public.households h ON h.id = p.household_id
-JOIN public.htx_profiles x ON x.id = h.htx_profile_id
-WHERE p.parcel_code = %s AND x.htx_code = %s
+# One platform view; tea tables are an implementation detail of the view (platform/postgres/init/13-registered-assets.sql).
+ASSET_SQL = """
+SELECT 1 FROM telemetry.registered_assets
+WHERE asset_kind = %s AND asset_code = %s AND tenant_code = %s
 LIMIT 1"""
 INSERT_SQL = """
 INSERT INTO telemetry.sensor_readings (htx_code, parcel_code, sensor, ts, value)
+VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"""
+INSERT_BATCH_SQL = """
+INSERT INTO telemetry.batch_readings (htx_code, batch_code, sensor, ts, value)
 VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"""
 REJECT_SQL = """
 INSERT INTO telemetry.ingest_rejects (topic, payload, reason, htx_code)
@@ -35,12 +37,13 @@ def handle_message(db, topic: str, payload: bytes, now: datetime) -> str:
     """Store or reject one message on an autocommit connection. Returns "stored", "duplicate" or the reject reason."""
     try:
         reading = parse_message(topic, payload, now)
-        if db.execute(PARCEL_SQL, (reading.parcel_code, reading.htx_code)).fetchone() is None:
-            raise Rejected("unknown_parcel", reading.htx_code)
+        is_batch = reading.kind == "batch"
+        if db.execute(ASSET_SQL, (reading.kind, reading.parcel_code, reading.htx_code)).fetchone() is None:
+            raise Rejected("unknown_batch" if is_batch else "unknown_parcel", reading.htx_code)
     except Rejected as rej:
         db.execute(REJECT_SQL, (topic, payload[:MAX_REJECT_PAYLOAD], rej.reason, rej.htx_code))
         return rej.reason
-    cur = db.execute(INSERT_SQL, (reading.htx_code, reading.parcel_code, reading.sensor, reading.ts, reading.value))
+    cur = db.execute(INSERT_BATCH_SQL if is_batch else INSERT_SQL, (reading.htx_code, reading.parcel_code, reading.sensor, reading.ts, reading.value))
     return "stored" if cur.rowcount == 1 else "duplicate"
 
 
@@ -81,7 +84,7 @@ class Worker:
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
         if reason_code == 0:
-            client.subscribe(TOPIC_FILTER, qos=1)
+            client.subscribe([(topic, 1) for topic in TOPIC_FILTERS])
             self.connected.set()
         else:
             log.error("broker refused connection: %s", reason_code)

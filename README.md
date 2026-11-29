@@ -6,7 +6,7 @@
 
   <p><em>Ghi nhật ký đồng ruộng · cân búp và thanh toán · truy xuất lô bằng QR · một bảng điều hành cho cả HTX</em></p>
 
-  <p>🌐 <a href="https://maiychrus25.github.io/OpenTea-DX-OS/"><strong>Trang giới thiệu</strong></a> · <a href="https://maiychrus25.github.io/OpenTea-DX-OS/en/">English</a> · <a href="https://maiychrus25.github.io/OpenTea-DX-OS/docs/">Tài liệu trực tuyến</a></p>
+  <p>🌐 <a href="https://app.ahvlabs.com"><strong>Dùng thử bản demo</strong></a> · <a href="https://opentea.ahvlabs.com/"><strong>Trang giới thiệu</strong></a> · <a href="https://opentea.ahvlabs.com/en/">English</a> · <a href="https://opentea.ahvlabs.com/docs/">Tài liệu trực tuyến</a></p>
 
   <br>
 
@@ -161,6 +161,11 @@ Danh sách đầy đủ, kèm phiên bản và giấy phép từng gói, nằm t
    ```
    Thay mọi mật khẩu và secret mặc định trong `docker/.env.local` trước khi dùng cho dữ liệu thật.
 
+   Tải ba tệp model (nhận diện bệnh lá, mô hình chè, giọng đọc tiếng Việt). Chúng không nằm trong Git mà ở bản [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11); script kiểm SHA-256 của từng tệp theo `models.sha256`:
+   ```bash
+   bash download-model.sh          # Windows: .\download-model.ps1
+   ```
+
 2. **Khởi tạo nền tảng và gateway** (một lần đầu, chạy lại khi có migration mới):
    ```bash
    make platform-up      # postgres, platform-init, migrate, gateway với các route của app đã cài
@@ -210,6 +215,27 @@ make stop-extras     # dừng (không xoá) các nhóm tuỳ chọn; dữ liệu
 
 Số RAM đo bằng `docker stats` trên máy phát triển, thay đổi theo tải.
 
+### Chạy không giao diện (`make up-headless`)
+
+Chỉ dựng Tầng 1 (nền tảng), không có `web` và không có giao diện: postgres và `platform-init` (chạy trước và sau migrate, như `platform-up`), keycloak, apisix, hasura, seaweedfs, mosquitto, dxos-ingest, dxos-lifecycle. Cơ sở dữ liệu vẫn nhận các bảng của ứng dụng chè, vì migrate chạy như thường.
+
+Thử bằng ba bước, không cần bảng chè. `ACME` là một mã tenant có tài khoản thiết bị trong `DXOS_MQTT_DEVICES` (dạng `ACME:mật_khẩu`):
+
+```bash
+make up-headless
+# 1. Đăng ký một tài sản: tenant, loại (plot hoặc batch), mã
+docker compose -f docker/docker-compose.yml exec -T postgres psql -U agrimarket -d agrimarket \
+  -c "INSERT INTO telemetry.assets VALUES ('ACME', 'plot', 'FIELD-1')"
+# 2. Gửi một số đo qua MQTT
+docker compose -f docker/docker-compose.yml exec -T mosquitto mosquitto_pub -u ACME -P '<mật_khẩu>' \
+  -t htx/ACME/plot/FIELD-1/soil_moisture -m '{"ts":"2026-11-29T08:00:00Z","value":23.4}'
+# 3. Xem số đo
+docker compose -f docker/docker-compose.yml exec -T postgres psql -U agrimarket -d agrimarket \
+  -c "SELECT * FROM telemetry.sensor_readings WHERE htx_code = 'ACME'"
+```
+
+Tài sản chưa đăng ký thì số đo vào `telemetry.ingest_rejects`. Nhận số đo tra `telemetry.registered_assets`, không tra bảng chè.
+
 ## 🧩 Mini-app
 
 Mini-app là app cài thêm qua `app.yaml` và `./dxos`, không sửa lõi. Bản đang được quảng bá trong v1.24.0:
@@ -255,11 +281,20 @@ Các tính năng thử nghiệm (mini-app factory, autopilot, agent chiến lư�
   | `…-telegram` | `dxos-telegram` |
   | `…-zalo` | `dxos-zalo` |
 
+**Dựng demo từ bản phát hành bằng một lệnh** (từ bản clone mã nguồn, chạy image dựng sẵn; điền secret trong `docker/.env.local` trước):
+
+```bash
+make demo-up OPENTEA_VERSION=X.Y.Z DEMO_PASSWORD='<mật khẩu demo>'
+```
+
+Lệnh này tải và kiểm model, kéo image của bản `X.Y.Z`, dựng stack theo đúng thứ tự bên dưới, seed dữ liệu mẫu nếu database còn trống, chuẩn bị năm tài khoản demo và nạp câu chuyện demo của HTX Tân Cương.
+
 **Triển khai một bản phát hành:**
 
 ```bash
 tar -xzf opentea-dx-os-X.Y.Z.tar.gz && cd opentea-dx-os-X.Y.Z
 cp .env.example .env.local && cp docker/.env.local.example docker/.env.local   # rồi điền secret production
+bash download-model.sh                     # model không nằm trong gói: tải từ bản models-2026.11, kiểm SHA-256
 export OPENTEA_VERSION=X.Y.Z
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE pull web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-agent dxos-telegram dxos-zalo
@@ -273,6 +308,8 @@ $COMPOSE --profile tools run --rm ollama-init   # kéo mô hình, cần mạng r
 
 > [!WARNING]
 > Trước khi triển khai, đặt `HASURA_GRAPHQL_ADMIN_SECRET` mạnh trong `docker/.env.local`: Hasura từ chối khởi động nếu còn giá trị rỗng hoặc `change_me*`. Đổi `MINIO_ACCESS_KEY` và `MINIO_SECRET_KEY` (SeaweedFS từ chối khởi động nếu còn placeholder; cổng 9000 mở ra ngoài). Đổi `KEYCLOAK_ADMIN_PASSWORD` (cổng 8080 mở ra ngoài). Đặt `DXOS_MQTT_DEVICES` và `DXOS_MQTT_INGEST_PASSWORD`: broker không khởi động khi mật khẩu còn bắt đầu bằng `change_me`.
+
+**Chạy trên máy chủ công khai sau reverse proxy** (nginx, Caddy giữ HTTPS): thêm `-f docker/docker-compose.public.yml` vào `COMPOSE`. Tệp này ghim mọi cổng của stack vào `127.0.0.1` (cổng Docker đi vòng qua tường lửa của máy) và lấy URL công khai của Keycloak từ `KC_PUBLIC_URL`. Trong `docker/.env.local` đặt thêm `AUTH_URL`, `KC_PUBLIC_ISSUER`, `KC_PUBLIC_URL` và `MINIO_PUBLIC_ENDPOINT` theo tên miền của web, Keycloak và S3; proxy chuyển `X-Forwarded-Proto/Host/For` và chặn `/admin` của Keycloak.
 
 > [!IMPORTANT]
 > Thứ tự khởi động là bắt buộc: postgres, platform-init, migrate, platform-init lần hai, các dịch vụ còn lại. Hasura chỉ nạp metadata lúc khởi động, nên sau khi nâng cấp hãy `restart hasura apisix`. Production chỉ chạy image dựng sẵn (`--no-build`). Để quay lại, đặt `OPENTEA_VERSION` về bản cũ và chạy lại `up -d --no-build`. Migration không tự đảo: sao lưu database trước khi nâng cấp.
@@ -339,6 +376,7 @@ OpenTea-DX-OS/
 ## 📜 Giấy phép và thành phần OSI
 
 - Mã nguồn của dự án theo giấy phép **[MIT](./LICENSE)**.
+- Repo đạt chuẩn [REUSE 3.3](https://reuse.software/): mọi tệp có thông tin bản quyền và giấy phép (header SPDX, hoặc `REUSE.toml` cho tệp không ghi được header), văn bản giấy phép nằm trong `LICENSES/`. CI chạy `reuse lint` và quét bí mật bằng gitleaks trên toàn bộ lịch sử.
 - Các thành phần lõi đều có giấy phép OSI (MIT, Apache-2.0, PostgreSQL License, BSD, GPL): PostgreSQL với PostGIS và pgvector, Keycloak, APISIX, Hasura, SeaweedFS, Ollama với `qwen2.5:0.5b`, Piper, whisper.cpp, và các dịch vụ `dxos-agent`, `dxos-telegram`, `dxos-zalo`.
 - **Không phải OSI và không bắt buộc:** n8n (Sustainable Use License). Groq, OpenAI và Anthropic là tích hợp HTTP tuỳ chọn, cần khoá API riêng.
 - Giấy phép từng gói, kèm phiên bản: [DEPENDENCIES.md](./DEPENDENCIES.md).

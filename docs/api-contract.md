@@ -68,7 +68,7 @@ Or stream binary audio directly (Content-Type: audio/wav).
 
 ---
 
-## Chatbot (Manager & Officer)
+## Chatbot (Manager, Officer & Accountant)
 
 ### `POST /api/chatbot`
 Send a message to the Chatbot (Ollama/Groq RAG).
@@ -84,7 +84,9 @@ Send a message to the Chatbot (Ollama/Groq RAG).
   ]
 }
 ```
-*Note: `type` can be `"market"` (Manager) or `"technical"` (Officer). Default is `"market"`.*
+*Note: `type` can be `"market"`, `"technical"` or `"cooperative"` ("Vận hành HTX"). Default is `"market"`. The accountant may use only `"cooperative"`; the other two answer 403 for that role. `GET /api/chatbot` and `GET /api/chatbot/sessions` follow the same rule through their `type` query.*
+
+*`"cooperative"`: the answer is built from the HTX's own board figures (búp tươi hôm nay, giá, phải trả xã viên, tồn chè khô, thương lái còn nợ, cảnh báo; the officer gets no money lines, the accountant no dry stock). The model's whole reply is read first, `<think>` blocks are stripped, and any sentence with a number that is in neither the figures nor the question is dropped; with nothing left, or with the model down, the reply is the figures themselves (and says so). The reply arrives as one `text` line, then the `done` line, instead of token by token.*
 
 **Response:**
 ```json
@@ -97,7 +99,7 @@ Send a message to the Chatbot (Ollama/Groq RAG).
 }
 ```
 
-**Roles:** manager, officer
+**Roles:** manager, officer; accountant for `type = cooperative` only
 
 > **AI Invariant:** Reply MUST cite sources. MUST NOT recommend actions or decisions. For Technical chatbot, MUST NOT answer market price questions.
 
@@ -165,6 +167,21 @@ Delete partner. **Roles:** manager only.
 - **`GET /api/members`** và **`GET /api/search`**: chỉ `manager` và `officer`; nông dân nhận 403 `FORBIDDEN`. Kết quả chỉ gồm HTX trong phiên.
 - **`POST /api/members/invite`**, **`/api/members/[id]`** và **`PUT /api/members/[id]/roles`**: chỉ `manager`. Chi tiết ở mục "Nhiều vai và quản trị nền tảng (GĐ1 S2)".
 - Liên kết trong kết quả tìm kiếm theo vai của người tìm.
+
+## Truy vết, thu hồi thử và gói bằng chứng (v1.25)
+
+- **`GET /api/lineage?kind=parcel|pesticide|batch|lot&code=...`**: `manager`, `officer`, `accountant`. Chạy thử thu hồi, **chỉ đọc**: không ghi gì, không đổi lô hay đơn hàng. Trả `{ data: RecallDrillReport }` gồm `dry_run: true`, `elapsed_ms`, `nodes`, `edges` và `blast_radius` (`parcel_codes`, `ticket_count`, `batch_codes`, `lot_codes`, `affected_orders`, `remaining_stock_g`). `pesticide` khớp theo tên thuốc (không phân biệt hoa thường). 400 `VALIDATION_ERROR` khi thiếu hoặc sai `kind`/`code`; 404 khi không có mã đó trong HTX. Tên khách lẻ hiện thành "Khách lẻ (tea-shop)" trừ khi người gọi là `manager` hoặc `accountant`.
+- **`GET /api/lineage?kind=lot&code=<lot_code>&direction=backward`**: cùng vai với trên (`manager`, `officer`, `accountant`). `direction` mặc định `forward` (chạy thử thu hồi như trên); `backward` chỉ nhận `kind=lot` (400 nếu khác). Truy hồi nguồn gốc của lô, **chỉ đọc**: lô → mẻ sao (`lot_batch_sources`) → phiếu cân hợp lệ → lứa (`ParcelCropCycle`, kèm thửa) → nhật ký canh tác của thửa và lứa đó (hoạt động phun, tên thuốc, ngày hết cách ly). Lô cũ chỉ có `lot_parcels` thì đi thẳng thửa → lứa → nhật ký. Trả `{ data: { lot_code, elapsed_ms, truncated, audit: { with_proof, total }, root } }`; `root` là cây `{ kind: lot|batch|ticket|cycle|entry, id, code, label, detail?, proof, shared?, children }`. `proof` là `{ event_id, hash }` (SHA-256 hex của bản ghi kiểm toán mới nhất của bản ghi đó trong `audit.events`) hoặc `null` khi chuỗi chưa có. Một lứa gặp lại ở phiếu cân khác chỉ liệt kê nhật ký một lần (`shared: true`). Mỗi tầng đọc một truy vấn gộp theo HTX, không truy vấn theo từng dòng. Trả không kèm tên khách, nên mọi vai thấy như nhau. 404 khi lô không thuộc HTX. Gói bằng chứng ký (`bundle`) giữ nguyên, chưa kèm cây này.
+- **`GET /api/lineage/bundle?lot=<lot_code>`**: `manager`, `officer`. Tải về `application/json` là `SignedLotEvidenceBundle` (`schema: "opentea.evidence.v1"`) gồm vết truy xuất của lô, đầu chuỗi nhật ký kiểm toán (`audit_chain_head`: `seq`, `hash`, hoặc `null`), `payload_sha256`, chữ ký Ed25519 (`signature_ed25519`, base64) và `public_key_spki_pem`. 404 khi lô không thuộc HTX; **503** "Chưa cấu hình khoá ký bằng chứng" khi chạy production mà chưa đặt `DXOS_EVIDENCE_SIGNING_KEY`. Gói dành cho cán bộ nên giữ nguyên vết truy xuất đầy đủ, gồm tên hộ.
+- **`GET /api/public/verify-key`** (công khai): `{ public_key_spki_pem }`, khoá công khai đang ký gói. 404 khi production chưa có khoá.
+
+### Kiểm tra độc lập
+
+Chữ ký tính trên JSON chuẩn hoá (khoá sắp xếp ở mọi cấp, không khoảng trắng) của các trường `schema`, `generated_at`, `htx_code`, `lot_code`, `audit_chain_head`, `trace`. Kiểm tra tệp đã tải mà không cần cơ sở dữ liệu (in `true` nếu đúng), rồi so `public_key_spki_pem` với `/api/public/verify-key`:
+
+```bash
+node -e "const c=require('crypto'),b=JSON.parse(require('fs').readFileSync(process.argv[1]));const k=v=>v&&typeof v==='object'?Array.isArray(v)?'['+v.map(k).join()+']':'{'+Object.keys(v).sort().map(x=>JSON.stringify(x)+':'+k(v[x])).join()+'}':JSON.stringify(v);const {payload_sha256,signature_ed25519,public_key_spki_pem,...p}=b;console.log(c.verify(null,Buffer.from(k(p)),c.createPublicKey(public_key_spki_pem),Buffer.from(signature_ed25519,'base64')))" evidence-TC-CHE-A3-001.json
+```
 
 ## Route đóng băng (ADR 0005)
 
@@ -375,6 +392,9 @@ Update entry. Only allowed when status = draft.
 ### `DELETE /api/journal/[id]`
 Delete entry. Only allowed when status = draft.
 
+### `GET /api/journal/review-status`
+Trạng thái A1 (`journal-review`) của nhật ký còn mở, một truy vấn cho cả danh sách. **Vai:** `officer`, `manager`. **Response:** `{ "data": { "<entry_id>": "pass" | "flag" } }`: `pass` là đề xuất `journal.approve` còn mở ("AI A1: Đạt quy tắc"), `flag` là đề xuất `journal.reject` còn mở ("AI A1: Cần kiểm tra"); `flag` thắng khi nhật ký có cả hai. Nhật ký không có đề xuất mở thì không có khoá. Chỉ đọc. **Errors:** 403 `FORBIDDEN` cho vai khác.
+
 ### `POST /api/journal/batch-approve`
 Batch approve multiple pending entries. **Roles:** manager.
 
@@ -473,6 +493,22 @@ Data served from `lots.public_page_data` (JSONB snapshot, populated at QR export
 6. Disease Reports (if any, confidence ≥ 50%)
 
 **robots.txt:** `Allow: /lot/, /q/, /htx/` + `Disallow: /manager/, /officer/, /farmer/, /api/` (updated from `Disallow: /lot/` — see BUG-07)
+
+---
+
+## GS1 Digital Link, EPCIS 2.0 và NGSI-LD (v1.25.0)
+
+### `GET /01/[gtin]/10/[lot_code]` (công khai, không cần đăng nhập)
+GS1 Digital Link của tem in. GTIN là số in trên nhãn, **không được lưu** (không có cột GTIN).
+- GTIN phải dài 8, 12, 13 hoặc 14 chữ số và đúng số kiểm tra GS1, nếu không: `400 INVALID_GTIN`.
+- Mặc định: `307` chuyển hướng tới `/q/{lot_code}`.
+- `Accept: application/ld+json` hoặc `?format=epcis`: trả EPCIS 2.0 JSON-LD (`Content-Type: application/ld+json`), gồm một `ObjectEvent` của lô và một `TransformationEvent` cho mỗi mẻ sao. Chỉ lô đã xuất QR (`QR_EXPORTED`) và cùng dữ liệu công khai, cùng quy tắc ẩn tên như `/q`; ngược lại `404`.
+
+### `GET /api/ngsi-ld/v1/entities?type=AgriParcel|TeaProcessingBatch`
+Chỉ đọc, `manager` và `officer`, trong phạm vi HTX của người gọi. Trả mảng thực thể ETSI NGSI-LD (`application/ld+json`): mã, diện tích, số lượng và trạng thái; không có tên người, số điện thoại hay tài khoản. `type` lạ: `400`.
+
+### `GET /api/iot/ngsi-ld/parcels/{code}`
+Bản sao số của một thửa theo ETSI NGSI-LD (`application/ld+json`), chỉ đọc, `manager` và `officer`, trong phạm vi HTX. Một thực thể `AgriParcel` (`urn:ngsi-ld:AgriParcel:<HTX>:<mã thửa>`) gồm diện tích, giống chè, trạng thái, `location` (GeoProperty điểm tâm, nếu có), `currentCycle` (lứa mới nhất) và số đo mới nhất của từng cảm biến, mỗi cảm biến một Property có `observedAt` (tên camelCase, ví dụ `soilMoisture`). Không có tên người. Thửa của HTX khác: `404`; vai trò khác: `403`. Thiếu bảng telemetry thì vẫn trả thực thể, không có số đo.
 
 ---
 
@@ -1121,6 +1157,7 @@ Cấu hình AI của một HTX, gồm hạn mức USD hằng tháng. **Vai:** `p
 Ngưỡng của agent đối soát chéo, theo HTX của phiên. Quy tắc: [rules-and-limits.md](./rules-and-limits.md) mục 3.31.
 
 - **`GET`** (`manager`, `officer`): `{ "data": { "thresholds": { "grace_days": 10, "fresh_norm_kg_per_ha_flush": 1800, "norm_tolerance": 1.35, "realert_extra": 0.2 }, "can_edit": bool } }`; `can_edit` chỉ `true` với `manager`. Khoá chưa lưu trả giá trị mặc định.
+  - **Chạy thử (wind tunnel):** `?preview_grace_days=…&preview_norm=…&preview_tolerance=…` (một phần bất kỳ; cùng khoảng với `PUT`, ngoài khoảng trả 400) thêm `wind_tunnel_30d: { "current_alerts", "simulated_alerts", "delta" }`: số cảnh báo R1 và R2 mà dữ liệu 30 ngày gần nhất của HTX sinh ra với ngưỡng đang lưu và với ngưỡng thử. Chỉ đọc, không lưu gì. Con số là số việc đang sai hôm nay, không trừ cảnh báo đã gửi.
 - **`PUT`** (`manager`): một phần bất kỳ của bốn khoá (ít nhất một), khoá lạ bị từ chối. Khoảng: `grace_days` nguyên 3–30, `fresh_norm_kg_per_ha_flush` nguyên 300–6000, `norm_tolerance` 1.00–3.00 (tối đa 2 chữ số thập phân), `realert_extra` 0.05–1.00. Trả `{ "data": { "thresholds", "can_edit": true } }`. Thay đổi được kiểm toán với tác nhân `user:<id>`.
 
 **Errors:** 400 `VALIDATION_ERROR`; 401 `UNAUTHORIZED`; 403 `FORBIDDEN`.
@@ -1160,9 +1197,9 @@ Giá hôm nay của các phẩm cấp đang dùng. **Vai:** mọi vai của HTX.
 **Response:**
 ```json
 { "data": { "date": "2026-11-28", "published_at": "2026-11-28T01:00:00.000Z",
-  "prices": [ { "grade_id": "cuid", "grade_name": "Loại 1", "price_vnd_per_kg": 9000, "yesterday_vnd_per_kg": 8800 } ] } }
+  "prices": [ { "grade_id": "cuid", "grade_name": "Loại 1", "price_vnd_per_kg": 9000, "yesterday_vnd_per_kg": 8800, "prior_date": "2026-11-27" } ] } }
 ```
-`price_vnd_per_kg` và `yesterday_vnd_per_kg` là `null` khi chưa có giá; `published_at` là `null` khi hôm nay chưa công bố gì.
+`price_vnd_per_kg` và `yesterday_vnd_per_kg` là `null` khi chưa có giá; `published_at` là `null` khi hôm nay chưa công bố gì. `yesterday_vnd_per_kg` là giá công bố gần nhất trước hôm nay (không nhất thiết hôm qua) và `prior_date` là ngày của giá đó; cả hai là `null` khi phẩm cấp chưa từng có giá. `price_vnd_per_kg` không tự điền từ giá kỳ trước.
 
 ### `PUT /api/leaf-prices/today`
 Công bố giá hôm nay. **Vai:** `manager`. **Request:** `{ "prices": [ { "grade_id": "cuid", "price_vnd_per_kg": 9000 } ] }`: 1 đến 50 phần tử, mỗi phẩm cấp một lần, giá nguyên từ 1 đến 10.000.000. Công bố lại trong ngày thì ghi đè. **Response:** như `GET`. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND` ("Không tìm thấy phẩm cấp": một phẩm cấp không thuộc HTX hoặc đã ẩn; không ghi dòng nào).

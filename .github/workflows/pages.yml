@@ -1,29 +1,14 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
-name: Project site (GitHub Pages)
+name: Project site redirect (GitHub Pages)
+# The site itself is served at https://opentea.ahvlabs.com; Pages only redirects the old github.io links there.
 
 on:
   push:
     branches: [main]
     paths:
-      - "site/**"
-      - "scripts/build-site.sh"
+      - "scripts/build-pages-redirect.sh"
       - ".github/workflows/pages.yml"
-      - "miniapps/*/store/*.png"
-      - "apps/staff-desktop/docs/screenshots/*.png"
-      - "apps/staff-mobile/docs/screenshots/*.png"
-      - "apps/web/public/icon-*.png"
-      - "scripts/build-docs.py"
-      - "docs/**"
-      - "DESIGN.md"
-      - "README.md"
-      - "CHANGELOG.md"
-      - "DEPENDENCIES.md"
-      - "LICENSE"
-      - "apps/hub-mobile/README.md"
-      - "apps/staff-desktop/README.md"
-      - "apps/staff-mobile/README.md"
-      - "miniapps/*/README.md"
   workflow_dispatch:
 
 permissions:
@@ -38,13 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install the Markdown build tool (Python-Markdown, BSD-3-Clause)
-        run: python3 -m pip install "markdown==3.7"
-      - name: Assemble the site
-        run: bash scripts/build-site.sh "$RUNNER_TEMP/site"
+      - name: Build the redirect pages
+        run: bash scripts/build-pages-redirect.sh "$RUNNER_TEMP/site"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -26,7 +26,9 @@ Closes #
 ## Checklist
 
 - [ ] Commit theo Conventional Commits, bằng tiếng Anh
+<!-- REUSE-IgnoreStart -->
 - [ ] File mới có header SPDX (`SPDX-License-Identifier: MIT`)
+<!-- REUSE-IgnoreEnd -->
 - [ ] Đã cập nhật `CHANGELOG.md` (mục `[Unreleased]`) và tài liệu liên quan
 - [ ] Không có secret, token hay dữ liệu cá nhân thật trong thay đổi
 - [ ] Image và thư viện mới được ghim phiên bản và khai báo trong `DEPENDENCIES.md`

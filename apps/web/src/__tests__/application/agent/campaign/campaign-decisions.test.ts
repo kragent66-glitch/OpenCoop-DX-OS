@@ -60,7 +60,7 @@ describe('ApproveCampaignUseCase (C7, test 14)', () => {
   })
 
   it('an officer sends the items only a manager may decide to the linked managers', async () => {
-    const campaigns = fakeCampaigns('draft', [item(1, 'journal.approve', 'medium'), item(2, 'notification.internal', 'low')])
+    const campaigns = fakeCampaigns('draft', [item(1, 'journal.approve', 'medium'), item(2, 'staff.task.create', 'low')])
     const decide = jest.fn(async () => ({ outcome: 'executed', result: {} }))
     const uc = useCase(campaigns, decide)
     const result = await uc.execute(CAMPAIGN_ID, officer, 'Cán bộ', 'telegram')

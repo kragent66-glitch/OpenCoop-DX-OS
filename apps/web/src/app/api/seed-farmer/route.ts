@@ -8,6 +8,10 @@ import { auth } from '@/auth'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  // A development helper: in production it would let any signed-in user create a household for themselves.
+  if (process.env.NODE_ENV === 'production') {
+    return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'Không tìm thấy' } }, { status: 404 })
+  }
   try {
     const session = await auth()
     if (!session || !session.user) {

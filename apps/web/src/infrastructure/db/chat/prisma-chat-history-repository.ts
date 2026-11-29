@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { prisma } from '@/infrastructure/db/prisma.client'
-import { ChatHistoryPort, ChatMessageEntity, ChatSessionEntity } from '@/domain/ports/chat-history-port'
+import { ChatHistoryPort, ChatMode, ChatMessageEntity, ChatSessionEntity } from '@/domain/ports/chat-history-port'
 import { logger } from '@/lib/logger'
 
 export class PrismaChatHistoryRepository implements ChatHistoryPort {
@@ -11,7 +11,7 @@ export class PrismaChatHistoryRepository implements ChatHistoryPort {
     userId: string,
     role: 'user' | 'assistant',
     content: string,
-    chatType: 'market' | 'technical',
+    chatType: ChatMode,
     sources?: string[]
   ): Promise<void> {
     try {
@@ -30,7 +30,7 @@ export class PrismaChatHistoryRepository implements ChatHistoryPort {
     }
   }
 
-  async getHistory(userId: string, sessionId: string, chatType: 'market' | 'technical'): Promise<ChatMessageEntity[]> {
+  async getHistory(userId: string, sessionId: string, chatType: ChatMode): Promise<ChatMessageEntity[]> {
     const sevenDaysAgo = new Date()
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
 
@@ -51,7 +51,7 @@ export class PrismaChatHistoryRepository implements ChatHistoryPort {
     }))
   }
 
-  async getSessions(userId: string, chatType: 'market' | 'technical'): Promise<ChatSessionEntity[]> {
+  async getSessions(userId: string, chatType: ChatMode): Promise<ChatSessionEntity[]> {
     const thirtyDaysAgo = new Date()
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
 

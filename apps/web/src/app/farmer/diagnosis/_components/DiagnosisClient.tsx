@@ -29,7 +29,7 @@ export function DiagnosisClient({ initialParcels, initialHistory }: DiagnosisCli
   const [selectedParcelId, setSelectedParcelId] = useState<string>(initialParcels[0]?.id || '')
   
   const [isAnalyzing, setIsAnalyzing] = useState(false)
-  const [result, setResult] = useState<{ disease: string; confidence: number; uncertain: boolean } | null>(null)
+  const [result, setResult] = useState<{ disease: string; confidence: number; uncertain: boolean; parcelId: string } | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   
@@ -105,6 +105,7 @@ export function DiagnosisClient({ initialParcels, initialHistory }: DiagnosisCli
         disease: json.data.disease_name,
         confidence: json.data.confidence_score,
         uncertain: json.data.uncertain === true,
+        parcelId: selectedParcelId,
       })
 
       // Refresh history
@@ -224,6 +225,7 @@ export function DiagnosisClient({ initialParcels, initialHistory }: DiagnosisCli
                 <p className={styles.aiNote}>* AI không kê thuốc. Thuốc và liều do cán bộ kỹ thuật quyết định. CBKT đã nhận được kết quả này.</p>
                 <div className={styles.actions}>
                   <Link href="/farmer/handbook" className={kit.btn2}><BookOpen size={16} aria-hidden="true" />Xem cẩm nang</Link>
+                  <Link href={`/farmer/journal/new?parcel=${encodeURIComponent(result.parcelId)}&activity=SPRAYING`} className={kit.btn2}>Ghi nhật ký phun cho thửa này →</Link>
                 </div>
               </div>
             </section>

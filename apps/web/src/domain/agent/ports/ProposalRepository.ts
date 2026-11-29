@@ -27,6 +27,8 @@ export interface CreateProposalRecord {
 export interface ProposalFilter {
   statuses?: ProposalStatus[]
   kind?: string
+  /** One agent's proposals, e.g. the A1 journal review. */
+  agent?: string
   limit: number
 }
 

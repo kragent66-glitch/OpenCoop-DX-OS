@@ -10,6 +10,7 @@ import { QrCode, Info, Package } from 'lucide-react'
 import { PageHeader, Pill, SegmentedFilter } from '@/components/ui'
 import table from '@/components/features/dashboard/dashboard.module.css'
 import kit from '@/components/features/dashboard/page-kit.module.css'
+import { RecallDrillPanel, RecallTraceButton } from '@/components/features/lineage/RecallDrillPanel'
 import { fetchJson } from '@/lib/api/fetch-json'
 import styles from './lots.module.css'
 
@@ -128,6 +129,7 @@ export default function ManagerLotsPage() {
                   <th>Ngày tạo</th>
                   <th>Trạng thái</th>
                   <th>QR</th>
+                  <th>Truy hồi</th>
                 </tr>
               </thead>
               <tbody>
@@ -143,6 +145,7 @@ export default function ManagerLotsPage() {
                     <td>{lot.created_at ? new Date(lot.created_at).toLocaleDateString('vi-VN') : '—'}</td>
                     <td>{renderStatus(lot.status)}</td>
                     <td><QrCode size={18} aria-hidden="true" /></td>
+                    <td><RecallTraceButton lotCode={lot.lot_code} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -179,6 +182,8 @@ export default function ManagerLotsPage() {
         </aside>
       )}
       </div>
+
+      <RecallDrillPanel />
     </div>
   )
 }

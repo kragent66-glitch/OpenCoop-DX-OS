@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
-"""Bốn mẫu sổ có sẵn (spec §4.4, sau khi gỡ bốn mẫu trùng lõi) và sổ trắng. A template is only a starting design: the manager edits it before publishing."""
+"""Năm mẫu sổ có sẵn (spec §4.4, sau khi gỡ bốn mẫu trùng lõi; mẫu làng nghề cho thấy app không chỉ dành cho chè) và sổ trắng. A template is only a starting design: the manager edits it before publishing."""
 from dataclasses import dataclass
 
 from custom_books.fields import Field
@@ -59,5 +59,15 @@ TEMPLATES: dict[str, BookTemplate] = {t.key: t for t in (
            options=("Công ty du lịch", "Khách lẻ", "Trường học", "Khác")),
         _f(5, "Người đón tiếp", "text"),
         _f(6, "Ghi chú", "long_text"))),
+    BookTemplate("craftlog", "Sổ sản xuất làng nghề mây tre đan", "Ghi từng đợt làm hàng mây tre đan: ai làm, bao nhiêu sản phẩm, bao nhiêu đạt.",
+                 "package", "all", "none", False, (
+        _f(1, "Ngày", "date", required=True, in_list=True),
+        _f(2, "Sản phẩm", "choice", required=True, in_list=True, options=("Rổ", "Khay", "Giỏ", "Đèn", "Khác")),
+        _f(3, "Thợ làm", "text", in_list=True),
+        _f(4, "Số lượng làm", "number", required=True, in_list=True, summary=True, unit="cái"),
+        _f(5, "Số lượng đạt", "number", in_list=True, summary=True, unit="cái"),
+        _f(6, "Đã xử lý chống mọt", "yes_no"),
+        _f(7, "Tiền công", "money"),
+        _f(8, "Ghi chú", "long_text"))),
 )}
 BLANK = BookTemplate("blank", "Sổ chưa đặt tên", "", "clipboard-list", "own", "none", False, ())

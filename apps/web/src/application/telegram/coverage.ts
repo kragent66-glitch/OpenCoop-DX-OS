@@ -91,6 +91,9 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/input-advances/[id]/void',
     'GET /api/input-advances/export.csv',
     'GET /api/ledger/mine',
+    'GET /api/lineage',
+    'GET /api/lineage/bundle',
+    'GET /api/public/verify-key',
     'GET /api/households/[id]/ledger',
     'GET /api/households/[id]/zalo-consent',
     'POST /api/households/[id]/zalo-consent',
@@ -173,6 +176,8 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'GET /api/agent/app-requests/[id]/files/[name]',
   ],
   none: [
+    // Web-only officer and manager screen: the journal's open A1 verdicts, not a chat read.
+    'GET /api/journal/review-status',
     'GET /api/auth/[...nextauth]',
     'POST /api/auth/[...nextauth]',
     'POST /api/register',
@@ -190,6 +195,8 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'GET /api/debug/session',
     'GET /api/seed-farmer',
     'GET /api/health',
+    'GET /api/ngsi-ld/v1/entities',
+    'GET /api/iot/ngsi-ld/parcels/[code]',
     'GET /api/notifications/stream',
     'GET /api/tts',
     'POST /api/tts',

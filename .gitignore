@@ -46,12 +46,11 @@ dist/
 *.egg
 
 # ── AI Models (ignore large/generated files, keep committed assets) ───
+# The three model files live on the models-2026.11 release; download-model.sh fetches them (models.sha256).
 ai-models/*
 !ai-models/.gitkeep
 !ai-models/ATTRIBUTION.md
-!ai-models/leaf_disease_model.keras
 !ai-models/class_names.txt
-!ai-models/tea_leaf_model.keras
 !ai-models/tea_class_names.txt
 !ai-models/tea_class_names_vi.json
 !ai-models/tea/
@@ -126,3 +125,10 @@ docker/runtime/
 # Mini-apps written by the factory: each is its own git repository, created by ./dxos builder
 generated-apps/
 !apps/staff-desktop/database/**/*.sql
+
+# Piper voice model (downloaded by download-model.sh; the .onnx.json config stays in Git)
+piper-voices/*.onnx
+
+# .NET build output (apps/staff-desktop)
+**/obj/
+**/bin/

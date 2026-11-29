@@ -63,11 +63,11 @@ def test_books_list_shows_own_htx_only(client, db):
     assert "Sổ của Tân Cương" in body and "Sổ của La Bằng" not in body and "Tạo sổ mới" in body
 
 
-def test_chooser_lists_four_templates_and_blank(client):
+def test_chooser_lists_five_templates_and_blank(client):
     body = client.get("/books/new", headers=MANAGER).text
     for t in book_templates.TEMPLATES.values():
         assert t.name in body
-    assert "Sổ trắng" in body and body.count('name="template"') == 5
+    assert "Sổ trắng" in body and body.count('name="template"') == 6
 
 
 @pytest.mark.parametrize("key", list(book_templates.TEMPLATES) + ["blank"])

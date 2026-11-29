@@ -49,6 +49,9 @@ jest.mock('@/application/useCases/GetHtxProfileUseCase', () => ({
 
 // TODO(integration): the board comes from DirectorBoardUseCase; these tests mock the local data step.
 jest.mock('@/lib/board/director-board-data', () => ({ loadDirectorBoard: jest.fn() }))
+jest.mock('@/lib/board/hpdi-data', () => ({
+  loadHpdiMaturity: jest.fn(async () => ({ ready: false, overall: null, spaces: [], shares: null, basisRecordCount: 0, nextStepVi: 'Chưa đủ dữ liệu để tính' })),
+}))
 
 jest.mock('@/components/features/dashboard/NoticesAndWeather', () => ({
   NoticesAndWeather: () => null,
@@ -109,7 +112,10 @@ describe('ManagerDashboard', () => {
 
     expect(loadDirectorBoard).toHaveBeenCalledWith('dummy', expect.any(Date), 'manager')
     const grid = screen.getByTestId('director-board')
-    expect(within(grid).getAllByRole('heading', { level: 2 })).toHaveLength(6)
+    // The six blocks come first; the maturity card is the seventh heading and never replaces one of them.
+    const titles = within(grid).getAllByRole('heading', { level: 2 }).map(h => h.textContent)
+    expect(titles).toHaveLength(7)
+    expect(titles[6]).toBe('Mức trưởng thành H-P-D-I')
     expect(within(screen.getByRole('region', { name: 'Búp thu hôm nay' })).getByText('95,0 kg')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Có gì đỏ' })).toBeInTheDocument()
   })
