@@ -40,7 +40,7 @@ cleanup_store() {
 }
 
 # Whatever fails, leave no app behind (the registry, docker/runtime/<project> and the containers outlive this script).
-trap 'rc=$?; cleanup_store; ./dxos remove tea-tour --purge >/dev/null 2>&1 || true; ./dxos remove db-app --purge >/dev/null 2>&1 || true; ./dxos remove core-app --purge >/dev/null 2>&1 || true; ./dxos remove broken-health >/dev/null 2>&1 || true; ./dxos remove hello >/dev/null 2>&1 || true; ./dxos remove hello-node >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; cleanup_store; ./dxos remove tea-tour --purge >/dev/null 2>&1 || true; ./dxos remove db-app --purge >/dev/null 2>&1 || true; ./dxos remove workflow-app --purge >/dev/null 2>&1 || true; ./dxos remove core-app --purge >/dev/null 2>&1 || true; ./dxos remove broken-health >/dev/null 2>&1 || true; ./dxos remove hello >/dev/null 2>&1 || true; ./dxos remove hello-node >/dev/null 2>&1 || true; exit $rc' EXIT
 
 RUNTIME="docker/runtime/${COMPOSE_PROJECT_NAME:-docker}"  # per compose project (R13), as in the Makefile
 GW_FILE="$RUNTIME/gateway/apisix.yaml"
@@ -266,6 +266,35 @@ assert_eq "$(audit_rows app:core-app)" "$((BEFORE_CORE + 1))" "remove --purge ke
 assert_eq "$(psql_app "select count(*) from pg_namespace where nspname='app_db_app'")" 0 "--purge dropped schema app_db_app"
 assert_eq "$(psql_app "select count(*) from pg_roles where rolname='app_db_app'")" 0 "--purge dropped role app_db_app"
 [ ! -e "$DB_ENV" ] && pass "--purge deleted the db-app env file" || fail "db-app env file left after --purge"
+
+echo "[n8n workflow]"
+# The app's workflow is a webhook that calls the app's public route /hooks/ping, which counts the call in the app's own table.
+# n8n is reached on the compose network like the gateway: through hasura's curl (n8n is part of make platform-up).
+HOOK_URL="http://n8n:5678/webhook/app-workflow-app/ping"
+hook_status() { app_curl -s -o /dev/null -w '%{http_code}' -X POST "$HOOK_URL"; }
+hook_calls() { psql_app "select count(*) from app_workflow_app.hook_calls"; }
+# wait_hook <code> <msg>: POST the webhook until it answers <code>, for up to 60 s (n8n applies a publish or an unpublish after about 15 s).
+wait_hook() {
+  local got _
+  for _ in $(seq 1 60); do
+    got="$(hook_status)"
+    [ "$got" = "$1" ] && { pass "$2"; return 0; }
+    sleep 1
+  done
+  fail "$2 (expected $1, got '$got')"
+}
+./dxos install platform/cli/tests/fixtures/workflow-app && pass "./dxos install workflow-app exits 0" || fail "./dxos install workflow-app"
+assert_eq "$(ls "$RUNTIME/n8n/apps/workflow-app")" "ping.json" "the normalised workflow is staged under docker/runtime/n8n/apps/workflow-app"
+wait_hook 200 "the webhook of workflow-app answers 200 after install"
+for _ in $(seq 1 30); do [ "$(hook_calls)" -ge 1 ] && break; sleep 1; done
+assert_eq "$(hook_calls)" 1 "the workflow called the app's public route once"
+./dxos remove workflow-app && pass "./dxos remove workflow-app exits 0" || fail "./dxos remove workflow-app"
+wait_hook 404 "the webhook answers 404 within 60 s after remove"
+[ ! -e "$RUNTIME/n8n/apps/workflow-app" ] && pass "remove forgot the staged workflow" || fail "staged workflow left after remove"
+./dxos install platform/cli/tests/fixtures/workflow-app && pass "./dxos install workflow-app again exits 0" || fail "reinstall workflow-app"
+wait_hook 200 "reinstall brings the webhook back (200)"
+./dxos remove workflow-app --purge && pass "./dxos remove workflow-app --purge exits 0" || fail "./dxos remove workflow-app --purge"
+wait_hook 404 "the webhook answers 404 again after the last remove"
 
 echo "[tea-tour]"
 ./dxos remove tea-tour --purge >/dev/null 2>&1 || true  # a fresh schema, whatever an earlier run or the browser story left
