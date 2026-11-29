@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.3] - 2026-11-29
+
+The 1.26.2 fixes, released. The v1.26.2 tag stays, but its release gate failed and nothing was published under it.
+
+### Fixed
+
+- **The platform smoke waits 180 s for the agent's first TC journal-review run.** Credentials load in sorted order, so LB's agents call the CPU Ollama before TC runs; one slow LB round kept TC past the old 90 s and failed the v1.26.2 release gate twice.
+
+## [1.26.2] - 2026-11-29
+
+### Fixed
+
+- **The cooperative chat answers the dry tea stock with the right number.** The snapshot the model reads listed all five grades, most at "0,0 kg", and the small local model answered with the first zero. It now gives one total and only the grades in stock, or says none is left.
+- **A fresh install without a Groq key has a working chat.** Both example env files set `OLLAMA_MODEL=openai/gpt-oss-20b`, a Groq model; without `GROQ_API_KEY` the chat went to the local Ollama, which answered 404, and showed "Dịch vụ AI hiện không khả dụng". The default is now `qwen2.5:0.5b`, the model the platform pulls; the comments say to name a Groq model only with a Groq key.
+
 ## [1.26.1] - 2026-11-29
 
 ### Fixed

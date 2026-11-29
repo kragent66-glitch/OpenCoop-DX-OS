@@ -1,0 +1,30 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Các hồ sơ{% endblock %}
+{% block head %}{% call kit.app_header("Hồ sơ OCOP", "Gom minh chứng, tự chấm điểm và xuất hồ sơ nộp Hội đồng") %}
+  <a class="button" href="{{ href('/dossiers/new', theme) }}">Tạo hồ sơ mới</a>
+{% endcall %}{% endblock %}
+{% block main %}
+<p class="notice">{{ disclaimer }}</p>
+{% if rows %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Sản phẩm</th><th role="columnheader">Loại hồ sơ</th><th role="columnheader">Hạn nộp</th><th role="columnheader">Điểm</th><th role="columnheader">Hạng sao</th><th role="columnheader">Minh chứng</th><th role="columnheader">Trạng thái</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for d, o in rows %}
+    <tr role="row">
+      <td role="cell" data-label="Sản phẩm"><a href="{{ href('/dossiers/' ~ d.id ~ '/evidence', theme) }}">{{ d.product_name }}</a></td>
+      <td role="cell" data-label="Loại hồ sơ">{{ o.type_label }}</td>
+      <td role="cell" data-label="Hạn nộp">{{ d.deadline | vn_date }} ({{ o.countdown }})</td>
+      <td role="cell" data-label="Điểm">{{ o.total }}/100</td>
+      <td role="cell" data-label="Hạng sao">{{ o.star }}</td>
+      <td role="cell" data-label="Minh chứng">{{ o.done }}/{{ o.of }}</td>
+      <td role="cell" data-label="Trạng thái"><span class="{{ pill(d.status) }}">{{ d.status }}</span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+{{ kit.empty("HTX chưa có hồ sơ OCOP nào. Tạo hồ sơ đầu tiên để bắt đầu gom minh chứng.", "Tạo hồ sơ mới", href('/dossiers/new', theme)) }}
+{% endif %}
+{% endblock %}

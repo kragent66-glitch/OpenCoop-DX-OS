@@ -58,6 +58,17 @@ describe('formatCooperativeSnapshot', () => {
     expect(text).not.toContain('24.000')
     expect(text).toContain('142,5 kg')
   })
+  it('states the dry stock total and only the grades in stock', () => {
+    // A small model read the first "0,0 kg" of five grades as the answer; a total line and no empty grades leave one number.
+    const grades = [{ grade: 'DINH' as const, kg: 0 }, { grade: 'TOM_NON' as const, kg: 6 }, { grade: 'MOC_CAU' as const, kg: 0 }]
+    const text = formatCooperativeSnapshot({ ...board, dry_stock: { grades, forecast_dry_kg_14d: null } }, 'manager')
+    expect(text).toContain('Tồn chè khô: tổng 6,0 kg (Tôm nõn: 6,0 kg).')
+    expect(text).not.toContain('Đinh')
+  })
+  it('says plainly when no dry tea is in stock', () => {
+    const text = formatCooperativeSnapshot({ ...board, dry_stock: { grades: [{ grade: 'DINH', kg: 0 }], forecast_dry_kg_14d: null } }, 'manager')
+    expect(text).toContain('Tồn chè khô: không còn (0,0 kg).')
+  })
   it('keeps dry stock out of the accountant snapshot', () => {
     expect(formatCooperativeSnapshot(board, 'accountant')).not.toContain('Móc câu')
   })
