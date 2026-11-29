@@ -16,7 +16,7 @@ export class PrismaInstalledAppRepository {
   async find(id: string): Promise<InstalledApp | null> {
     const rows = await prisma.$queryRaw<InstalledAppRow[]>`
       SELECT id, name, version, menu, COALESCE(manifest #> '{routes,public}', '[]'::jsonb) AS public_prefixes,
-             manifest ->> 'feed' AS feed
+             manifest ->> 'feed' AS feed, manifest -> 'dashboards' AS dashboards
       FROM platform.installed_apps WHERE id = ${id}`
     return rows[0] ? toInstalledApp(rows[0]) : null
   }
@@ -32,7 +32,7 @@ export class PrismaInstalledAppRepository {
   async list(htxCode: string | null): Promise<InstalledApp[]> {
     const rows = await prisma.$queryRaw<InstalledAppRow[]>`
       SELECT a.id, a.name, a.version, a.menu, COALESCE(a.manifest #> '{routes,public}', '[]'::jsonb) AS public_prefixes,
-             a.manifest ->> 'feed' AS feed
+             a.manifest ->> 'feed' AS feed, a.manifest -> 'dashboards' AS dashboards
       FROM platform.installed_apps a
       WHERE EXISTS (
         SELECT 1 FROM platform.app_enablements e

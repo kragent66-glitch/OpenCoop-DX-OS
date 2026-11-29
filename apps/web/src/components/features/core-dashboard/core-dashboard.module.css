@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: MIT */
+/* SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+.page { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.banner { display: flex; flex-direction: column; gap: 4px; padding: 20px 22px; background: var(--color-surface-card); border: 1px solid var(--color-border); border-radius: var(--radius-card); box-shadow: var(--shadow-card); min-width: 0; }
+.banner h1 { margin: 0; font-size: var(--font-size-h1); font-weight: 700; color: var(--color-ink-heading); overflow-wrap: anywhere; }
+.coop { margin: 0; font-size: var(--font-size-meta); font-weight: 700; color: var(--color-primary); overflow-wrap: anywhere; }
+.date { margin: 0; font-size: var(--font-size-meta); color: var(--color-ink-secondary); }
+
+.empty { background: var(--color-surface-sunken); border: 1px dashed var(--color-border-subtle); border-radius: var(--radius-card); padding: 12px; }
+.storeLink { display: inline-flex; align-items: center; min-height: var(--input-height); padding: 0 18px; border-radius: var(--radius-button); background: var(--color-primary); color: var(--color-primary-foreground); font-size: 14px; font-weight: 700; text-decoration: none; }
+.storeLink:hover { background: var(--color-primary-hover); }
+.storeLink:focus-visible, .cardLink:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+
+.cards { list-style: none; margin: 0; padding: 16px 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+.cards > li { min-width: 0; }
+.card { display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 14px 16px; background: var(--color-surface-sunken); border: 1px solid var(--color-border); border-radius: var(--radius-card); color: var(--color-ink-primary); text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.cardLink:hover { border-color: var(--color-primary); box-shadow: var(--shadow-card-hover); }
+.cardApp { font-size: 12px; color: var(--color-ink-secondary); }
+.cardLabel { font-size: 14px; font-weight: 700; }
+.cardValue { display: flex; align-items: baseline; gap: 6px; }
+.cardValue strong { font-size: 24px; line-height: 1.2; }
+.cardValue small { font-size: var(--font-size-meta); color: var(--color-ink-secondary); }
+.cardStatus { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; font-size: 12.5px; font-weight: 700; color: var(--color-success); }
+.card[data-status='warn'] { border-color: var(--color-warning); }
+.card[data-status='warn'] .cardStatus { color: var(--color-warning); }
+.card[data-status='alert'] { border-color: var(--color-danger); background: var(--color-danger-subtle); }
+.card[data-status='alert'] .cardStatus { color: var(--color-danger); }

@@ -27,8 +27,8 @@ async function load<T>(url: string): Promise<T | null> {
   }
 }
 
-/** The newest notices and the coming days' weather where the parcels are. */
-export function NoticesAndWeather() {
+/** The newest notices and the coming days' weather where the parcels are; the links stay in the role's own area (the accountant has no bulletin). */
+export function NoticesAndWeather({ role = 'manager' }: { role?: 'manager' | 'officer' | 'farmer' | 'accountant' }) {
   const [notices, setNotices] = useState<NotificationDTO[] | null>()
   const [forecast, setForecast] = useState<LiveForecast | null>()
   const weather = forecast?.data?.[0]?.weather
@@ -45,7 +45,7 @@ export function NoticesAndWeather() {
 
   return (
     <div className={layout.overviewPanels}>
-      <Panel title="Bản tin & thông báo" icon={<Megaphone />} href="/manager/notifications" className={layout.newsPanel}>
+      <Panel title="Bản tin & thông báo" icon={<Megaphone />} href={`/${role}/notifications`} className={layout.newsPanel}>
         {notices === undefined ? (
           <p role="status" className={layout.loading}>Đang tải thông báo…</p>
         ) : notices === null ? (
@@ -68,7 +68,7 @@ export function NoticesAndWeather() {
         )}
       </Panel>
 
-      <Panel title="Thời tiết vùng trồng" icon={<CloudSun />} href="/manager/bulletin" linkLabel="Chi tiết" className={layout.weatherPanel}>
+      <Panel title="Thời tiết vùng trồng" icon={<CloudSun />} href={role === 'accountant' ? undefined : `/${role}/bulletin`} linkLabel="Chi tiết" className={layout.weatherPanel}>
         {forecast?.area && <p className={layout.weatherArea}><MapPin size={15} aria-hidden="true" />{forecast.area}</p>}
         {forecast === undefined ? (
           <p role="status" className={layout.loading}>Đang tải thời tiết…</p>

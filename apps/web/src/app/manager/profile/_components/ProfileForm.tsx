@@ -13,6 +13,7 @@ import { Card, Button } from '@/components/ui'
 import { Panel } from '@/components/ui/Panel'
 import { htxProfileUpdateSchema, type HtxProfileUpdateInput } from '@/lib/validations/htx-profile.schema'
 import type { HtxProfile } from '@/domain/profile/entities/HtxProfile'
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import page from '../page.module.css'
 import styles from './ProfileForm.module.css'
 
@@ -30,6 +31,8 @@ export function ProfileForm({ initialData }: ProfileFormProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [profileData, setProfileData] = useState<HtxProfile | null>(initialData)
+  // No profile yet means no packs to read: keep the wording as it was before packs existed.
+  const teaCooperative = isTeaOrUnknown(initialData?.enabledPacks)
 
   const {
     control,
@@ -253,7 +256,7 @@ export function ProfileForm({ initialData }: ProfileFormProps) {
                           .map((s) => s.trimStart())
                       )
                     }
-                    placeholder="VD: Chè Trung du, Chè LDP1, Chè Kim Tuyên"
+                    placeholder={teaCooperative ? 'VD: Chè Trung du, Chè LDP1, Chè Kim Tuyên' : 'Các loại cách nhau bằng dấu phẩy'}
                   />
                 ) : (
                   <div className={styles.value}><Sprout size={17} aria-hidden="true" />

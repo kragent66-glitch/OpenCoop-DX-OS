@@ -3,6 +3,7 @@
 
 import React from 'react';
 import { auth } from '@/auth';
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope';
 import { prisma } from '@/infrastructure/db/prisma.client';
 import { PrismaBulletinRepository } from '@/infrastructure/db/repositories/PrismaBulletinRepository';
 import { GetAllLatestBulletinsUseCase } from '@/application/useCases/GetAllLatestBulletinsUseCase';
@@ -14,7 +15,7 @@ import styles from './_components/newsroom.module.css';
 
 export const metadata = {
   title: 'Bản tin',
-  description: 'Thị trường, thời tiết và kỹ thuật canh tác chè',
+  description: 'Bản tin của hợp tác xã',
 }
 
 export default async function FarmerBulletinPage() {
@@ -24,13 +25,18 @@ export default async function FarmerBulletinPage() {
   const htxCode = (await auth())?.user?.htxCode ?? '';
   // The page still opens when the bulletins cannot be read.
   const bulletins = await useCase.execute(htxCode).catch(() => []);
+  // Packs that cannot be read leave the tea wording, as before packs existed.
+  const packs = await Promise.resolve()
+    .then(() => prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { enabled_packs: true } }))
+    .catch(() => null);
+  const tea = isTeaOrUnknown(packs?.enabled_packs);
 
   return (
     <div className={`${kit.page} ${styles.page}`}>
       <div className={styles.head}>
         <div>
           <h1>Bản tin</h1>
-          <p>Thị trường, thời tiết và kỹ thuật canh tác chè, từ HTX và nguồn chính thống</p>
+          <p>{tea ? 'Thị trường, thời tiết và kỹ thuật canh tác chè, từ HTX và nguồn chính thống' : 'Thị trường, thời tiết và kỹ thuật canh tác, từ HTX và nguồn chính thống'}</p>
         </div>
       </div>
 

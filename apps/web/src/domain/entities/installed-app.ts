@@ -11,4 +11,6 @@ export interface InstalledApp {
   publicPrefixes: string[]
   /** The manifest's `feed` path (relative to `/apps/<id>`) that lists the user's sub-apps, or null. */
   feed: string | null
+  /** The manifest's `dashboards` as stored (untrusted until `loadAppCards` checks each item); absent when the row has none. */
+  dashboards?: unknown
 }

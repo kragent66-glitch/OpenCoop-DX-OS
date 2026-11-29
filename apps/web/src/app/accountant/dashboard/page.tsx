@@ -12,6 +12,10 @@ import { loadDirectorBoard } from '@/lib/board/director-board-data'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { DirectorBoardView } from '@/components/features/board/DirectorBoardView'
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
+import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
+import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
+import { AppCards } from '@/components/features/core-dashboard/AppCards'
 import kit from '@/components/features/dashboard/page-kit.module.css'
 
 export default async function AccountantDashboard() {
@@ -20,15 +24,27 @@ export default async function AccountantDashboard() {
 
   // The money part of the board: blocks 1 to 3 and the money alerts.
   let profileId: string | null = null
+  let htxName = ''
+  let enabledPacks: string[] | undefined
   const htxCode = session.user.htxCode
   if (htxCode) {
     try {
-      profileId = (await new GetHtxProfileUseCase(new PrismaHtxProfileRepository(prisma)).execute(htxCode)).id
+      const profile = await new GetHtxProfileUseCase(new PrismaHtxProfileRepository(prisma)).execute(htxCode)
+      profileId = profile.id
+      htxName = profile.name ?? ''
+      enabledPacks = profile.enabledPacks
     } catch (error) {
       if (!(error instanceof NotFoundError)) throw error
     }
   }
-  const board = profileId ? await loadDirectorBoard(profileId, new Date(), 'accountant') : null
+  // A profile that does not say its packs is read as a tea cooperative, as it was before packs existed.
+  if (profileId && !isTeaOrUnknown(enabledPacks)) {
+    return <CoreDashboard role="accountant" userName={session.user.name || 'Kế toán'} htxName={htxName} cards={await loadDashboardCards('accountant', htxCode!)} />
+  }
+  const [board, cards] = await Promise.all([
+    profileId ? loadDirectorBoard(profileId, new Date(), 'accountant') : null,
+    profileId && htxCode ? loadDashboardCards('accountant', htxCode) : [],
+  ])
 
   return (
     <div className={kit.page}>
@@ -40,6 +56,7 @@ export default async function AccountantDashboard() {
           <EmptyState icon={<Scale size={32} />} title="Chưa có Hợp tác xã để hiển thị bảng điều hành." />
         </div>
       )}
+      <AppCards cards={cards} />
     </div>
   )
 }
