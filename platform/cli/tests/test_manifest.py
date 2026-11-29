@@ -455,3 +455,140 @@ def test_the_default_ngsi_type_counts_too(valid):
     errs = errors(with_types(valid, [TANK, {**plain, "kind": "tank"}]), core="1.27.0")
     assert any("Tank" in e and "ngsi_type" in e for e in errs)
     assert errors(with_types(valid, [TANK, {**plain, "kind": "sample_pump"}]), core="1.27.0") == []
+
+
+WORKER = {"name": "tank-watch", "path": "/agent/tank-watch", "every_minutes": 30}
+DASHBOARD = {"id": "tank-overview", "title_vi": "Tổng quan bể", "path": "/dashboards/tank-overview", "roles": ["manager", "officer"]}
+
+
+def with_workers(valid, workers=None, suggestions=False, core=">=1.27.0", **extra):
+    data = with_agent(valid)
+    data["requires"] = {"core": core}
+    if not suggestions:
+        del data["agent"]["suggestions"]
+    data["agent"]["workers"] = [copy.deepcopy(WORKER)] if workers is None else workers
+    data.update(extra)
+    return data
+
+
+def with_dashboards(valid, dashboards=None, protected=None, core=">=1.27.0", **extra):
+    data = mutated(valid, requires={"core": core}, dashboards=[copy.deepcopy(DASHBOARD)] if dashboards is None else dashboards, **extra)
+    data["routes"] = {"protected": protected or {"/": ["manager", "officer"]}}
+    return data
+
+
+def test_workers_without_suggestions_are_accepted(valid):
+    assert errors(with_workers(valid), core="1.27.0") == []
+
+
+def test_workers_beside_suggestions_are_accepted(valid):
+    assert errors(with_workers(valid, suggestions=True), core="1.27.0") == []
+
+
+def test_actions_alone_are_refused(valid):
+    data = with_workers(valid)
+    del data["agent"]["workers"]
+    assert any("agent" in e for e in errors(data, core="1.27.0"))
+
+
+@pytest.mark.parametrize("minutes", [29, 1441, 30.5, "30"])
+def test_worker_interval_is_between_30_and_1440(valid, minutes):
+    assert any("every_minutes" in e for e in errors(with_workers(valid, [{**WORKER, "every_minutes": minutes}]), core="1.27.0"))
+
+
+@pytest.mark.parametrize("minutes", [30, 1440])
+def test_worker_interval_bounds_are_accepted(valid, minutes):
+    assert errors(with_workers(valid, [{**WORKER, "every_minutes": minutes}]), core="1.27.0") == []
+
+
+def test_worker_path_must_be_under_a_protected_prefix(valid):
+    data = with_workers(valid)
+    data["routes"] = {"protected": {"/x/": ["manager"]}}
+    assert any("agent.workers.0.path" in e for e in errors(data, core="1.27.0"))
+
+
+def test_worker_path_may_not_be_public(valid):
+    data = with_workers(valid)
+    data["routes"] = {"public": ["/agent/"], "protected": {"/": ["manager"]}}
+    assert any("agent.workers.0.path" in e and "công khai" in e for e in errors(data, core="1.27.0"))
+
+
+def test_worker_path_may_not_equal_suggestions_or_an_action_path(valid):
+    same_suggestions = with_workers(valid, [{**WORKER, "path": "/agent/suggestions"}], suggestions=True)
+    assert any("agent.workers.0.path" in e for e in errors(same_suggestions, core="1.27.0"))
+    same_action = with_workers(valid, [{**WORKER, "path": ACTION["path"]}])
+    assert any("agent.workers.0.path" in e for e in errors(same_action, core="1.27.0"))
+
+
+def test_worker_names_and_paths_are_unique(valid):
+    twin = {**WORKER, "path": "/agent/other"}
+    assert any("tank-watch" in e for e in errors(with_workers(valid, [WORKER, twin]), core="1.27.0"))
+    assert any("/agent/tank-watch" in e for e in errors(with_workers(valid, [WORKER, {**WORKER, "name": "other"}]), core="1.27.0"))
+
+
+def test_six_workers_are_refused_and_five_accepted(valid):
+    many = [{**WORKER, "name": f"watch-{n}", "path": f"/agent/watch-{n}"} for n in range(6)]
+    assert any("workers" in e for e in errors(with_workers(valid, many), core="1.27.0"))
+    assert errors(with_workers(valid, many[:5]), core="1.27.0") == []
+
+
+@pytest.mark.parametrize("bad", [{**WORKER, "name": "Tank"}, {**WORKER, "name": "a"}, {**WORKER, "extra": 1}])
+def test_a_bad_worker_is_refused(valid, bad):
+    assert any("workers" in e for e in errors(with_workers(valid, [bad]), core="1.27.0"))
+
+
+def test_workers_need_core_1_27(valid):
+    assert any("1.27.0" in e and "agent.workers" in e for e in errors(with_workers(valid, core=">=1.26.0"), core="1.27.0"))
+
+
+def test_a_generated_app_cannot_declare_workers(valid):
+    data = with_workers(valid, id="gen-abc", generated=True)
+    assert any("agent.workers" in e and "generated" in e for e in errors(data, core="1.27.0"))
+
+
+def test_suggestions_and_actions_still_validate_without_the_new_core(valid):
+    assert errors(with_agent(valid), core="1.8.0") == []
+
+
+def test_dashboards_are_accepted(valid):
+    assert errors(with_dashboards(valid), core="1.27.0") == []
+
+
+def test_a_dashboard_may_not_list_a_role_its_prefix_does_not_allow(valid):
+    data = with_dashboards(valid, protected={"/": ["manager"]})
+    assert any("dashboards.0.roles" in e and "officer" in e for e in errors(data, core="1.27.0"))
+
+
+def test_a_dashboard_path_must_be_under_a_protected_prefix(valid):
+    data = with_dashboards(valid, protected={"/x/": ["manager", "officer"]})
+    assert any("dashboards.0.path" in e for e in errors(data, core="1.27.0"))
+
+
+def test_dashboard_ids_are_unique(valid):
+    assert any("tank-overview" in e for e in errors(with_dashboards(valid, [DASHBOARD, DASHBOARD]), core="1.27.0"))
+
+
+def test_seven_dashboards_are_refused_and_six_accepted(valid):
+    many = [{**DASHBOARD, "id": f"board-{n}"} for n in range(7)]
+    assert any("dashboards" in e for e in errors(with_dashboards(valid, many), core="1.27.0"))
+    assert errors(with_dashboards(valid, many[:6]), core="1.27.0") == []
+
+
+@pytest.mark.parametrize("bad", [{**DASHBOARD, "id": "Tank"}, {**DASHBOARD, "title_vi": ""}, {**DASHBOARD, "title_vi": "x" * 61},
+                                 {**DASHBOARD, "roles": []}, {**DASHBOARD, "roles": ["boss"]}, {**DASHBOARD, "path": "../x"}])
+def test_a_bad_dashboard_is_refused(valid, bad):
+    assert any("dashboards" in e for e in errors(with_dashboards(valid, [bad]), core="1.27.0"))
+
+
+def test_dashboards_need_core_1_27(valid):
+    assert any("1.27.0" in e and "dashboards" in e for e in errors(with_dashboards(valid, core=">=1.26.0"), core="1.27.0"))
+
+
+def test_a_generated_app_may_declare_dashboards(valid):
+    assert errors(with_dashboards(valid, id="gen-abc", generated=True), core="1.27.0") == []
+
+
+@pytest.mark.parametrize("name", ["id", "type", "name"])
+def test_a_sensor_may_not_overwrite_an_entity_key(valid, name):
+    errs = errors(with_types(valid, [tank(sensors=[sensor(name=name)])]), core="1.27.0")
+    assert any("sensors.0.name" in e and name in e for e in errs)
