@@ -79,10 +79,13 @@ def app_routes(manifest: dict, secret: str) -> list[dict]:
                     "priority": 10 + len(prefix), **common, "plugins": {"openid-connect": oidc, **rewrite}})
     agent = manifest.get("agent")
     if agent:
-        # Exact uris beat the protected prefixes above: only the agent reads suggestions, only the actor runs actions.
-        out.append({"id": f"app-{app_id}-agent-1", "uri": f"/apps/{app_id}{agent['suggestions']}", "methods": ["GET"],
-                    "priority": 100, **common,
-                    "plugins": {"openid-connect": {"<<": "*oidc_agent"}, **rewrite}})
+        # Exact uris beat the protected prefixes above: only the agent reads suggestions and workers, only the actor runs actions.
+        # The suggestions route keeps agent-1; the workers follow it (agent-1 when there are no suggestions).
+        feeds = ([agent["suggestions"]] if agent.get("suggestions") else []) + [w["path"] for w in agent.get("workers", [])]
+        for n, path in enumerate(feeds, 1):
+            out.append({"id": f"app-{app_id}-agent-{n}", "uri": f"/apps/{app_id}{path}", "methods": ["GET"],
+                        "priority": 100, **common,
+                        "plugins": {"openid-connect": {"<<": "*oidc_agent"}, **rewrite}})
         actor = {"<<": "*oidc", "claim_schema": {
             "required": ["aud", "azp"], "properties": {"aud": AUD, "azp": {"enum": [ACTOR_CLIENT]}}}}
         for n, action in enumerate(agent["actions"], 1):

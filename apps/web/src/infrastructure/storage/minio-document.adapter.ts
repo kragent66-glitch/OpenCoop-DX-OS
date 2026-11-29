@@ -168,6 +168,19 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
     await this.minioClient.putObject(this.bucketName, key, buffer, buffer.length, metaData)
   }
 
+  /** The object's current etag (no quotes) and LastModified, or null when it is not in the bucket. */
+  async statDocument(key: string): Promise<{ etag: string; lastModified: Date } | null> {
+    await this.ensureBucketExists()
+    try {
+      const stat = await this.minioClient.statObject(this.bucketName, key)
+      return { etag: (stat.etag || '').replace(/"/g, ''), lastModified: stat.lastModified }
+    } catch (err) {
+      const code = (err as { code?: string }).code
+      if (code === 'NotFound' || code === 'NoSuchKey') return null
+      throw err
+    }
+  }
+
   /** Removes one object; a key that is already gone is not an error (S3 answers success). */
   async deleteDocument(key: string): Promise<void> {
     await this.ensureBucketExists()

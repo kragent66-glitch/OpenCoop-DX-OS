@@ -46,6 +46,66 @@ remove_container() {
   fi
 }
 
+# n8n workflows (spec 4.5). `cli prepare` stages them in $N8N_STAGE/<id>/: <name>.json to import and publish, <name>.archived.json
+# to unpublish and import, and `.imported` once n8n has been given anything (the marker is ours). n8n has no delete command,
+# so a workflow goes away as an archived stub. Every file reaches n8n on stdin of one `sh -c`, because a one-off container
+# forgets its /tmp between commands.
+N8N_STAGE="$RUNTIME/n8n/apps"
+n8n_cli() {  # <sh script>: in the running n8n, or in a one-off container when n8n is stopped (it is an optional service)
+  if [ -n "$(compose ps -q --status running n8n 2>/dev/null)" ]; then
+    compose exec -T n8n sh -c "$1"
+  else
+    [ -n "${N8N_ONE_OFF:-}" ] || echo "n8n đang tắt: chạy lệnh bằng một container n8n tạm; thay đổi có hiệu lực khi n8n được bật (make up-workflow)." >&2
+    N8N_ONE_OFF=1
+    # --entrypoint sh: the image entrypoint would put `n8n` in front of any command.
+    compose run --rm --no-deps -T --entrypoint sh n8n -c "$1"
+  fi
+}
+# A temporary file of its own per call (the running n8n container is shared with other installs), removed on failure too.
+n8n_import() { n8n_cli 'f=$(mktemp) && cat >"$f" && n8n import:workflow --input="$f"; rc=$?; rm -f "$f"; exit $rc' <"$1"; }
+# Import and publish what `cli prepare` staged. "archived" does only the stubs. Stubs go first: a workflow renamed with the
+# same webhook path must be off before the new one is published. A stub that went through is forgotten; an unpublish that
+# fails is not fatal: measured on n8n 2.47.2, importing a published workflow again leaves it unpublished, so the stub
+# import drops the webhook too.
+n8n_apply() {  # <id> [archived]
+  local id="$1" only="${2:-}" dir="$N8N_STAGE/$1" file name
+  [ -d "$dir" ] || return 0
+  for file in "$dir"/*.archived.json; do
+    [ -e "$file" ] || continue
+    name="$(basename "$file" .archived.json)"
+    [[ "$name" =~ $ID_RE ]] || continue
+    n8n_cli "n8n unpublish:workflow --id=app-$id-$name" || echo "Không tắt được workflow $name của $id; vẫn nạp bản lưu trữ" >&2
+    n8n_import "$file" || return 1
+    rm -f "$file"
+  done
+  [ -z "$only" ] || return 0
+  for file in "$dir"/*.json; do
+    [ -e "$file" ] || continue
+    name="$(basename "$file" .json)"
+    [[ "$name" =~ $ID_RE ]] || continue  # also skips what is left of "*.archived" (a dot is not in ID_RE)
+    n8n_import "$file" || return 1
+    touch "$dir/.imported" || return 1
+    n8n_cli "n8n publish:workflow --id=app-$id-$name" || return 1
+  done
+}
+# Unpublish and archive every workflow the app staged, then forget the staging. Without the marker n8n never got anything.
+n8n_archive() {  # <id>
+  local dir="$N8N_STAGE/$1"
+  [ -d "$dir" ] || return 0
+  if [ -e "$dir/.imported" ]; then
+    # Not `cli abort`'s doing alone: this also covers remove, and an abort that failed.
+    cli workflows-archive "$1" >/dev/null && n8n_apply "$1" archived || return 1
+  fi
+  rm -rf "$dir"
+}
+
+# A failed upgrade after n8n was touched: stage the previous set again (`cli workflows-rollback`: the old workflows, and a stub
+# for each one the upgrade added), then import and publish it, so n8n never keeps a mix of old and new.
+n8n_rollback() {  # <id>
+  [ -d "$N8N_STAGE/$1" ] || return 0
+  cli workflows-rollback "$1" >/dev/null && n8n_apply "$1"
+}
+
 # A hand-typed `docker compose up` recreates apisix on the base route file and every mini-app route answers 404 with no hint why.
 gateway_guard() {
   local id src
@@ -97,6 +157,7 @@ undo_install() {  # <id> <exit code>
   echo "Cài $1 hỏng hoặc bị ngắt; đang hoàn tác" >&2
   remove_container "$1" || true
   cli abort "$1" || true
+  n8n_archive "$1" || echo "Không tắt được workflow n8n của $1; chạy ./dxos remove $1 để thử lại" >&2
   exit "$2"
 }
 
@@ -123,7 +184,7 @@ install() {  # <dir> [all|htx]: "htx" leaves enabling to the store worker, "all"
   cli prepare "$dir" || { cli abort "$id" || true; exit 1; }
   progress build
   # shellcheck disable=SC2086  # flag is empty or one option
-  if app "$id" up -d --build --wait "app-$id" && { gen_network_connect "$id"; progress register; cli commit "$id" $flag; }; then
+  if app "$id" up -d --build --wait "app-$id" && { gen_network_connect "$id"; n8n_apply "$id" && progress register && cli commit "$id" $flag; }; then
     trap - INT TERM
     echo "Đã cài $id"
     return
@@ -135,14 +196,15 @@ install() {  # <dir> [all|htx]: "htx" leaves enabling to the store worker, "all"
 # A failure leaves the registry on the old version (commit comes last); the next upgrade rewrites route and compose file.
 upgrade() {  # <dir>
   gateway_guard
-  local dir="$1" id old new
+  local dir="$1" id old new applied=""
   id="$(cli manifest-id "$dir")" || exit 1
   old="$(cli list | awk -F'\t' -v id="$id" '$1 == id { print $2 }')"
-  if cli upgrade-prepare "$dir" && app "$id" up -d --build --wait "app-$id" && { gen_network_connect "$id"; cli upgrade-commit "$id"; }; then
+  if cli upgrade-prepare "$dir" && app "$id" up -d --build --wait "app-$id" && { gen_network_connect "$id"; applied=1; n8n_apply "$id" && cli upgrade-commit "$id"; }; then
     new="$(cli list | awk -F'\t' -v id="$id" '$1 == id { print $2 }')"
     echo "Đã nâng cấp $id lên $new"
     return
   fi
+  [ -z "$applied" ] || n8n_rollback "$id" || echo "Không đặt lại được workflow n8n cũ của $id; chạy lại ./dxos upgrade" >&2
   echo "Nâng cấp $id hỏng; bản đang đăng ký vẫn là ${old:-không rõ}" >&2
   exit 1
 }
@@ -150,6 +212,8 @@ upgrade() {  # <dir>
 remove() {
   local id="$1"; shift
   [[ "$id" =~ $ID_RE ]] || { echo "id '$id' không hợp lệ" >&2; exit 1; }
+  # First, so a failure leaves the app whole and a retry has the staged stubs.
+  n8n_archive "$id" || { echo "Không tắt được workflow n8n của $id; app được giữ nguyên, thử lại khi n8n chạy được" >&2; exit 1; }
   remove_container "$id"
   gen_network_drop "$id"
   cli remove "$id" "$@"
@@ -201,6 +265,7 @@ worker() {
     [ -n "$id" ] || continue
     remove_container "$id" || true
     cli abort "$id" >/dev/null 2>&1 || true
+    n8n_archive "$id" >/dev/null 2>&1 || true
     worker_log "recovered half install of $id"
   done <<<"$(cli worker-start)"
   for id in $(cli list | awk -F'\t' '$1 ~ /^gen-/ { print $1 }'); do gen_network_connect "$id"; done

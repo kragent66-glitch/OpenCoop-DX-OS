@@ -487,6 +487,13 @@ def test_the_registered_assets_view_is_made_before_and_after_the_tea_tables():
     # The tea part is added only when both tables exist, so the first platform-init run (before the migrations) works.
     assert "to_regclass('public.parcels') IS NOT NULL AND to_regclass('public.processing_batches') IS NOT NULL" in head
     assert "CREATE OR REPLACE VIEW telemetry.registered_assets" in head
+    # The view still has the three columns the ingest worker reads, and now hides inactive assets and kinds (spec 4.4).
+    assert "SELECT a.tenant_code, a.asset_kind, a.asset_code FROM telemetry.assets a" in head
+    assert "a.active AND (a.asset_kind IN (''plot'', ''batch'')" in head and "FROM telemetry.asset_kinds k WHERE k.kind = a.asset_kind AND k.active" in head
+    for table in ("telemetry.asset_kinds", "telemetry.asset_readings"):
+        assert f"CREATE TABLE IF NOT EXISTS {table}" in sql
+    assert "PRIMARY KEY (htx_code, asset_kind, asset_code, sensor, ts)" in sql
+    assert "DELETE FROM" not in sql.upper() and "DROP TABLE" not in sql.upper() and "TRUNCATE" not in sql.upper()
 
 
 def test_demo_up_starts_a_release_in_the_readme_order_then_the_demo():
