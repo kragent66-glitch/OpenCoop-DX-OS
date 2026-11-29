@@ -332,7 +332,7 @@ def test_core_route_is_added_only_for_apps_that_use_the_core(manifest):
     assert core["upstream_id"] == "web" and "upstream" not in core
     assert core["priority"] == 50
     rewrite = core["plugins"]["proxy-rewrite"]
-    assert rewrite["regex_uri"] == ["^/api/internal/apps/core/(.*)$", "/api/internal/app-core/tea-tour/$1"]
+    assert rewrite["regex_uri"] == ["^/api/internal/apps/core/([A-Za-z0-9_/-]+)$", "/api/internal/app-core/tea-tour/$1"]
     assert rewrite["headers"]["remove"] == ["X-Dxos-App-Gateway"]
     assert rewrite["headers"]["set"] == {"X-Dxos-Gateway": CORE_GATEWAY}
     assert "X-Dxos-App-Gateway" not in rewrite["headers"]["set"]
@@ -360,7 +360,7 @@ def test_sync_restamps_the_core_route(tmp_path, core_manifest):
     secret = (repo / "docker" / "runtime" / "apps" / "tea-tour.env").read_text(encoding="utf-8").split("=", 1)[1].strip()
     core = by_id(yaml.safe_load(text)["routes"])[CORE_ID]
     assert core["vars"] == [["server_port", "==", "9081"], ["http_x_dxos_app_gateway", "==", secret]]
-    assert core["plugins"]["proxy-rewrite"]["regex_uri"] == ["^/api/internal/apps/core/(.*)$", "/api/internal/app-core/tea-tour/$1"]
+    assert core["plugins"]["proxy-rewrite"]["regex_uri"] == ["^/api/internal/apps/core/([A-Za-z0-9_/-]+)$", "/api/internal/app-core/tea-tour/$1"]
     # The core route never carries the app secret as a header value: it removes it instead.
     headers = core["plugins"]["proxy-rewrite"]["headers"]
     assert headers["set"] == {"X-Dxos-Gateway": CORE_GATEWAY} and headers["remove"] == ["X-Dxos-App-Gateway"]
@@ -386,7 +386,7 @@ def test_sync_refuses_a_forged_core_route(tmp_path, core_manifest, field, value)
 
 
 def test_sync_refuses_a_core_route_that_rewrites_to_another_app(tmp_path, core_manifest):
-    rewrite = ["^/api/internal/apps/core/(.*)$", "/api/internal/app-core/hello/$1"]
+    rewrite = ["^/api/internal/apps/core/([A-Za-z0-9_/-]+)$", "/api/internal/app-core/hello/$1"]
     forge_core_route(tmp_path, core_manifest, "plugins", {"proxy-rewrite": {"regex_uri": rewrite}})
 
 

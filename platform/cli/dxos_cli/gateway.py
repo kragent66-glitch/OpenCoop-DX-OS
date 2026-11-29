@@ -24,7 +24,8 @@ ACTOR_CLIENT = "dxos-apps-actor"
 GATEWAY_HEADER = "X-Dxos-App-Gateway"
 # The one path an app calls the core on; the gateway rewrites it to /api/internal/app-core/<id>/... (spec 4.2).
 CORE_URI = "/api/internal/apps/core/*"
-CORE_REGEX = "^/api/internal/apps/core/(.*)$"
+# Only path characters: an encoded or dotted traversal never matches, so the app id in the rewrite cannot be escaped.
+CORE_REGEX = "^/api/internal/apps/core/([A-Za-z0-9_/-]+)$"
 # Same value as the other internal routes of platform/gateway/apisix.yaml; APISIX fills the variable when it loads the file.
 CORE_SECRET_HEADER = "${{DXOS_INTERNAL_GATEWAY_SECRET:=dev-internal-gateway-secret}}"
 
