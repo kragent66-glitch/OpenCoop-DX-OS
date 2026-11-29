@@ -216,6 +216,7 @@ URL=$(sed -n 's/^DXOS_APP_DB_URL=//p' "$DB_ENV")  # holds the password: compared
   && pass "app container gets DXOS_APP_DB_URL from the env file" || fail "app container DXOS_APP_DB_URL differs from the env file"
 assert_eq "$($COMPOSE exec -T postgres psql "$URL" -tAc 'select count(*) from notes')" 0 "app role logs in with that URL and reads its own table"
 echo "[core API for apps]"
+fresh_tokens
 # An app proves who it is with its own secret in X-Dxos-App-Gateway; the gateway rewrites the path, the web trusts the path.
 # The secrets are read into variables here and handed to curl on stdin (-K -), never echoed or put on a command line.
 DB_SECRET=$(sed -n 's/^DXOS_APP_GATEWAY_SECRET=//p' "$DB_ENV")
@@ -241,7 +242,7 @@ assert_eq "$(core_audit "$CORE_SECRET" TC)" 201 "core-app secret + X-Dxos-Htx TC
 assert_eq "$(audit_rows app:core-app)" "$((BEFORE_CORE + 1))" "one audit row with source app:core-app"
 assert_eq "$(audit_rows app:db-app)" "$((BEFORE_DB + 1))" "core-app's call wrote no app:db-app row"
 # Refusals write nothing.
-ROWS=$(psql_app "select count(*) from audit.events")
+ROWS=$(psql_app "select count(*) from audit.events where source like 'app:%'")
 CODE=$(core_audit wrong-secret TC); [ "$CODE" != 201 ] && pass "a wrong app secret is not 201 (HTTP $CODE)" || fail "a wrong app secret got 201"
 CODE=$(core_audit "" TC); [ "$CODE" != 201 ] && pass "an empty app secret is not 201 (HTTP $CODE)" || fail "an empty app secret got 201"
 assert_eq "$(core_audit "$DB_SECRET" XX)" 403 "an htx the app is not enabled for or that does not exist -> 403"
@@ -250,7 +251,14 @@ CODE=$(core_audit "$DB_SECRET" LB -H "Authorization: Bearer $TM"); case "$CODE" 
 # The rewritten path is not reachable from outside: the gateway has no route to /api/internal/app-core/*.
 CODE=$(app_curl -s -o /dev/null -w '%{http_code}' -H 'X-Dxos-Htx: TC' -H 'Content-Type: application/json' -d "$AUDIT_BODY" "$APP_GW/api/internal/app-core/db-app/audit/events")
 [ "$CODE" != 201 ] && pass "POST /api/internal/app-core/db-app/audit/events straight on the gateway is not 201 (HTTP $CODE)" || fail "the app-core path answered 201 from outside"
-assert_eq "$(psql_app "select count(*) from audit.events")" "$ROWS" "no audit row was written by the refused calls"
+# A traversal in the captured path must not reach core-app's route with db-app's secret (plain and double encoded).
+for TRAVERSAL in '..%2f..%2fapp-core/core-app' '%252e%252e%252f%252e%252e%252fapp-core/core-app'; do
+  CODE=$(app_curl -s -o /dev/null -w '%{http_code}' --path-as-is -K - -H 'X-Dxos-Htx: TC' -H 'Content-Type: application/json' -d "$AUDIT_BODY" \
+    "$APP_GW/api/internal/apps/core/$TRAVERSAL/audit/events" <<<"header = \"X-Dxos-App-Gateway: $DB_SECRET\"")
+  [ "$CODE" != 201 ] && pass "traversal $TRAVERSAL is not 201 (HTTP $CODE)" || fail "traversal $TRAVERSAL answered 201"
+done
+assert_eq "$(audit_rows app:core-app)" "$((BEFORE_CORE + 1))" "the traversal calls wrote no app:core-app row"
+assert_eq "$(psql_app "select count(*) from audit.events where source like 'app:%'")" "$ROWS" "no audit row was written by the refused calls"
 assert_eq "$(psql_app "select first_bad_id is null from audit.verify_chain()")" t "audit chain still intact after the app events"
 ./dxos remove core-app --purge && pass "./dxos remove core-app --purge exits 0" || fail "./dxos remove core-app --purge"
 assert_eq "$(audit_rows app:core-app)" "$((BEFORE_CORE + 1))" "remove --purge kept core-app's audit row (R2)"

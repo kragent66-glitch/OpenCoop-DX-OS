@@ -386,3 +386,8 @@ Theo ADR 0006 quyết định 6, Go được ưu tiên cho plugin ngành mới t
 7. **`dashboards` chỉ khai báo ở giai đoạn 0**, nhưng hợp đồng phản hồi được chốt ngay.
 8. **Phiên bản phát hành là `1.27.0`**, vì mọi thay đổi đều là bổ sung. `2.0.0` dành cho lúc tách xong lõi.
 9. **Số đo của loại mới chưa có lưu lạnh.** Bảng `asset_readings` sẽ lớn dần cho tới khi có vòng đời dữ liệu ở giai đoạn sau.
+
+## Ghi chú sau triển khai
+
+- (a) `X-Dxos-Gateway` sai hoặc thiếu trả 403 `INTERNAL_GATEWAY_REQUIRED`, như mọi route nội bộ khác của lõi, không phải 401 như viết ở §4.2.
+- (b) Mã lỗi cho thân yêu cầu sai khuôn là `VALIDATION_ERROR`, mã web đã dùng sẵn, không phải `VALIDATION` như viết ở §5; thông báo nêu trường sai (`op`, `subject` hoặc `details`).
