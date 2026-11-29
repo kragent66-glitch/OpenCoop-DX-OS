@@ -159,7 +159,7 @@ def _asset_type_errors(data: dict) -> list[str]:
     """What the schema cannot say: unique kinds and sensors, finite bounds with min < max."""
     telemetry = data.get("telemetry")
     types = telemetry.get("asset_types") if isinstance(telemetry, dict) else None
-    out, kinds = [], set()
+    out, kinds, ngsi_types = [], set(), {}
     for n, item in enumerate(types if isinstance(types, list) else []):
         if not isinstance(item, dict):
             continue
@@ -167,6 +167,12 @@ def _asset_type_errors(data: dict) -> list[str]:
         if item.get("kind") in kinds:
             out.append(f"'{where}.kind': loại '{item['kind']}' bị khai hai lần")
         kinds.add(item.get("kind"))
+        if isinstance(item.get("kind"), str) and item["kind"]:
+            # The entity id is urn:ngsi-ld:<type>:<htx>:<code>, so two kinds of one type could collide on a code.
+            effective = item.get("ngsi_type") or item["kind"][0].upper() + item["kind"][1:]
+            if effective in ngsi_types:
+                out.append(f"'{where}.ngsi_type': loại NGSI-LD '{effective}' trùng với loại thực thể '{ngsi_types[effective]}'")
+            ngsi_types.setdefault(effective, item["kind"])
         names = set()
         for m, spec in enumerate(item.get("sensors") if isinstance(item.get("sensors"), list) else []):
             if not isinstance(spec, dict):

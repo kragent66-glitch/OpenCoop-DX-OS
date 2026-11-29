@@ -442,3 +442,16 @@ def test_asset_types_need_core_1_27(valid):
 def test_generated_app_cannot_declare_telemetry(valid):
     errs = errors(with_types(valid, [TANK], id="gen-abc", generated=True), core="1.27.0")
     assert any("telemetry" in e and "generated" in e for e in errs)
+
+
+def test_two_kinds_may_not_share_an_ngsi_type(valid):
+    errs = errors(with_types(valid, [TANK, tank(kind="sample_tank_b")]), core="1.27.0")
+    assert any("Tank" in e and "ngsi_type" in e for e in errs)
+
+
+def test_the_default_ngsi_type_counts_too(valid):
+    # kind "tank" without ngsi_type is effectively "Tank", like the declared type of sample_tank
+    plain = {k: v for k, v in TANK.items() if k != "ngsi_type"}
+    errs = errors(with_types(valid, [TANK, {**plain, "kind": "tank"}]), core="1.27.0")
+    assert any("Tank" in e and "ngsi_type" in e for e in errs)
+    assert errors(with_types(valid, [TANK, {**plain, "kind": "sample_pump"}]), core="1.27.0") == []
