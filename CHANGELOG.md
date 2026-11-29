@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The manager report picker groups the annual shortcuts and custom date range in two illustrated panels.
+
 - Managers can select a date range on the illustrated settlement page and review it before creating a draft period.
 
 - The manager input-supplies page groups the catalogue, household advances, daily total and bank details in a responsive illustrated workspace.

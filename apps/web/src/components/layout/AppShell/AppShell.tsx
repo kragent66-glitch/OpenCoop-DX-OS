@@ -70,7 +70,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     <div
       className={styles.shell}
       data-role={role}
-      data-manager-page={['/manager/dashboard', '/manager/schedule', '/manager/journal-approve', '/manager/farm-zones', '/manager/pesticides', '/manager/leaf-prices', '/manager/leaf-tickets', '/manager/inputs', '/manager/settlements'].includes(pathname ?? '') ? pathname : undefined}
+      data-manager-page={['/manager/dashboard', '/manager/schedule', '/manager/journal-approve', '/manager/farm-zones', '/manager/pesticides', '/manager/leaf-prices', '/manager/leaf-tickets', '/manager/inputs', '/manager/settlements', '/manager/reports'].includes(pathname ?? '') ? pathname : undefined}
       data-collapsed={collapsed || undefined}
     >
       {/* Mobile Backdrop */}
