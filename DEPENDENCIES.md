@@ -238,6 +238,7 @@ Same pins as `leaf-purchase` (fastapi, uvicorn, python-multipart, Jinja2, psycop
 | Package | Version | License | Purpose |
 |---------|---------|---------|---------|
 | [segno](https://github.com/heuer/segno) | 1.6.6 | BSD-3-Clause | QR code of the public result sheet, drawn on the server as inline SVG (pure Python, no dependencies) |
+| [Pillow](https://github.com/python-pillow/Pillow) | 13.0.0 | MIT-CMU | Reads uploaded sample photos and scans, shrinks them and re-encodes them as JPEG without metadata (drops the phone's GPS position) |
 
 > **\* n8n License Note:** n8n uses the Sustainable Use License (fair-code, source-available,
 > not OSI-approved). DX-AgriMarket does NOT import, link, or bundle n8n source code.
