@@ -3,7 +3,7 @@
 
 import type { UserTokenVerifier, VerifiedUserToken } from '@/domain/auth/ports/UserTokenVerifier'
 import { ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from '@/domain/errors'
-import { KeycloakUserTokenVerifier } from '@/infrastructure/auth/agent-token-verifier'
+import { HTX_CODE_RE, KeycloakUserTokenVerifier } from '@/infrastructure/auth/agent-token-verifier'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
 import { requireGateway } from './internal-gateway-auth'
@@ -27,7 +27,6 @@ export interface AppCallerDeps {
   findHtx(htxCode: string): Promise<{ id: string } | null>
 }
 
-const HTX_CODE_RE = /^[A-Z0-9_-]{1,20}$/
 const installedApps = new PrismaInstalledAppRepository()
 const htxProfiles = new PrismaHtxProfileRepository()
 const userVerifier = new KeycloakUserTokenVerifier()

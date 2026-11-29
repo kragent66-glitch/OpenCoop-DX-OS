@@ -13,6 +13,7 @@ jest.mock('@/infrastructure/db/repositories/prisma-installed-app-repository', ()
 }))
 const mockVerify = jest.fn()
 jest.mock('@/infrastructure/auth/agent-token-verifier', () => ({
+  HTX_CODE_RE: /^[A-Z0-9_-]{1,20}$/,
   KeycloakUserTokenVerifier: jest.fn().mockImplementation(() => ({ verify: (token: string) => mockVerify(token) })),
 }))
 const mockFindByCode = jest.fn()
@@ -120,6 +121,24 @@ describe('POST /api/internal/app-core/[appId]/audit/events', () => {
     const res = await call(body)
     expect(res.status).toBe(400)
     expect(mockRecord).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['op', { ...valid, op: 'tank' }],
+    ['subject', { ...valid, subject: '' }],
+    ['details', { ...valid, details: [1] }],
+  ])('a bad %s is VALIDATION_ERROR and the message names the field', async (field, body) => {
+    const res = await call(body)
+    expect(res.status).toBe(400)
+    const { error } = await res.json()
+    expect(error.code).toBe('VALIDATION_ERROR')
+    expect(error.message).toContain(`'${field}'`)
+  })
+
+  it('a body that is not JSON names the first missing field', async () => {
+    const res = await call('{nope')
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.message).toContain("'op'")
   })
 
   it('a subject of 200 chars and details of exactly 8 KB are accepted', async () => {

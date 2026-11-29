@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { ValidationError } from '@/domain/errors'
 import { PrismaAppAuditRepository } from '@/infrastructure/db/apps/PrismaAppAuditRepository'
 import { requireAppCaller } from '@/lib/api/internal-app-auth'
+import { jsonBody } from '@/lib/api/route-helpers'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
 export const dynamic = 'force-dynamic'
@@ -23,7 +24,12 @@ const audit = new PrismaAppAuditRepository()
 async function recordEvent(request: Request, context: { params: Promise<{ appId: string }> }) {
   const { appId } = await context.params
   const caller = await requireAppCaller(request, appId, 'audit')
-  const body = bodySchema.parse(await request.json().catch(() => null))
+  const parsed = bodySchema.safeParse(await jsonBody(request))
+  if (!parsed.success) {
+    const field = parsed.error.issues[0].path[0] ?? 'body'
+    throw new ValidationError(`Invalid field '${String(field)}'`)
+  }
+  const body = parsed.data
   if (Buffer.byteLength(JSON.stringify(body.details), 'utf8') > MAX_DETAILS_BYTES) {
     throw new ValidationError('details must be at most 8 KB')
   }

@@ -16,7 +16,7 @@ import { ForbiddenError, UnauthorizedError } from '@/domain/errors'
 
 const TEN_MINUTES_MS = 10 * 60 * 1000
 const JWKS_TIMEOUT_MS = 5000
-const HTX_CODE_RE = /^[A-Z0-9_-]{1,20}$/
+export const HTX_CODE_RE = /^[A-Z0-9_-]{1,20}$/
 const STAFF_AZP_RE = /^dxos-staff-[a-z0-9_-]{1,20}$/
 
 interface JwkEntry extends JsonWebKey {
