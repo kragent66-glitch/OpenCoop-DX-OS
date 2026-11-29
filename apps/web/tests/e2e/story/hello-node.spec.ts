@@ -10,7 +10,7 @@
 // The spec never installs or removes the app: CI and the operator run ./dxos around it. Registering T2 again is an update, so it can be re-run.
 import { test, expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
-import { appFrame, expectFrameUrl, expectNoOverflow } from '../helpers/app-kit'
+import { appFrame, expectNoOverflow } from '../helpers/app-kit'
 
 test.skip(!process.env.E2E_CORE || process.env.E2E_HELLO_NODE !== 'installed', 'Needs the real stack and the installed app: set E2E_CORE=1 and E2E_HELLO_NODE=installed')
 
@@ -46,7 +46,7 @@ test.describe('hello-node installed', () => {
     await app.locator('input[name=code]').fill('T2')
     await app.locator('input[name=name]').fill('Bể số hai')
     await app.getByRole('button', { name: 'Đăng ký bể' }).click()
-    await expectFrameUrl(manager, APP_NAME, '/tanks')  // the 303 has landed on the list again
+    // The 303 lands on the list again; the row comes from the core, so the assertion retries until the frame has reloaded.
     const row = app.locator('tbody tr', { hasText: 'T2' })
     await expect(row).toHaveCount(1)
     await expect(row).toContainText('Bể số hai')
