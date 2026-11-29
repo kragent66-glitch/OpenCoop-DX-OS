@@ -10,6 +10,7 @@ import { TelegramLinkCard } from '@/components/features/telegram/TelegramLinkCar
 import { FarmerZaloOptOut } from '@/components/features/zalo/FarmerZaloOptOut'
 import { SignOutButton } from '@/components/features/farmer-web/SignOutButton'
 import kit from '@/components/features/farmer-web/kit.module.css'
+import { hasPack } from '@/domain/packs/packs'
 import { BRAND_NAME } from '@/lib/brand'
 import { version } from '../../../../package.json'
 import styles from './page.module.css'
@@ -35,7 +36,7 @@ export default async function FarmerProfilePage() {
   const { htxCode } = session.user
   const [household, htx] = await Promise.all([
     prisma.household.findFirst({ where: { keycloak_user_id: session.user.id }, include: { parcels: true } }),
-    htxCode ? prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { name: true } }) : null,
+    htxCode ? prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { name: true, enabled_packs: true } }) : null,
   ])
   const name = session.user.name || 'Nông dân'
   const parcels = [...(household?.parcels ?? [])].sort((a, b) => String(a.parcel_code).localeCompare(String(b.parcel_code)))
@@ -146,7 +147,7 @@ export default async function FarmerProfilePage() {
 
       <TelegramLinkCard role="farmer" />
 
-      {household && <FarmerZaloOptOut householdId={household.id} />}
+      {household && hasPack(htx?.enabled_packs ?? [], 'tea-core') && <FarmerZaloOptOut householdId={household.id} />}
 
       <section className={styles.foot} aria-label="Hỗ trợ và đăng xuất">
         <SignOutButton />
