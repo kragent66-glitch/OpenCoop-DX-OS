@@ -244,12 +244,12 @@ def test_a_missing_document_row_is_created_not_a_500(client, db, core):
 
 def test_image_decoding_is_limited_when_busy(monkeypatch):
     import threading
-    monkeypatch.setattr(scans, "_SLOTS", threading.BoundedSemaphore(1))
+    monkeypatch.setattr(scans, "HEAVY_JOB", threading.BoundedSemaphore(1))
     monkeypatch.setattr(scans, "BUSY_WAIT_S", 0.05)
-    scans._SLOTS.acquire()
+    scans.HEAVY_JOB.acquire()
     try:
         with pytest.raises(scans.ScanError, match="đang xử lý"):
             scans.process(picture(size=(100, 100)))
         assert scans.process(PDF).file_type == "pdf"  # a PDF is never decoded, so it does not wait
     finally:
-        scans._SLOTS.release()
+        scans.HEAVY_JOB.release()

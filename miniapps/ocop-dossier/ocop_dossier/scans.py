@@ -26,7 +26,7 @@ OPEN_FORMATS = ("JPEG", "PNG", "WEBP")  # the only Pillow parsers that ever run 
 ACCEPTED_IMAGES = OPEN_FORMATS + ("MPO",)  # the JPEG parser reports MPO for a phone JPEG with a second picture (HDR, depth)
 PARALLEL = 1  # images decoded at once: the app's container has 256 MB
 BUSY_WAIT_S = 5
-_SLOTS = threading.BoundedSemaphore(PARALLEL)
+HEAVY_JOB = threading.BoundedSemaphore(PARALLEL)
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS  # Pillow only refuses at twice this, so process() checks the size itself
 
 TOO_LARGE = "Tệp quá lớn: ảnh tối đa 8 MB, PDF tối đa 5 MB."
@@ -60,12 +60,12 @@ def process(raw: bytes) -> Processed:
         raise ScanError(TOO_LARGE)
     if raw.startswith(b"%PDF-"):
         return _pdf(raw)
-    if not _SLOTS.acquire(timeout=BUSY_WAIT_S):
+    if not HEAVY_JOB.acquire(timeout=BUSY_WAIT_S):
         raise ScanError(BUSY)
     try:
         return _image(raw)
     finally:
-        _SLOTS.release()
+        HEAVY_JOB.release()
 
 
 def _pdf(raw: bytes) -> Processed:

@@ -13,7 +13,7 @@
       <a href="{{ prefix }}/dossiers/{{ d.id }}/scans/{{ sc.id }}">Tải tệp PDF</a>
       {% endif %}
       <span class="note-small">{{ sc.filename or ("Ảnh" if sc.file_type == "jpeg" else "PDF") }} · {{ [1, (sc.size / 1024) | round | int] | max }} KB · {{ sc.created_at | vn_time }}</span>
-      {% if sc.read_status == "found" %}<span class="pill">Đã đọc chữ</span>{% elif sc.read_status == "none" %}<span class="pill neutral">Không thấy số, ngày</span>{% elif sc.read_status == "failed" %}<span class="pill warn">Chưa đọc được</span>{% endif %}
+      {% if sc.read_status == "pending" %}<span class="pill neutral">Đang đọc chữ</span> <a href="{{ href('/dossiers/' ~ d.id ~ '/evidence', theme, doc=r.type.key) }}#doc-{{ r.type.key }}">Tải lại trang</a>{% elif sc.read_status == "found" %}<span class="pill">Đã đọc chữ</span>{% elif sc.read_status == "none" %}<span class="pill neutral">Không thấy số, ngày</span>{% elif sc.read_status == "failed" %}<span class="pill warn">Chưa đọc được</span>{% endif %}
       {% if editable %}
       <span class="actions"><form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/scans/' ~ sc.id ~ '/read', theme) }}"><button class="secondary" type="submit">{{ "Đọc lại" if sc.read_status else "Đọc chữ" }}</button></form></span>
       <span class="actions"><form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/scans/' ~ sc.id ~ '/delete', theme) }}"><button class="secondary" type="submit">Xoá</button></form></span>

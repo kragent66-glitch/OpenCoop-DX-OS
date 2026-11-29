@@ -65,8 +65,8 @@ def test_missing_tool_is_a_read_error(monkeypatch):
     monkeypatch.setattr(subprocess, "run", gone)
     with pytest.raises(reading.ReadError):
         reading.text_of("jpeg", b"x")
-    assert scans._SLOTS.acquire(timeout=0)  # the slot was released
-    scans._SLOTS.release()
+    assert scans.HEAVY_JOB.acquire(timeout=0)  # the slot was released
+    scans.HEAVY_JOB.release()
 
 
 @pytest.mark.skipif(not shutil.which("tesseract") or "vie" not in subprocess.run(
@@ -161,3 +161,67 @@ def test_a_finished_document_reminder_comes_back_for_a_new_date(db, client, core
     assert store.add_reminder(db, "TC", dossier_id, "doc_expiring", "attp", "khác", "u") == store.REMINDER_EXISTS
     store.finish_reminder(db, "TC", dossier_id, first, "u")
     assert isinstance(store.add_reminder(db, "TC", dossier_id, "doc_expiring", "attp", "hết hạn ngày B", "u"), int)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Căn cứ Thông tư số 38/2018/TT-BNNPTNT ngày 25/12/2018 của Bộ trưởng\nThái Nguyên, ngày 15 tháng 3 năm 2026",
+     (date(2026, 3, 15), None)),
+    ("Cơ sở do Sở Kế hoạch và Đầu tư cấp ngày 10/01/2015\nGiấy này có giá trị 03 năm\nThái Nguyên, ngày 15 tháng 3 năm 2026",
+     (date(2026, 3, 15), date(2029, 3, 15))),
+    ("Đại diện: ông A. Số CCCD: 019000000000\nNgày cấp: 10/02/2021 Có giá trị đến: 12/05/2041", (None, None)),
+    ("Căn cứ Nghị định số 15/2018/NĐ-CP ngày 02 tháng 02 năm 2018 của Chính phủ\nCó giá trị 03 năm", (None, None)),
+    ("Doanh nghiệp tư nhân thành lập ngày 05/06/2024", (None, None)),
+    ("Ngày cấp: 01/03/2020\nĐiều chỉnh lần 1 đến ngày 05/06/2025", (date(2020, 3, 1), None)),
+    ("Thái Nguyên, ngày 2 tháng 3 năm 2026\nBản tự công bố sản phẩm. Thời hạn sử dụng sản phẩm: 2 năm", (date(2026, 3, 2), None)),
+    ("Giấy chứng nhận vệ sinh an toàn thực phẩm\nCó hiệu lực từ ngày 01/04/2026 đến hết ngày 31/03/2029",
+     (date(2026, 4, 1), date(2029, 3, 31))),
+])
+def test_dates_that_belong_to_something_else(text, expected):
+    fields = reading.extract(text)
+    assert (fields.issued_on, fields.expires_on) == expected
+
+
+@pytest.mark.parametrize("text, number", [
+    ("Cơ sở: 15 Hoàng Văn Thụ\nSố: 99/GCN", "99/GCN"),
+    ("Hồ sơ số. 2 bộ", ""),
+    ("Căn cứ Nghị định số 15/2018/NĐ-CP", ""),
+    ("GIẤY CHỨNG NHẬN số: AB-7", "AB-7"),
+    ("Số CCCD: 019000000000", ""),
+])
+def test_only_the_papers_own_number(text, number):
+    assert reading.extract(text).number == number
+
+
+def test_the_form_is_filled_from_one_scan_only(client, db, core, monkeypatch):
+    dossier_id = create(client)
+    monkeypatch.setattr(reading, "read_fields", lambda *a: reading.Fields("VG-1", None, None))
+    upload(client, dossier_id)
+    monkeypatch.setattr(reading, "read_fields", lambda *a: reading.Fields("", date(2021, 2, 10), date(2041, 5, 12)))
+    upload(client, dossier_id)
+    html = client.get(f"/dossiers/{dossier_id}/evidence", headers=OFFICER).text
+    assert "VG-1" not in form_value(html, "vietgap", "number")
+    assert 'value="2021-02-10"' in form_value(html, "vietgap", "issued_on")
+
+
+def test_a_slow_reading_finishes_in_the_background(client, db, core, monkeypatch):
+    import threading
+    import time
+    release = threading.Event()
+
+    def slow(*a):
+        release.wait(5)
+        return FOUND
+
+    monkeypatch.setattr(reading, "read_fields", slow)
+    monkeypatch.setattr(main, "READ_WAIT_S", 0.05)
+    dossier_id = create(client)
+    assert "notice=read_pending" in upload(client, dossier_id).headers["location"]
+    html = client.get(f"/dossiers/{dossier_id}/evidence", headers=OFFICER).text
+    assert "Đang đọc chữ" in html and "Tải lại trang" in html
+    release.set()
+    for _ in range(100):
+        [scan] = store.list_scans(db, "TC", dossier_id)["vietgap"]
+        if scan.read_status != "pending":
+            break
+        time.sleep(0.05)
+    assert (scan.read_status, scan.read_number) == ("found", "VG-2026-0187")

@@ -44,8 +44,8 @@ Thanh tab trong hồ sơ: Minh chứng, Tự chấm điểm, Lỗ hổng và xu�
 
 ## Đọc chữ trên bản scan
 
-- Sau khi tải một bản scan (và khi bấm "Đọc lại", `POST /dossiers/<id>/scans/<mã>/read`), app đọc chữ bằng Tesseract (mạng nơ-ron LSTM, dữ liệu tiếng Việt) ngay trong container; PDF có lớp chữ đọc bằng `pdftotext`, PDF ảnh thì dựng 2 trang đầu bằng `pdftoppm` rồi đọc. Ảnh và chữ không rời khỏi app. Mỗi lần chờ tối đa 7 giây, một việc nặng một lúc.
-- Số giấy, ngày cấp, ngày hết hạn được nhặt bằng quy tắc cố định (`reading.py`), không đoán bằng mô hình ngôn ngữ: chỉ lấy khi có từ khoá nói rõ ("Số:", "cấp ngày", "có hiệu lực đến", "từ ngày … đến ngày …", "hiệu lực 3 năm", dòng ngày ký). Mã số thuế, số điện thoại bị bỏ qua.
+- Sau khi tải một bản scan (và khi bấm "Đọc lại", `POST /dossiers/<id>/scans/<mã>/read`), app đọc chữ bằng Tesseract (mạng nơ-ron LSTM, dữ liệu tiếng Việt) ngay trong container; PDF có lớp chữ đọc bằng `pdftotext`, PDF ảnh thì dựng 2 trang đầu bằng `pdftoppm` rồi đọc. Ảnh và chữ không rời khỏi app. Việc đọc chạy nền, tối đa 45 giây, một việc nặng một lúc; trang tải lên chờ 3 giây, trang giấy nhiều chữ thì báo "đang đọc" và người dùng tải lại trang. Ảnh được thu về 1600 px, trang PDF dựng ở 1800 px dù khổ giấy khai bao nhiêu, và mỗi công cụ bị giới hạn 200 MB bộ nhớ.
+- Số giấy, ngày cấp, ngày hết hạn được nhặt bằng quy tắc cố định (`reading.py`), không đoán bằng mô hình ngôn ngữ: chỉ lấy khi từ khoá đứng ngay trước nói rõ ("Số:", "cấp ngày", "có hiệu lực đến", "từ ngày … đến ngày …", "hiệu lực 3 năm", dòng ngày ký). Mã số thuế, số điện thoại, ngày trong văn bản pháp luật được dẫn, ngày trên căn cước, ngày sinh, ngày đăng ký kinh doanh, ngày điều chỉnh và hạn sử dụng sản phẩm bị bỏ qua. Ba giá trị điền sẵn luôn lấy từ cùng một bản scan.
 - Kết quả được **điền sẵn vào ô trống** của form giấy tờ, kèm nhãn "Đọc từ bản scan"; giá trị đã lưu không bị thay, chỉ báo "Khác với đã lưu". Không có gì được lưu cho đến khi người dùng bấm "Lưu giấy tờ".
 - Đã thử với giấy chứng nhận mẫu dựng trên máy (rõ, hơi nghiêng và mờ, PDF ảnh), chưa thử với ảnh chụp giấy thật. Chữ viết tay, ảnh tối, chụp lệch nhiều hoặc con dấu đè chữ có thể đọc sai: luôn đối chiếu với giấy.
 
@@ -59,7 +59,7 @@ AI chỉ nhắc việc và soạn nháp; người dùng duyệt, sửa và chấ
 
 ## Dữ liệu và mạng
 
-- Bảng `dossiers`, `documents`, `scores`, `scans`, `reminders` trong schema `app_ocop_dossier` (`migrations/001_init.sql` đến `005_open_reminders.sql`), đều có `htx_code`; mọi truy vấn lọc theo `htx_code` của token. Khoá ngoại gồm cả `htx_code`.
+- Bảng `dossiers`, `documents`, `scores`, `scans`, `reminders` trong schema `app_ocop_dossier` (`migrations/001_init.sql` đến `006_reading_pending.sql`), đều có `htx_code`; mọi truy vấn lọc theo `htx_code` của token. Khoá ngoại gồm cả `htx_code`.
 - App đọc `DXOS_APP_DB_URL`; tối đa 8 kết nối cùng lúc, chờ quá 2 giây thì trả 503 "Hệ thống đang bận".
 - Số liệu lõi lấy từ `http://apisix:9081/api/data/graphql` bằng header `Authorization` và vai trò của người dùng, hết giờ sau 5 giây, và luôn đọc trước khi mở kết nối database. Cán bộ và trưởng HTX không có quyền aggregate nên app lấy các dòng rồi tự đếm. Ba truy vấn độc lập (HTX, hộ và thửa, lô); nhóm nào lỗi thì các dòng của nhóm đó hiện "Chưa đọc được từ lõi" và trang vẫn mở.
 - Ảnh số liệu chỉ lưu số đếm tổng hợp (số hộ, thửa, diện tích, lô), không lưu dữ liệu cá nhân của nông hộ.

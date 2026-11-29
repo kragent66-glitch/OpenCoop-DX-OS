@@ -43,9 +43,11 @@ NOTICES = {"created": "Đã tạo hồ sơ.", "doc": "Đã lưu giấy tờ.", "
            "reminder_done": "Đã đánh dấu xong việc.", "draft_gone": "Đã bỏ bản nháp, ô soạn hiện lại câu chuyện đã lưu.",
            "read_found": "Đã đọc bản scan và điền sẵn vào form bên dưới. Đối chiếu với giấy rồi bấm Lưu giấy tờ.",
            "read_none": "Đã đọc bản scan nhưng không tìm thấy số giấy hay ngày. Anh/chị nhập tay.",
-           "read_failed": "Đã lưu bản scan nhưng chưa đọc được chữ. Bấm Đọc lại hoặc nhập tay."}
+           "read_failed": "Đã lưu bản scan nhưng chưa đọc được chữ. Bấm Đọc lại hoặc nhập tay.",
+           "read_pending": "Đã lưu bản scan, đang đọc chữ. Chờ khoảng nửa phút rồi bấm Tải lại trang để xem phần điền sẵn."}
 NO_CORE = "Chưa đọc được số liệu từ lõi nên chưa chốt được ảnh số liệu. Vui lòng thử lại sau ít phút."
 REQUEST_BUDGET_S = 9.0  # the web waits 10 s for an app
+READ_WAIT_S = 3.0  # how long an upload waits for the text of its scan before answering "still reading"
 DB_MAX_CONNECTIONS = 8  # the app role allows 10; leaves room for ./dxos install and an admin
 DB_WAIT_S = 2
 DB_SLOTS = threading.BoundedSemaphore(DB_MAX_CONNECTIONS)
@@ -379,12 +381,14 @@ def doc_form_of(doc: scoring.Document) -> dict:
 def prefill(form: dict, doc_type: criteria.DocType, doc: scoring.Document, found_scans: list) -> tuple[list, list]:
     """Puts what was read on the scans (newest first) into the empty fields of the form. Returns the labels of the
     fields filled, and a sentence for each saved value the scans disagree with (a saved value is never replaced)."""
-    newest = list(reversed(found_scans))
-    wanted = [("number", "Số giấy", next((s.read_number for s in newest if s.read_number), ""), doc.number),
-              ("issued_on", "Ngày cấp", next((s.read_issued for s in newest if s.read_issued), None), doc.issued_on)]
+    # All three values from one scan (the newest that gave any): an identity card uploaded later never mixes in.
+    source = next((s for s in reversed(found_scans) if s.read_status == "found"), None)
+    if source is None:
+        return [], []
+    wanted = [("number", "Số giấy", source.read_number, doc.number),
+              ("issued_on", "Ngày cấp", source.read_issued, doc.issued_on)]
     if doc_type.has_expiry:
-        wanted.append(("expires_on", "Ngày hết hạn", next((s.read_expires for s in newest if s.read_expires), None),
-                       doc.expires_on))
+        wanted.append(("expires_on", "Ngày hết hạn", source.read_expires, doc.expires_on))
     filled, differs = [], []
     for field, label, read, saved in wanted:
         if not read:
@@ -637,17 +641,31 @@ def scan_upload(request: Request, dossier_id: int, key: str, claims: Claims = De
 
 
 def read_scan(claims: Claims, dossier_id: int, scan_id: int, file_type: str, data: bytes) -> str:
-    """Reads one stored scan (no database slot held meanwhile), saves what it found and says found, none or failed."""
-    try:
-        fields = reading.read_fields(file_type, data)
-        status = "found" if fields.found else "none"
-    except reading.ReadError as exc:
-        log.warning("Scan %s not read: %s", scan_id, exc)
-        fields, status = reading.Fields(), "failed"
+    """Marks the scan as being read, reads it in a thread and waits a few seconds for the answer: found, none or failed,
+    or pending when the page takes longer (the thread saves the result; the user reloads)."""
     with open_db() as conn:
-        store.save_reading(conn, claims.htx_code, dossier_id, scan_id, status, fields.number, fields.issued_on,
-                           fields.expires_on)
-    return status
+        store.save_reading(conn, claims.htx_code, dossier_id, scan_id, "pending")
+    result: list[str] = []
+
+    def work():
+        try:
+            fields = reading.read_fields(file_type, data)
+            status = "found" if fields.found else "none"
+        except Exception as exc:  # whatever goes wrong, the scan must not stay "pending"
+            log.warning("Scan %s not read: %s", scan_id, exc)
+            fields, status = reading.Fields(), "failed"
+        try:
+            with open_db() as conn:  # no database slot is held while reading
+                store.save_reading(conn, claims.htx_code, dossier_id, scan_id, status, fields.number, fields.issued_on,
+                                   fields.expires_on)
+        except Exception:
+            log.exception("Reading of scan %s not saved", scan_id)
+        result.append(status)
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    thread.join(READ_WAIT_S)
+    return result[0] if result else "pending"
 
 
 @app.post("/dossiers/{dossier_id}/scans/{scan_id}/read")
