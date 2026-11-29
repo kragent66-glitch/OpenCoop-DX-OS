@@ -1,0 +1,260 @@
+/* SPDX-License-Identifier: MIT
+   SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+/* Styles of tea-cupping on top of /dxos-app.css: the score buttons, the trend chart, the QR and the A4 sheet.
+   Tokens only, so light and dark both follow the shared theme. Nothing widens the page at 390px. */
+
+form.cupping-form {
+  max-width: none;
+}
+
+.criterion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  margin: 0;
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--rounded-lg);
+  background: var(--color-surface-page);
+}
+
+.criterion legend {
+  padding: 0 var(--spacing-2);
+  font-size: var(--font-size-h3);
+  font-weight: 600;
+}
+
+.criterion .coefficient {
+  color: var(--color-ink-secondary);
+  font-size: var(--font-size-label);
+  font-weight: 400;
+}
+
+/* Nine scores from 1,0 to 5,0: five to a row on a phone, all nine in one row from 640px. */
+.scale {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--spacing-2);
+}
+
+@media (min-width: 640px) {
+  .scale {
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+  }
+}
+
+.scale-option {
+  position: relative;
+  display: block;
+}
+
+.scale-option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.scale-option span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  color: var(--color-ink-primary);
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--rounded-md);
+  font-size: var(--font-size-body-large);
+  font-weight: 600;
+}
+
+.scale-option input:checked + span {
+  color: var(--color-primary-foreground);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.scale-option input:focus-visible + span {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tag-option {
+  position: relative;
+  display: inline-block;
+}
+
+.tag-option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tag-option span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--spacing-3);
+  color: var(--color-ink-primary);
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--rounded-full);
+  font-size: var(--font-size-label);
+  font-weight: 400;
+}
+
+.tag-option input:checked + span {
+  color: var(--color-primary);
+  background: var(--color-primary-subtle);
+  border-color: var(--color-primary);
+  font-weight: 600;
+}
+
+.tag-option input:focus-visible + span {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--spacing-1) var(--spacing-4);
+  margin: 0 0 var(--spacing-4);
+}
+
+.facts dt {
+  color: var(--color-ink-secondary);
+  font-size: var(--font-size-label);
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  margin: 0 0 var(--spacing-4);
+}
+
+.big-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-3);
+  margin: 0 0 var(--spacing-4);
+}
+
+.big-score strong {
+  font-size: var(--font-size-display);
+}
+
+.note-small {
+  color: var(--color-ink-secondary);
+  font-size: var(--font-size-label);
+}
+
+.flag {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.trend-chart {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+  margin: 0 0 var(--spacing-4);
+  padding: var(--spacing-2);
+  color: var(--color-ink-secondary);
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--rounded-lg);
+}
+
+.trend-chart .tick,
+.trend-chart .guide-label,
+.trend-chart .empty-chart {
+  font-size: 12px;
+}
+
+.trend-chart .grid {
+  stroke: var(--color-border-default);
+  stroke-opacity: 1;
+}
+
+.trend-chart .guide {
+  stroke: var(--color-accent);
+}
+
+.trend-chart .guide-label {
+  fill: var(--color-accent);
+}
+
+.trend-chart .series {
+  stroke: var(--color-primary);
+}
+
+.trend-chart .dot {
+  fill: var(--color-primary);
+}
+
+.qr svg {
+  width: 168px;
+  height: 168px;
+}
+
+.url-text {
+  overflow-wrap: anywhere;
+}
+
+.a4 h1,
+.a4 h2 {
+  text-align: center;
+}
+
+@page {
+  size: A4;
+  margin: 15mm;
+}
+
+@media print {
+  .qr svg {
+    width: 120px;
+    height: 120px;
+  }
+
+  .trend-chart .grid,
+  .trend-chart .guide,
+  .trend-chart .series {
+    stroke: CanvasText;
+  }
+
+  .scale-option span {
+    border-color: CanvasText;
+  }
+}
+
+.check-line input {
+  width: auto;
+  min-height: 0;
+}

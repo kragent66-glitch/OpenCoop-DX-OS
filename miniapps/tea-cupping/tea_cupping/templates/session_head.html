@@ -1,0 +1,23 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% import "kit.html" as kit %}
+<p class="no-print"><a href="{{ href('/', theme) }}">‹ Các phiên thử nếm</a></p>
+{{ kit.app_header("Phiên thử nếm " ~ s.lot_code, s.product or "Chưa ghi sản phẩm") }}
+<p class="pill-row">
+  <span class="{{ status_pill(row.status) }}">{{ tcvn.STATUS[row.status] }}</span>
+  {% if s.published %}<span class="pill">Đã phát hành phiếu</span>{% endif %}
+  {% if s.blind %}<span class="pill neutral">Chấm mù</span>{% endif %}
+  {% if s.locked and row.panel %}<span class="{{ grade_pill(row.panel.grade.key) }}">Xếp loại {{ row.panel.grade.label }}</span>{% endif %}
+</p>
+<dl class="facts">
+  <dt>Mã lô</dt><dd>{{ s.lot_code }}</dd>
+  <dt>Sản phẩm</dt><dd>{{ s.product or "—" }}</dd>
+  <dt>Mẻ sao sấy</dt><dd>{{ s.batch_code or "—" }}</dd>
+  <dt>Loại kiểm tra</dt><dd>{{ tcvn.CHECK_TYPES[s.check_type] }}</dd>
+  <dt>Ngày thử nếm</dt><dd>{{ s.cupped_on | vn_date }}</dd>
+  <dt>Điều kiện pha</dt><dd>{{ conditions(s) }}</dd>
+  <dt>Chế độ chấm</dt><dd>{{ "Chấm mù: điểm của người khác chỉ hiện sau khi chốt phiên" if s.blind else "Chấm công khai" }}</dd>
+</dl>
+{% if current_tab != "sheet" %}<p class="note-small"><span class="pill warn">Mẫu</span> {{ mau_note }}</p>{% endif %}
+{{ kit.tabs([("card", "Phiếu của tôi", href('/sessions/' ~ s.id, theme)), ("panel", "Tổng hợp hội đồng", href('/sessions/' ~ s.id ~ '/panel', theme)), ("sheet", "Phiếu kết quả", href('/sessions/' ~ s.id ~ '/sheet', theme))], current_tab) }}
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}

@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: tea-cupping
+name: Sổ thử nếm trà
+description: Chấm điểm cảm quan trà theo TCVN 3218 cho từng lô, nhiều người chấm, phiếu kết quả gửi khách mua.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.10.0" }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+database:
+  migrations: migrations/
+routes:
+  public:
+    - /public/
+  protected:
+    /: [officer, manager]
+    /mine: [farmer]
+menu:
+  - { label: Thử nếm trà, path: /, roles: [officer, manager] }
+  - { label: Chất lượng lứa chè, path: /mine, roles: [farmer] }
+store:
+  category: production
+  icon: leaf
+  about: |
+    Ứng dụng giúp HTX chấm điểm cảm quan trà cho từng lô theo bốn chỉ tiêu của TCVN 3218: Ngoại hình, Màu nước, Mùi và Vị.
+
+    Cán bộ và nghệ nhân cùng chấm một lô, có chế độ chấm mù để không ai chấm theo số đông. Trưởng HTX xem bảng tổng hợp, chốt phiên rồi phát hành phiếu kết quả cho khách mua qua liên kết hoặc mã QR. Mỗi sản phẩm có biểu đồ xu hướng điểm qua các phiên.
+
+    Xã viên chỉ thấy lô của mình đạt hay chưa đạt, khi HTX bật chia sẻ. Ứng dụng không tự chấm bằng AI, không khoá hay huỷ lô trong lõi.
+  data:
+    - "Phiên thử nếm: lô, loại kiểm tra, ngày, điều kiện pha, chế độ chấm mù, nhận xét của trưởng HTX"
+    - "Phiếu chấm của từng người: điểm bốn chỉ tiêu, thẻ mô tả cảm quan, ghi chú"
+    - "Phiếu kết quả công khai: mã tra cứu và trạng thái phát hành"
+  personal_data: "Lưu tên hiển thị của người chấm trên phiếu chấm; không lưu dữ liệu cá nhân của nông hộ."
+  core_reads:
+    - "Lô hàng: mã lô, sản phẩm, hạng, ngày thu hái, khối lượng, trạng thái"
+    - "Tên HTX"

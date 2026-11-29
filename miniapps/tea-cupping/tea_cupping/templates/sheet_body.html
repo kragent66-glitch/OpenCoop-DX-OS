@@ -1,0 +1,35 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{#- The body of a result sheet, shared by the preview, the A4 print and the public page; needs r (result_of). -#}
+{% set s = r.s %}{% set p = r.panel %}
+<dl class="facts">
+  <dt>Mã lô</dt><dd>{{ s.lot_code }}</dd>
+  <dt>Sản phẩm</dt><dd>{{ s.product or "—" }}</dd>
+  <dt>Mẻ sao sấy</dt><dd>{{ s.batch_code or "—" }}</dd>
+  <dt>Ngày thử nếm</dt><dd>{{ s.cupped_on | vn_date }}</dd>
+  <dt>Loại kiểm tra</dt><dd>{{ tcvn.CHECK_TYPES[s.check_type] }}</dd>
+  <dt>Điều kiện pha</dt><dd>{{ conditions(s) }}</dd>
+  <dt>Số người chấm</dt><dd>{{ r.count }}</dd>
+</dl>
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Chỉ tiêu</th><th role="columnheader">Hệ số</th><th role="columnheader">Điểm TB</th><th role="columnheader">Điểm có trọng lượng</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for l in r.lines %}
+    <tr role="row">
+      <td role="cell" data-label="Chỉ tiêu">{{ l.c.label }}</td>
+      <td role="cell" data-label="Hệ số">×{{ l.c.k | num }}</td>
+      <td role="cell" data-label="Điểm TB">{{ l.mean | num(2) }}</td>
+      <td role="cell" data-label="Điểm có trọng lượng">{{ l.weighted | num(2) }} / {{ l.c.max_weighted | num }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="big-score"><strong>Tổng điểm D = {{ p.total | num }}/20</strong>
+  <span class="{{ grade_pill(r.grade.key) }}">Xếp loại {{ r.grade.label }}</span></p>
+<p>{{ r.grade.note }}.</p>
+{% if r.tags %}
+<h3>Mô tả cảm quan</h3>
+<ul>{% for c, items in r.tags %}<li><strong>{{ c.label }}:</strong> {% for label, n in items %}{{ label }}{% if not loop.last %}, {% endif %}{% endfor %}</li>{% endfor %}</ul>
+{% endif %}
+{% if s.summary %}<h3>Nhận xét của trưởng HTX</h3><p>{{ s.summary }}</p>{% endif %}
+<p class="note-small"><span class="pill warn">Mẫu</span> {{ mau_note }}</p>

@@ -1,0 +1,61 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% import "kit.html" as kit %}
+{% block title %}Tạo phiên thử nếm{% endblock %}
+{% block head %}
+<p class="no-print"><a href="{{ href('/', theme) }}">‹ Các phiên thử nếm</a></p>
+{{ kit.app_header("Tạo phiên thử nếm", "Chọn lô và ghi lại điều kiện pha chuẩn") }}
+{% endblock %}
+{% block main %}
+{% set general = errors.get("form") or core_error %}
+{% if general %}<div class="error" role="alert">{{ general }}</div>{% endif %}
+{% if chosen %}
+<dl class="facts">
+  <dt>Lô đã chọn</dt><dd>{{ chosen.lot_code }}</dd>
+  <dt>Sản phẩm</dt><dd>{{ chosen.commodity or "—" }}</dd>
+  <dt>Hạng</dt><dd>{{ chosen.quality_grade or "—" }}</dd>
+  <dt>Ngày thu hái</dt><dd>{{ (chosen.harvest_date | vn_date) if chosen.harvest_date else "—" }}</dd>
+  <dt>Khối lượng</dt><dd>{{ ((chosen.weight_kg | num) ~ " kg") if chosen.weight_kg is not none else "—" }}</dd>
+</dl>
+{% endif %}
+<form method="post" action="{{ href('/sessions/new', theme) }}">
+  <label>Lô hàng
+    <select name="lot" required{% if errors.get("lot") %} aria-invalid="true"{% endif %}>
+      <option value="">Chọn lô</option>
+      {% for lot in lots %}<option value="{{ lot.id }}"{% if form.lot == lot.id %} selected{% endif %}>{{ lot.lot_code }}{% if lot.commodity %} · {{ lot.commodity }}{% endif %}</option>{% endfor %}
+    </select>
+    {{ kit.field_error(errors, "lot") }}
+  </label>
+  <label>Mã mẻ sao sấy (không bắt buộc) <input name="batch_code" maxlength="64" value="{{ form.batch_code }}"{% if errors.get("batch_code") %} aria-invalid="true"{% endif %}>
+    <span class="note-small">Lõi chưa mở quyền đọc mẻ sao sấy cho cán bộ; nhập tay nếu có.</span>
+    {{ kit.field_error(errors, "batch_code") }}
+  </label>
+  <label>Loại kiểm tra
+    <select name="check_type" required{% if errors.get("check_type") %} aria-invalid="true"{% endif %}>
+      {% for key, label in tcvn.CHECK_TYPES.items() %}<option value="{{ key }}"{% if form.check_type == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {{ kit.field_error(errors, "check_type") }}
+  </label>
+  <label>Ngày thử nếm <input type="date" name="cupped_on" required value="{{ form.cupped_on }}"{% if errors.get("cupped_on") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "cupped_on") }}
+  </label>
+  <label>Lượng trà (g) <input name="tea_grams" inputmode="decimal" maxlength="4" required value="{{ form.tea_grams }}"{% if errors.get("tea_grams") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "tea_grams") }}
+  </label>
+  <label>Lượng nước (ml) <input name="water_ml" inputmode="numeric" maxlength="4" required value="{{ form.water_ml }}"{% if errors.get("water_ml") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "water_ml") }}
+  </label>
+  <label>Nhiệt độ nước (°C) <input name="water_temp_c" inputmode="numeric" maxlength="3" required value="{{ form.water_temp_c }}"{% if errors.get("water_temp_c") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "water_temp_c") }}
+  </label>
+  <label>Thời gian hãm (phút, ví dụ 5 hoặc 3,5) <input name="steep_minutes" inputmode="decimal" maxlength="5" required value="{{ form.steep_minutes }}"{% if errors.get("steep_minutes") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "steep_minutes") }}
+  </label>
+  <label>Nguồn nước pha (không bắt buộc) <input name="water_source" maxlength="120" value="{{ form.water_source }}"{% if errors.get("water_source") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "water_source") }}
+  </label>
+  <label class="check-line"><span><input type="checkbox" name="blind" value="1"{% if form.blind %} checked{% endif %}> Chấm mù: người chấm không thấy điểm của nhau cho đến khi trưởng HTX chốt phiên</span></label>
+  <button type="submit"{% if core_error %} disabled{% endif %}>Tạo phiên</button>
+</form>
+{% endblock %}

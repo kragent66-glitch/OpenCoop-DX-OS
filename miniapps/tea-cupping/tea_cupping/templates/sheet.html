@@ -1,0 +1,38 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% import "kit.html" as kit %}
+{% block title %}Phiếu kết quả {{ s.lot_code }}{% endblock %}
+{% block head %}{% include "session_head.html" %}{% endblock %}
+{% block main %}
+<h2>Phiếu kết quả</h2>
+{% if not s.locked %}
+{{ kit.empty("Phiếu kết quả có sau khi chốt phiên.") }}
+{% else %}
+<p class="actions">{{ kit.print_link(href('/sessions/' ~ s.id ~ '/print', theme), "In phiếu A4") }}</p>
+{% if r.grade.warn %}<div class="error" role="alert">{{ warning_note }}</div>{% endif %}
+{% include "sheet_body.html" %}
+
+<h2>Gửi khách mua</h2>
+{% if s.published %}
+<p>Phiếu đã phát hành. Khách mua xem phiếu (chỉ đọc) ở liên kết này:</p>
+<p class="url-text"><a href="{{ link }}">{{ link }}</a></p>
+{% if qr %}<div class="qr">{{ qr | safe }}</div>{% else %}<p class="note-small">Cần cấu hình PUBLIC_BASE_URL để in mã QR.</p>{% endif %}
+{% elif is_manager %}
+<p class="note-small">Phiếu chưa phát hành, khách mua chưa xem được.</p>
+{% else %}
+<p class="note-small">Phiếu chưa phát hành. Chỉ trưởng HTX phát hành được phiếu.</p>
+{% endif %}
+{% if is_manager %}
+  {% if not s.published %}
+  <form method="post" action="{{ href('/sessions/' ~ s.id ~ '/publish', theme) }}"><button type="submit">Phát hành phiếu cho khách mua</button></form>
+  {% else %}
+  <form method="post" action="{{ href('/sessions/' ~ s.id ~ '/unpublish', theme) }}"><button class="danger" type="submit">Thu hồi phiếu</button></form>
+  {% endif %}
+  <form method="post" action="{{ href('/sessions/' ~ s.id ~ '/share', theme) }}">
+    <label class="check-line"><span><input type="checkbox" name="share" value="1"{% if s.share_with_farmers %} checked{% endif %}> Cho xã viên có thửa trong lô xem xếp loại</span></label>
+    <button class="secondary" type="submit">Lưu chia sẻ</button>
+  </form>
+{% endif %}
+{% endif %}
+{% endblock %}
