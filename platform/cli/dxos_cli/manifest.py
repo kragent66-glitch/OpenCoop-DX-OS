@@ -16,6 +16,8 @@ OSI_LICENSES = frozenset({
 })
 
 _CORE_RE = re.compile(r"^>=(\d+)\.(\d+)\.(\d+)$")
+# The first core that knows the keys added for plugins; a manifest using one must require at least this core.
+NEW_KEYS_CORE = (1, 27, 0)
 GENERATED_ID_RE = re.compile(r"^gen-[a-z0-9-]{3,30}$")
 
 
@@ -152,6 +154,23 @@ def _agent_errors(data: dict, routes: dict) -> list[str]:
     return out
 
 
+def _new_key_errors(data: dict) -> list[str]:
+    """Rules for the keys added in 1.27.0 (requires.services, ...): they need that core and no generated app may use them."""
+    requires = data.get("requires") if isinstance(data.get("requires"), dict) else {}
+    used = [key for key, present in (("requires.services", "services" in requires),) if present]
+    if not used:
+        return []
+    needed = ".".join(map(str, NEW_KEYS_CORE))
+    core = requires.get("core")
+    match = _CORE_RE.match(core) if isinstance(core, str) else None
+    out = []
+    if match and tuple(int(g) for g in match.groups()) < NEW_KEYS_CORE:
+        out.append(f"'requires.core': khoá {', '.join(used)} cần 'requires.core' từ >={needed} trở lên, manifest khai {core}")
+    if data.get("generated") is True:
+        out += [f"'generated': app do AI sinh ra không được khai '{key}'" for key in used]
+    return out
+
+
 def validate_manifest(data: dict, core_version: str, installed_ids: set[str]) -> list[str]:
     errors = [_schema_message(e) for e in sorted(
         Draft202012Validator(_schema()).iter_errors(data), key=lambda e: [str(p) for p in e.absolute_path])]
@@ -186,6 +205,7 @@ def validate_manifest(data: dict, core_version: str, installed_ids: set[str]) ->
         errors.append("'generated': app do AI xây phải có id dạng gen-<tên> (gen-, rồi 3 đến 30 ký tự a-z, 0-9, -)")
     elif is_gen_id and data.get("generated") is not True:
         errors.append("'id': id bắt đầu bằng gen- chỉ dành cho app do AI xây, cần 'generated: true'")
+    errors += _new_key_errors(data)
     requires = data.get("requires")
     core = requires.get("core") if isinstance(requires, dict) else None
     match = _CORE_RE.match(core) if isinstance(core, str) else None

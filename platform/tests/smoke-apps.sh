@@ -40,7 +40,7 @@ cleanup_store() {
 }
 
 # Whatever fails, leave no app behind (the registry, docker/runtime/<project> and the containers outlive this script).
-trap 'rc=$?; cleanup_store; ./dxos remove tea-tour --purge >/dev/null 2>&1 || true; ./dxos remove db-app --purge >/dev/null 2>&1 || true; ./dxos remove broken-health >/dev/null 2>&1 || true; ./dxos remove hello >/dev/null 2>&1 || true; ./dxos remove hello-node >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; cleanup_store; ./dxos remove tea-tour --purge >/dev/null 2>&1 || true; ./dxos remove db-app --purge >/dev/null 2>&1 || true; ./dxos remove core-app --purge >/dev/null 2>&1 || true; ./dxos remove broken-health >/dev/null 2>&1 || true; ./dxos remove hello >/dev/null 2>&1 || true; ./dxos remove hello-node >/dev/null 2>&1 || true; exit $rc' EXIT
 
 RUNTIME="docker/runtime/${COMPOSE_PROJECT_NAME:-docker}"  # per compose project (R13), as in the Makefile
 GW_FILE="$RUNTIME/gateway/apisix.yaml"
@@ -215,6 +215,53 @@ URL=$(sed -n 's/^DXOS_APP_DB_URL=//p' "$DB_ENV")  # holds the password: compared
 [ "$($COMPOSE -f "$RUNTIME/apps/db-app.compose.yml" exec -T app-db-app printenv DXOS_APP_DB_URL)" = "$URL" ] \
   && pass "app container gets DXOS_APP_DB_URL from the env file" || fail "app container DXOS_APP_DB_URL differs from the env file"
 assert_eq "$($COMPOSE exec -T postgres psql "$URL" -tAc 'select count(*) from notes')" 0 "app role logs in with that URL and reads its own table"
+echo "[core API for apps]"
+fresh_tokens
+# An app proves who it is with its own secret in X-Dxos-App-Gateway; the gateway rewrites the path, the web trusts the path.
+# The secrets are read into variables here and handed to curl on stdin (-K -), never echoed or put on a command line.
+DB_SECRET=$(sed -n 's/^DXOS_APP_GATEWAY_SECRET=//p' "$DB_ENV")
+./dxos install platform/cli/tests/fixtures/core-app && pass "./dxos install core-app exits 0" || fail "./dxos install core-app"
+CORE_SECRET=$(sed -n 's/^DXOS_APP_GATEWAY_SECRET=//p' "$RUNTIME/apps/core-app.env")
+AUDIT_BODY='{"op":"TANK_CLEANED","subject":"sample_tank:T1","details":{"by":"ca sáng","htx_code":"LB"}}'
+# core_audit <secret> <htx> [curl args...]: the HTTP code of POST /api/internal/apps/core/audit/events with that app secret.
+core_audit() {
+  local secret="$1" htx="$2"; shift 2
+  app_curl -s -o /dev/null -w '%{http_code}' -K - -H "X-Dxos-Htx: $htx" -H 'Content-Type: application/json' "$@" \
+    -d "$AUDIT_BODY" "$APP_GW/api/internal/apps/core/audit/events" <<<"header = \"X-Dxos-App-Gateway: $secret\""
+}
+audit_rows() { psql_app "select count(*) from audit.events where source = '$1'"; }
+wait_http 200 "core-app is routed" -- -H "Authorization: Bearer $TM" "$APP_GW/apps/core-app/"
+BEFORE_DB=$(audit_rows app:db-app); BEFORE_CORE=$(audit_rows app:core-app)
+assert_eq "$(core_audit "$DB_SECRET" TC)" 201 "app mode: db-app secret + X-Dxos-Htx TC -> 201"
+assert_eq "$(audit_rows app:db-app)" "$((BEFORE_DB + 1))" "one audit row with source app:db-app"
+assert_eq "$(psql_app "select new_data->>'htx_code' || ' ' || (new_data->'details'->>'htx_code') from audit.events where source = 'app:db-app' order by id desc limit 1")" "TC LB" \
+  "the row carries htx_code TC from the context; the htx_code in details stays inside details"
+assert_eq "$(psql_app "select actor from audit.events where source = 'app:db-app' order by id desc limit 1")" app:db-app "the row's actor is app:db-app"
+# Each secret names its own app: with both installed, core-app's secret writes app:core-app and never app:db-app.
+assert_eq "$(core_audit "$CORE_SECRET" TC)" 201 "core-app secret + X-Dxos-Htx TC -> 201"
+assert_eq "$(audit_rows app:core-app)" "$((BEFORE_CORE + 1))" "one audit row with source app:core-app"
+assert_eq "$(audit_rows app:db-app)" "$((BEFORE_DB + 1))" "core-app's call wrote no app:db-app row"
+# Refusals write nothing.
+ROWS=$(psql_app "select count(*) from audit.events where source like 'app:%'")
+CODE=$(core_audit wrong-secret TC); [ "$CODE" != 201 ] && pass "a wrong app secret is not 201 (HTTP $CODE)" || fail "a wrong app secret got 201"
+CODE=$(core_audit "" TC); [ "$CODE" != 201 ] && pass "an empty app secret is not 201 (HTTP $CODE)" || fail "an empty app secret got 201"
+assert_eq "$(core_audit "$DB_SECRET" XX)" 403 "an htx the app is not enabled for or that does not exist -> 403"
+# The manager token of TC with X-Dxos-Htx LB: HTX_MISMATCH (403), or 401 when the web's client binding refuses the smoke client's token.
+CODE=$(core_audit "$DB_SECRET" LB -H "Authorization: Bearer $TM"); case "$CODE" in 401|403) pass "manager token of TC + X-Dxos-Htx LB -> HTTP $CODE" ;; *) fail "manager token of TC + X-Dxos-Htx LB got HTTP $CODE" ;; esac
+# The rewritten path is not reachable from outside: the gateway has no route to /api/internal/app-core/*.
+CODE=$(app_curl -s -o /dev/null -w '%{http_code}' -H 'X-Dxos-Htx: TC' -H 'Content-Type: application/json' -d "$AUDIT_BODY" "$APP_GW/api/internal/app-core/db-app/audit/events")
+[ "$CODE" != 201 ] && pass "POST /api/internal/app-core/db-app/audit/events straight on the gateway is not 201 (HTTP $CODE)" || fail "the app-core path answered 201 from outside"
+# A traversal in the captured path must not reach core-app's route with db-app's secret (plain and double encoded).
+for TRAVERSAL in '..%2f..%2fapp-core/core-app' '%252e%252e%252f%252e%252e%252fapp-core/core-app'; do
+  CODE=$(app_curl -s -o /dev/null -w '%{http_code}' --path-as-is -K - -H 'X-Dxos-Htx: TC' -H 'Content-Type: application/json' -d "$AUDIT_BODY" \
+    "$APP_GW/api/internal/apps/core/$TRAVERSAL/audit/events" <<<"header = \"X-Dxos-App-Gateway: $DB_SECRET\"")
+  [ "$CODE" != 201 ] && pass "traversal $TRAVERSAL is not 201 (HTTP $CODE)" || fail "traversal $TRAVERSAL answered 201"
+done
+assert_eq "$(audit_rows app:core-app)" "$((BEFORE_CORE + 1))" "the traversal calls wrote no app:core-app row"
+assert_eq "$(psql_app "select count(*) from audit.events where source like 'app:%'")" "$ROWS" "no audit row was written by the refused calls"
+assert_eq "$(psql_app "select first_bad_id is null from audit.verify_chain()")" t "audit chain still intact after the app events"
+./dxos remove core-app --purge && pass "./dxos remove core-app --purge exits 0" || fail "./dxos remove core-app --purge"
+assert_eq "$(audit_rows app:core-app)" "$((BEFORE_CORE + 1))" "remove --purge kept core-app's audit row (R2)"
 ./dxos remove db-app --purge && pass "./dxos remove db-app --purge exits 0" || fail "./dxos remove db-app --purge"
 assert_eq "$(psql_app "select count(*) from pg_namespace where nspname='app_db_app'")" 0 "--purge dropped schema app_db_app"
 assert_eq "$(psql_app "select count(*) from pg_roles where rolname='app_db_app'")" 0 "--purge dropped role app_db_app"

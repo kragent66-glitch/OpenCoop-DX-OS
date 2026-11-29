@@ -36,6 +36,14 @@ describe('PrismaInstalledAppRepository', () => {
     for (const [strings] of queryRaw.mock.calls) expect(strings.join('?')).toContain("manifest ->> 'feed'")
   })
 
+  test('findManifest binds the id and returns the stored manifest, or null', async () => {
+    queryRaw.mockResolvedValueOnce([{ manifest: { id: 'db-app', requires: { services: ['audit'] } } }]).mockResolvedValueOnce([])
+    const repo = new PrismaInstalledAppRepository()
+    await expect(repo.findManifest('db-app')).resolves.toEqual({ id: 'db-app', requires: { services: ['audit'] } })
+    expect(queryRaw.mock.calls[0].slice(1)).toEqual(['db-app'])
+    await expect(repo.findManifest('nope')).resolves.toBeNull()
+  })
+
   test('find is null when no row matches', async () => {
     queryRaw.mockResolvedValue([])
     await expect(new PrismaInstalledAppRepository().find('nope')).resolves.toBeNull()

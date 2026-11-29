@@ -311,3 +311,104 @@ def test_each_app_gets_its_own_secret(tmp_path, manifest):
     sync_gateway(repo)
     apps = repo / "docker" / "runtime" / "apps"
     assert (apps / "tea-tour.env").read_text() != (apps / "hello.env").read_text()
+
+
+CORE_ID = "app-tea-tour-core-1"
+CORE_GATEWAY = "${{DXOS_INTERNAL_GATEWAY_SECRET:=dev-internal-gateway-secret}}"
+
+
+@pytest.fixture
+def core_manifest(manifest):
+    manifest["requires"]["services"] = ["audit"]
+    return manifest
+
+
+def test_core_route_is_added_only_for_apps_that_use_the_core(manifest):
+    assert not [r for r in app_routes(manifest, SECRET) if r["id"].endswith("-core-1")]
+    manifest["requires"]["services"] = ["audit"]
+    core = by_id(app_routes(manifest, SECRET))[CORE_ID]
+    assert core["uri"] == "/api/internal/apps/core/*"
+    assert core["vars"] == [["server_port", "==", "9081"], ["http_x_dxos_app_gateway", "==", SECRET]]
+    assert core["upstream_id"] == "web" and "upstream" not in core
+    assert core["priority"] == 50
+    rewrite = core["plugins"]["proxy-rewrite"]
+    assert rewrite["regex_uri"] == ["^/api/internal/apps/core/([A-Za-z0-9_/-]+)$", "/api/internal/app-core/tea-tour/$1"]
+    assert rewrite["headers"]["remove"] == ["X-Dxos-App-Gateway"]
+    assert rewrite["headers"]["set"] == {"X-Dxos-Gateway": CORE_GATEWAY}
+    assert "X-Dxos-App-Gateway" not in rewrite["headers"]["set"]
+    limit = core["plugins"]["limit-count"]
+    assert (limit["count"], limit["time_window"], limit["key_type"], limit["rejected_code"]) == (300, 60, "constant", 429)
+
+
+def test_telemetry_asset_types_also_get_the_core_route(manifest):
+    manifest["telemetry"] = {"asset_types": [{"kind": "sample_tank"}]}
+    assert CORE_ID in by_id(app_routes(manifest, SECRET))
+
+
+def test_core_route_keeps_the_app_routes_untouched(core_manifest):
+    plain = copy.deepcopy(core_manifest)
+    del plain["requires"]["services"]
+    ids = [r["id"] for r in app_routes(plain, SECRET)]
+    assert [r["id"] for r in app_routes(core_manifest, SECRET)] == ids + [CORE_ID]
+
+
+def test_sync_restamps_the_core_route(tmp_path, core_manifest):
+    repo = make_repo(tmp_path)
+    write_fragment(repo, "tea-tour", app_routes(core_manifest, "stale-secret"))
+    sync_gateway(repo)
+    text = (repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8")
+    secret = (repo / "docker" / "runtime" / "apps" / "tea-tour.env").read_text(encoding="utf-8").split("=", 1)[1].strip()
+    core = by_id(yaml.safe_load(text)["routes"])[CORE_ID]
+    assert core["vars"] == [["server_port", "==", "9081"], ["http_x_dxos_app_gateway", "==", secret]]
+    assert core["plugins"]["proxy-rewrite"]["regex_uri"] == ["^/api/internal/apps/core/([A-Za-z0-9_/-]+)$", "/api/internal/app-core/tea-tour/$1"]
+    # The core route never carries the app secret as a header value: it removes it instead.
+    headers = core["plugins"]["proxy-rewrite"]["headers"]
+    assert headers["set"] == {"X-Dxos-Gateway": CORE_GATEWAY} and headers["remove"] == ["X-Dxos-App-Gateway"]
+    assert secret not in yaml.safe_dump(headers)
+
+
+def test_sync_rebuilds_the_vars_of_a_core_route(tmp_path, core_manifest):
+    # A fragment whose core route dropped the secret match would let any caller of 9081 through; sync puts it back.
+    repo = make_repo(tmp_path)
+    routes = app_routes(core_manifest, SECRET)
+    by_id(routes)[CORE_ID]["vars"] = [["server_port", "==", "9081"]]
+    write_fragment(repo, "tea-tour", routes)
+    sync_gateway(repo)
+    text = (repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8")
+    secret = (repo / "docker" / "runtime" / "apps" / "tea-tour.env").read_text(encoding="utf-8").split("=", 1)[1].strip()
+    assert by_id(yaml.safe_load(text)["routes"])[CORE_ID]["vars"][1] == ["http_x_dxos_app_gateway", "==", secret]
+
+
+@pytest.mark.parametrize("field,value", [("uri", "/api/internal/app-core/hello/*"), ("uri", "/api/internal/apps/core/audit"),
+                                         ("uri", "/apps/tea-tour/x*"), ("id", "app-hello-core-1"), ("id", "app-tea-tour-core-2")])
+def test_sync_refuses_a_forged_core_route(tmp_path, core_manifest, field, value):
+    forge_core_route(tmp_path, core_manifest, field, value)
+
+
+def test_sync_refuses_a_core_route_that_rewrites_to_another_app(tmp_path, core_manifest):
+    rewrite = ["^/api/internal/apps/core/([A-Za-z0-9_/-]+)$", "/api/internal/app-core/hello/$1"]
+    forge_core_route(tmp_path, core_manifest, "plugins", {"proxy-rewrite": {"regex_uri": rewrite}})
+
+
+def forge_core_route(tmp_path, core_manifest, field, value):
+    repo = make_repo(tmp_path)
+    sync_gateway(repo)
+    target = repo / "docker" / "runtime" / "gateway" / "apisix.yaml"
+    before = target.read_bytes()
+    routes = app_routes(core_manifest, SECRET)
+    by_id(routes)[CORE_ID][field] = value
+    write_fragment(repo, "tea-tour", routes)
+    with pytest.raises(GatewayError, match="tea-tour"):
+        sync_gateway(repo)
+    assert target.read_bytes() == before
+
+
+def test_sync_keeps_the_acting_headers_off_the_core_route_logic(tmp_path, core_manifest):
+    # The other routes of the same fragment still get the app secret and the acting-header removal.
+    repo = make_repo(tmp_path)
+    write_fragment(repo, "tea-tour", app_routes(core_manifest, SECRET))
+    sync_gateway(repo)
+    text = (repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8")
+    secret = (repo / "docker" / "runtime" / "apps" / "tea-tour.env").read_text(encoding="utf-8").split("=", 1)[1].strip()
+    public = by_id(yaml.safe_load(text)["routes"])["app-tea-tour-public-1"]
+    assert public["plugins"]["proxy-rewrite"]["headers"] == {"set": {"X-Dxos-App-Gateway": secret}, "remove": ACTING}

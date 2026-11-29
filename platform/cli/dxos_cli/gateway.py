@@ -22,6 +22,12 @@ INTERNAL_ONLY = [["server_port", "==", "9081"]]
 ACTOR_CLIENT = "dxos-apps-actor"
 # Every app route sets this to the app's own secret; the app refuses any request without it (appkit.require_gateway).
 GATEWAY_HEADER = "X-Dxos-App-Gateway"
+# The one path an app calls the core on; the gateway rewrites it to /api/internal/app-core/<id>/... (spec 4.2).
+CORE_URI = "/api/internal/apps/core/*"
+# Only path characters: an encoded or dotted traversal never matches, so the app id in the rewrite cannot be escaped.
+CORE_REGEX = "^/api/internal/apps/core/([A-Za-z0-9_/-]+)$"
+# Same value as the other internal routes of platform/gateway/apisix.yaml; APISIX fills the variable when it loads the file.
+CORE_SECRET_HEADER = "${{DXOS_INTERNAL_GATEWAY_SECRET:=dev-internal-gateway-secret}}"
 
 
 class GatewayError(Exception):
@@ -32,6 +38,21 @@ class _NoAliasDumper(yaml.SafeDumper):
     # Routes share dict objects; without this PyYAML emits &id001 anchors that make each route harder to read.
     def ignore_aliases(self, data):
         return True
+
+
+def uses_core(manifest: dict) -> bool:
+    """True when the app may call the core API: it declared services or telemetry asset types."""
+    return bool(manifest.get("requires", {}).get("services")) or "asset_types" in (manifest.get("telemetry") or {})
+
+
+def _core_route(app_id: str, secret: str) -> dict:
+    # Matches only the app's own secret, so the app id in the rewritten path cannot be chosen by the caller.
+    rewrite = {"regex_uri": [CORE_REGEX, f"/api/internal/app-core/{app_id}/$1"],
+               "headers": {"set": {"X-Dxos-Gateway": CORE_SECRET_HEADER}, "remove": [GATEWAY_HEADER]}}
+    return {"id": f"app-{app_id}-core-1", "uri": CORE_URI, "priority": 50, "upstream_id": "web",
+            "vars": INTERNAL_ONLY + [["http_" + GATEWAY_HEADER.lower().replace("-", "_"), "==", secret]],
+            "plugins": {"proxy-rewrite": rewrite,
+                        "limit-count": {"count": 300, "time_window": 60, "key_type": "constant", "rejected_code": 429}}}
 
 
 def app_routes(manifest: dict, secret: str) -> list[dict]:
@@ -69,6 +90,8 @@ def app_routes(manifest: dict, secret: str) -> list[dict]:
                         "priority": 100, **common,
                         "plugins": {"openid-connect": actor,
                                     "proxy-rewrite": {"regex_uri": regex_uri, "headers": {"set": gateway}}}})
+    if uses_core(manifest):
+        out.append(_core_route(app_id, secret))
     return out
 
 
@@ -104,6 +127,13 @@ def _grant_env_file(runtime: Path, app_id: str, secret_created: bool) -> None:
         (compose_file.parent / f"{app_id}.recreate").touch()
 
 
+def _check_core_route(path: Path, route: dict, app_id: str) -> None:
+    """The core route is rebuilt on every sync, but a fragment that names another uri or another app is refused outright."""
+    regex_uri = route.get("plugins", {}).get("proxy-rewrite", {}).get("regex_uri")
+    if route.get("uri") != CORE_URI or regex_uri != [CORE_REGEX, f"/api/internal/app-core/{app_id}/$1"]:
+        raise GatewayError(f"{path}: route {route['id']} phải có uri '{CORE_URI}' và viết lại về '/api/internal/app-core/{app_id}/'")
+
+
 def sync_gateway(repo_root: Path) -> None:
     base_text = (repo_root / "platform" / "gateway" / "apisix.yaml").read_text(encoding="utf-8")
     runtime = repo_root / "docker" / "runtime" / "gateway"
@@ -115,6 +145,9 @@ def sync_gateway(repo_root: Path) -> None:
         app_id = path.stem
         # A fragment may only route its own app's paths; it must never shadow a core route or another app.
         for route in routes:
+            if isinstance(route, dict) and route.get("id") == f"app-{app_id}-core-1":
+                _check_core_route(path, route, app_id)
+                continue
             if not (isinstance(route, dict)
                     and re.fullmatch(rf"app-{re.escape(app_id)}-(public|protected|agent|actor)-\d+", str(route.get("id", "")))
                     and str(route.get("uri", "")).startswith(f"/apps/{app_id}/")):
@@ -126,7 +159,10 @@ def sync_gateway(repo_root: Path) -> None:
         # Only a fragment that passed the checks above may create files.
         secret, created = ensure_gateway_secret(runtime.parent / "apps" / f"{app_id}.env")
         _grant_env_file(runtime, app_id, created)
-        for route in routes:
+        for n, route in enumerate(routes):
+            if route["id"].endswith("-core-1"):
+                routes[n] = _core_route(app_id, secret)  # rebuilt whole: id, uri and the app id in the rewrite are the CLI's
+                continue
             rewrite = route.setdefault("plugins", {}).setdefault("proxy-rewrite", {})
             headers = rewrite.setdefault("headers", {})
             headers.setdefault("set", {})[GATEWAY_HEADER] = secret  # a fragment older than the secret gets it too
