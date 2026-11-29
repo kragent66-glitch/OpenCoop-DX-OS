@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The PWA service worker no longer caches API calls or page data requests.** Cached `/api/*` calls and Next.js router data requests (RSC) could hold the browser's six connections per host, so pages and mini-app frames hung. They now go straight to the network; static assets and HTML pages keep their cache, and the offline journal queue (IndexedDB) is unchanged.
 - **Browser tests block the PWA service worker.** Two CI runs hung on a mini-app frame while `sw.js` and other requests stayed pending: the service worker can hold the browser's six connections per host. No spec tests the service worker.
 - **After signing in, a person lands on their role's home, not the public lookup page.** The home page `/` is prerendered, so Next.js served a bare `/` without running the middleware's role redirect. Auth.js now returns to `/?from=auth`, which the middleware sends to the role home (`src/lib/auth/sign-in-redirect.ts`).
 - **The platform smoke no longer stops silently after the concurrent audit writers.** Its watchdog cleanup failed under `set -e` when the watchdog had already exited, which ended the smoke with no FAIL line (a flake since 2026-11-08, hit by the v1.26.0 release gate).
