@@ -14,14 +14,14 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, Form, Header, Request
+from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from ocop_dossier import appkit, core_client, criteria, scoring, store
+from ocop_dossier import appkit, core_client, criteria, scans, scoring, store
 from ocop_dossier.claims import Claims, read_claims
 from ocop_dossier.core_client import CoreNumbers
 
@@ -35,7 +35,8 @@ ERRORS = {401: "Cần đăng nhập để xem trang này.", 403: "Tài khoản c
 # Fixed keys only: ?notice= never carries free text into the page.
 NOTICES = {"created": "Đã tạo hồ sơ.", "doc": "Đã lưu giấy tờ.", "story": "Đã lưu câu chuyện sản phẩm.",
            "snapshot": "Đã chốt ảnh số liệu.", "score": "Đã lưu điểm.", "locked": "Đã chốt bảng tự chấm.",
-           "unlocked": "Đã mở lại bảng tự chấm.", "finalised": "Đã đánh dấu hồ sơ hoàn tất."}
+           "unlocked": "Đã mở lại bảng tự chấm.", "finalised": "Đã đánh dấu hồ sơ hoàn tất.",
+           "scan": "Đã tải bản scan lên.", "scan_deleted": "Đã xoá bản scan."}
 NO_CORE = "Chưa đọc được số liệu từ lõi nên chưa chốt được ảnh số liệu. Vui lòng thử lại sau ít phút."
 DB_MAX_CONNECTIONS = 8  # the app role allows 10; leaves room for ./dxos install and an admin
 DB_WAIT_S = 2
@@ -76,7 +77,8 @@ def vn_time(t) -> str:
 
 
 templates.env.globals.update(href=href, prefix=PREFIX, pill=pill, criteria=criteria, disclaimer=criteria.DISCLAIMER,
-                             sample_note=criteria.SAMPLE_NOTE, unread=core_client.UNREAD)
+                             sample_note=criteria.SAMPLE_NOTE, unread=core_client.UNREAD,
+                             scan_max=scans.MAX_PER_DOCUMENT)
 templates.env.filters["vn_date"] = vn_date
 templates.env.filters["vn_time"] = vn_time
 
@@ -145,6 +147,54 @@ def open_db():
             yield conn
     finally:
         DB_SLOTS.release()
+
+
+UPLOAD_BODY_LIMIT = scans.MAX_UPLOAD_BYTES + 1024 * 1024  # the file plus the multipart framing
+
+
+class BodyLimit:
+    """Every POST body is capped at UPLOAD_BODY_LIMIT: refused from its content-length before anything is read, and
+    counted byte by byte while it is read, so a chunked body without a content-length cannot fill the disk either."""
+
+    def __init__(self, app, limit: int):
+        self.app, self.limit = app, limit
+
+    async def refuse(self, scope, receive, send):
+        await message(Request(scope), 413, scans.TOO_LARGE)(scope, receive, send)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > self.limit:
+            return await self.refuse(scope, receive, send)
+        state = {"read": 0, "over": False, "answered": False}
+
+        async def counted_receive():
+            msg = await receive()
+            if msg["type"] == "http.request":
+                state["read"] += len(msg.get("body", b""))
+                if state["read"] > self.limit:
+                    state["over"] = True
+                    return {"type": "http.disconnect"}  # the form parser stops reading here
+            return msg
+
+        async def guarded_send(msg):
+            if not state["over"]:
+                return await send(msg)
+            if msg["type"] == "http.response.start" and not state["answered"]:
+                state["answered"] = True  # whatever the app answered to the cut body, the user sees the size message
+                await self.refuse(scope, receive, send)
+
+        try:
+            await self.app(scope, counted_receive, guarded_send)
+        except Exception:
+            if state["over"] and not state["answered"]:
+                return await self.refuse(scope, receive, send)
+            raise
+
+
+app.add_middleware(BodyLimit, limit=UPLOAD_BODY_LIMIT)
 
 
 @app.get("/healthz", response_class=PlainTextResponse)
@@ -298,16 +348,18 @@ def doc_form_of(doc: scoring.Document) -> dict:
 
 
 def evidence_page(request, claims, dossier_id, live: CoreNumbers, status=200, doc_key=None, doc_form=None,
-                  doc_errors=None, story_text=None, story_error=None):
+                  doc_errors=None, story_text=None, story_error=None, scan_key=None, scan_error=None):
     with open_db() as conn:
         dossier, docs, scores = load(conn, claims, dossier_id)
+        scan_map = store.list_scans(conn, claims.htx_code, dossier_id)
     day = today()
     rows = []
     for doc_type in criteria.DOCUMENTS:
         doc = docs.get(doc_type.key) or scoring.Document(doc_type.key)
         form = doc_form if doc_type.key == doc_key else doc_form_of(doc)
         rows.append({"type": doc_type, "doc": doc, "status": scoring.doc_status(doc, day), "form": form,
-                     "errors": doc_errors if doc_type.key == doc_key else {}})
+                     "errors": doc_errors if doc_type.key == doc_key else {}, "scans": scan_map.get(doc_type.key, []),
+                     "scan_error": scan_error if doc_type.key == scan_key else None})
     return dossier_page(request, "evidence.html", "evidence", claims, dossier, docs, scores, status, doc_rows=rows,
                         lines=number_lines(live, snapshot_of(dossier)), has_snapshot=dossier.snapshot is not None,
                         fixed_lines=core_client.FIXED_LINES,
@@ -376,6 +428,64 @@ def save_document(request: Request, dossier_id: int, key: str, claims: Claims = 
     if refusal:
         return refused(request, refusal)
     return redirect(request, f"/dossiers/{dossier_id}/evidence", notice="doc")
+
+
+# ---------- Scans of Block B documents ----------
+
+@app.post("/dossiers/{dossier_id}/documents/{key}/scans")
+def scan_upload(request: Request, dossier_id: int, key: str, claims: Claims = Depends(staff),
+                authorization: str = Header(), scan: UploadFile | None = File(None)):
+    """A plain def: the blocking read, Pillow and the database run in the thread pool, never on the event loop."""
+    if key not in criteria.DOC_BY_KEY:
+        raise HTTPException(404)
+    raw = scan.file.read(scans.MAX_UPLOAD_BYTES + 1) if scan is not None else b""
+    try:
+        done = scans.process(raw)
+        error = None
+    except scans.ScanError as exc:
+        done, error = None, str(exc)
+    if done is not None:
+        with open_db() as conn:
+            made = store.add_scan(conn, claims.htx_code, dossier_id, key, done.file_type,
+                                  scans.clean_filename(scan.filename if scan else ""), done.data, done.width, done.height,
+                                  claims.sub, scans.MAX_PER_DOCUMENT)
+        if isinstance(made, store.Refusal):
+            return refused(request, made)
+        if made == store.TOO_MANY_SCANS:
+            error = scans.TOO_MANY
+    if error is not None:
+        live = read_core(authorization, claims)  # the core before the connection, as on every evidence page
+        with open_db() as conn:
+            dossier = store.get_dossier(conn, claims.htx_code, dossier_id)
+        if dossier is None:
+            raise HTTPException(404)
+        if dossier.finalised:
+            return refused(request, store.Refusal.FINALISED)
+        return evidence_page(request, claims, dossier_id, live, 400, scan_key=key, scan_error=error)
+    return redirect(request, f"/dossiers/{dossier_id}/evidence", f"doc-{key}", notice="scan")
+
+
+@app.get("/dossiers/{dossier_id}/scans/{scan_id}")
+def scan_view(dossier_id: int, scan_id: int, claims: Claims = Depends(staff)):
+    with open_db() as conn:
+        found = store.scan_data(conn, claims.htx_code, dossier_id, scan_id)
+    if found is None:
+        raise HTTPException(404)
+    data, file_type, filename, doc_key = found
+    if file_type == "pdf":  # always a download: a PDF is never rendered inside the app's pages
+        name = f"ho-so-ocop-{dossier_id}-{doc_key}-{scan_id}.pdf"
+        return Response(data, media_type="application/pdf",
+                        headers={"content-disposition": f'attachment; filename="{name}"', "cache-control": "private, no-store"})
+    return Response(data, media_type="image/jpeg", headers={"cache-control": "private, max-age=3600"})
+
+
+@app.post("/dossiers/{dossier_id}/scans/{scan_id}/delete")
+def scan_delete(request: Request, dossier_id: int, scan_id: int, claims: Claims = Depends(staff)):
+    with open_db() as conn:
+        result = store.delete_scan(conn, claims.htx_code, dossier_id, scan_id)
+    if isinstance(result, store.Refusal):
+        return refused(request, result)
+    return redirect(request, f"/dossiers/{dossier_id}/evidence", f"doc-{result}", notice="scan_deleted")
 
 
 @app.post("/dossiers/{dossier_id}/story")
@@ -495,8 +605,10 @@ def unlock(request: Request, dossier_id: int, claims: Claims = Depends(manager))
 def gaps(request: Request, dossier_id: int, claims: Claims = Depends(staff)):
     with open_db() as conn:
         dossier, docs, scores = load(conn, claims, dossier_id)
+        scanned = set(store.list_scans(conn, claims.htx_code, dossier_id))
     found = scoring.gaps(docs=docs, story=dossier.story, has_snapshot=dossier.snapshot is not None,
-                         points=points_of(scores), locked=dossier.locked, deadline=dossier.deadline, today=today())
+                         points=points_of(scores), locked=dossier.locked, deadline=dossier.deadline, today=today(),
+                         scanned=scanned)
     return dossier_page(request, "gaps.html", "gaps", claims, dossier, docs, scores,
                         high=[t for s, t in found if s == "cao"], medium=[t for s, t in found if s == "vừa"],
                         base=f"/dossiers/{dossier_id}")
@@ -517,10 +629,12 @@ def finalise(request: Request, dossier_id: int, claims: Claims = Depends(manager
 def print_page(request: Request, dossier_id: int, claims: Claims = Depends(staff)):
     with open_db() as conn:
         dossier, docs, scores = load(conn, claims, dossier_id)
+        scan_map = store.list_scans(conn, claims.htx_code, dossier_id)
     day = today()
     snap = snapshot_of(dossier)
     doc_rows = [{"type": t, "doc": docs.get(t.key) or scoring.Document(t.key),
-                 "status": scoring.doc_status(docs.get(t.key), day)} for t in criteria.DOCUMENTS]
+                 "status": scoring.doc_status(docs.get(t.key), day), "scan_count": len(scan_map.get(t.key, []))}
+                for t in criteria.DOCUMENTS]
     return page(request, "print.html", d=dossier, o=summary(dossier, docs, scores, day), today=day,
                 parts=criterion_parts(dossier, docs, scores, snap, day), doc_rows=doc_rows, story=dossier.story,
                 htx_name=(snap.htx_name if snap and snap.htx_name else claims.htx_code), htx_code=claims.htx_code,

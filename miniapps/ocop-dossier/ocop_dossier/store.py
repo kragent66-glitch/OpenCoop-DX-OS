@@ -225,3 +225,75 @@ def finalise(conn, htx_code: str, dossier_id: int, finalised_by: str) -> Refusal
                      "finalised_by = COALESCE(finalised_by, %s), updated_at = now() WHERE htx_code = %s AND id = %s",
                      (finalised_by, htx_code, dossier_id))
     return None
+
+
+# ---------- Scans of Block B documents ----------
+
+@dataclass(frozen=True)
+class Scan:
+    id: int
+    doc_key: str
+    file_type: str
+    filename: str
+    width: int | None
+    height: int | None
+    size: int
+    uploaded_by: str
+    created_at: datetime
+
+
+TOO_MANY_SCANS = "toomany"
+
+
+def list_scans(conn, htx_code: str, dossier_id: int) -> dict[str, list[Scan]]:
+    """The scans of a dossier by document key, oldest first."""
+    with conn.cursor(row_factory=class_row(Scan)) as cur:
+        rows = cur.execute(
+            "SELECT id, doc_key, file_type, filename, width, height, octet_length(data) AS size, uploaded_by, created_at "
+            "FROM scans WHERE htx_code = %s AND dossier_id = %s ORDER BY created_at, id", (htx_code, dossier_id)).fetchall()
+    out: dict[str, list[Scan]] = {}
+    for scan in rows:
+        out.setdefault(scan.doc_key, []).append(scan)
+    return out
+
+
+def add_scan(conn, htx_code: str, dossier_id: int, doc_key: str, file_type: str, filename: str, data: bytes,
+             width: int | None, height: int | None, uploaded_by: str, limit: int) -> int | Refusal | str:
+    with conn.transaction():
+        refusal = _guard(conn, htx_code, dossier_id)
+        if refusal:
+            return refusal
+        count = conn.execute("SELECT count(*) FROM scans WHERE htx_code = %s AND dossier_id = %s AND doc_key = %s",
+                             (htx_code, dossier_id, doc_key)).fetchone()[0]
+        if count >= limit:
+            return TOO_MANY_SCANS
+        # A document key added to criteria after this dossier was made has no row yet: create it, never a 500.
+        conn.execute("INSERT INTO documents (htx_code, dossier_id, doc_key) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                     (htx_code, dossier_id, doc_key))
+        scan_id = conn.execute(
+            """INSERT INTO scans (htx_code, dossier_id, doc_key, file_type, filename, data, width, height, uploaded_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            (htx_code, dossier_id, doc_key, file_type, filename, data, width, height, uploaded_by)).fetchone()[0]
+        _touch(conn, htx_code, dossier_id)
+    return scan_id
+
+
+def scan_data(conn, htx_code: str, dossier_id: int, scan_id: int) -> tuple[bytes, str, str, str] | None:
+    """(bytes, file type, filename, document key) of one scan of the caller's HTX."""
+    row = conn.execute("SELECT data, file_type, filename, doc_key FROM scans WHERE htx_code = %s AND dossier_id = %s AND id = %s",
+                       (htx_code, dossier_id, scan_id)).fetchone()
+    return (bytes(row[0]), row[1], row[2], row[3]) if row else None
+
+
+def delete_scan(conn, htx_code: str, dossier_id: int, scan_id: int) -> Refusal | str:
+    """The document key of the deleted scan, or the refusal."""
+    with conn.transaction():
+        refusal = _guard(conn, htx_code, dossier_id)
+        if refusal:
+            return refusal
+        gone = conn.execute("DELETE FROM scans WHERE htx_code = %s AND dossier_id = %s AND id = %s RETURNING doc_key",
+                            (htx_code, dossier_id, scan_id)).fetchone()
+        if gone is None:
+            return Refusal.NOT_FOUND
+        _touch(conn, htx_code, dossier_id)
+    return gone[0]

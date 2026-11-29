@@ -30,7 +30,7 @@
 
 <h2>Khối B: giấy tờ minh chứng</h2>
 {% for r in doc_rows %}
-<details class="disclosure" id="doc-{{ r.type.key }}"{% if r.errors %} open{% endif %}>
+<details class="disclosure" id="doc-{{ r.type.key }}"{% if r.errors or r.scan_error %} open{% endif %}>
   <summary>{{ r.type.label }}{% if not r.type.required %} (không bắt buộc){% endif %}&nbsp;<span class="{{ pill(r.status) }}">{{ r.status }}{% if r.status == "Sắp hết hạn" %} ({{ r.doc.expires_on | vn_date }}){% endif %}</span>{% if r.doc.number %}&nbsp;· số {{ r.doc.number }}{% endif %}{% if r.doc.expires_on %}&nbsp;· hết hạn {{ r.doc.expires_on | vn_date }}{% endif %}</summary>
   {% if editable %}
   {% set form = r.form %}{% set errors = r.errors %}
@@ -48,7 +48,9 @@
       {{ kit.field_error(errors, "note") }}</label>
     <button type="submit">Lưu giấy tờ</button>
   </form>
-  {% else %}
+  {% endif %}
+  {% include "scans.html" %}
+  {% if not editable %}
   <p>{{ "Đã có" if r.doc.has_doc else "Chưa có" }}{% if r.doc.number %} · số {{ r.doc.number }}{% endif %}{% if r.doc.issued_on %} · cấp {{ r.doc.issued_on | vn_date }}{% endif %}{% if r.doc.expires_on %} · hết hạn {{ r.doc.expires_on | vn_date }}{% endif %}{% if r.doc.note %} · {{ r.doc.note }}{% endif %}</p>
   {% endif %}
 </details>

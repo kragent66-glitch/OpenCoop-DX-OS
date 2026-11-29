@@ -203,7 +203,8 @@ def countdown(deadline: date, today: date) -> str:
 # ---------- Gaps ----------
 
 def gaps(*, docs: Mapping[str, Document], story: str, has_snapshot: bool, points: Mapping[str, int], locked: bool,
-         deadline: date, today: date) -> list[tuple[str, str]]:
+         deadline: date, today: date, scanned: set[str] | None = None) -> list[tuple[str, str]]:
+    """`scanned`: the document keys with at least one scan; None skips the scan check."""
     out: list[tuple[str, str]] = []
     for doc_type in criteria.DOCUMENTS:
         doc = docs.get(doc_type.key)
@@ -213,6 +214,8 @@ def gaps(*, docs: Mapping[str, Document], story: str, has_snapshot: bool, points
             out.append(("cao", f"Thiếu {doc_type.label}"))
         elif is_expiring(doc, today):
             out.append(("vừa", f"{doc_type.label} sắp hết hạn ngày {vn(doc.expires_on)}"))
+        if scanned is not None and doc and doc.has_doc and doc_type.key not in scanned:
+            out.append(("vừa", f"{doc_type.label}: đã đánh dấu có nhưng chưa tải bản scan"))
     if not story.strip():
         out.append(("cao", "Chưa có câu chuyện sản phẩm"))
     if not has_snapshot:

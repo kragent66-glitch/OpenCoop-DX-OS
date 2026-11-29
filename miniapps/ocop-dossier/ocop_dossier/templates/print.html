@@ -33,7 +33,7 @@
 
 <h2>Giấy tờ minh chứng</h2>
 <table role="table">
-  <thead role="rowgroup"><tr role="row"><th role="columnheader">Giấy tờ</th><th role="columnheader">Số giấy</th><th role="columnheader">Ngày cấp</th><th role="columnheader">Ngày hết hạn</th><th role="columnheader">Tình trạng</th></tr></thead>
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Giấy tờ</th><th role="columnheader">Số giấy</th><th role="columnheader">Ngày cấp</th><th role="columnheader">Ngày hết hạn</th><th role="columnheader">Tình trạng</th><th role="columnheader">Bản scan</th></tr></thead>
   <tbody role="rowgroup">
   {% for r in doc_rows %}
     <tr role="row">
@@ -42,6 +42,7 @@
       <td role="cell" data-label="Ngày cấp">{{ r.doc.issued_on | vn_date if r.doc.issued_on else "" }}</td>
       <td role="cell" data-label="Ngày hết hạn">{{ r.doc.expires_on | vn_date if r.doc.expires_on else "" }}</td>
       <td role="cell" data-label="Tình trạng">{{ r.status }}</td>
+      <td role="cell" data-label="Bản scan">{{ (r.scan_count ~ " tệp") if r.scan_count else "Chưa có" }}</td>
     </tr>
   {% endfor %}
   </tbody>

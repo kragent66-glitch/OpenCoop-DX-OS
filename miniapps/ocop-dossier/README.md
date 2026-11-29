@@ -16,6 +16,8 @@ Cán bộ HTX gom giấy tờ minh chứng và làm nháp điểm tự chấm th
 | `/dossiers/new` | `officer`, `manager` | Tạo hồ sơ: tên sản phẩm, loại hồ sơ, hạn nộp (30/04 hoặc 30/10 kế tiếp); tạo luôn 9 dòng giấy tờ |
 | `/dossiers/<id>/evidence` | `officer`, `manager` | Khối A: số liệu từ lõi (và ảnh đã chốt cạnh số hiện tại); khối B: từng giấy tờ (có, số giấy, ngày cấp, ngày hết hạn, ghi chú, còn hạn, sắp hết hạn, hết hạn); câu chuyện sản phẩm |
 | `POST /dossiers/<id>/snapshot`, `/documents/<key>`, `/story` | `officer`, `manager` | Chốt ảnh số liệu, lưu giấy tờ, lưu câu chuyện |
+| `POST /dossiers/<id>/documents/<key>/scans` | `officer`, `manager` | Tải bản scan của một giấy tờ (multipart, ô `scan`) |
+| `/dossiers/<id>/scans/<mã>`, `POST .../delete` | `officer`, `manager` | Xem ảnh scan (JPEG) hoặc tải tệp PDF (luôn là tệp tải về); xoá bản scan |
 | `/dossiers/<id>/score` | `officer`, `manager` | Ba phần A, B, C, mỗi phần một bảng và một form: gợi ý và lý do, trạng thái minh chứng, ô chọn điểm và ghi chú cho từng tiêu chí; `POST /dossiers/<id>/score/part/<A|B|C>` lưu cả phần trong một transaction (chọn "Chưa chấm" thì xoá dòng; một ô sai thì không lưu gì và trả 400 giữ giá trị đã gõ) |
 | `POST /dossiers/<id>/lock`, `/unlock`, `/finalise` | `manager` | Chốt bảng tự chấm, mở lại, đánh dấu hồ sơ hoàn tất (cán bộ nhận 403) |
 | `/dossiers/<id>/gaps` | `officer`, `manager` | Lỗ hổng theo mức cao và vừa, liên kết in, CSV, JSON; trưởng HTX đánh dấu hoàn tất |
@@ -32,18 +34,25 @@ Thanh tab trong hồ sơ: Minh chứng, Tự chấm điểm, Lỗ hổng và xu�
 - Bảng điểm đã chốt: ghi điểm trả 409 "Bảng điểm đã chốt". Hồ sơ đã hoàn tất (chỉ chốt rồi mới hoàn tất được): mọi thao tác ghi, kể cả mở lại bảng điểm, trả 409 "Hồ sơ đã hoàn tất, chỉ xem".
 - Mã hồ sơ của HTX khác trả 404 ở mọi trang và mọi thao tác. Nông hộ không vào được app (403).
 
+## Bản scan giấy tờ
+
+- Mỗi giấy tờ Khối B có tối đa 5 bản scan. Thêm hoặc xoá được khi hồ sơ chưa hoàn tất; hồ sơ đã hoàn tất thì chỉ xem.
+- Ảnh JPEG, PNG, WebP (nhận theo nội dung tệp, không theo đuôi), tối đa 8 MB và khoảng 25 triệu điểm ảnh (kiểm tra từ phần đầu tệp, trước khi giải nén). App mở ảnh bằng Pillow, xoay theo EXIF, thu về cạnh dài tối đa 2000 px (đủ đọc chữ nhỏ trên giấy chứng nhận) và lưu lại dạng JPEG không có metadata, nên thông tin vị trí GPS của điện thoại bị xoá.
+- Tệp PDF (bắt đầu bằng `%PDF-`) tối đa 5 MB, giữ nguyên như khi tải lên và chỉ phục vụ dạng tệp tải về (`content-disposition: attachment`), không bao giờ mở bên trong trang.
+- Thân request lớn hơn 9 MB bị từ chối 413 ngay từ `content-length`.
+- Trang Lỗ hổng thêm mức vừa "đã đánh dấu có nhưng chưa tải bản scan"; bản in có cột "Bản scan" (số tệp). Tệp scan không đi vào CSV hay JSON.
+
 ## Dữ liệu và mạng
 
-- Bảng `dossiers`, `documents`, `scores` trong schema `app_ocop_dossier` (`migrations/001_init.sql`), đều có `htx_code`; mọi truy vấn lọc theo `htx_code` của token. Khoá ngoại gồm cả `htx_code`.
+- Bảng `dossiers`, `documents`, `scores`, `scans` trong schema `app_ocop_dossier` (`migrations/001_init.sql`, `002_scans.sql`), đều có `htx_code`; mọi truy vấn lọc theo `htx_code` của token. Khoá ngoại gồm cả `htx_code`.
 - App đọc `DXOS_APP_DB_URL`; tối đa 8 kết nối cùng lúc, chờ quá 2 giây thì trả 503 "Hệ thống đang bận".
 - Số liệu lõi lấy từ `http://apisix:9081/api/data/graphql` bằng header `Authorization` và vai trò của người dùng, hết giờ sau 5 giây, và luôn đọc trước khi mở kết nối database. Cán bộ và trưởng HTX không có quyền aggregate nên app lấy các dòng rồi tự đếm. Ba truy vấn độc lập (HTX, hộ và thửa, lô); nhóm nào lỗi thì các dòng của nhóm đó hiện "Chưa đọc được từ lõi" và trang vẫn mở.
 - Ảnh số liệu chỉ lưu số đếm tổng hợp (số hộ, thửa, diện tích, lô), không lưu dữ liệu cá nhân của nông hộ.
 - Giao diện: `/dxos-app.css`, không JavaScript, `?theme=light|dark` đi theo mọi link, form và chuyển hướng. Ngày `dd/mm/yyyy`, giờ Việt Nam (UTC+7).
 
-## Giới hạn của bản 0.1.0
+## Giới hạn hiện tại
 
 - Bộ tiêu chí con là mẫu, cần đối chiếu văn bản gốc QĐ 26/2026/QĐ-TTg trước khi nộp.
-- Chưa tải file scan giấy tờ: mới ghi giấy tờ có hay chưa, số giấy và ngày.
 - Chưa có liên kết chỉ đọc cho thẩm định viên bên ngoài.
 - Chưa có gợi ý bằng AI (soạn câu chuyện, nhắc hạn).
 - Lõi chưa mở quyền đọc `processing_batches`, `lot_certificates`, `htx_certificates` cho `manager` và `officer`, nên chưa lấy được mẻ sao sấy và chứng nhận của lô.
