@@ -12,7 +12,7 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
 }))
 const mockChain = jest.fn()
 jest.mock('@/infrastructure/db/repositories/prisma-lot-verification-repository', () => ({
-  PrismaLotVerificationRepository: jest.fn().mockImplementation(() => ({ auditChainIntactThrough: (id: string) => mockChain(id) })),
+  PrismaLotVerificationRepository: jest.fn().mockImplementation(() => ({ firstBrokenEventId: () => mockChain() })),
 }))
 
 const HASH = 'ab'.repeat(32)
@@ -78,11 +78,38 @@ describe('PrismaAppAuditRepository.list', () => {
     })
   })
 
-  test('chain_intact comes from the existing verifier, asked through the newest listed event', async () => {
-    mockQueryRaw.mockResolvedValueOnce([row('42'), row('41')])
-    mockChain.mockResolvedValueOnce(false)
-    expect((await new PrismaAppAuditRepository().list(ctx, 's', 10)).chainIntact).toBe(false)
-    expect(mockChain).toHaveBeenCalledWith('42')
+  test('chain_intact comes from the existing verifier: intact when the first bad event is none or after the newest listed', async () => {
+    const repo = new PrismaAppAuditRepository()
+    mockQueryRaw.mockResolvedValue([row('42'), row('41')])
+    mockChain.mockResolvedValueOnce(null)
+    expect((await repo.list(ctx, 's', 10)).chainIntact).toBe(true)
+    expect(mockChain).toHaveBeenCalledTimes(1)
+    for (const [bad, intact] of [['43', true], ['42', false], ['7', false]] as const) {
+      let t = 0
+      const fresh = new PrismaAppAuditRepository({ firstBrokenEventId: async () => bad }, () => (t += 1))
+      expect((await fresh.list(ctx, 's', 10)).chainIntact).toBe(intact)
+    }
+  })
+
+  test('the verdict is kept for 30 s and asked again after; a broken verdict is kept the same way', async () => {
+    let now = 1_000
+    const verifier = jest.fn().mockResolvedValue('41')
+    const repo = new PrismaAppAuditRepository({ firstBrokenEventId: verifier }, () => now)
+    mockQueryRaw.mockResolvedValue([row('42')])
+    expect((await repo.list(ctx, 's', 10)).chainIntact).toBe(false)
+    now += 29_999
+    expect((await repo.list(ctx, 'other', 5)).chainIntact).toBe(false)
+    expect(verifier).toHaveBeenCalledTimes(1)
+    now += 1
+    verifier.mockResolvedValue(null)
+    expect((await repo.list(ctx, 's', 10)).chainIntact).toBe(true)
+    expect(verifier).toHaveBeenCalledTimes(2)
+  })
+
+  test('only plugin events (no table_name) are listed', async () => {
+    mockQueryRaw.mockResolvedValueOnce([])
+    await new PrismaAppAuditRepository().list(ctx, 's', 10)
+    expect(mockQueryRaw.mock.calls[0][0].join('?')).toContain('e.table_name IS NULL')
   })
 
   test('no events: an empty list, intact, and the verifier is not run', async () => {

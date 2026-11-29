@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Audit read API for plugins:** `GET /api/internal/app-core/[appId]/audit/events?subject=&limit=` (service `audit`) returns the app's own events for one subject in the cooperative of the context, newest first (`limit` 1 to 100, default 20), with `chain_intact` from the existing chain check of the public lot page. Another app's events and another cooperative's are never returned; `subject` and `limit` are bound parameters.
-- **`./dxos install <dir> --htx CODE[,CODE...]`:** enables the app only for the named cooperatives instead of every one. A bad code is a usage error before anything is prepared; an app already installed gets the missing cooperatives added (or nothing changes, and it says so). New `dxos-cli` pieces: `commit --enable-for` and `enable <id> <CODES>`. Without `--htx` install behaves as before.
+- **Audit read API for plugins:** `GET /api/internal/app-core/[appId]/audit/events?subject=&limit=` (service `audit`) returns the app's own events for one subject in the cooperative of the context, newest first (`limit` 1 to 100, default 20), with `chain_intact` from the existing chain check of the public lot page. Another app's events and another cooperative's are never returned; `subject` and `limit` are bound parameters. The chain verdict is kept for 30 s.
+- **`./dxos install <dir> --htx CODE[,CODE...]`:** enables the app only for the named cooperatives instead of every one. A bad value (a code, a space, a newline) is a usage error before anything is prepared, and a cooperative missing from `htx_profiles` is refused; an app already installed gets the missing cooperatives added (or nothing changes, and it says so). New `dxos-cli` pieces: `commit --enable-for` and `enable <id> <CODES>`. Without `--htx` install behaves as before.
 
 ## [1.28.0] - 2026-11-30
 

@@ -809,3 +809,40 @@ def test_a_glob_in_the_list_is_not_expanded_into_a_valid_code(tmp_path):
 
 def test_usage_lists_the_htx_option():
     assert "install <dir> [--htx HTX[,HTX...]]" in DXOS.read_text()
+
+
+def test_a_value_with_a_newline_is_a_usage_error_before_prepare(tmp_path):
+    run = run_dxos(tmp_path, "install", "miniapps/hello", "--htx", "ST\nTC", cwd=DXOS.parent)
+    assert run.returncode == 2 and "Dùng: ./dxos install" in run.stderr
+    assert not (tmp_path / "docker-calls").exists()
+    shell = N8nShell(tmp_path / "nl")
+    (tmp_path / "nl").mkdir()
+    check = shell.run("check_htx_list $'ST\\nTC' && echo passed; install /repo/miniapps/workflow-app all $'ST\\nTC' || true")
+    assert "passed" not in check.stdout
+
+
+def test_the_dispatcher_passes_a_valid_list_through_to_commit(tmp_path):
+    """The real ./dxos install ... --htx ST,TC with fake docker: it reaches `dxos-cli commit` with --enable-for as one argument."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "miniapps" / "x").mkdir(parents=True)  # ROOT of the copied script
+    fake = bin_dir / "docker"
+    fake.write_text(f"""#!/bin/bash
+printf '%s\\n' "$*" >>{tmp_path}/docker-calls
+case "$*" in
+  *"dxos-cli manifest-id"*) echo workflow-app ;;
+esac
+exit 0
+""")
+    fake.chmod(0o755)
+    script = tmp_path / "dxos"
+    script.write_text(DXOS.read_text())  # ROOT is the script's folder: a copy keeps the run inside tmp_path
+    (tmp_path / "docker" / "runtime").mkdir(parents=True)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
+    run = subprocess.run(["bash", str(script), "install", "miniapps/x", "--htx", "ST,TC"], capture_output=True, text=True,
+                         env=env, cwd=tmp_path)
+    calls = (tmp_path / "docker-calls").read_text().splitlines()
+    commits = [line for line in calls if "dxos-cli commit" in line]
+    assert commits, (run.stdout, run.stderr, calls)
+    assert commits[0].endswith("dxos-cli commit workflow-app --enable-for ST,TC")
+    assert not any("--no-enable-all" in line for line in calls)

@@ -43,10 +43,20 @@ maybe('audit read for plugins on a real Postgres', () => {
     const { PrismaAppAuditRepository } = require('@/infrastructure/db/apps/PrismaAppAuditRepository')
     audit = new PrismaAppAuditRepository()
   })
-  beforeEach(resetChain)
+  // Every call gets a repository of its own so no verdict is carried between tests.
+  const freshRepository = () => {
+    const { PrismaAppAuditRepository } = require('@/infrastructure/db/apps/PrismaAppAuditRepository')
+    audit = new PrismaAppAuditRepository()
+  }
+  beforeEach(async () => {
+    await resetChain()
+    freshRepository()
+  })
   afterAll(async () => { await prisma.$disconnect() })
 
   it('returns only the events of this app and this cooperative for the subject, newest first', async () => {
+    await prisma.$executeRawUnsafe(
+      `SELECT audit.append_event('app:hello-node', 'ponds', 'POND_STOCKED', 'pond:P1', 'x', NULL, '{"htx_code":"TC","details":{"n":0}}'::jsonb)`) // a row audit with a table_name
     await write(tc, 'POND_STOCKED', 'pond:P1', { n: 1 })
     await write(other, 'POND_STOCKED', 'pond:P1', { n: 2 }) // another app, same subject and cooperative
     await write(lb, 'POND_STOCKED', 'pond:P1', { n: 3 }) // same app and subject, another cooperative
@@ -97,8 +107,32 @@ maybe('audit read for plugins on a real Postgres', () => {
       prisma.$executeRawUnsafe(`UPDATE audit.events SET new_data = '{"htx_code":"TC","details":{"i":99}}'::jsonb WHERE id = ${target.eventId}`),
       prisma.$executeRawUnsafe('ALTER TABLE audit.events ENABLE TRIGGER USER'),
     ])
+    expect((await audit.list(tc, 'pond:P1', 10)).chainIntact).toBe(true) // the verdict is kept for 30 s
+    freshRepository()
     expect((await audit.list(tc, 'pond:P1', 10)).chainIntact).toBe(false)
     // A cooperative with no events of its own still gets no rows from the altered chain.
     expect((await audit.list(lb, 'pond:P1', 10)).events).toEqual([])
+  })
+
+  const alter = (id: string) => prisma.$transaction([
+    prisma.$executeRawUnsafe('ALTER TABLE audit.events DISABLE TRIGGER USER'),
+    prisma.$executeRawUnsafe(`UPDATE audit.events SET new_data = '{"htx_code":"TC","details":{"i":99}}'::jsonb WHERE id = ${id}`),
+    prisma.$executeRawUnsafe('ALTER TABLE audit.events ENABLE TRIGGER USER'),
+  ])
+
+  it('the verdict covers the chain through the newest listed event: altering it is false', async () => {
+    await write(tc, 'POND_FED', 'pond:P1', { i: 1 })
+    const newest = await write(tc, 'POND_FED', 'pond:P1', { i: 2 })
+    await alter(newest.eventId)
+    expect((await audit.list(tc, 'pond:P1', 10)).chainIntact).toBe(false)
+  })
+
+  it('a row altered after the newest listed event does not change the verdict', async () => {
+    const listed = await write(tc, 'POND_FED', 'pond:P1', { i: 1 })
+    const later = await write(tc, 'POND_FED', 'pond:P2', { i: 2 }) // another subject, after the listed one
+    await alter(later.eventId)
+    const out = await audit.list(tc, 'pond:P1', 10)
+    expect(out.events.map((e) => e.eventId)).toEqual([listed.eventId])
+    expect(out.chainIntact).toBe(true)
   })
 })

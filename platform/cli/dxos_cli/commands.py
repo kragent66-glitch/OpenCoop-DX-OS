@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 
 import psycopg
@@ -418,6 +419,18 @@ def parse_htx_codes(raw: str) -> list[str]:
     return list(dict.fromkeys(codes))
 
 
+def check_cooperatives_exist(conn: psycopg.Connection, codes: list[str]) -> None:
+    """Every code must be a row of htx_profiles, as `./dxos agent enable` requires; nothing is enabled otherwise.
+    Without the table (a headless install, no web migrations) the check is skipped and says so."""
+    if conn.execute("SELECT to_regclass('htx_profiles')").fetchone()[0] is None:
+        print("Không có bảng htx_profiles: bỏ qua việc kiểm HTX có tồn tại", file=sys.stderr)
+        return
+    found = {row[0] for row in conn.execute("SELECT htx_code FROM htx_profiles WHERE htx_code = ANY(%s)", (codes,))}
+    for code in codes:
+        if code not in found:
+            raise InstallError(f"Không có HTX {code} trong bảng htx_profiles; hãy tạo HTX trước khi bật app cho HTX đó")
+
+
 def commit(root: Path, app_id: str, enable_all: bool = True, enable_for: str | None = None) -> None:
     """Registers a prepared app. Enabled for every cooperative ('*'), or only for the codes in enable_for, or for nobody."""
     codes = parse_htx_codes(enable_for) if enable_for is not None else []  # before anything is written
@@ -426,6 +439,7 @@ def commit(root: Path, app_id: str, enable_all: bool = True, enable_for: str | N
     if state.get("completed") != [step.name for step in _steps(root, app_id)]:
         raise InstallError(f"App '{app_id}' chưa có bản cài đã chuẩn bị xong (chạy prepare trước)")
     with _connect() as conn:
+        check_cooperatives_exist(conn, codes)  # nothing registered when a code is missing
         registry.register(conn, state["manifest"])
         if enable_all and enable_for is None:
             registry.enable(conn, app_id, "*", "dxos-cli")
@@ -442,6 +456,7 @@ def enable_for(app_id: str, raw_codes: str) -> str:
             raise InstallError(f"App '{app_id}' chưa được cài; dùng install")
         if registry.is_enabled_for_all(conn, app_id):
             return f"{app_id} đã bật cho mọi HTX; không đổi gì"
+        check_cooperatives_exist(conn, codes)
         added = [code for code in codes if registry.enable(conn, app_id, code, "dxos-cli")]
     if not added:
         return f"{app_id} đã bật sẵn cho {', '.join(codes)}; không đổi gì"

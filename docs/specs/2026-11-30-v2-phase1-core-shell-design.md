@@ -204,3 +204,7 @@ Trang truy xuất công khai đi qua web như mọi route công khai của app. 
 7. **`shrimp-farm` dùng thư viện `pgx`** để nói chuyện với Postgres bằng truy vấn có tham số. Đây là phụ thuộc Go đầu tiên của kho mã.
 8. **Bản đồ đối tác và Thông báo Zalo xếp vào gói chè** ở giai đoạn 1, vì nội dung hiện tại của chúng là của chè.
 9. **Phiên bản phát hành là `1.29.0`.**
+
+## Ghi chú sau triển khai
+
+- (b) Nhiệm vụ 4. `limit` của `GET .../audit/events` mặc định 20. Kết quả kiểm chuỗi được nhớ 30 giây vì `audit.verify_chain()` đọc cả bảng. Danh sách rỗng trả `chain_intact: true` và không chứng minh gì về `subject` đó. `./dxos install --htx` với app đã cài đi qua lệnh con mới `enable` của `dxos-cli`, và từ chối HTX không có trong `htx_profiles` (không bật HTX nào trong danh sách).
