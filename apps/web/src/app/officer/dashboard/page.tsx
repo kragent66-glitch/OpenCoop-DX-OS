@@ -15,6 +15,11 @@ import { OverviewJournal } from '@/components/features/officer-web/OverviewJourn
 import { OverviewActivityChart, OverviewSparkline } from '@/components/features/officer-web/OverviewCharts'
 import { ACTIVITY_LABELS, DAY, approvalMetrics, cultivated, dailyCounts, dayMonth, householdProgress, latestSafeDates, vietnamDayStart, weeklyActivity } from '@/components/features/officer-web/overview-data'
 import { loadOverview } from './overview-query'
+import { prisma } from '@/infrastructure/db/prisma.client'
+import { hasPack } from '@/domain/packs/packs'
+import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
+import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
+import { AppCards } from '@/components/features/core-dashboard/AppCards'
 import styles from '@/components/features/officer-web/overview.module.css'
 
 export const dynamic = 'force-dynamic'
@@ -29,9 +34,17 @@ const MAP_STATES = {
 export default async function OfficerDashboard({ searchParams }: { searchParams?: { page?: string } }) {
   const session = await auth()
   if (!session || session.user?.role !== 'officer') redirect('/login')
-  const { htxProfileId } = await requireTenant()
+  const { htxProfileId, htxCode, enabledPacks } = await requireTenant()
+  // A tenant that does not say its packs is read as a tea cooperative, as it was before packs existed.
+  if (enabledPacks && !hasPack(enabledPacks, 'tea-core')) {
+    const [htx, cards] = await Promise.all([
+      prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { name: true } }),
+      loadDashboardCards('officer', htxCode),
+    ])
+    return <CoreDashboard role="officer" userName={session.user.name || 'Cán bộ KT'} htxName={htx?.name ?? ''} cards={cards} />
+  }
   const now = new Date()
-  const data = await loadOverview(htxProfileId, now, Number(searchParams?.page ?? 1))
+  const [data, cards] = await Promise.all([loadOverview(htxProfileId, now, Number(searchParams?.page ?? 1)), loadDashboardCards('officer', htxCode)])
   const { pendingEntries, pendingDiseases, households, diseases, cycles, htx } = data
   const parcels = households.flatMap(household => household.parcels)
   const active = parcels.filter(parcel => cultivated(parcel.status))
@@ -151,5 +164,7 @@ export default async function OfficerDashboard({ searchParams }: { searchParams?
         </div>
       </Panel>
     </div>
+
+    <AppCards cards={cards} />
   </main>
 }

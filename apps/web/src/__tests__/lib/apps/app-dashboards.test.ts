@@ -177,8 +177,8 @@ describe('createCardFetcher', () => {
   })
 
   test('a token error is a failure, not a throw', async () => {
-    const fetch = createCardFetcher({ getToken: async () => { throw new Error('no session') }, fetchImpl: jest.fn() as unknown as typeof fetch, now: () => 0 })
-    expect(await call(fetch)).toEqual([])
+    const fetcher = createCardFetcher({ getToken: async () => { throw new Error('no session') }, fetchImpl: jest.fn() as unknown as typeof fetch, now: () => 0 })
+    expect(await call(fetcher)).toEqual([])
   })
 })
 
