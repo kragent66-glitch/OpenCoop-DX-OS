@@ -2,204 +2,316 @@
    SPDX-FileCopyrightText: 2026 OpenTea Developers */
 
 .page {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  padding: var(--spacing-gutter);
+  min-height: 100svh;
+  padding-bottom: clamp(7rem, 25vh, 18rem);
+  color: var(--color-ink-heading);
   background:
-    radial-gradient(circle at 10% 0%, var(--secondary), transparent 40%),
-    radial-gradient(circle at 100% 100%, var(--color-accent-subtle), transparent 35%),
+    url('./_components/home-tea-valley.webp') center bottom / cover no-repeat,
     var(--color-surface-page);
-  color: var(--color-ink-primary);
+}
+
+:global(:root[data-theme='dark']) .page {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--background) 85%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme='light'])) .page {
+    box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--background) 85%, transparent);
+  }
+}
+
+.header, .main {
+  width: 82%;
+  max-width: 1480px;
+  margin-inline: auto;
+}
+
+.header, .brand, .tools, .actions, .eyebrow,
+.help, .signIn, .guide, .lotButton, .lotHint, .features {
+  display: flex;
+  align-items: center;
 }
 
 .header {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-3);
-  max-width: 1040px;
-  width: 100%;
-  margin: 0 auto;
+  gap: 12px;
+  padding-block: clamp(12px, 2.2vh, 24px);
+}
+
+.brand, .help, .signIn, .guide, .lotButton { gap: 10px; }
+.tools, .actions { gap: 16px; }
+
+.brandIcon, .scan {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: var(--rounded-lg);
 }
 
 .brandIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 44px;
   height: 44px;
-  border-radius: var(--rounded-lg);
-  background: var(--sidebar-bg);
-  color: var(--accent-lime);
+  color: var(--color-hero-bg);
+  background: var(--accent-lime);
 }
+
+.brand small { display: block; font-size: .76rem; }
+
+.wordmark, .title {
+  width: fit-content;
+  color: var(--color-ink-heading);
+  background: linear-gradient(105deg, var(--color-ink-heading) 24%, var(--color-success) 90%);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-weight: 700;
+  letter-spacing: -.04em;
+}
+
+.wordmark { font-size: clamp(1.1rem, 1.4vw, 1.55rem); }
 
 .main {
-  flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: center;
-  gap: var(--spacing-8);
-  max-width: 1040px;
-  width: 100%;
-  margin: 0 auto;
-  padding: var(--spacing-10) 0;
+  grid-template-columns: minmax(0, .94fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(36px, 4.5vw, 85px);
+  width: 78%;
+  padding-top: clamp(36px, 6vh, 76px);
 }
 
-.intro {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-end;
-  gap: var(--spacing-4);
-  min-height: 380px;
-  padding: var(--spacing-8);
-  border-radius: var(--radius-hero);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--color-hero-bg) 30%, transparent) 0%, var(--color-hero-bg) 90%),
-    url('/images/tea-hills-sunrise.jpg') center / cover;
-  color: var(--color-hero-text);
+.intro { min-width: 0; }
+
+.eyebrow {
+  width: fit-content;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: var(--rounded-full);
+  background: var(--secondary);
+  font-size: .9rem;
+  font-weight: 600;
 }
 
 .title {
-  margin: 0;
-  font-size: clamp(2rem, 6vw, 3rem);
-  line-height: 1.1;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--color-hero-text);
+  margin: 10px 0 12px;
+  font-size: clamp(2.6rem, 3.65vw, 4.2rem);
+  line-height: 1.13;
+}
+
+.title::after {
+  content: '';
+  display: block;
+  width: 40px;
+  height: 2px;
+  margin-top: 9px;
+  background: var(--color-success);
 }
 
 .lead {
-  margin: 0;
   max-width: 34rem;
-  font-size: var(--font-size-body-large);
-  line-height: 1.6;
-  color: var(--color-hero-muted);
+  font-size: clamp(1rem, 1.22vw, 1.36rem);
+  line-height: 1.52;
+  color: var(--foreground);
+}
+
+.features {
+  gap: clamp(16px, 3.4vw, 64px);
+  list-style: none;
+  margin: clamp(20px, 3.2vh, 34px) 0 18px;
+  padding: 0;
+}
+
+.features li {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  width: clamp(82px, 6vw, 108px);
+  padding: 10px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--rounded-lg);
+  background: color-mix(in srgb, var(--card) 60%, transparent);
+  text-align: center;
+  font-size: clamp(.82rem, .89vw, 1rem);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.features svg, .scan {
+  padding: 9px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--rounded-md);
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  color: var(--color-success);
+}
+
+.features svg {
+  width: clamp(38px, 3vw, 54px);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.actions { flex-wrap: wrap; }
+.help, .signIn, .guide, .lotButton {
+  min-height: 44px;
+  justify-content: center;
+  border: 1px solid var(--border);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.help, .signIn, .guide { border-radius: var(--rounded-full); }
+.help { padding-inline: 16px; background: color-mix(in srgb, var(--card) 90%, transparent); }
+.signIn, .guide {
+  padding: 10px clamp(16px, 2vw, 34px);
+  font-size: clamp(.95rem, 1.05vw, 1.18rem);
+  text-decoration: none;
+}
+
+.signIn, .lotButton {
+  border-color: var(--color-primary-strong);
+  background: var(--color-primary-strong);
+  color: var(--primary-foreground);
 }
 
 .signIn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-2);
-  min-height: 44px;
-  padding: var(--spacing-3) var(--spacing-6);
-  border-radius: var(--rounded-md);
-  background: var(--accent-lime);
-  color: var(--color-hero-bg);
-  font-weight: 700;
-  text-decoration: none;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-standard);
+  min-width: clamp(9rem, 13vw, 15rem);
+  background: linear-gradient(var(--color-success), var(--color-primary-strong));
 }
 
-.signIn:hover {
-  filter: brightness(0.95);
-}
-
-.signIn:focus-visible,
-.lotButton:focus-visible {
-  outline: 2px solid var(--color-border-focus);
-  outline-offset: 2px;
+.guide { background: color-mix(in srgb, var(--card) 90%, transparent); border-color: currentColor; }
+.page :is(button, a):hover { box-shadow: var(--shadow-card-hover); }
+.page :is(button, a, input):focus-visible {
+  outline: 3px solid var(--color-border-focus);
+  outline-offset: 3px;
 }
 
 .lookup {
-  background: var(--color-surface-card);
+  position: relative;
+  min-width: 0;
+  margin-top: 3.5rem;
   border: 1px solid var(--border);
-  border-radius: var(--rounded-lg);
-  box-shadow: var(--shadow-card);
-  padding: var(--spacing-6);
+  border-radius: var(--rounded-xl);
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  box-shadow: var(--shadow-card-hover);
 }
 
-.lookupTitle {
-  margin: 0 0 var(--spacing-4);
-  font-size: var(--font-size-h2);
-  font-weight: 600;
+.lookup::before {
+  content: '';
+  position: absolute;
+  width: 40%;
+  aspect-ratio: 3 / 2;
+  top: 0;
+  right: -1%;
+  transform: translateY(-47%);
+  background: url('./_components/home-tea-sprig.webp') center / contain no-repeat;
+  pointer-events: none;
+  mask-image: linear-gradient(to bottom, black 72%, transparent);
 }
 
-.lotForm {
+.lookupHead {
   display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
+  align-items: center;
+  gap: clamp(12px, 1.15vw, 22px);
+  padding: clamp(18px, 2vw, 38px);
+  padding-right: 22%;
+  border-bottom: 1px solid var(--border);
 }
 
-.lotLabel {
-  font-size: var(--font-size-label);
-  font-weight: 600;
+.lookupHead h2 {
+  font-size: clamp(1.22rem, 1.55vw, 1.85rem);
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -.03em;
 }
 
-.lotRow {
+.lookupHead p {
+  margin-top: 6px;
+  line-height: 1.5;
+  color: var(--color-ink-tertiary);
+}
+
+.scan {
+  width: clamp(48px, 4.4vw, 80px);
+  height: auto;
+  aspect-ratio: 1;
+  background: var(--color-success-subtle);
+}
+.scan svg { width: 80%; height: 80%; }
+
+.lotForm { padding: clamp(18px, 2vw, 38px); }
+.lotLabel { display: block; margin-bottom: 8px; font-weight: 600; }
+.lotRow { display: flex; gap: 10px; }
+
+.inputWrap {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-2);
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.inputWrap svg {
+  position: absolute;
+  left: 14px;
+  color: var(--color-ink-tertiary);
+  pointer-events: none;
 }
 
 .lotInput {
-  flex: 1 1 12rem;
+  width: 100%;
   min-width: 0;
-  min-height: 44px;
-  padding: 0 var(--spacing-4);
-  border: 1.5px solid var(--border);
+  min-height: clamp(46px, 3.25vw, 58px);
+  padding: 8px 12px 8px 42px;
+  border: 1px solid var(--color-border-input);
   border-radius: var(--rounded-md);
-  background: var(--color-surface-card);
-  color: var(--color-ink-primary);
-  font: inherit;
-  font-family: var(--font-family-mono);
+  background: var(--card);
+  color: var(--foreground);
+  font: 1rem var(--font-family-mono);
 }
 
-.lotInput::placeholder {
-  color: var(--color-ink-tertiary);
+.lotInput::placeholder { color: var(--color-ink-tertiary); }
+.lotInput[aria-invalid='true'] { border-color: var(--color-danger); }
+.lotButton { padding-inline: clamp(12px, 1.45vw, 26px); border-radius: var(--rounded-md); }
+.lotHint, .lotError { margin-top: 12px; font-size: .875rem; }
+.lotHint { gap: 6px; color: var(--color-ink-tertiary); }
+.lotHint svg { flex: none; }
+.lotError { color: var(--color-danger); }
+.instructions { list-style: decimal; padding-left: 1.4em; }
+.instructions li + li, .answers h3 + p { margin-top: .5em; }
+.answers h3 { font-weight: 700; }
+.answers p + h3 { margin-top: 1em; }
+
+@media (max-width: 950px) {
+  .header, .main { width: min(92%, 680px); }
+  .main { grid-template-columns: 1fr; gap: 26px; padding-top: 24px; }
+  .lookup { margin-top: 0; }
+  .lookup::before { width: 20%; right: 1%; transform: translateY(-25%); }
+  .page { background-position: 40% bottom; }
 }
 
-.lotInput:focus-visible {
-  outline: none;
-  border-color: var(--color-border-focus);
-  box-shadow: 0 0 0 3px var(--secondary);
+@media (max-width: 540px) {
+  .brandIcon { width: 36px; height: 36px; }
+  .brand { gap: 7px; }
+  .brand small { font-size: .62rem; }
+  .tools, .actions { gap: 8px; }
+  .help { padding-inline: 10px; gap: 5px; }
+  .header { flex-wrap: wrap; }
+  .title { font-size: clamp(2rem, 9vw, 2.8rem); }
+  .features { gap: 12px; }
+  .actions > * { flex: 1 1 auto; }
+  .signIn, .guide { padding-inline: 10px; }
+  .lookupHead { align-items: flex-start; padding-right: 18px; }
+  .lookup::before { display: none; }
+  .lotButton { gap: 5px; }
+  .lotHint { align-items: flex-start; }
 }
 
-.lotInput[aria-invalid='true'] {
-  border-color: var(--color-danger);
+@media (max-width: 360px) {
+  .lotRow { flex-direction: column; }
+  .tools { gap: 4px; }
 }
 
-.lotButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-2);
-  min-height: 44px;
-  padding: 0 var(--spacing-5);
-  border: none;
-  border-radius: var(--rounded-md);
-  background: var(--color-accent);
-  color: var(--color-accent-foreground);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-standard);
-}
-
-.lotButton:hover {
-  background: var(--color-accent-hover);
-}
-
-.lotHint,
-.lotError {
-  margin: 0;
-  font-size: var(--font-size-label);
-}
-
-.lotHint {
-  color: var(--color-ink-tertiary);
-}
-
-.lotError {
-  color: var(--color-danger);
-  font-weight: 600;
-}
-
-@media (min-width: 1024px) {
-  .main {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-    align-items: center;
-  }
+@media (forced-colors: active) {
+  .wordmark, .title { -webkit-text-fill-color: currentColor; }
 }

@@ -4,10 +4,12 @@
 'use client'
 
 import { useState } from 'react'
- import Link from 'next/link'
+import Link from 'next/link'
+import { BookOpen, LockKeyhole, LogIn, UserRound } from 'lucide-react'
 import { signIn } from 'next-auth/react'
 import { useSearchParams } from 'next/navigation'
 import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/Modal'
 import styles from '../login-page.module.css'
 import { getAuthErrorMessage, isAccountLocked } from '@/lib/auth-validation'
 
@@ -19,6 +21,7 @@ export function safeCallbackUrl(value: string | null | undefined): string {
 export function LoginForm() {
   const [isLoading, setIsLoading] = useState(false)
   const [username, setUsername] = useState('')
+  const [guideOpen, setGuideOpen] = useState(false)
   const searchParams = useSearchParams()
   const errorCode = searchParams?.get('error') ?? null
 
@@ -34,7 +37,6 @@ export function LoginForm() {
 
   return (
     <form className={styles.form} onSubmit={(event) => { event.preventDefault(); void handleLogin() }}>
-      {/* AC-3: All login error states in Vietnamese */}
       {errorMessage && (
         <div
           className={`${styles.errorBanner} ${isLocked ? styles.errorBannerLocked : ''}`}
@@ -50,12 +52,24 @@ export function LoginForm() {
 
       <label className={styles.field}>
         Tên đăng nhập
-        <input type="text" name="username" autoComplete="username" placeholder="Nhập tên đăng nhập" value={username} onChange={(event) => setUsername(event.target.value)} />
+        <span className={styles.control}>
+          <UserRound size={19} aria-hidden="true" />
+          <input type="text" name="username" autoComplete="username" placeholder="Nhập tên đăng nhập" value={username} onChange={(event) => setUsername(event.target.value)} />
+        </span>
       </label>
 
-      <div className={styles.forgotRow}>
-        <span>Mật khẩu nhập ở bước tiếp theo.</span>
-        <span data-testid="forgot-pin-note">Quên mã PIN? Hãy liên hệ cán bộ HTX để được đặt lại.</span>
+      <div className={styles.field}>
+        <span>Mật khẩu</span>
+        <p className={styles.passwordNote}>
+          <LockKeyhole size={20} aria-hidden="true" />Nhập ở bước xác thực Keycloak
+        </p>
+      </div>
+      <div className={styles.accountActions}>
+        <Link href="/register" className={styles.authLink} data-testid="register-link">Đăng ký ngay</Link>
+        <details className={styles.recovery}>
+          <summary>Quên mật khẩu?</summary>
+          <p data-testid="forgot-pin-note">Quên mã PIN? Hãy liên hệ cán bộ HTX để được đặt lại.</p>
+        </details>
       </div>
 
       <Button
@@ -65,15 +79,19 @@ export function LoginForm() {
         isLoading={isLoading}
         data-testid="keycloak-login-btn"
       >
-        Đăng nhập
+        <span className={styles.submitLabel}><LogIn size={21} aria-hidden="true" />Đăng nhập</span>
       </Button>
 
-      <p className={styles.register}>
-        Bạn chưa có tài khoản?{' '}
-        <Link href="/register" className={styles.authLink} data-testid="register-link">
-          Đăng ký ngay
-        </Link>
-      </p>
+      <button type="button" className={styles.guideButton} onClick={() => setGuideOpen(true)}>
+        <BookOpen size={21} aria-hidden="true" /> Xem hướng dẫn sử dụng
+      </button>
+      <Modal isOpen={guideOpen} onClose={() => setGuideOpen(false)} title="Hướng dẫn đăng nhập">
+        <ol className={styles.instructions}>
+          <li>Nhập tên đăng nhập do HTX cấp và chọn “Đăng nhập”.</li>
+          <li>Nhập mật khẩu tại màn hình xác thực của HTX để vào khu vực làm việc.</li>
+          <li>Nếu quên mã PIN hoặc tài khoản bị khóa, hãy liên hệ cán bộ HTX để được hỗ trợ.</li>
+        </ol>
+      </Modal>
     </form>
   )
 }

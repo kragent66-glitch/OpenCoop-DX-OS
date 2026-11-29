@@ -77,6 +77,8 @@ test.describe('Story 8.10: Registration Flow', () => {
 test.describe('Story 8.10: Forgot PIN guidance', () => {
   test('login page tells the person to contact the cooperative officer, with no recovery link', async ({ page }) => {
     await page.goto('/login')
+    await page.getByText('Quên mật khẩu?', { exact: true }).click()
+    await expect(page.getByTestId('forgot-pin-note')).toBeVisible()
     await expect(page.locator('[data-testid="forgot-pin-note"]')).toContainText('liên hệ cán bộ HTX')
   })
 

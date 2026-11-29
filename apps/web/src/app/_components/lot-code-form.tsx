@@ -5,7 +5,7 @@
 
 import { useId, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
-import { Search } from 'lucide-react'
+import { Barcode, Info, Search } from 'lucide-react'
 import styles from '../home.module.css'
 
 export function LotCodeForm() {
@@ -33,19 +33,22 @@ export function LotCodeForm() {
         Mã lô hàng
       </label>
       <div className={styles.lotRow}>
-        <input
-          id={inputId}
-          name="lot_code"
-          className={styles.lotInput}
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder="TC-CHE-A3-001"
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={noteId}
-        />
+        <div className={styles.inputWrap}>
+          <Barcode size={18} aria-hidden="true" />
+          <input
+            id={inputId}
+            name="lot_code"
+            className={styles.lotInput}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="TC-CHE-A3-001"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={noteId}
+          />
+        </div>
         <button type="submit" className={styles.lotButton}>
           <Search size={18} aria-hidden="true" />
           Tra cứu
@@ -57,6 +60,7 @@ export function LotCodeForm() {
         </p>
       ) : (
         <p id={noteId} className={styles.lotHint}>
+          <Info size={16} aria-hidden="true" />
           Mã in trên bao bì hoặc dưới mã QR của lô chè.
         </p>
       )}

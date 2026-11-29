@@ -23,6 +23,18 @@ describe('home page', () => {
     expect(screen.getByRole('button', { name: /giao diện/i })).toBeInTheDocument()
   })
 
+  it.each([
+    ['Trợ giúp', 'Trợ giúp'],
+    ['Xem hướng dẫn', 'Hướng dẫn sử dụng'],
+  ])('opens %s and dismisses it with Escape', async (action, title) => {
+    const user = userEvent.setup()
+    render(<HomePage />)
+    await user.click(screen.getByRole('button', { name: action }))
+    expect(screen.getByRole('dialog', { name: title })).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('opens the public trace page for a trimmed, encoded lot code', async () => {
     const user = userEvent.setup()
     render(<HomePage />)

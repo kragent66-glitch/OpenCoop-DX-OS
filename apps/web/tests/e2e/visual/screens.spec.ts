@@ -41,6 +41,20 @@ async function visit(page: Page, path: string, heading: string | RegExp) {
 }
 
 const SCREENS: Screen[] = [
+  {
+    name: 'public-login', open: async p => {
+      const scenery = p.waitForResponse(r => r.url().includes('/tea-valley.') && r.url().endsWith('.webp'))
+      await visit(p, '/login', 'Đăng nhập')
+      expect((await scenery).headers()['content-type']).toMatch(/^image\/webp/)
+    },
+  },
+  {
+    name: 'public-home', open: async p => {
+      const landscape = p.waitForResponse(r => r.url().includes('home-tea-valley') && r.url().endsWith('.webp'))
+      await visit(p, '/', 'Tra cứu nguồn gốc lô chè')
+      expect((await landscape).headers()['content-type']).toMatch(/^image\/webp/)
+    },
+  },
   { name: 'farmer-dashboard', role: 'farmer', open: p => visit(p, '/farmer/dashboard', /Chào/) },
   { name: 'farmer-journal', role: 'farmer', open: p => visit(p, '/farmer/journal', 'Nhật ký của tôi') },
   { name: 'farmer-diagnosis', role: 'farmer', open: p => visit(p, '/farmer/diagnosis', 'Chẩn đoán bệnh tự động') },

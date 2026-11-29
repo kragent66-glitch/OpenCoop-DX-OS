@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.5] - 2026-11-29
+
+### Changed
+
+- Publish the illustrated public landing, lot lookup and sign-in screens alongside the redesigned manager workspace. Authentication continues through Keycloak.
+
 ## [1.26.4] - 2026-11-29
 
 ### Changed

@@ -39,6 +39,24 @@ test('TC-7.6-03: clicking login button initiates Keycloak redirect', async ({ pa
 
 test('TC-7.6-05: auth-side shows feature highlights', async ({ page }) => {
   await page.goto('/login')
-  await expect(page.getByText(/Ghi nhật ký canh tác minh bạch/)).toBeVisible()
-  await expect(page.getByText(/Dữ liệu của bạn được lưu trữ an toàn/)).toBeVisible()
+  const side = page.getByTestId('auth-side')
+  await expect(side.getByText(/hiện đại và an toàn/)).toBeVisible()
+  const features = side.getByRole('listitem')
+  await expect(features).toHaveCount(3)
+  for (const feature of await features.all()) await expect(feature).toBeVisible()
+  await expect(features.nth(0)).toHaveText(/Quản lý\s*canh tác/)
+  await expect(features.nth(1)).toHaveText(/Truy xuất\s*nguồn gốc/)
+  await expect(features.nth(2)).toHaveText(/Số hóa\s*quy trình/)
+})
+
+test('the login guide closes with Escape and preserves the entered username', async ({ page }) => {
+  await page.goto('/login')
+  const username = page.getByLabel('Tên đăng nhập')
+  await username.fill('nongho')
+  const guide = page.getByRole('button', { name: 'Xem hướng dẫn sử dụng' })
+  await guide.click()
+  await expect(page.getByRole('dialog', { name: 'Hướng dẫn đăng nhập' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(guide).toBeFocused()
+  await expect(username).toHaveValue('nongho')
 })

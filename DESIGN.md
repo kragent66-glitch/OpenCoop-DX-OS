@@ -345,6 +345,10 @@ Bo góc vừa phải: 6px cho điều khiển nhỏ, 10px cho nút và ô nhập
 - The five sample shop/tour/revenue screens keep their existing sample datasets and computations; the shared strip changes presentation only. Tables stay tables.
 - Household cards use initials, retained phone/address, icon facts and an inset full-width pale-green detail link. Lot and disease cards reuse the pale icon/facts/footer treatment while preserving QR export, review buttons, photos and confidence. Existing CSS class names and E2E action names remain intact. Card grids shrink to the available mobile width; actions are at least 44px and retain keyboard focus outlines. Dark mode uses the same existing semantic tokens.
 
+## Public home and sign-in
+
+Trang chủ đặt khối tra cứu mã lô cạnh phần giới thiệu trên nền đồi chè sáng. Trang đăng nhập dùng nền đồi chè tối, chữ sáng và nút xanh lá. Tên tài khoản được chuyển đến Keycloak; người dùng nhập mật khẩu tại trang xác thực của HTX. Trên thiết bị nhỏ, ưu tiên biểu mẫu và giữ trợ giúp truy cập được bằng bàn phím.
+
 ## Manager overview
 
 - Trên `/manager/dashboard`, banner đồi chè đặt tên HTX, lời chào, ngày theo giờ Việt Nam và lứa hái trên nền xanh đậm. Tranh toàn cảnh phủ khung bằng `cover` để giữ tỷ lệ người và luống chè. Tên trên biển gỗ lấy từ hồ sơ HTX. Ở màn hình hẹp, chỉ dòng tên ở đầu banner được hiển thị để dành chỗ cho lời chào.
