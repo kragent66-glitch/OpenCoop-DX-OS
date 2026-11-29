@@ -19,6 +19,7 @@ OSI_LICENSES = frozenset({
 _CORE_RE = re.compile(r"^>=(\d+)\.(\d+)\.(\d+)$")
 # The first core that knows the keys added for plugins; a manifest using one must require at least this core.
 NEW_KEYS_CORE = (1, 27, 0)
+N8N_ID_MAX = 36  # workflow_entity.id is varchar(36) in n8n
 GENERATED_ID_RE = re.compile(r"^gen-[a-z0-9-]{3,30}$")
 
 
@@ -89,7 +90,7 @@ def _schema_message(error) -> str:
     return f"'{field}': {error.message}"
 
 
-def _covers(prefix: str, path: str) -> bool:
+def covers(prefix: str, path: str) -> bool:
     return (path.rstrip("/") + "/").startswith(prefix.rstrip("/") + "/")
 
 
@@ -129,9 +130,9 @@ def _agent_errors(data: dict, routes: dict) -> list[str]:
     for where, path in paths:
         if not isinstance(path, str) or not path.startswith("/"):
             continue
-        if not any(_covers(p, path) for p in protected if isinstance(p, str)):
+        if not any(covers(p, path) for p in protected if isinstance(p, str)):
             out.append(f"'{where}': đường dẫn '{path}' phải nằm dưới một tiền tố cần đăng nhập trong 'routes.protected'")
-        if any(_covers(p, path) for p in public):
+        if any(covers(p, path) for p in public):
             out.append(f"'{where}': đường dẫn '{path}' không được nằm dưới một đường dẫn công khai")
     for key, label in (("name", "tên"), ("path", "đường dẫn")):
         seen = set()
@@ -198,6 +199,10 @@ def _workflow_errors(data: dict) -> list[str]:
         if name in seen:
             out.append(f"'workflows': workflow '{name}' bị khai hai lần")
         seen.add(name)
+        # n8n keeps the workflow id in a varchar(36); the import would fail after the container is already up.
+        wid = f"app-{data.get('id')}-{name}"
+        if isinstance(data.get("id"), str) and isinstance(name, str) and len(wid) > N8N_ID_MAX:
+            out.append(f"'workflows': id n8n '{wid}' dài {len(wid)} ký tự, giới hạn là {N8N_ID_MAX}; rút ngắn id của app hoặc tên workflow")
     return out
 
 

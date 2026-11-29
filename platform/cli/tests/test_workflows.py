@@ -165,6 +165,106 @@ def test_normalize_turns_redirects_off_on_every_http_request_and_replaces_any_re
     assert "options" not in valid["nodes"][1]["parameters"]  # the input is not changed
 
 
+# --- allow-list of node parameters (a deny list let proxy, pagination and old typeVersions through) ------------------
+
+def one_node(node_type, version, parameters, **extra):
+    return {"name": "N", "type": node_type, "typeVersion": version, "position": [0, 0], "parameters": parameters, **extra}
+
+
+def with_node(valid, node_dict):
+    return {**valid, "nodes": [node_dict], "connections": {}}
+
+
+HTTP = "n8n-nodes-base.httpRequest"
+GOOD_NODES = [
+    one_node(HTTP, 4.2, {"method": "POST", "url": HOOK, "authentication": "none", "sendHeaders": True,
+                         "headerParameters": {"parameters": [{"name": "x", "value": "y"}]}, "sendQuery": False,
+                         "queryParameters": {"parameters": []}, "sendBody": True, "contentType": "json", "specifyBody": "json",
+                         "jsonBody": "{\"a\": 1}", "bodyParameters": {"parameters": []},
+                         "options": {"timeout": 5000, "redirect": {"redirect": {"followRedirects": False}}}}),
+    one_node("n8n-nodes-base.webhook", 2, {"path": "app-workflow-app/ping", "httpMethod": "GET", "responseMode": "responseNode", "options": {}}),
+    one_node("n8n-nodes-base.respondToWebhook", 1.1, {"respondWith": "json", "responseBody": "{}", "options": {"responseCode": 200}}),
+    one_node("n8n-nodes-base.scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "hours"}]}}),
+    one_node("n8n-nodes-base.noOp", 1, {}),
+]
+
+
+@pytest.mark.parametrize("good", GOOD_NODES, ids=lambda n: n["type"].split(".")[1])
+def test_one_accepted_case_per_node_type(valid, good):
+    assert errors(with_node(valid, good), ["/hooks"]) == []
+
+
+def bad(node_dict, key=None, value=None, drop=None):
+    node_dict = copy.deepcopy(node_dict)
+    if key:
+        node_dict["parameters"][key] = value
+    if drop:
+        node_dict.pop(drop)
+    return node_dict
+
+
+@pytest.mark.parametrize("make", [
+    lambda n: bad(n, "options", {"proxy": "http://web:3000"}),
+    lambda n: bad(n, "options", {"pagination": {"pagination": {"paginationMode": "responseContainsNextURL", "nextURL": "http://web:3000"}}}),
+    lambda n: bad(n, "options", {"timeout": 999}), lambda n: bad(n, "options", {"timeout": 60001}),
+    lambda n: bad(n, "options", {"timeout": True}),
+    lambda n: bad(n, "authentication", "genericCredentialType"), lambda n: bad(n, "method", "DELETE"),
+    lambda n: bad(n, "contentType", "raw"), lambda n: bad(n, "specifyBody", "string"), lambda n: bad(n, "sendBody", "yes"),
+    lambda n: bad(n, "jsonBody", 5), lambda n: bad(n, "curlImport", "x"), lambda n: bad(n, "unknownKey", 1),
+    lambda n: {**n, "typeVersion": 1}, lambda n: {**n, "typeVersion": 3}, lambda n: {**n, "typeVersion": 4.1},
+    lambda n: {**n, "typeVersion": "4.2"}, lambda n: bad(n, drop="typeVersion"),
+])
+def test_a_http_request_outside_the_allow_list_is_rejected_naming_the_node(valid, make):
+    errs = errors(with_node(valid, make(GOOD_NODES[0])), ["/hooks"])
+    assert errs and all("'N'" in e for e in errs)
+
+
+def test_the_message_names_the_key_and_the_version(valid):
+    assert any("proxy" in e for e in errors(with_node(valid, bad(GOOD_NODES[0], "options", {"proxy": "x"}))))
+    assert any("typeVersion" in e and "4.2" in e for e in errors(with_node(valid, {**GOOD_NODES[0], "typeVersion": 1})))
+
+
+@pytest.mark.parametrize("index, make", [
+    (1, lambda n: bad(n, "httpMethod", "DELETE")), (1, lambda n: bad(n, "responseMode", "lastNode")),
+    (1, lambda n: bad(n, "options", {"rawBody": True})), (1, lambda n: bad(n, "authentication", "basicAuth")),
+    (1, lambda n: {**n, "typeVersion": 1}), (1, lambda n: bad(n, drop="typeVersion")),
+    (2, lambda n: bad(n, "respondWith", "redirect")), (2, lambda n: bad(n, "redirectURL", "http://web:3000")),
+    (2, lambda n: bad(n, "options", {"responseCode": 199})), (2, lambda n: bad(n, "options", {"responseCode": 600})),
+    (2, lambda n: bad(n, "options", {"responseHeaders": {}})), (2, lambda n: bad(n, "responseBody", 5)),
+    (2, lambda n: {**n, "typeVersion": "x"}), (2, lambda n: bad(n, drop="typeVersion")),
+    (3, lambda n: bad(n, "other", 1)), (3, lambda n: {**n, "typeVersion": 1.1}), (3, lambda n: bad(n, drop="typeVersion")),
+    (4, lambda n: bad(n, "anything", 1)), (4, lambda n: bad(n, drop="typeVersion")), (4, lambda n: {**n, "typeVersion": None}),
+])
+def test_the_other_node_types_reject_unknown_keys_values_and_versions(valid, index, make):
+    errs = errors(with_node(valid, make(GOOD_NODES[index])), ["/hooks"])
+    assert errs and all("'N'" in e for e in errs)
+
+
+@pytest.mark.parametrize("key", ["executeOnce", "retryOnFail", "onError", "continueOnFail", "alwaysOutputData", "maxTries", "credentials"])
+def test_an_unknown_top_level_node_key_is_rejected(valid, key):
+    errs = errors(with_node(valid, {**GOOD_NODES[4], key: True}))
+    assert len(errs) == 1 and key in errs[0]
+
+
+def test_the_known_top_level_node_keys_are_fine(valid):
+    node_dict = {**GOOD_NODES[4], "id": "x", "webhookId": "w", "notes": "n", "notesInFlow": True, "disabled": False}
+    assert errors(with_node(valid, node_dict)) == []
+
+
+def test_the_expression_ban_still_applies_inside_allowed_keys(valid):
+    assert any("=" in e for e in errors(with_node(valid, bad(GOOD_NODES[0], "jsonBody", "={{ 1 }}")), ["/hooks"]))
+
+
+# --- the id n8n stores is varchar(36) ----------------------------------------------------------------------------------
+
+def test_a_workflow_id_over_36_characters_is_rejected_by_validate(manifest):
+    long = manifest | {"id": "workshop-hygiene", "workflows": [{"name": "nightly-reminder", "file": "workflows/ping.json"}]}
+    errs = manifest_errors(long)
+    assert len(errs) == 1 and "36" in errs[0] and "37" in errs[0] and "app-workshop-hygiene-nightly-reminder" in errs[0]
+    ok = manifest | {"id": "workshop-hygiene", "workflows": [{"name": "a" * 15, "file": "workflows/ping.json"}]}
+    assert len("app-workshop-hygiene-" + "a" * 15) == 36 and manifest_errors(ok) == []
+
+
 # --- normalize and the stub ---------------------------------------------------------------------------------------
 
 def test_workflow_id_and_the_normalised_workflow(valid):
@@ -474,3 +574,14 @@ def test_rollback_to_an_empty_previous_set_archives_everything(repo):
     make_step(repo).apply()
     commands.WorkflowStep(repo, "workflow-app").rollback([])
     assert sorted(staged(repo)) == ["ping.archived.json"]
+
+
+def test_read_text_refuses_a_file_over_256_kb_without_reading_it(app_dir):
+    big = app_dir / "workflows" / "big.json"
+    big.write_text(" " * (256 * 1024 + 1), encoding="utf-8")
+    with pytest.raises(ManifestError, match="256 KB"):
+        workflows.read_text(app_dir, "workflows/big.json")
+    errs = workflows.check_files(app_dir, load_manifest(app_dir) | {"workflows": [{"name": "ping", "file": "workflows/big.json"}]})
+    assert len(errs) == 1 and "256 KB" in errs[0]
+    big.write_text(" " * (256 * 1024), encoding="utf-8")
+    assert len(workflows.read_text(app_dir, "workflows/big.json")) == 256 * 1024

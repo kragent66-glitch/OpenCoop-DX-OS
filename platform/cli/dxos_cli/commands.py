@@ -16,7 +16,7 @@ import yaml
 from dxos_cli import appenv, database, registry, telemetry, workflows
 from dxos_cli.compose import render_app_compose
 from dxos_cli.gateway import app_routes, sync_gateway
-from dxos_cli.manifest import ManifestError, load_manifest, read_core_version, validate_manifest
+from dxos_cli.manifest import load_manifest, read_core_version, validate_manifest
 from dxos_cli.steps import InstallError, read_journal, run_steps, undo_from_journal, write_journal
 
 # Same pattern as "id" in manifest.schema.json; checked before an id becomes part of a file path.
@@ -220,16 +220,10 @@ class WorkflowStep:
         items = (self.manifest or {}).get("workflows") or []
         if not items and not self._staged():
             return
-        prepared = {}
-        for item in items:  # everything is read and checked before the first file is written
-            try:
-                text = workflows.read_text(self.root / self.app_dir, item["file"])
-            except ManifestError as exc:
-                raise InstallError(str(exc)) from exc
-            errors = workflows.workflow_errors(self.app_id, item["name"], text, workflows.public_prefixes(self.manifest))
-            if errors:
-                raise InstallError("; ".join(errors))
-            prepared[item["name"]] = workflows.normalize(self.app_id, item["name"], json.loads(text))
+        errors, texts = workflows.checked(self.root / self.app_dir, self.manifest)  # all checked before the first write
+        if errors:
+            raise InstallError("; ".join(errors))
+        prepared = {name: workflows.normalize(self.app_id, name, json.loads(text)) for name, text in texts.items()}
         self.stage.mkdir(parents=True, exist_ok=True)
         for name in set(self._staged()) - set(prepared):
             self._archive(name)  # no longer in the manifest: the shell unpublishes it and archives it

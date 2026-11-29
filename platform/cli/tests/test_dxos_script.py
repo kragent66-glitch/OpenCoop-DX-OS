@@ -701,3 +701,27 @@ def test_a_failed_upgrade_before_n8n_was_touched_does_not_roll_back(tmp_path):
 def test_a_failed_upgrade_of_an_app_without_workflows_calls_nothing(tmp_path):
     shell = N8nShell(tmp_path, staged=(), fail="up -d")
     assert shell.run("n8n_rollback workflow-app").returncode == 0 and shell.lines() == []
+
+
+def test_stubs_are_applied_before_any_import_so_a_renamed_workflow_keeps_its_webhook_path(tmp_path):
+    shell = N8nShell(tmp_path, staged=("alpha",))
+    shell.stage.mkdir(parents=True, exist_ok=True)
+    (shell.stage / "zeta.archived.json").write_text(PING, encoding="utf-8")
+    run = shell.run("n8n_apply workflow-app")
+    assert run.returncode == 0, run.stderr
+    assert kinds(shell) == ["unpublish", "import"]  # alpha is staged by prepare only; add it by hand next
+    (shell.stage / "alpha.json").write_text(PING, encoding="utf-8")
+    (shell.stage / "zeta.archived.json").write_text(PING, encoding="utf-8")
+    shell.calls.unlink()
+    assert shell.run("n8n_apply workflow-app").returncode == 0
+    assert kinds(shell) == ["unpublish", "import", "import", "publish"]
+    assert "app-workflow-app-zeta" in next(line for line in shell.lines() if "unpublish:workflow" in line)
+    assert "app-workflow-app-alpha" in next(line for line in shell.lines() if line.rstrip().endswith("publish:workflow --id=app-workflow-app-alpha"))
+
+
+def test_every_import_uses_its_own_temporary_file_that_is_removed_even_on_failure(tmp_path):
+    shell = N8nShell(tmp_path)
+    assert shell.run("install /repo/miniapps/workflow-app").returncode == 0
+    line = next(line for line in shell.lines() if "import:workflow" in line)
+    assert "mktemp" in line and "rm -f" in line and "/tmp/dxos-workflow.json" not in line
+    assert "exit $rc" in line  # the import's own status, after the cleanup

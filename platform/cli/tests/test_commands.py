@@ -705,3 +705,8 @@ def test_upgrade_commit_forgets_previous(root, workflow_app):
 
 def test_rollback_without_a_journal_does_nothing(root, workflow_app):
     assert main(["workflows-rollback", "workflow-app"]) == 0
+    assert runtime_files(root) == {}  # nothing written, no stage directory made
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    before = stage_of(root)
+    assert main(["workflows-rollback", "workflow-app"]) == 0  # the journal is gone after commit
+    assert stage_of(root) == before and sorted(before) == ["ping.json"]

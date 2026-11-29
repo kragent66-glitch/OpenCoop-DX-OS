@@ -196,10 +196,19 @@ routes:
 `./dxos validate` (và bước `validate` của `install`, `upgrade`) kiểm từng tệp trước khi bất cứ thứ gì chạm tới n8n:
 
 - Tệp là một đối tượng JSON, đúng một workflow, không có `pinData` hay `staticData` có nội dung.
-- Chỉ năm loại node của `n8n-nodes-base`: `scheduleTrigger`, `webhook`, `respondToWebhook`, `httpRequest`, `noOp`.
-- Không node nào có `credentials`; không tham số nào (ở mọi độ sâu) là biểu thức n8n, tức chuỗi bắt đầu bằng `=`.
+- Chỉ năm loại node của `n8n-nodes-base`, mỗi loại với đúng `typeVersion` và đúng các tham số trong bảng dưới. Tham số hay khóa cấp node nào không có trong bảng đều bị từ chối, kèm tên node và tên khóa (danh sách cấm từng để lọt `options.proxy`, `options.pagination` và `httpRequest` bản 1, nơi cờ chuyển hướng không có tác dụng).
+- Không node nào có `credentials`; không tham số nào (ở mọi độ sâu) là biểu thức n8n, tức chuỗi bắt đầu bằng `=`. Khóa cấp node chỉ gồm `parameters`, `id`, `name`, `type`, `typeVersion`, `position`, `webhookId`, `notes`, `notesInFlow`, `disabled` (không `executeOnce`, `retryOnFail`, `onError`, `continueOnFail`).
 - `url` của `httpRequest` là chuỗi cố định `http://apisix:9081/apps/<id>/<đường dẫn>` (đường dẫn chỉ gồm chữ, số, `_`, `-`, `.`, `/`, không có `..`, không có `%`), và đường dẫn đó nằm dưới một tiền tố trong `routes.public` của app.
 - `path` của `webhook` bắt đầu bằng `app-<id>/`.
+- Id workflow `app-<id>-<name>` dài tối đa **36 ký tự**, vì n8n lưu id trong cột `varchar(36)`; dài hơn thì `validate` từ chối (ví dụ app `workshop-hygiene` với workflow `nightly-reminder` là 37).
+
+| Node | `typeVersion` | Tham số được phép |
+| --- | --- | --- |
+| `httpRequest` | đúng `4.2` | `method` (`GET`, `POST`), `url`, `authentication` (chỉ `none`), `sendHeaders`, `headerParameters`, `sendQuery`, `queryParameters`, `sendBody`, `contentType` (chỉ `json`), `specifyBody` (`json`, `keypair`), `jsonBody` (chuỗi), `bodyParameters`, `options` chỉ có `timeout` (số nguyên 1000-60000) và `redirect` |
+| `webhook` | đúng `2` | `path`, `httpMethod` (`GET`, `POST`), `responseMode` (`onReceived`, `responseNode`), `options` chỉ khi rỗng |
+| `respondToWebhook` | số bất kỳ | `respondWith` (`noData`, `json`, `text`, `firstIncomingItem`, `allIncomingItems`; không bao giờ `redirect`), `responseBody` (chuỗi), `options` chỉ có `responseCode` (200-599) |
+| `scheduleTrigger` | đúng `1.2` | `rule` |
+| `noOp` | số bất kỳ | không có |
 
 **Route mà workflow gọi là route công khai.** Yêu cầu tới đó không mang danh tính người dùng hay HTX, và ai biết đường dẫn webhook của n8n cũng gọi được nó. Route này phải chạy lại nhiều lần được mà không hại, và coi mọi dữ liệu gửi tới là không tin cậy. Muốn làm việc theo HTX, app gọi API lõi ở chế độ app (xem trên).
 
@@ -213,6 +222,7 @@ routes:
 | Lưu trữ | nạp lại cùng `id` với `isArchived: true` | Workflow đã lưu trữ không bật lại được |
 | Khôi phục | nạp lại với `isArchived: false`, rồi bật | Chạy lại bình thường |
 | Chuyển hướng | node `httpRequest` (v4.2) với `parameters.options.redirect.redirect.followRedirects: false` | Mặc định node đi theo mã 302; khi tắt, đích của chuyển hướng không nhận yêu cầu nào. `./dxos` luôn đặt cờ này, và `validate` từ chối tệp bật nó |
+| Nạp lại workflow đang bật | `n8n import:workflow` cùng `id` | Workflow về trạng thái chưa bật: webhook trả 404 ngay sau lần nạp, nên nạp bản lưu trữ cũng tắt webhook dù `unpublish` lỗi (`./dxos` vẫn in cảnh báo) |
 | Xóa | không có | CLI của n8n không có lệnh xóa; `--activeState=fromJson` không dùng được ở chế độ chạy thường |
 
 Bước `workflows` (bước cuối của `prepare` và `upgrade-prepare`) chuẩn hóa mỗi workflow (`id` là `app-<id>-<name>`, `name` là `app:<id>:<name>`, `active: false`, `isArchived: false`, `settings` chỉ giữ `executionOrder`, mọi khóa khác bị bỏ) và đặt vào `docker/runtime/<project>/n8n/apps/<id>/`: `<name>.json` để nạp và bật, `<name>.archived.json` (cùng `id` và `name`, không node, `isArchived: true`) để tắt rồi nạp, và tệp `.imported` do `./dxos` tạo sau lần nạp đầu tiên.
