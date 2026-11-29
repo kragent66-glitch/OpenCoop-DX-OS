@@ -30,6 +30,8 @@ class Dossier:
     finalised_by: str | None
     created_by: str
     created_at: datetime
+    story_draft: str = ""
+    story_draft_source: str = ""
 
     @property
     def locked(self) -> bool:
@@ -63,7 +65,8 @@ class Refusal(Enum):
 
 
 DOSSIER_COLUMNS = ("id, product_name, dossier_type, deadline, criteria_version, story, snapshot, snapshot_at, "
-                   "snapshot_by, score_locked_at, score_locked_by, finalised_at, finalised_by, created_by, created_at")
+                   "snapshot_by, score_locked_at, score_locked_by, finalised_at, finalised_by, created_by, created_at, "
+                   "story_draft, story_draft_source")
 
 
 def connect(url: str) -> psycopg.Connection:
@@ -156,8 +159,8 @@ def save_story(conn, htx_code: str, dossier_id: int, story: str) -> Refusal | No
         refusal = _guard(conn, htx_code, dossier_id)
         if refusal:
             return refusal
-        conn.execute("UPDATE dossiers SET story = %s, updated_at = now() WHERE htx_code = %s AND id = %s",
-                     (story, htx_code, dossier_id))
+        conn.execute("UPDATE dossiers SET story = %s, story_draft = '', story_draft_source = '', updated_at = now() "
+                     "WHERE htx_code = %s AND id = %s", (story, htx_code, dossier_id))
     return None
 
 
@@ -297,3 +300,59 @@ def delete_scan(conn, htx_code: str, dossier_id: int, scan_id: int) -> Refusal |
             return Refusal.NOT_FOUND
         _touch(conn, htx_code, dossier_id)
     return gone[0]
+
+
+# ---------- Assistant: story draft and accepted reminders ----------
+
+def save_story_draft(conn, htx_code: str, dossier_id: int, text: str, source: str) -> Refusal | None:
+    with conn.transaction():
+        refusal = _guard(conn, htx_code, dossier_id)
+        if refusal:
+            return refusal
+        conn.execute("UPDATE dossiers SET story_draft = %s, story_draft_source = %s WHERE htx_code = %s AND id = %s",
+                     (text[:5000], source, htx_code, dossier_id))
+    return None
+
+
+@dataclass(frozen=True)
+class Reminder:
+    id: int
+    dossier_id: int
+    kind: str
+    doc_key: str
+    text: str
+    approved_by: str
+    created_at: datetime
+    done_at: datetime | None
+
+
+REMINDER_EXISTS = "exists"
+
+
+def list_reminders(conn, htx_code: str, dossier_id: int | None = None) -> list[Reminder]:
+    where, params = "htx_code = %s", [htx_code]
+    if dossier_id is not None:
+        where += " AND dossier_id = %s"
+        params.append(dossier_id)
+    with conn.cursor(row_factory=class_row(Reminder)) as cur:
+        return cur.execute("SELECT id, dossier_id, kind, doc_key, text, approved_by, created_at, done_at FROM reminders "
+                           f"WHERE {where} ORDER BY done_at IS NOT NULL, created_at, id", params).fetchall()
+
+
+def add_reminder(conn, htx_code: str, dossier_id: int, kind: str, doc_key: str, text: str,
+                 approved_by: str) -> int | Refusal | str:
+    with conn.transaction():
+        refusal = _guard(conn, htx_code, dossier_id)
+        if refusal:
+            return refusal
+        row = conn.execute(
+            "INSERT INTO reminders (htx_code, dossier_id, kind, doc_key, text, approved_by) VALUES (%s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT (htx_code, dossier_id, kind, doc_key) DO NOTHING RETURNING id",
+            (htx_code, dossier_id, kind, doc_key, text, approved_by)).fetchone()
+    return row[0] if row else REMINDER_EXISTS
+
+
+def finish_reminder(conn, htx_code: str, dossier_id: int, reminder_id: int, done_by: str) -> Refusal | None:
+    gone = conn.execute("UPDATE reminders SET done_at = now(), done_by = %s WHERE htx_code = %s AND dossier_id = %s "
+                        "AND id = %s AND done_at IS NULL", (done_by, htx_code, dossier_id, reminder_id)).rowcount
+    return None if gone else Refusal.NOT_FOUND

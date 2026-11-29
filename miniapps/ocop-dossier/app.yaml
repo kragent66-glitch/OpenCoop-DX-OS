@@ -4,10 +4,10 @@ apiVersion: dxos/v1
 id: ocop-dossier
 name: Hồ sơ OCOP
 description: Gom minh chứng, tự chấm điểm OCOP theo ba phần A–B–C và xuất bộ hồ sơ nộp Hội đồng.
-version: 0.2.0
+version: 0.3.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.10.0" }
+requires: { core: ">=1.21.0" }
 runtime:
   build: .
   port: 8080
@@ -17,6 +17,24 @@ database:
 routes:
   protected:
     /: [officer, manager]
+agent:
+  suggestions: /agent/suggestions
+  actions:
+    - name: dossier.remind
+      title_vi: Thêm việc nhắc cho hồ sơ OCOP
+      risk: low
+      approver_roles: [officer, manager]
+      money: false
+      path: /agent/actions/dossier-remind
+      payload:
+        type: object
+        required: [dossier_id, kind, doc_key]
+        additionalProperties: false
+        properties:
+          dossier_id: { type: integer, minimum: 1, maximum: 9007199254740991 }
+          kind: { type: string, enum: [deadline_45, deadline_15, doc_expired, doc_expiring] }
+          doc_key: { type: string, maxLength: 40 }
+      preview_vi: "Thêm việc nhắc cho hồ sơ {product_name}"
 menu:
   - { label: Hồ sơ OCOP, path: /, roles: [officer, manager] }
 store:
@@ -27,6 +45,8 @@ store:
 
     Cán bộ làm nháp: ghi giấy tờ đã có, ngày hết hạn, chụp hoặc tải bản scan, câu chuyện sản phẩm và điểm tự chấm từng tiêu chí. Trưởng HTX là người chốt bảng điểm và đánh dấu hồ sơ đã hoàn tất. Số hộ, số thửa, diện tích và số lô lấy từ hệ thống của HTX và có thể chốt thành ảnh số liệu để không bị nhảy khi sản xuất tiếp.
 
+    Trợ lý AI nhắc trước hạn nộp 45 và 15 ngày, báo giấy tờ hết hoặc sắp hết hạn, và soạn nháp câu chuyện sản phẩm để người dùng sửa. Trợ lý không chấm điểm, không nộp hồ sơ.
+
     Điểm và hạng sao trong ứng dụng là bảng tự đánh giá nội bộ giúp HTX chuẩn bị, không phải giấy chứng nhận hay kết quả thẩm định chính thức của Hội đồng đánh giá, phân hạng sản phẩm OCOP.
   data:
     - "Hồ sơ OCOP: sản phẩm, loại hồ sơ, hạn nộp, câu chuyện sản phẩm"
@@ -34,6 +54,7 @@ store:
     - "Bản scan giấy tờ: ảnh (đã thu nhỏ, không còn thông tin vị trí) hoặc tệp PDF, tối đa 5 bản cho mỗi giấy tờ"
     - "Điểm tự chấm từng tiêu chí và ghi chú"
     - "Ảnh số liệu từ lõi tại ngày chốt"
+    - "Bản nháp câu chuyện sản phẩm và danh sách việc nhắc đã duyệt"
   personal_data: "Không lưu dữ liệu cá nhân của nông hộ; chỉ lưu số đếm tổng hợp (số hộ, số thửa, diện tích) trong ảnh số liệu."
   core_reads:
     - "Thông tin HTX"

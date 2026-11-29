@@ -42,9 +42,17 @@ Thanh tab trong hồ sơ: Minh chứng, Tự chấm điểm, Lỗ hổng và xu�
 - Thân request lớn hơn 9 MB bị từ chối 413 ngay từ `content-length`.
 - Trang Lỗ hổng thêm mức vừa "đã đánh dấu có nhưng chưa tải bản scan"; bản in có cột "Bản scan" (số tệp). Tệp scan không đi vào CSV hay JSON.
 
+## Trợ lý AI
+
+AI chỉ nhắc việc và soạn nháp; người dùng duyệt, sửa và chấm điểm.
+
+- **Khối "Trợ lý AI gợi ý"** ở trang Minh chứng và trang Lỗ hổng: nhắc hạn nộp (trong 45 và 15 ngày, khi bảng điểm chưa chốt), giấy tờ đã hết hạn hoặc hết trong 60 ngày, chưa có câu chuyện sản phẩm, giấy tờ đã đánh dấu có mà chưa tải scan.
+- **Soạn nháp câu chuyện** (`POST /dossiers/<id>/story/draft`): gửi mô hình ngôn ngữ của nền tảng (qua gateway, bằng token của người dùng, chờ tối đa 7 giây) tên sản phẩm, tên HTX, số hộ, số thửa, diện tích. Câu trả lời bị bỏ nếu quá ngắn hoặc quá dài, có con số không nằm trong số liệu đã gửi, hoặc nói tới giá, thuốc, chữa bệnh, chứng nhận, số sao OCOP; khi đó (hoặc khi mô hình không trả lời) app dựng khung câu chuyện từ số liệu với các chỗ trong ngoặc để điền. Bản nháp hiện trong ô soạn, chỉ vào hồ sơ khi bấm "Lưu câu chuyện".
+- **Đề xuất cho trợ lý nền tảng** (`/agent/suggestions`, vai `agent`): các nhắc hạn và nhắc giấy tờ của mọi hồ sơ chưa chốt, tối đa 10. Hành động `dossier.remind` (cán bộ hoặc trưởng HTX duyệt) thêm việc vào danh sách "Việc đã duyệt cần làm" của hồ sơ; app kiểm tra lại quy tắc lúc chạy, từ chối nếu không còn đúng hoặc đã có.
+
 ## Dữ liệu và mạng
 
-- Bảng `dossiers`, `documents`, `scores`, `scans` trong schema `app_ocop_dossier` (`migrations/001_init.sql`, `002_scans.sql`), đều có `htx_code`; mọi truy vấn lọc theo `htx_code` của token. Khoá ngoại gồm cả `htx_code`.
+- Bảng `dossiers`, `documents`, `scores`, `scans`, `reminders` trong schema `app_ocop_dossier` (`migrations/001_init.sql`, `002_scans.sql`, `003_assistant.sql`), đều có `htx_code`; mọi truy vấn lọc theo `htx_code` của token. Khoá ngoại gồm cả `htx_code`.
 - App đọc `DXOS_APP_DB_URL`; tối đa 8 kết nối cùng lúc, chờ quá 2 giây thì trả 503 "Hệ thống đang bận".
 - Số liệu lõi lấy từ `http://apisix:9081/api/data/graphql` bằng header `Authorization` và vai trò của người dùng, hết giờ sau 5 giây, và luôn đọc trước khi mở kết nối database. Cán bộ và trưởng HTX không có quyền aggregate nên app lấy các dòng rồi tự đếm. Ba truy vấn độc lập (HTX, hộ và thửa, lô); nhóm nào lỗi thì các dòng của nhóm đó hiện "Chưa đọc được từ lõi" và trang vẫn mở.
 - Ảnh số liệu chỉ lưu số đếm tổng hợp (số hộ, thửa, diện tích, lô), không lưu dữ liệu cá nhân của nông hộ.
@@ -54,7 +62,7 @@ Thanh tab trong hồ sơ: Minh chứng, Tự chấm điểm, Lỗ hổng và xu�
 
 - Bộ tiêu chí con là mẫu, cần đối chiếu văn bản gốc QĐ 26/2026/QĐ-TTg trước khi nộp.
 - Chưa có liên kết chỉ đọc cho thẩm định viên bên ngoài.
-- Chưa có gợi ý bằng AI (soạn câu chuyện, nhắc hạn).
+- Gợi ý của trợ lý nền tảng cần `dxos-agent` và `./dxos apps actor enable`; soạn nháp bằng AI cần mô hình ngôn ngữ đang chạy (không có thì dùng khung soạn sẵn).
 - Lõi chưa mở quyền đọc `processing_batches`, `lot_certificates`, `htx_certificates` cho `manager` và `officer`, nên chưa lấy được mẻ sao sấy và chứng nhận của lô.
 - Chưa có app `tea-cupping` (điểm cảm quan) và `workshop-hygiene` (sổ vệ sinh xưởng, hiệu chuẩn cân), nên tiêu chí C1 chưa có gợi ý.
 

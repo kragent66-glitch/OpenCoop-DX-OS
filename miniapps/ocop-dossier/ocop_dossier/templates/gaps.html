@@ -4,6 +4,7 @@
 {% block title %}Lỗ hổng · {{ d.product_name }}{% endblock %}
 {% block head %}{% include "dossier_head.html" %}{% endblock %}
 {% block main %}
+{% if not d.finalised %}{% include "assistant.html" %}{% endif %}
 <p class="notice">{{ disclaimer }}</p>
 <p><span class="pill warn">Mẫu</span> {{ sample_note }}</p>
 <p class="actions">

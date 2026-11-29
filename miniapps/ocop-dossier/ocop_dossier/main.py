@@ -14,14 +14,14 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from ocop_dossier import appkit, core_client, criteria, scans, scoring, store
+from ocop_dossier import appkit, assistant, core_client, criteria, scans, scoring, store
 from ocop_dossier.claims import Claims, read_claims
 from ocop_dossier.core_client import CoreNumbers
 
@@ -36,7 +36,10 @@ ERRORS = {401: "Cần đăng nhập để xem trang này.", 403: "Tài khoản c
 NOTICES = {"created": "Đã tạo hồ sơ.", "doc": "Đã lưu giấy tờ.", "story": "Đã lưu câu chuyện sản phẩm.",
            "snapshot": "Đã chốt ảnh số liệu.", "score": "Đã lưu điểm.", "locked": "Đã chốt bảng tự chấm.",
            "unlocked": "Đã mở lại bảng tự chấm.", "finalised": "Đã đánh dấu hồ sơ hoàn tất.",
-           "scan": "Đã tải bản scan lên.", "scan_deleted": "Đã xoá bản scan."}
+           "scan": "Đã tải bản scan lên.", "scan_deleted": "Đã xoá bản scan.",
+           "draft_ai": "AI đã soạn nháp câu chuyện. Đọc lại, sửa rồi bấm Lưu câu chuyện.",
+           "draft_mau": "AI chưa trả lời được, đã soạn khung câu chuyện từ số liệu của HTX. Điền các chỗ trong ngoặc rồi lưu.",
+           "reminder_done": "Đã đánh dấu xong việc."}
 NO_CORE = "Chưa đọc được số liệu từ lõi nên chưa chốt được ảnh số liệu. Vui lòng thử lại sau ít phút."
 DB_MAX_CONNECTIONS = 8  # the app role allows 10; leaves room for ./dxos install and an admin
 DB_WAIT_S = 2
@@ -100,25 +103,36 @@ def redirect(request: Request, path: str, _anchor: str = "", **params) -> Redire
     return RedirectResponse(url, status_code=303)
 
 
+def agent_path(request: Request) -> bool:
+    return "/agent/" in request.url.path
+
+
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, exc: HTTPException):
+    if agent_path(request):  # the agent and the web's executor read JSON, not pages
+        return JSONResponse({"message_vi": ERRORS.get(exc.status_code, "Có lỗi xảy ra.")}, exc.status_code)
     return message(request, exc.status_code, ERRORS.get(exc.status_code, "Có lỗi xảy ra."))
 
 
 @app.exception_handler(RequestValidationError)
 async def bad_path(request: Request, exc: RequestValidationError):
+    if agent_path(request):
+        return JSONResponse({"message_vi": "Dữ liệu gửi lên không hợp lệ."}, 400)
     # Only path ids are typed (form fields are read as text), so a validation error is a page that does not exist.
     return message(request, 404, ERRORS[404])
 
 
 @app.exception_handler(Exception)
 async def server_error(request: Request, exc: Exception):
+    if agent_path(request):
+        return JSONResponse({"message_vi": "Có lỗi xảy ra. Vui lòng thử lại sau."}, 500)
     # Starlette re-raises after this response, so uvicorn still logs the traceback; the user never sees it.
     return message(request, 500, "Có lỗi xảy ra. Vui lòng thử lại sau.")
 
 
-def signed_in(authorization: str | None = Header(None)) -> Claims:
-    claims = read_claims(authorization)
+def signed_in(request: Request, authorization: str | None = Header(None)) -> Claims:
+    # The headers matter only for the dxos-apps-actor token: they name the approver of an assistant proposal.
+    claims = read_claims(authorization, request.headers)
     if claims is None:
         raise HTTPException(401)
     return claims
@@ -135,6 +149,7 @@ def role(*names: str):
 
 staff = role("officer", "manager")
 manager = role("manager")
+agent_only = role("agent")
 
 
 @contextmanager
@@ -352,6 +367,7 @@ def evidence_page(request, claims, dossier_id, live: CoreNumbers, status=200, do
     with open_db() as conn:
         dossier, docs, scores = load(conn, claims, dossier_id)
         scan_map = store.list_scans(conn, claims.htx_code, dossier_id)
+        reminders = store.list_reminders(conn, claims.htx_code, dossier_id)
     day = today()
     rows = []
     for doc_type in criteria.DOCUMENTS:
@@ -361,9 +377,11 @@ def evidence_page(request, claims, dossier_id, live: CoreNumbers, status=200, do
                      "errors": doc_errors if doc_type.key == doc_key else {}, "scans": scan_map.get(doc_type.key, []),
                      "scan_error": scan_error if doc_type.key == scan_key else None})
     return dossier_page(request, "evidence.html", "evidence", claims, dossier, docs, scores, status, doc_rows=rows,
+                        tips=tips_of(dossier, docs, set(scan_map), day), reminders=reminders,
                         lines=number_lines(live, snapshot_of(dossier)), has_snapshot=dossier.snapshot is not None,
                         fixed_lines=core_client.FIXED_LINES,
-                        story_text=dossier.story if story_text is None else story_text, story_error=story_error)
+                        story_text=(dossier.story_draft or dossier.story) if story_text is None else story_text,
+                        story_error=story_error)
 
 
 @app.get("/dossiers/{dossier_id}/evidence")
@@ -428,6 +446,93 @@ def save_document(request: Request, dossier_id: int, key: str, claims: Claims = 
     if refusal:
         return refused(request, refusal)
     return redirect(request, f"/dossiers/{dossier_id}/evidence", notice="doc")
+
+
+# ---------- Assistant: tips, story draft, accepted reminders, and the platform's suggestions ----------
+
+def tips_of(dossier: store.Dossier, docs, scanned: set[str], day: date) -> list[assistant.Tip]:
+    return assistant.in_app_tips(product=dossier.product_name, deadline=dossier.deadline, docs=docs, today=day,
+                                 locked=dossier.locked, story=dossier.story, scanned=scanned)
+
+
+@app.post("/dossiers/{dossier_id}/story/draft")
+def story_draft(request: Request, dossier_id: int, claims: Claims = Depends(staff), authorization: str = Header()):
+    live = read_core(authorization, claims)  # the core first, then the model, each with no database slot held
+    with open_db() as conn:
+        dossier = store.get_dossier(conn, claims.htx_code, dossier_id)
+    if dossier is None:
+        raise HTTPException(404)
+    if dossier.finalised:
+        return refused(request, store.Refusal.FINALISED)
+    prompt, allowed = assistant.story_facts(dossier.product_name, live if live.any_read else None)
+    try:
+        text, source = assistant.ask(authorization, prompt, allowed), "ai"
+    except assistant.LlmError as exc:
+        log.warning("Story model unavailable or refused: %s", exc)
+        text, source = assistant.story_template(dossier.product_name, live if live.any_read else None), "mau"
+    with open_db() as conn:
+        refusal = store.save_story_draft(conn, claims.htx_code, dossier_id, text, source)
+    if refusal:
+        return refused(request, refusal)
+    return redirect(request, f"/dossiers/{dossier_id}/evidence", "story", notice=f"draft_{source}")
+
+
+@app.post("/dossiers/{dossier_id}/reminders/{reminder_id}/done")
+def reminder_done(request: Request, dossier_id: int, reminder_id: int, claims: Claims = Depends(staff)):
+    with open_db() as conn:
+        refusal = store.finish_reminder(conn, claims.htx_code, dossier_id, reminder_id, claims.sub)
+    if refusal:
+        return refused(request, refusal)
+    return redirect(request, f"/dossiers/{dossier_id}/gaps", notice="reminder_done")
+
+
+AGENT_MAX = 10
+
+
+@app.get("/agent/suggestions")
+def agent_suggestions(claims: Claims = Depends(agent_only)):
+    """dxos-agent asks every 30 minutes: the reminders of every open dossier (deadline 45 and 15 days, documents that
+    expired or are about to), the ones already accepted left out."""
+    day = today()
+    with open_db() as conn:
+        dossiers = [d for d in store.list_dossiers(conn, claims.htx_code) if not d.locked]
+        docs = store.list_documents(conn, claims.htx_code)
+        taken = {(r.dossier_id, r.kind, r.doc_key) for r in store.list_reminders(conn, claims.htx_code)}
+    out = []
+    for d in dossiers:
+        for tip in assistant.reminders_due(product=d.product_name, deadline=d.deadline, docs=docs.get(d.id, {}), today=day,
+                                           locked=d.locked):
+            if (d.id, tip.kind, tip.doc_key) in taken:
+                continue
+            out.append({"action": "dossier.remind", "payload": {"dossier_id": d.id, "kind": tip.kind, "doc_key": tip.doc_key},
+                        "labels": {"product_name": d.product_name}, "reason_vi": tip.text,
+                        "subjects": [f"{d.id}:{tip.kind}:{tip.doc_key}"]})
+    return {"suggestions": out[:AGENT_MAX]}
+
+
+@app.post("/agent/actions/dossier-remind")
+def agent_remind(body: dict | None = Body(None), claims: Claims = Depends(staff)):
+    """An approved reminder becomes an item on the dossier's to-do list. The app re-checks that the rule still holds."""
+    body = body if isinstance(body, dict) else {}
+    if set(body) != {"dossier_id", "kind", "doc_key"}:
+        return JSONResponse({"message_vi": "Thiếu hoặc thừa thông tin nhắc việc."}, 400)
+    dossier_id, kind, doc_key = body["dossier_id"], body["kind"], body["doc_key"]
+    if type(dossier_id) is not int or not 1 <= dossier_id < 2 ** 63 or type(kind) is not str or type(doc_key) is not str:
+        return JSONResponse({"message_vi": "Thông tin nhắc việc không hợp lệ."}, 400)
+    if kind not in assistant.REMINDER_KINDS or (kind.startswith("deadline") != (doc_key == "")):
+        return JSONResponse({"message_vi": "Loại nhắc việc không hợp lệ."}, 400)
+    with open_db() as conn:
+        dossier, docs, _ = load(conn, claims, dossier_id)
+        text = assistant.reminder_text(kind, doc_key, product=dossier.product_name, deadline=dossier.deadline,
+                                       docs=docs, today=today())
+        if text is None or dossier.locked:
+            return JSONResponse({"message_vi": "Nhắc việc này không còn đúng với hồ sơ hiện tại."}, 409)
+        made = store.add_reminder(conn, claims.htx_code, dossier_id, kind, doc_key, text, claims.sub)
+    if isinstance(made, store.Refusal):
+        return JSONResponse({"message_vi": made.message}, 404 if made is store.Refusal.NOT_FOUND else 409)
+    if made == store.REMINDER_EXISTS:
+        return JSONResponse({"message_vi": "Việc này đã có trong danh sách của hồ sơ."}, 409)
+    return {"reminder_id": made}
 
 
 # ---------- Scans of Block B documents ----------
@@ -606,12 +711,13 @@ def gaps(request: Request, dossier_id: int, claims: Claims = Depends(staff)):
     with open_db() as conn:
         dossier, docs, scores = load(conn, claims, dossier_id)
         scanned = set(store.list_scans(conn, claims.htx_code, dossier_id))
+        reminders = store.list_reminders(conn, claims.htx_code, dossier_id)
     found = scoring.gaps(docs=docs, story=dossier.story, has_snapshot=dossier.snapshot is not None,
                          points=points_of(scores), locked=dossier.locked, deadline=dossier.deadline, today=today(),
                          scanned=scanned)
     return dossier_page(request, "gaps.html", "gaps", claims, dossier, docs, scores,
                         high=[t for s, t in found if s == "cao"], medium=[t for s, t in found if s == "vừa"],
-                        base=f"/dossiers/{dossier_id}")
+                        base=f"/dossiers/{dossier_id}", tips=tips_of(dossier, docs, scanned, today()), reminders=reminders)
 
 
 @app.post("/dossiers/{dossier_id}/finalise")

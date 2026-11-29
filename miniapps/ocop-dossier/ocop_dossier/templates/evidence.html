@@ -5,7 +5,7 @@
 {% block head %}{% include "dossier_head.html" %}{% endblock %}
 {% block main %}
 {% set editable = not d.finalised %}
-{% if d.finalised %}<p class="notice">Hồ sơ đã hoàn tất, chỉ xem.</p>{% endif %}
+{% if d.finalised %}<p class="notice">Hồ sơ đã hoàn tất, chỉ xem.</p>{% else %}{% include "assistant.html" %}{% endif %}
 
 <h2>Khối A: số liệu từ hệ thống</h2>
 <p>Đọc trực tiếp từ lõi bằng quyền của anh/chị. Ảnh số liệu giữ nguyên các con số tại ngày chốt để hồ sơ không bị nhảy khi HTX sản xuất tiếp.</p>
@@ -56,8 +56,13 @@
 </details>
 {% endfor %}
 
-<h2>Câu chuyện sản phẩm</h2>
+<h2 id="story">Câu chuyện sản phẩm</h2>
 {% if editable %}
+<form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/story/draft', theme) }}">
+  <p class="note-small">AI soạn nháp từ tên sản phẩm và số liệu của HTX. Anh/chị đọc, sửa rồi mới lưu; bản nháp chưa lưu không tính vào hồ sơ.</p>
+  <button class="secondary" type="submit">Soạn nháp bằng AI</button>
+</form>
+{% if d.story_draft %}<p>{% if d.story_draft_source == "ai" %}<span class="pill warn">AI soạn nháp — cần đọc lại trước khi lưu</span>{% else %}<span class="pill neutral">Khung soạn sẵn (AI chưa trả lời) — điền chỗ trong ngoặc rồi lưu</span>{% endif %}</p>{% endif %}
 <form method="post" action="{{ href('/dossiers/' ~ d.id ~ '/story', theme) }}">
   <label>Câu chuyện sản phẩm (vùng trà, truyền thống, người làm ra sản phẩm)
     <textarea name="story" rows="6" maxlength="5000"{% if story_error %} aria-invalid="true"{% endif %}>{{ story_text }}</textarea>
