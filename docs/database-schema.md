@@ -85,6 +85,7 @@ HTX (Hợp tác xã) master profile. Khoá cô lập đa tenant (`htx_code`, h�
 | disease_training_consent | BOOLEAN | NOT NULL, DEFAULT false | Cho phép dùng ảnh ca bệnh đã xác nhận để huấn luyện mô hình chè; mặc định tắt, chỉ trưởng HTX (`manager`) bật (`20261128180100_disease_training_consent`, GĐ4-B). Bảng có trigger kiểm toán nên mỗi lần bật/tắt để lại sự kiện kèm người làm |
 | disease_training_consent_at | TIMESTAMP(3) | nullable | Lần đổi gần nhất của công tắc trên |
 | disease_training_consent_by | TEXT | nullable | Mã người dùng đổi công tắc gần nhất |
+| enabled_packs | TEXT[] | NOT NULL, DEFAULT '{}' | Gói ngành đã bật cho HTX (danh mục ở `domain/packs`, giai đoạn 1 chỉ có `tea-core`). HTX tạo sau migration không có gói nào; migration `20261130090000_htx_enabled_packs` đặt `{tea-core}` cho mọi HTX đang có. Đổi gói để lại sự kiện kiểm toán nhờ trigger sẵn có |
 
 ---
 

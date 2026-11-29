@@ -11,4 +11,5 @@ export interface HtxProfile {
   season_label: string | null
   htx_code: string
   total_area_ha: number
+  enabledPacks: string[]
 }

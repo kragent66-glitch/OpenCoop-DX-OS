@@ -23,6 +23,7 @@ export class PrismaHtxProfileRepository implements HtxProfileRepository {
       season_label: profile.season_label,
       htx_code: profile.htx_code,
       total_area_ha: Number(profile.total_area_ha),
+      enabledPacks: profile.enabled_packs,
     }
   }
 
@@ -58,6 +59,13 @@ export class PrismaHtxProfileRepository implements HtxProfileRepository {
       season_label: updatedProfile.season_label,
       htx_code: updatedProfile.htx_code,
       total_area_ha: Number(updatedProfile.total_area_ha),
+      enabledPacks: updatedProfile.enabled_packs,
     }
+  }
+
+  async setPacks(htxCode: string, packs: string[]): Promise<string[]> {
+    const { count } = await this.prisma.htxProfile.updateMany({ where: { htx_code: htxCode }, data: { enabled_packs: packs } })
+    if (count === 0) throw new NotFoundError('Không tìm thấy HTX')
+    return packs
   }
 }
