@@ -112,6 +112,7 @@ ImageNet weights it downloads are credited in `ai-models/ATTRIBUTION.md`.
 | SeaweedFS | `chrislusf/seaweedfs:4.50` | Apache-2.0 | S3-compatible object storage (replaces MinIO); started with `-volume.max=100` so more than one bucket fits |
 | ClamAV | `clamav/clamav-debian:1.4.6` | GPL-2.0 | Antivirus daemon (network service, not linked) |
 | Python | `python:3.12.15-slim-bookworm` | PSF | Base image of `dxos-scanner`, `dxos-dataops`, `dxos-cli`, `dxos-zalo` (its stub `dxos-zalo-stub` runs from the same image) and the mini-apps `hello`, `tea-tour`, `leaf-purchase`, `tea-shop`, `farm-supply`, `custom-books` and `htx-dashboard`, and of `ai-models/tea` training (not a Compose service) |
+| Node.js | `node:22.22-alpine3.24` | MIT | Base image of the sample mini-app `hello-node` (standard library only, no npm package) |
 | Mosquitto | `eclipse-mosquitto:2.1.2-alpine` | EPL-2.0 | MQTT broker (network service, not linked) |
 | Ollama | `ollama/ollama:0.40.15` | MIT | Local LLM runtime (network service, no host port) |
 | qwen2.5:0.5b | pulled by `ollama-init`, pinned by digest ID | Apache-2.0 | Default in-house LLM (model weights, not bundled in any image) |

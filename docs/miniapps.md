@@ -8,6 +8,7 @@ Mini-app là một dịch vụ riêng (container, schema Postgres, route gateway
 
 Các app mẫu trong repo:
 - [`miniapps/hello`](../miniapps/hello/README.md): khoảng 80 dòng Python, chỉ dùng thư viện chuẩn, không có database. Nên đọc trước.
+- [`miniapps/hello-node`](../miniapps/hello-node/README.md): cùng việc với `hello` nhưng viết bằng Node.js (chỉ thư viện chuẩn, không có npm), dùng `runtime.healthcheck` và vai `accountant`. Mẫu cho app không dùng Python.
 - [`miniapps/hub-mobile`](../miniapps/hub-mobile/README.md): trang tải app OpenTea trên điện thoại (APK Android, thêm bản web vào màn hình chính trên iPhone); chỉ hiển thị liên kết, không lưu dữ liệu.
 - [`miniapps/tea-tour`](../miniapps/tea-tour/): FastAPI và Jinja2, có database, route công khai và route theo vai trò.
 - Ba app nghiệp vụ cùng khuôn với `tea-tour` (mỗi app có README riêng): [`miniapps/leaf-purchase`](../miniapps/leaf-purchase/README.md) (thu mua búp tươi, route theo ba vai trò, đọc nông hộ qua Hasura bằng token của người gọi), [`miniapps/tea-shop`](../miniapps/tea-shop/README.md) (cửa hàng, đặt hàng công khai, tồn kho; từ 0.4.0 bán gói chè từ lô thật của HTX và xác nhận đơn qua lõi, xem "Ghi vào lõi" ở mục 3) và [`miniapps/farm-supply`](../miniapps/farm-supply/README.md) (đợt mua chung vật tư).
@@ -59,10 +60,11 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `runtime.build` / `runtime.image` | đúng một trong hai | `build`: thư mục tương đối trong thư mục app (thường là `.`). `image`: phải ghim digest, dạng `<ref>@sha256:<64 ký tự hex>` |
 | `runtime.port` | có | 1–65535, cổng app nghe trong container |
 | `runtime.health` | có | đường dẫn health check (đã cắt tiền tố), ví dụ `/healthz`, phải trả 2xx |
+| `runtime.healthcheck` | không | (từ v1.26.0) lệnh health check của Docker dạng exec: mảng chuỗi, bắt đầu bằng `CMD`, ít nhất hai phần tử; ví dụ app Node.js: `["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz')..."]`. Thiếu thì dùng lệnh Python mặc định dưới đây, nên các app đã cài không đổi. App khai trường này nên khai `requires.core: ">=1.26.0"` |
 | `database.migrations` | không | thư mục migration. Không khai thì app không có database (§5) |
 | `routes` | có | ít nhất một trong `public` và `protected` |
 | `routes.public` | không | danh sách tiền tố không cần đăng nhập, ví dụ `[/public/]` |
-| `routes.protected` | không | ánh xạ tiền tố → danh sách vai trò (`farmer`, `officer`, `manager`, ít nhất một) |
+| `routes.protected` | không | ánh xạ tiền tố → danh sách vai trò (`farmer`, `officer`, `accountant`, `manager`, ít nhất một; `accountant` từ v1.26.0) |
 | `feed` | không | đường dẫn (cùng quy tắc với route) mà app trả danh sách app con của người gọi; phải nằm dưới một tiền tố trong `routes.protected`. Xem mục dưới. App khai `feed` nên khai `requires.core: ">=1.12.0"` |
 | `agent` | không | khối cho lớp AI: đường dẫn gợi ý và các hành động agent được đề xuất; xem mục "Khối `agent`" dưới. App khai `agent` nên khai `requires.core` từ phiên bản có M9 |
 | `generated` | không | `true` cho app do AI sinh ra (M13). App `generated: true` không được khai `agent.actions` |
@@ -152,7 +154,7 @@ Trên route cần đăng nhập, app nhận `Authorization: Bearer <access token
 | `sub` | id người dùng Keycloak |
 | `name`, hoặc `preferred_username` khi thiếu `name` | tên hiển thị |
 | `htx_code` | mã HTX của người dùng (ví dụ `TC`) |
-| `realm_access.roles` | vai trò; chỉ dùng `farmer`, `officer`, `manager` |
+| `realm_access.roles` | vai trò; chỉ dùng `farmer`, `officer`, `accountant`, `manager` |
 
 **Ranh giới tin cậy:**
 - App **không** kiểm chữ ký token, chỉ giải mã nó. Với request của người dùng, APISIX đã kiểm token trước khi chuyển tới app.
@@ -333,10 +335,10 @@ Manifest không khai `database` thì `./dxos install` không tạo role hay sche
 | Quyền | `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]` |
 | Tài nguyên | `mem_limit: 256m`, `cpus: 0.5` |
 | Khởi động lại | `unless-stopped` |
-| Health check | `python -c "urllib.request.urlopen('http://127.0.0.1:<port><health>')"` mỗi 10 giây |
+| Health check | `runtime.healthcheck` nếu manifest có; không thì `python -c "urllib.request.urlopen('http://127.0.0.1:<port><health>')"`; mỗi 10 giây |
 
 Hệ quả cho người viết app:
-- Image phải có `python` (cho health check) và mọi tệp phải đọc được bởi uid 10001.
+- Image phải có `python` cho health check mặc định, hoặc app khai `runtime.healthcheck` bằng lệnh có sẵn trong image (như `node` ở `hello-node`); mọi tệp phải đọc được bởi uid 10001.
 - Cài thư viện **lúc build**; lúc chạy không có mạng ra ngoài.
 - App chỉ gọi được gateway (`apisix:9081`), Postgres (`postgres:5432`) và các app khác đã cài, không gọi được dịch vụ lõi nào khác.
 - Trong lõi, chỉ gateway gửi request tới app. Các app khác cùng mạng gọi thẳng được cổng của app nhưng bị từ chối vì thiếu bí mật gateway của app đó (§3); vẫn chỉ cài app tin cậy.
