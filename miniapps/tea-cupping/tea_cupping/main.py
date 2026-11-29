@@ -203,13 +203,49 @@ def db():
 UPLOAD_BODY_LIMIT = photos.MAX_UPLOAD_BYTES + 1024 * 1024  # the photo plus the form fields and multipart framing
 
 
-@app.middleware("http")
-async def refuse_large_uploads(request: Request, call_next):
-    """An oversized photo is refused from its content-length, before Starlette spools the body to disk."""
-    length = request.headers.get("content-length", "")
-    if request.method == "POST" and request.url.path.endswith("/photos") and length.isdigit() and int(length) > UPLOAD_BODY_LIMIT:
-        return message(request, 413, photos.TOO_LARGE)
-    return await call_next(request)
+class BodyLimit:
+    """Every POST body is capped at UPLOAD_BODY_LIMIT: refused from its content-length before anything is read, and
+    counted byte by byte while it is read, so a chunked body without a content-length cannot fill the disk either."""
+
+    def __init__(self, app, limit: int):
+        self.app, self.limit = app, limit
+
+    async def refuse(self, scope, receive, send):
+        await message(Request(scope), 413, photos.TOO_LARGE)(scope, receive, send)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > self.limit:
+            return await self.refuse(scope, receive, send)
+        state = {"read": 0, "over": False, "answered": False}
+
+        async def counted_receive():
+            msg = await receive()
+            if msg["type"] == "http.request":
+                state["read"] += len(msg.get("body", b""))
+                if state["read"] > self.limit:
+                    state["over"] = True
+                    return {"type": "http.disconnect"}  # the form parser stops reading here
+            return msg
+
+        async def guarded_send(msg):
+            if not state["over"]:
+                return await send(msg)
+            if msg["type"] == "http.response.start" and not state["answered"]:
+                state["answered"] = True  # whatever the app answered to the cut body, the user sees the size message
+                await self.refuse(scope, receive, send)
+
+        try:
+            await self.app(scope, counted_receive, guarded_send)
+        except Exception:
+            if state["over"] and not state["answered"]:
+                return await self.refuse(scope, receive, send)
+            raise
+
+
+app.add_middleware(BodyLimit, limit=UPLOAD_BODY_LIMIT)
 
 
 @app.get("/healthz", response_class=PlainTextResponse)

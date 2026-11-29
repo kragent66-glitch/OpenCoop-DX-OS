@@ -198,3 +198,41 @@ def test_blind_session_hides_other_judges_scans_until_the_lock(client, db, core)
     store.lock(db, "TC", sid, "kc-manager-tc", "")
     assert client.get(f"/sessions/{sid}/photos/{scan}", headers=OFFICER2).status_code == 200
     assert "Phiếu của Một" in client.get(f"/sessions/{sid}", headers=OFFICER2).text
+
+
+def test_a_chunked_body_without_length_is_cut_at_the_limit(client, db, core):
+    sid = add_session(db)
+    boundary = "xBOUNDARYx"
+
+    def body():
+        yield (f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"a.png\"\r\n"
+               "Content-Type: application/octet-stream\r\n\r\n").encode()
+        for _ in range(320):  # 20 MB
+            yield b"0" * 65536
+        yield f"\r\n--{boundary}--\r\n".encode()
+
+    response = client.post(f"/sessions/{sid}/photos", content=body(),
+                           headers={**OFFICER, "content-type": f"multipart/form-data; boundary={boundary}"})
+    assert response.status_code == 413 and photo_ids(db, sid) == []
+
+
+def test_a_phone_mpo_jpeg_is_accepted_and_exif_turns_it():
+    out = io.BytesIO()
+    first = Image.new("RGB", (600, 300), (200, 200, 190))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    first.save(out, "MPO", save_all=True, append_images=[Image.new("RGB", (600, 300))], exif=exif)
+    done = photos.process(out.getvalue())
+    assert (done.width, done.height) == (300, 600)
+
+
+def test_photo_decoding_is_limited_when_busy(monkeypatch):
+    import threading
+    monkeypatch.setattr(photos, "_SLOTS", threading.BoundedSemaphore(1))
+    monkeypatch.setattr(photos, "BUSY_WAIT_S", 0.05)
+    photos._SLOTS.acquire()
+    try:
+        with pytest.raises(photos.PhotoError, match="đang xử lý"):
+            photos.process(picture(size=(100, 100)))
+    finally:
+        photos._SLOTS.release()
