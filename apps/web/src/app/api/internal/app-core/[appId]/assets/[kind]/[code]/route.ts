@@ -7,6 +7,7 @@ import { NotFoundError, ValidationError } from '@/domain/errors'
 import { MAX_ACTIVE_ASSETS, MAX_ATTRIBUTES_BYTES } from '@/domain/apps/ports/AppAssetRepository'
 import { PrismaAppAssetRepository } from '@/infrastructure/db/apps/PrismaAppAssetRepository'
 import { requireAppCaller } from '@/lib/api/internal-app-auth'
+import { RESERVED_ATTRIBUTES } from '@/domain/standards/ngsi-app-assets'
 import { requireOwnedKind } from '@/lib/api/app-assets'
 import { jsonBody } from '@/lib/api/route-helpers'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
@@ -32,6 +33,8 @@ async function registerAsset(request: Request, context: Context) {
   if (Buffer.byteLength(JSON.stringify(attributes), 'utf8') > MAX_ATTRIBUTES_BYTES) {
     throw new ValidationError("Invalid field 'attributes': at most 4 KB")
   }
+  const reserved = RESERVED_ATTRIBUTES.find((key) => key in attributes)
+  if (reserved) throw new ValidationError(`Invalid field 'attributes': the key '${reserved}' is reserved`)
   const { created } = await assets.upsert(caller, { kind, code, name, attributes }, MAX_ACTIVE_ASSETS)
   return NextResponse.json({ kind, code, name_vi: name, attributes, active: true }, { status: created ? 201 : 200 })
 }

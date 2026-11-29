@@ -15,9 +15,10 @@ type Attributes = Record<string, unknown>
  * Nothing here deletes: deactivate sets active = false and keeps the asset and its readings.
  */
 export class PrismaAppAssetRepository implements AppAssetRepository {
+  /** Active kinds only: a kind an upgrade dropped is not the app's for the API any more (403 KIND_NOT_OWNED). */
   async findOwnedKind(appId: string, kind: string): Promise<AppAssetKind | null> {
     const rows = await prisma.$queryRaw<{ kind: string; ngsi_type: string | null; sensors: AppAssetKind['sensors'] }[]>`
-      SELECT kind, ngsi_type, sensors FROM telemetry.asset_kinds WHERE kind = ${kind} AND owner_app = ${appId}`
+      SELECT kind, ngsi_type, sensors FROM telemetry.asset_kinds WHERE kind = ${kind} AND owner_app = ${appId} AND active`
     return rows[0] ? { kind: rows[0].kind, ngsiType: rows[0].ngsi_type, sensors: rows[0].sensors } : null
   }
 
@@ -34,7 +35,6 @@ export class PrismaAppAssetRepository implements AppAssetRepository {
       if (state.is_active !== true && state.active_count >= maxActive) {
         throw new ConflictError('ASSET_LIMIT', `Tối đa ${maxActive} thực thể đang hoạt động cho mỗi app trong một HTX`)
       }
-      await tx.$executeRaw`SELECT set_config('dxos.actor', ${ctx.actor}, true)`
       const [row] = await tx.$queryRaw<{ created: boolean }[]>`
         INSERT INTO telemetry.assets (tenant_code, asset_kind, asset_code, owner_app, name, attributes)
         SELECT ${ctx.htxCode}, k.kind, ${input.code}, ${ctx.appId}, ${input.name}, ${JSON.stringify(input.attributes)}::jsonb

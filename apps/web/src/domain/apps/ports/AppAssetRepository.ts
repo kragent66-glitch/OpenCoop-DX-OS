@@ -75,7 +75,7 @@ export interface AppAssetEntity {
  * its readings stay (spec R2). Every method is filtered by ctx.htxCode and by the app's own kinds.
  */
 export interface AppAssetRepository {
-  /** The kind when this app declared it, else null (also for plot, batch and the kinds of other apps). */
+  /** The kind when this app declared it and it is active, else null (also for plot, batch and the kinds of other apps). */
   findOwnedKind(appId: string, kind: string): Promise<AppAssetKind | null>
   /** Registers or updates, and reactivates an inactive asset. Throws ConflictError ASSET_LIMIT when it would pass `maxActive`. */
   upsert(ctx: AppAssetContext, input: AppAssetInput, maxActive: number): Promise<{ created: boolean }>

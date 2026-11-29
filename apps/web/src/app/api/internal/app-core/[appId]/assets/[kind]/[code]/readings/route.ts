@@ -13,11 +13,14 @@ export const dynamic = 'force-dynamic'
 
 const assets = new PrismaAppAssetRepository()
 
+// The ingest rule for ts: ISO 8601 with a zone (Z or an offset).
+const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
+
 function dateParam(params: URLSearchParams, name: string): Date | undefined {
   const raw = params.get(name)
   if (raw === null) return undefined
   const date = new Date(raw)
-  if (Number.isNaN(date.getTime())) throw new ValidationError(`Invalid field '${name}'`)
+  if (!ISO_WITH_ZONE.test(raw) || Number.isNaN(date.getTime())) throw new ValidationError(`Invalid field '${name}'`)
   return date
 }
 

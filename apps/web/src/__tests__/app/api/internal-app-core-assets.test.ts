@@ -38,6 +38,8 @@ jest.mock('@/infrastructure/db/apps/PrismaAppAssetRepository', () => ({
   ),
 }))
 
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { ConflictError } from '@/domain/errors'
 import { GET as listAssets } from '@/app/api/internal/app-core/[appId]/assets/route'
 import { PUT as putAsset, DELETE as deleteAsset } from '@/app/api/internal/app-core/[appId]/assets/[kind]/[code]/route'
@@ -135,6 +137,13 @@ describe('PUT /assets/{kind}/{code}', () => {
     expect((await res.json()).error.message).toContain(`'${field}'`)
   })
 
+  it.each(['id', 'type', 'name', '@context'])('an attribute called %s is 400 and the message names the key', async (key) => {
+    const res = await put('sample_tank', 'T1', { name_vi: 'x', attributes: { [key]: 1 } })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.message).toContain(`'${key}'`)
+    expect(repo.upsert).not.toHaveBeenCalled()
+  })
+
   it('the 1,001st active asset is 409 ASSET_LIMIT', async () => {
     repo.upsert.mockRejectedValue(new ConflictError('ASSET_LIMIT', 'Tối đa 1000 thực thể đang hoạt động'))
     const res = await put('sample_tank', 'T1')
@@ -162,7 +171,11 @@ describe('DELETE /assets/{kind}/{code}', () => {
     const res = await del('sample_tank', 'T1')
     expect(res.status).toBe(204)
     expect(repo.deactivate).toHaveBeenCalledWith(expect.objectContaining({ appId: APP, htxCode: 'TC' }), 'sample_tank', 'T1')
-    expect(Object.keys(repo).some((name) => /^(delete|remove)/i.test(name))).toBe(false)
+  })
+
+  it('the real repository has no statement that deletes or drops anything', () => {
+    const source = readFileSync(join(__dirname, '../../../infrastructure/db/apps/PrismaAppAssetRepository.ts'), 'utf8')
+    expect(source).not.toMatch(/\b(DELETE\s+FROM|TRUNCATE|DROP\s+(TABLE|VIEW|SCHEMA))\b/i)
   })
 
   it('an unknown asset is 404', async () => {
@@ -204,6 +217,13 @@ describe('GET /assets', () => {
 
   it('a malformed kind filter is 400', async () => {
     expect((await list('?kind=Tank')).status).toBe(400)
+  })
+
+  it.each(['plot', 'sample_pump'])('the kind filter %s is not the app\'s: 403 KIND_NOT_OWNED, nothing listed', async (kind) => {
+    const res = await list(`?kind=${kind}`)
+    expect(res.status).toBe(403)
+    expect((await res.json()).error.code).toBe('KIND_NOT_OWNED')
+    expect(repo.list).not.toHaveBeenCalled()
   })
 })
 
@@ -247,6 +267,18 @@ describe('GET /assets/{kind}/{code}/readings', () => {
     expect((await readings('?from=yesterday')).status).toBe(400)
   })
 
+  it.each(['2026/11/30', '2026-11-30T00:00:00', '2026-11-30', '1700000000', 'Nov 30 2026'])('from=%s is not ISO 8601 with a zone: 400 naming the field', async (value) => {
+    const res = await readings(`?from=${encodeURIComponent(value)}`)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.message).toContain("'from'")
+    expect(repo.readings).not.toHaveBeenCalled()
+  })
+
+  it('an offset is accepted as the zone', async () => {
+    await readings(`?to=${encodeURIComponent('2026-11-30T07:00:00+07:00')}`)
+    expect(repo.readings.mock.calls[0][1].to).toEqual(new Date('2026-11-30T00:00:00Z'))
+  })
+
   it('a kind of another owner is 403 KIND_NOT_OWNED', async () => {
     const res = await readings('', 'plot', 'P1')
     expect(res.status).toBe(403)
@@ -270,8 +302,9 @@ describe('GET /ngsi-ld/entities', () => {
         id: 'urn:ngsi-ld:Tank:TC:T1',
         type: 'Tank',
         name: { type: 'Property', value: 'Bể 1' },
-        capacity_l: { type: 'Property', value: 500 },
+        capacityL: { type: 'Property', value: 500 },
         level: { type: 'Property', value: 12.5, observedAt: '2026-11-30T02:00:00.000Z' },
+        '@context': 'https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context.jsonld',
       },
     ])
     expect(repo.entities.mock.calls[0][0].htxCode).toBe('TC')
@@ -291,12 +324,22 @@ describe('GET /ngsi-ld/entities', () => {
     expect(await (await entities('?type=Pump')).json()).toEqual([])
   })
 
-  it('an attribute cannot overwrite id or type', async () => {
-    repo.entities.mockResolvedValue([row({ attributes: { id: 'evil', type: 'Evil', ok: 1 } })])
+  it('an attribute cannot overwrite id, type, name or @context (rows written before the API refused them)', async () => {
+    repo.entities.mockResolvedValue([row({ attributes: { id: 'evil', type: 'Evil', name: 'Evil', '@context': 'x', ok: 1 } })])
     const [entity] = await (await entities()).json()
     expect(entity.id).toBe('urn:ngsi-ld:Tank:TC:T1')
     expect(entity.type).toBe('Tank')
+    expect(entity.name).toEqual({ type: 'Property', value: 'Bể 1' })
+    expect(entity['@context']).toBe('https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context.jsonld')
     expect(entity.ok).toEqual({ type: 'Property', value: 1 })
+  })
+
+  it('sensor and attribute names are camelCase, like the other NGSI-LD output', async () => {
+    repo.entities.mockResolvedValue([row({ attributes: { max_depth_cm: 3 }, latest: [{ sensor: 'water_temp', ts: at, value: 21 }] })])
+    const [entity] = await (await entities()).json()
+    expect(entity.maxDepthCm).toEqual({ type: 'Property', value: 3 })
+    expect(entity.waterTemp).toEqual({ type: 'Property', value: 21, observedAt: '2026-11-30T02:00:00.000Z' })
+    expect(entity).not.toHaveProperty('water_temp')
   })
 
   it('a sensor with no reading yet is left out', async () => {
