@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 import json
 import os
+import shutil
 from pathlib import Path
 
 import psycopg
@@ -43,7 +44,7 @@ def test_prepare_twice_is_idempotent(root):
     assert set(first) == {"apps/tea-tour.pending.json", "apps/tea-tour.env", "apps/tea-tour.compose.yml",
                           "gateway/apps/tea-tour.yaml", "gateway/apisix.yaml"}
     journal = json.loads(first["apps/tea-tour.pending.json"])
-    assert journal["completed"] == ["validate", "database", "telemetry", "gateway", "compose"]
+    assert journal["completed"] == ["validate", "database", "telemetry", "gateway", "compose", "workflows"]
     # Recorded before the first run created anything, and kept by the re-run that sees the new schema.
     assert journal["database"] == {"schema_existed": False, "role_existed": False}
     assert journal["manifest"]["id"] == "tea-tour"
@@ -416,7 +417,7 @@ def journal_of(root):
 
 
 def test_steps_run_in_the_documented_order(root):
-    assert [s.name for s in commands._steps(root, "tea-tour")] == ["validate", "database", "telemetry", "gateway", "compose"]
+    assert [s.name for s in commands._steps(root, "tea-tour")] == ["validate", "database", "telemetry", "gateway", "compose", "workflows"]
 
 
 def test_prepare_registers_the_kinds_and_journals_them(root):
@@ -424,7 +425,7 @@ def test_prepare_registers_the_kinds_and_journals_them(root):
     assert main(["prepare", app_dir(root)]) == 0
     assert kinds_state() == [("sample_pump", "tea-tour", True, PUMP["sensors"]), ("sample_tank", "tea-tour", True, TANK["sensors"])]
     journal = journal_of(root)
-    assert journal["completed"] == ["validate", "database", "telemetry", "gateway", "compose"]
+    assert journal["completed"] == ["validate", "database", "telemetry", "gateway", "compose", "workflows"]
     assert journal["telemetry_created"] == ["sample_tank", "sample_pump"]
 
 
@@ -591,3 +592,85 @@ def test_a_second_prepare_with_an_added_kind_records_it_for_abort(root):
     assert journal_of(root)["telemetry_created"] == ["sample_tank", "sample_pump"]
     assert main(["abort", "tea-tour"]) == 0
     assert kinds_state() == []
+
+# --- workflows step (spec 4.5, 4.8): n8n workflows staged for ./dxos -------------------------------------------------
+
+def stage_of(root, app_id="workflow-app"):
+    stage = root / "docker" / "runtime" / "n8n" / "apps" / app_id
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(stage.glob("*"))} if stage.exists() else {}
+
+
+@pytest.fixture
+def workflow_app(root):
+    path = root / "miniapps" / "workflow-app"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "workflow-app", path)
+    return str(path)
+
+
+def test_prepare_stages_the_workflows_as_the_last_step(root, workflow_app):
+    assert main(["prepare", workflow_app]) == 0
+    journal = json.loads((root / "docker" / "runtime" / "apps" / "workflow-app.pending.json").read_text(encoding="utf-8"))
+    assert journal["completed"] == ["validate", "database", "telemetry", "gateway", "compose", "workflows"]
+    staged = stage_of(root)
+    assert list(staged) == ["ping.json"] and json.loads(staged["ping.json"])["id"] == "app-workflow-app-ping"
+    assert main(["commit", "workflow-app"]) == 0
+
+
+def test_prepare_refuses_a_bad_workflow_and_leaves_nothing(root, workflow_app, capsys):
+    ping = Path(workflow_app) / "workflows" / "ping.json"
+    ping.write_text(ping.read_text(encoding="utf-8").replace("n8n-nodes-base.noOp", "x").replace("n8n-nodes-base.httpRequest", "n8n-nodes-base.code"), encoding="utf-8")
+    assert main(["prepare", workflow_app]) == 1
+    assert "n8n-nodes-base.code" in capsys.readouterr().err
+    assert stage_of(root) == {} and runtime_files(root) == {}
+
+
+def test_abort_turns_the_staged_workflows_into_stubs(root, workflow_app):
+    assert main(["prepare", workflow_app]) == 0
+    assert main(["abort", "workflow-app"]) == 0
+    staged = stage_of(root)
+    assert list(staged) == ["ping.archived.json"] and json.loads(staged["ping.archived.json"])["isArchived"] is True
+    assert main(["abort", "workflow-app"]) == 0  # nothing to undo any more, and no failure
+    assert list(stage_of(root)) == ["ping.archived.json"]
+
+
+def test_abort_after_a_crash_inside_the_workflows_step_leaves_only_stubs(root, workflow_app, monkeypatch):
+    original = commands.WorkflowStep.apply
+
+    def crash_after_writing(self):
+        original(self)
+        raise SystemExit("crash")  # not an Exception: run_steps does not undo, like a killed process
+
+    monkeypatch.setattr(commands.WorkflowStep, "apply", crash_after_writing)
+    with pytest.raises(SystemExit):
+        main(["prepare", workflow_app])
+    assert list(stage_of(root)) == ["ping.json"]
+    assert main(["abort", "workflow-app"]) == 0
+    assert list(stage_of(root)) == ["ping.archived.json"]
+
+
+def test_upgrade_stages_new_and_archives_dropped_workflows(root, workflow_app):
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    app = Path(workflow_app)
+    (app / "workflows" / "pong.json").write_text(
+        (app / "workflows" / "ping.json").read_text(encoding="utf-8").replace("app-workflow-app/ping", "app-workflow-app/pong"), encoding="utf-8")
+    text = (app / "app.yaml").read_text(encoding="utf-8").replace("version: 0.1.0", "version: 0.2.0").replace(
+        "{ name: ping, file: workflows/ping.json }", "{ name: pong, file: workflows/pong.json }")
+    (app / "app.yaml").write_text(text, encoding="utf-8")
+    assert main(["upgrade-prepare", workflow_app]) == 0
+    assert sorted(stage_of(root)) == ["ping.archived.json", "pong.json"]
+    assert main(["upgrade-commit", "workflow-app"]) == 0
+
+
+def test_a_failed_upgrade_keeps_the_staged_workflows_of_the_live_version(root, workflow_app, monkeypatch):
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    before = stage_of(root)
+    app = Path(workflow_app)
+    (app / "app.yaml").write_text((app / "app.yaml").read_text(encoding="utf-8").replace("version: 0.1.0", "version: 0.2.0")
+                                  .replace("  - { name: ping, file: workflows/ping.json }\n", ""), encoding="utf-8")
+
+    def fail(self):
+        raise commands.InstallError("lỗi sau bước workflows")
+
+    monkeypatch.setattr(commands.UpgradeWorkflowStep, "apply", lambda self: (commands.WorkflowStep.apply(self), fail(self)))
+    assert main(["upgrade-prepare", workflow_app]) == 1
+    assert stage_of(root) == before

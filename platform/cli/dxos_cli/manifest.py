@@ -189,10 +189,23 @@ def _asset_type_errors(data: dict) -> list[str]:
     return out
 
 
+def _workflow_errors(data: dict) -> list[str]:
+    """What the schema cannot say: each workflow name once."""
+    items = data.get("workflows")
+    out, seen = [], set()
+    for item in items if isinstance(items, list) else []:
+        name = item.get("name") if isinstance(item, dict) else None
+        if name in seen:
+            out.append(f"'workflows': workflow '{name}' bị khai hai lần")
+        seen.add(name)
+    return out
+
+
 def _new_key_errors(data: dict) -> list[str]:
     """Rules for the keys added in 1.27.0 (requires.services, ...): they need that core and no generated app may use them."""
     requires = data.get("requires") if isinstance(data.get("requires"), dict) else {}
-    used = [key for key, present in (("requires.services", "services" in requires), ("telemetry", "telemetry" in data)) if present]
+    used = [key for key, present in (("requires.services", "services" in requires), ("telemetry", "telemetry" in data),
+                                     ("workflows", "workflows" in data)) if present]
     if not used:
         return []
     needed = ".".join(map(str, NEW_KEYS_CORE))
@@ -240,7 +253,7 @@ def validate_manifest(data: dict, core_version: str, installed_ids: set[str]) ->
         errors.append("'generated': app do AI xây phải có id dạng gen-<tên> (gen-, rồi 3 đến 30 ký tự a-z, 0-9, -)")
     elif is_gen_id and data.get("generated") is not True:
         errors.append("'id': id bắt đầu bằng gen- chỉ dành cho app do AI xây, cần 'generated: true'")
-    errors += _asset_type_errors(data) + _new_key_errors(data)
+    errors += _asset_type_errors(data) + _workflow_errors(data) + _new_key_errors(data)
     requires = data.get("requires")
     core = requires.get("core") if isinstance(requires, dict) else None
     match = _CORE_RE.match(core) if isinstance(core, str) else None

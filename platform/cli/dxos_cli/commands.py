@@ -4,6 +4,7 @@
 
 ./dxos runs prepare, starts the container, then commit, or abort when the container step fails.
 """
+import json
 import os
 import re
 from pathlib import Path
@@ -11,10 +12,10 @@ from pathlib import Path
 import psycopg
 import yaml
 
-from dxos_cli import appenv, database, registry, telemetry
+from dxos_cli import appenv, database, registry, telemetry, workflows
 from dxos_cli.compose import render_app_compose
 from dxos_cli.gateway import app_routes, sync_gateway
-from dxos_cli.manifest import load_manifest, read_core_version, validate_manifest
+from dxos_cli.manifest import ManifestError, load_manifest, read_core_version, validate_manifest
 from dxos_cli.steps import InstallError, read_journal, run_steps, undo_from_journal, write_journal
 
 # Same pattern as "id" in manifest.schema.json; checked before an id becomes part of a file path.
@@ -44,11 +45,13 @@ def fragment_path(root: Path, app_id: str) -> Path:
 class ValidateStep:
     name = "validate"
 
-    def __init__(self, root: Path, manifest: dict | None, installed: set[str]):
-        self.root, self.manifest, self.installed = root, manifest, installed
+    def __init__(self, root: Path, manifest: dict | None, installed: set[str], app_dir: Path | None = None):
+        self.root, self.manifest, self.installed, self.app_dir = root, manifest, installed, app_dir
 
     def apply(self) -> None:
         errors = validate_manifest(self.manifest, read_core_version(self.root), self.installed)
+        if not errors and self.app_dir is not None:
+            errors = workflows.check_files(self.root / self.app_dir, self.manifest)
         if errors:
             raise InstallError("; ".join(errors))
 
@@ -184,6 +187,82 @@ class ComposeStep:
         compose_path(self.root, self.app_id).unlink(missing_ok=True)
 
 
+class WorkflowStep:
+    """Spec §4.5, §4.8: stage the app's n8n workflows for ./dxos, which imports and publishes them once the app is healthy.
+
+    The directory docker/runtime/n8n/apps/<id>/ is the contract with the shell: `<name>.json` is a workflow to import and
+    publish, `<name>.archived.json` a stub to unpublish and import, `.imported` (the shell's) says n8n got something.
+    Undo turns every staged workflow into a stub, so it needs no manifest and is safe to run twice.
+    """
+    name = "workflows"
+
+    def __init__(self, root: Path, app_id: str, manifest: dict | None = None, app_dir: Path | None = None):
+        self.root, self.app_id, self.manifest, self.app_dir = root, app_id, manifest, app_dir
+        self.stage = workflows.stage_dir(root, app_id)
+
+    def _staged(self) -> list[str]:
+        """Names of the staged workflows. A stub ("ping.archived") and a stray file fail the name pattern."""
+        if not self.stage.exists():
+            return []
+        return sorted(p.stem for p in self.stage.glob("*.json") if workflows.NAME_RE.fullmatch(p.stem))
+
+    def _write(self, filename: str, data: dict) -> None:
+        tmp = self.stage / (filename + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(self.stage / filename)  # the shell never sees a torn file
+
+    def _archive(self, name: str) -> None:
+        self._write(f"{name}.archived.json", workflows.archived_stub(self.app_id, name))
+        (self.stage / f"{name}.json").unlink(missing_ok=True)
+
+    def apply(self) -> None:
+        items = (self.manifest or {}).get("workflows") or []
+        if not items and not self._staged():
+            return
+        prepared = {}
+        for item in items:  # everything is read and checked before the first file is written
+            try:
+                text = workflows.read_text(self.root / self.app_dir, item["file"])
+            except ManifestError as exc:
+                raise InstallError(str(exc)) from exc
+            errors = workflows.workflow_errors(self.app_id, item["name"], text, workflows.public_prefixes(self.manifest))
+            if errors:
+                raise InstallError("; ".join(errors))
+            prepared[item["name"]] = workflows.normalize(self.app_id, item["name"], json.loads(text))
+        self.stage.mkdir(parents=True, exist_ok=True)
+        for name in set(self._staged()) - set(prepared):
+            self._archive(name)  # no longer in the manifest: the shell unpublishes it and archives it
+        for name, data in prepared.items():
+            self._write(f"{name}.json", data)
+            (self.stage / f"{name}.archived.json").unlink(missing_ok=True)
+
+    def undo(self) -> None:
+        for name in self._staged():
+            self._archive(name)
+
+
+class UpgradeWorkflowStep(WorkflowStep):
+    """Undo puts the live app's previous staging back instead of archiving it."""
+
+    def __init__(self, root: Path, app_id: str, manifest: dict | None = None, app_dir: Path | None = None):
+        super().__init__(root, app_id, manifest, app_dir)
+        self.previous = ({p.name: p.read_bytes() for p in self.stage.glob("*.json")} if self.stage.exists() else None)
+
+    def undo(self) -> None:
+        if self.previous is None:
+            for path in self.stage.glob("*.json") if self.stage.exists() else []:
+                path.unlink()
+            try:
+                self.stage.rmdir()
+            except OSError:
+                pass  # absent, or the shell's marker is in it
+            return
+        for path in self.stage.glob("*.json"):
+            path.unlink()
+        for filename, content in self.previous.items():
+            (self.stage / filename).write_bytes(content)
+
+
 class UpgradeGatewayStep(GatewayStep):
     """Undo puts the live app's previous route back instead of removing it."""
 
@@ -214,8 +293,9 @@ class UpgradeComposeStep(ComposeStep):
 def _steps(root: Path, app_id: str, manifest: dict | None = None, app_dir: Path | None = None,
            installed: set[str] = frozenset()) -> list:
     # Undo needs only the id, so abort and remove build the same steps without a manifest.
-    return [ValidateStep(root, manifest, installed), DatabaseStep(root, app_id, manifest, app_dir),
-            TelemetryStep(root, app_id, manifest), GatewayStep(root, app_id, manifest), ComposeStep(root, app_id, manifest, app_dir)]
+    return [ValidateStep(root, manifest, installed, app_dir), DatabaseStep(root, app_id, manifest, app_dir),
+            TelemetryStep(root, app_id, manifest), GatewayStep(root, app_id, manifest), ComposeStep(root, app_id, manifest, app_dir),
+            WorkflowStep(root, app_id, manifest, app_dir)]
 
 
 def _check_id(app_id) -> str:
@@ -283,8 +363,9 @@ def upgrade_prepare(root: Path, app_dir: Path) -> str:
         raise InstallError(f"App '{app_id}' chưa được cài; dùng install")
     journal = journal_path(root, app_id)
     write_journal(journal, state)
-    steps = [ValidateStep(root, manifest, installed - {app_id}), DatabaseStep(root, app_id, manifest, rel_dir),
-             TelemetryStep(root, app_id, manifest), UpgradeGatewayStep(root, app_id, manifest), UpgradeComposeStep(root, app_id, manifest, rel_dir)]
+    steps = [ValidateStep(root, manifest, installed - {app_id}, rel_dir), DatabaseStep(root, app_id, manifest, rel_dir),
+             TelemetryStep(root, app_id, manifest), UpgradeGatewayStep(root, app_id, manifest), UpgradeComposeStep(root, app_id, manifest, rel_dir),
+             UpgradeWorkflowStep(root, app_id, manifest, rel_dir)]
     run_steps(steps, journal)
     return app_id
 
@@ -324,7 +405,14 @@ def abort(root: Path, app_id: str) -> None:
         steps["database"].undo()  # a crash inside the database step; undo is idempotent and keeps what existed
     if "telemetry_before" in state and "telemetry" not in state.get("completed", []):
         steps["telemetry"].undo()  # a crash inside the telemetry step; also idempotent
+    if "workflows" not in state.get("completed", []):
+        steps["workflows"].undo()  # a crash inside the workflows step may leave staged files; idempotent too
     undo_from_journal(journal, steps)
+
+
+def workflows_archive(root: Path, app_id: str) -> None:
+    """For ./dxos remove: every staged workflow becomes a stub, which the shell then unpublishes and imports."""
+    WorkflowStep(root, _check_id(app_id)).undo()
 
 
 def remove(root: Path, app_id: str, purge: bool) -> None:

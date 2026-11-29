@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+"""Workflow n8n của plugin (spec §4.5): kiểm tệp, chuẩn hóa, và nơi đặt tệp cho ./dxos nạp vào n8n.
+
+n8n chạy trong mạng lõi với thông tin đăng nhập của lõi, nên chỉ nhận một dạng workflow: hẹn giờ hoặc webhook, rồi gọi về
+route công khai của chính app. Mọi tệp đều qua workflow_errors trước khi được chép vào thư mục staging.
+"""
+import json
+import re
+from copy import deepcopy
+from pathlib import Path
+
+from dxos_cli.manifest import ManifestError, _covers
+
+ALLOWED_NODES = frozenset({"n8n-nodes-base.scheduleTrigger", "n8n-nodes-base.webhook",
+                           "n8n-nodes-base.respondToWebhook", "n8n-nodes-base.httpRequest", "n8n-nodes-base.noOp"})
+MAX_BYTES = 256 * 1024
+NAME_RE = re.compile(r"[a-z][a-z0-9-]{1,30}")  # same as "name" in manifest.schema.json
+# The rest of an httpRequest url after /apps/<id>/: plain path characters (no "%", so no encoded "..") and a plain query.
+_URL_REST_RE = re.compile(r"[A-Za-z0-9_./-]*(\?[A-Za-z0-9_.=&-]*)?")
+_PATH_RE = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
+
+
+def workflow_id(app_id: str, name: str) -> str:
+    return f"app-{app_id}-{name}"
+
+
+def stage_dir(repo_root: Path, app_id: str) -> Path:
+    return repo_root / "docker" / "runtime" / "n8n" / "apps" / app_id
+
+
+def _expressions(value, where: str) -> list[str]:
+    """Paths of the string values that start with "=" (n8n expressions), at any depth."""
+    found, stack = [], [(value, where)]
+    while stack:
+        item, path = stack.pop()
+        if isinstance(item, str):
+            if item.startswith("="):
+                found.append(path)
+        elif isinstance(item, dict):
+            stack += [(v, f"{path}.{k}") for k, v in item.items()]
+        elif isinstance(item, list):
+            stack += [(v, f"{path}.{n}") for n, v in enumerate(item)]
+    return sorted(found)
+
+
+def _url_errors(app_id: str, label: str, url, public_prefixes) -> list[str]:
+    prefix = f"http://apisix:9081/apps/{app_id}/"
+    if not isinstance(url, str) or url.startswith("="):
+        return [f"{label}: 'url' phải là chuỗi cố định, không phải biểu thức"]
+    rest = url[len(prefix):]
+    if not url.startswith(prefix) or not _URL_REST_RE.fullmatch(rest) or ".." in rest.split("?")[0].split("/"):
+        return [f"{label}: 'url' phải là {prefix}<đường dẫn> (đường dẫn chỉ gồm chữ, số, _, -, ., /), nhận '{url}'"]
+    path = "/" + rest.split("?")[0]
+    if public_prefixes is not None and not any(_covers(p, path) for p in public_prefixes):
+        return [f"{label}: đường dẫn '{path}' phải nằm dưới một đường dẫn trong 'routes.public' của app"]
+    return []
+
+
+def _node_errors(app_id: str, n: int, node, public_prefixes) -> list[str]:
+    if not isinstance(node, dict) or not isinstance(node.get("type"), str):
+        return [f"node #{n}: phải là một đối tượng có 'type'"]
+    label = f"node '{node.get('name', f'#{n}')}'"
+    if node["type"] not in ALLOWED_NODES:
+        allowed = ", ".join(sorted(t.rsplit(".", 1)[1] for t in ALLOWED_NODES))
+        return [f"{label}: loại '{node['type']}' không được phép (chỉ nhận {allowed} của n8n-nodes-base)"]
+    out = []
+    if "credentials" in node:
+        out.append(f"{label}: không được có 'credentials'")
+    params = node.get("parameters", {})
+    out += [f"{label}: tham số '{path}' là biểu thức n8n (chuỗi bắt đầu bằng '='), không được dùng"
+            for path in _expressions(params, "parameters")]
+    params = params if isinstance(params, dict) else {}
+    if node["type"] == "n8n-nodes-base.httpRequest":
+        out += _url_errors(app_id, label, params.get("url"), public_prefixes)
+    if node["type"] == "n8n-nodes-base.webhook":
+        path, prefix = params.get("path"), f"app-{app_id}/"
+        if not (isinstance(path, str) and path.startswith(prefix) and _PATH_RE.fullmatch(path[len(prefix):])):
+            out.append(f"{label}: 'path' phải bắt đầu bằng '{prefix}' và chỉ gồm chữ, số, _, -, /, nhận '{path}'")
+    return out
+
+
+def workflow_errors(app_id: str, name: str, text: str, public_prefixes=None) -> list[str]:
+    """Why this file may not reach n8n; empty when it may. `public_prefixes` (the app's routes.public) limits the url paths."""
+    where = f"workflow '{name}'"
+    if len(text.encode("utf-8")) > MAX_BYTES:
+        return [f"{where}: tệp lớn hơn {MAX_BYTES // 1024} KB"]
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError) as exc:
+        return [f"{where}: không phải JSON hợp lệ: {exc}"]
+    if not isinstance(data, dict):
+        return [f"{where}: tệp phải chứa đúng một workflow (một đối tượng JSON)"]
+    out = []
+    for key in ("pinData", "staticData"):
+        if data.get(key):
+            out.append(f"{where}: '{key}' không được có nội dung")
+    nodes = data.get("nodes")
+    if not isinstance(nodes, list) or not nodes:
+        out.append(f"{where}: 'nodes' phải là danh sách có ít nhất một node")
+    if not isinstance(data.get("connections"), dict):
+        out.append(f"{where}: 'connections' phải là một đối tượng")
+    for n, node in enumerate(nodes if isinstance(nodes, list) else []):
+        out += [f"{where}: {e}" for e in _node_errors(app_id, n, node, public_prefixes)]
+    return out
+
+
+def normalize(app_id: str, name: str, data: dict) -> dict:
+    """What ./dxos imports: our id and name, never active or archived, and only the keys the rules above looked at."""
+    order = (data.get("settings") or {}).get("executionOrder")
+    return {"id": workflow_id(app_id, name), "name": f"app:{app_id}:{name}", "active": False, "isArchived": False,
+            "nodes": deepcopy(data["nodes"]), "connections": deepcopy(data["connections"]),
+            "settings": {"executionOrder": order} if isinstance(order, str) else {}}
+
+
+def archived_stub(app_id: str, name: str) -> dict:
+    """Same id and name, no node, archived: n8n has no delete command, so this is how a workflow goes away."""
+    return {"id": workflow_id(app_id, name), "name": f"app:{app_id}:{name}", "active": False, "isArchived": True,
+            "nodes": [], "connections": {}}
+
+
+def read_text(app_dir: Path, rel: str) -> str:
+    path = (app_dir / rel).resolve()  # resolve() first, so a symlink or ../ that leaves the app is caught
+    if not path.is_relative_to(app_dir.resolve()):
+        raise ManifestError(f"workflow {rel} nằm ngoài thư mục app")
+    if not path.is_file():
+        raise ManifestError(f"workflow {rel} không tồn tại hoặc không phải tệp thường")
+    if path.stat().st_size > MAX_BYTES:
+        raise ManifestError(f"workflow {rel} lớn hơn {MAX_BYTES // 1024} KB")
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ManifestError(f"workflow {rel} không đọc được: {exc}") from exc
+
+
+def public_prefixes(manifest: dict) -> list[str]:
+    routes = manifest.get("routes")
+    public = routes.get("public") if isinstance(routes, dict) else None
+    return [p for p in public if isinstance(p, str)] if isinstance(public, list) else []
+
+
+def check_files(app_dir: Path, manifest: dict) -> list[str]:
+    """Every workflow file of a manifest that already passed validate_manifest (names and paths are well formed)."""
+    errors, items = [], manifest.get("workflows")
+    for item in items if isinstance(items, list) else []:
+        try:
+            text = read_text(app_dir, item["file"])
+        except ManifestError as exc:
+            errors.append(str(exc))
+            continue
+        errors += [f"{item['file']}: {e}" for e in workflow_errors(manifest["id"], item["name"], text, public_prefixes(manifest))]
+    return errors
