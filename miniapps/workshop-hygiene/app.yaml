@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: workshop-hygiene
+name: Sổ vệ sinh xưởng
+description: Bảng kiểm vệ sinh xưởng theo ca, kiểm tra và hiệu chuẩn bàn cân, bảo dưỡng máy sao vò, in sổ cho đoàn kiểm tra VietGAP và ATTP.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.21.0" }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+database:
+  migrations: migrations/
+routes:
+  protected:
+    /: [officer, manager]
+    /manage: [manager]
+    /scales: [farmer, officer, manager]
+agent:
+  suggestions: /agent/suggestions
+  actions:
+    - name: followup.create
+      title_vi: Giao việc cho xưởng
+      risk: low
+      approver_roles: [manager, officer]
+      money: false
+      path: /agent/actions/followup-create
+      payload:
+        type: object
+        required: [kind, due_on, title_vi]
+        additionalProperties: false
+        properties:
+          kind: { type: string, enum: [hieu_chuan, bao_duong, ve_sinh] }
+          equipment_id: { type: string, maxLength: 64 }
+          due_on: { type: string, minLength: 10, maxLength: 10 }
+          title_vi: { type: string, minLength: 1, maxLength: 200 }
+      preview_vi: "Giao việc: {title_vi} (hạn {due_on})"
+menu:
+  - { label: Sổ vệ sinh xưởng, path: /, roles: [officer, manager] }
+  - { label: Bàn cân HTX, path: /scales, roles: [farmer] }
+store:
+  category: production
+  icon: clipboard-list
+  about: |
+    Ứng dụng thay sổ giấy ở xưởng: bảng kiểm vệ sinh 5 mục mỗi đầu ca và cuối ca, kiểm tra nhanh bàn cân bằng quả cân chuẩn, lịch hiệu chuẩn cân và bảo dưỡng máy sao, vò, sấy, có màu Xanh, Vàng, Đỏ theo hạn.
+
+    Cán bộ ghi sổ trên điện thoại; trưởng HTX khai báo thiết bị, chu kỳ và cài đặt. Bản ghi đã ký không sửa, không xoá; sửa sai thì ghi bản sửa có lý do, nên sổ in ra cho đoàn kiểm tra VietGAP, ATTP thấy đủ lịch sử. Trợ lý nhắc trước hạn hiệu chuẩn, bảo dưỡng và khi có lô, phiếu cân mà chưa ghi sổ vệ sinh; trợ lý chỉ giao việc, không ghi sổ thay người.
+
+    Bản này chưa đính kèm ảnh. Gỡ ứng dụng kèm xoá dữ liệu sẽ mất sổ, hãy in hoặc tải CSV trước.
+  data:
+    - "Nhật ký vệ sinh theo ca: ngày, ca, đầu hoặc cuối ca, kết quả 5 mục, hành động khắc phục và xác nhận"
+    - "Kiểm tra nhanh bàn cân: quả cân chuẩn, số cân đọc được, sai số cho phép"
+    - "Hiệu chuẩn bàn cân: ngày, hạn kế tiếp, đơn vị kiểm định, số biên bản, số tem"
+    - "Bảo dưỡng máy sao, vò, sấy"
+    - "Thiết bị, khu vực và việc cần làm do trợ lý đề xuất"
+    - "Bản sửa của mọi bản ghi, kèm lý do"
+  personal_data: "Lưu tên và mã tài khoản của người ký sổ (cán bộ, trưởng HTX). Không lưu dữ liệu của nông hộ."
+  core_reads:
+    - "Tên HTX để in tiêu đề sổ"
+    - "Lô hàng tạo trong ngày (mã lô, giờ tạo) để nhắc ghi sổ vệ sinh"
+    - "Agent: số phiếu cân búp tươi và số mẻ sao trong ngày (chỉ đếm)"

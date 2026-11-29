@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Vệ sinh ca {{ day | vn_date }}{% endblock %}
+{% block head %}
+{% call kit.app_header("Nhật ký vệ sinh", "Ngày " ~ (day | vn_date)) %}
+  <a class="button secondary" href="{{ href('/hygiene', theme, date=previous.isoformat()) }}">‹ Ngày trước</a>
+  {% if following %}<a class="button secondary" href="{{ href('/hygiene', theme, date=following.isoformat()) }}">Ngày sau ›</a>{% endif %}
+  <a class="button" href="{{ href('/hygiene/new', theme) }}">Ghi sổ vệ sinh ca</a>
+{% endcall %}
+{% endblock %}
+{% block main %}
+{% if hygiene %}<p>Hôm nay: <span class="{{ pill(hygiene.level) }}">{{ hygiene.label }}</span> {{ hygiene.text }}</p>{% endif %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ca</th>{% for phase, name in checklist.PHASES %}<th role="columnheader">{{ name }}</th>{% endfor %}</tr></thead>
+  <tbody role="rowgroup">
+  {% for shift, shift_name in checklist.SHIFTS %}
+    <tr role="row">
+      <td role="cell" data-label="Ca">{{ shift_name }}</td>
+      {% for phase, phase_name in checklist.PHASES %}
+      {% set entry = grid.get((shift, phase)) %}
+      <td role="cell" data-label="{{ phase_name }}">
+        {% if entry %}
+          <span class="{{ pill('red' if entry.open_items else 'green') }}">{{ "Có mục chưa khắc phục" if entry.open_items else "Đã ghi" }}</span>
+          <a href="{{ href('/hygiene/' ~ entry.id, theme) }}">Mở</a> · {{ entry.signed_name }}
+        {% else %}
+          <span class="pill neutral">Chưa ghi</span>
+          {% if writable %}<a href="{{ href('/hygiene/new', theme, date=day.isoformat(), shift=shift, phase=phase) }}">Ghi sổ</a>{% endif %}
+        {% endif %}
+      </td>
+      {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

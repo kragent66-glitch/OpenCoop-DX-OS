@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: MIT */
+/* SPDX-FileCopyrightText: 2026 OpenTea Developers */
+/* The archive print sheet: A4 paper (the page CSP allows only style-src 'self', so this is a file, not inline). */
+@page {
+  size: A4;
+  margin: 12mm;
+}

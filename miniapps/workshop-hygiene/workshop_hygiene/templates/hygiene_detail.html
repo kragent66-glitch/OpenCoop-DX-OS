@@ -1,0 +1,57 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Nhật ký {{ entry.work_date | vn_date }}{% endblock %}
+{% block head %}
+{% call kit.app_header("Nhật ký vệ sinh " ~ (entry.work_date | vn_date), label(entry.shift) ~ " · " ~ label(entry.phase)) %}
+  <a class="button secondary" href="{{ href('/hygiene', theme, date=entry.work_date.isoformat()) }}">Về ngày này</a>
+  {% if not entry.corrected_by %}<a class="button" href="{{ href('/hygiene/' ~ entry.id ~ '/correct', theme) }}">Ghi bản sửa</a>{% endif %}
+{% endcall %}
+{% endblock %}
+{% block main %}
+<p>
+  Người ký: {{ entry.signed_name }} · ghi lúc {{ entry.signed_at | vn_time }}
+  {% if late(entry) %}<span class="pill warn">ghi muộn</span>{% endif %}
+  {% if entry.corrected_by %}<span class="pill neutral">(đã được sửa)</span> <a href="{{ href('/hygiene/' ~ entry.corrected_by, theme) }}">Xem bản sửa mới</a>{% endif %}
+  {% if entry.batch_code %}· Mã mẻ {{ entry.batch_code }}{% endif %}
+</p>
+{% if entry.corrects_id %}<p>Bản sửa của <a href="{{ href('/hygiene/' ~ entry.corrects_id, theme) }}">bản trước</a>. Lý do: {{ entry.correction_reason }}</p>{% endif %}
+
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Mục</th><th role="columnheader">Kết quả</th><th role="columnheader">Khắc phục</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for item in items %}
+    <tr role="row">
+      <td role="cell" data-label="Mục">{{ checklist.ITEM_LABEL[item.item_key] }}</td>
+      <td role="cell" data-label="Kết quả"><span class="{{ pill('red' if item.result == 'khong_dat' else 'green' if item.result == 'dat' else 'none') }}">{{ label(item.result) }}</span></td>
+      <td role="cell" data-label="Khắc phục">
+        {% if item.result == "khong_dat" %}
+          <p>Hành động: {{ item.corrective_action }}</p>
+          {% if item.remedy_at %}
+            <p>Đã khắc phục: {{ item.remedy_note }} ({{ item.remedy_name }}, {{ item.remedy_at | vn_time }})</p>
+          {% elif not entry.corrected_by %}
+            <form method="post" action="{{ href('/hygiene/' ~ entry.id ~ '/items/' ~ item.item_key ~ '/remediate', theme) }}">
+              <label>Xác nhận đã khắc phục
+                <input name="note" maxlength="300" required value="{{ form.get(item.item_key, '') }}"{% if errors.get(item.item_key) %} aria-invalid="true"{% endif %}>
+                {{ kit.field_error(errors, item.item_key) }}
+              </label>
+              <button type="submit">Xác nhận đã khắc phục</button>
+            </form>
+          {% else %}<p>Chưa khắc phục.</p>{% endif %}
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if chain | length > 1 %}
+<h2>Các bản của nhật ký này</h2>
+<ol>
+  {% for v in chain %}
+  <li>{% if v.id == entry.id %}<strong>Bản đang xem</strong>{% else %}<a href="{{ href('/hygiene/' ~ v.id, theme) }}">Mở bản này</a>{% endif %}
+    · {{ v.signed_at | vn_time }} · {{ v.signed_name }}{% if v.corrected_by %} (đã được sửa){% else %} (hiện hành){% endif %}</li>
+  {% endfor %}
+</ol>
+{% endif %}
+{% endblock %}

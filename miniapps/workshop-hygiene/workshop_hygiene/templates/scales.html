@@ -1,0 +1,25 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Bàn cân HTX{% endblock %}
+{% block head %}{{ kit.app_header("Bàn cân HTX", "Bàn cân thu mua búp tươi đã được hiệu chuẩn chưa") }}{% endblock %}
+{% block main %}
+{% if rows is none %}
+<p class="empty">HTX chưa công khai trạng thái bàn cân.</p>
+{% elif rows %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Bàn cân</th><th role="columnheader">Hiệu chuẩn gần nhất</th><th role="columnheader">Hạn</th><th role="columnheader">Trạng thái</th><th role="columnheader">Kiểm tra nhanh gần nhất</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in rows %}
+    <tr role="row">
+      <td role="cell" data-label="Bàn cân">{{ r.equipment.name }} ({{ r.equipment.code }})</td>
+      <td role="cell" data-label="Hiệu chuẩn gần nhất">{{ r.cal.done_on | vn_date if r.cal else "Chưa có" }}</td>
+      <td role="cell" data-label="Hạn">{{ r.cal.next_due | vn_date if r.cal else "—" }}</td>
+      <td role="cell" data-label="Trạng thái"><span class="{{ pill(r.light.level) }}">{{ r.light.label }}</span> {{ r.light.text }}</td>
+      <td role="cell" data-label="Kiểm tra nhanh gần nhất">{% if r.check %}{{ r.check.checked_on | vn_date }} · {{ "Đạt" if r.check.within else "Lệch" }}{% else %}Chưa có{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ kit.empty("HTX chưa khai báo bàn cân thu mua nào.") }}{% endif %}
+{% endblock %}
