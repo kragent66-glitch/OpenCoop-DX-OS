@@ -5,6 +5,7 @@
 import React from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import PartnerMap from '@/components/features/partner-map/PartnerMap'
+import FarmZoneMap, { hasValidGeometry, toGeoJSONFeature } from '@/app/manager/farm-zones/_components/FarmZoneMap'
 import FarmZoneReadOnly from '@/app/manager/farm-zones/_components/FarmZoneReadOnly'
 import ZoneMap from '@/components/features/map/ZoneMap'
 import L from 'leaflet'
@@ -15,14 +16,24 @@ jest.mock('@/components/ui/Modal/Modal', () => ({
   Modal: ({ isOpen, children, title, onClose }: any) => isOpen ? <div role="dialog" aria-label={title}>{children}<button onClick={onClose}>Đóng</button></div> : null,
 }))
 jest.mock('leaflet', () => {
-  const map = { on: jest.fn(), remove: jest.fn(), invalidateSize: jest.fn(), fitBounds: jest.fn(), flyTo: jest.fn(), flyToBounds: jest.fn() }
-  const layer = () => ({ addTo: jest.fn().mockReturnThis(), remove: jest.fn(), clearLayers: jest.fn(), addLayer: jest.fn(), bindPopup: jest.fn().mockReturnThis(), setLatLng: jest.fn(), getBounds: () => ({ isValid: () => true }) })
+  const map = {
+    on: jest.fn(), remove: jest.fn(), invalidateSize: jest.fn(), fitBounds: jest.fn(),
+    setView: jest.fn(), flyTo: jest.fn(), flyToBounds: jest.fn(), openPopup: jest.fn(), closePopup: jest.fn(),
+  }
+  const layer = () => ({
+    addTo: jest.fn().mockReturnThis(), remove: jest.fn(), clearLayers: jest.fn(), addLayer: jest.fn(),
+    bindPopup: jest.fn().mockReturnThis(), setLatLng: jest.fn(),
+    getBounds: () => ({
+      isValid: () => true, getCenter: () => [21.555, 105.805],
+      getSouthWest: () => [21.55, 105.8], getNorthEast: () => [21.56, 105.81],
+    }),
+  })
   return {
     __esModule: true,
     Icon: { Default: Object.assign(function () {}, { mergeOptions: jest.fn() }) },
     default: {
       map: jest.fn(() => map), Icon: { Default: Object.assign(function () {}, { mergeOptions: jest.fn() }) },
-      tileLayer: jest.fn(layer), layerGroup: jest.fn(layer), marker: jest.fn(layer), geoJSON: jest.fn(layer),
+      divIcon: jest.fn(options => options), tileLayer: jest.fn(layer), layerGroup: jest.fn(layer), marker: jest.fn(layer), geoJSON: jest.fn(layer),
       latLngBounds: jest.fn((points) => points), control: { layers: jest.fn(layer) },
     },
   }
@@ -65,7 +76,20 @@ test('real partners are listed; category chips filter both list and pins', async
   fireEvent.click(screen.getByRole('button', { name: /Nhà kho · 1/ }))
   expect(screen.queryByText('Đối tác thật')).not.toBeInTheDocument()
   expect(screen.getByText('Kho chè')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: /Xem dạng bảng/ })).toHaveAttribute('href', '/manager/partners')
+  expect(screen.getByRole('link', { name: 'Danh bạ đối tác' })).toHaveAttribute('href', '/manager/partners')
+})
+
+test('unlocated partners stay in real counts and cards without a pin or a locate action', async () => {
+  global.fetch = jest.fn().mockResolvedValue(respond([
+    partner, { ...partner, id: 'unlocated', name: 'Chưa định vị', lat: 0, lng: 0, primary_commodities: ['Chè xanh'] },
+  ]))
+  render(<PartnerMap />)
+  const card = await screen.findByRole('article', { name: 'Chưa định vị' })
+  expect(within(card).getByText('Chè xanh')).toBeVisible()
+  expect(within(card).getByRole('button', { name: 'Định vị Chưa định vị trên bản đồ' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Người mua · 2' })).toBeVisible()
+  expect(L.marker).toHaveBeenCalledTimes(1)
+  expect(L.marker).toHaveBeenCalledWith([partner.lat, partner.lng], expect.objectContaining({ title: partner.name }))
 })
 
 test('a failed partner load does not masquerade as sample or empty data', async () => {
@@ -99,6 +123,7 @@ test('edit and delete still use the existing API and confirmation flow', async (
   fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }))
   await screen.findByText('Đối tác sửa')
   expect(global.fetch).toHaveBeenLastCalledWith('/api/partners/partner-1', expect.objectContaining({ method: 'PUT' }))
+  fireEvent.click(screen.getByLabelText('Thao tác khác cho Đối tác sửa'))
   fireEvent.click(screen.getByRole('button', { name: 'Xóa đối tác' }))
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận xóa' }))
   await screen.findByText(EMPTY_PARTNERS)
@@ -123,4 +148,34 @@ test('zone map renders and fits polygons on the first mount even without centroi
   render(<ZoneMap parcels={[{ ...parcel, centroid_lat: null, centroid_lng: null, polygon_geojson: polygon } as any]} />)
   await waitFor(() => expect(L.geoJSON).toHaveBeenCalled())
   expect((L.map as jest.Mock).mock.results[0].value.fitBounds).toHaveBeenCalled()
+})
+
+test('manager map draws only supplied polygons, locates centroid-only parcels and removes filtered layers', () => {
+  const polygon = { type: 'Polygon', coordinates: [[[105.8, 21.55], [105.81, 21.55], [105.81, 21.56], [105.8, 21.55]]] }
+  const drawn = { ...parcel, id: 'drawn', polygon_geojson: polygon, centroid_lat: null, centroid_lng: null }
+  const point = { ...parcel, name: 'Hộ <b>chè</b>', parcel_code: '' }
+  const unlocated = { ...point, id: 'unlocated', centroid_lat: null }
+  const rows = [drawn, point, unlocated]
+  const props = { parcels: rows, selectedParcel: point, householdId: 'a&b', showSetup: false }
+  const { rerender } = render(<FarmZoneMap {...props} />)
+  const map = (L.map as jest.Mock).mock.results[0].value
+  expect(hasValidGeometry(polygon)).toBe(true)
+  expect(hasValidGeometry({ type: 'Polygon', coordinates: [[[105, 21]]] })).toBe(false)
+  expect(toGeoJSONFeature(drawn).geometry).toBe(polygon)
+  expect(L.geoJSON).toHaveBeenCalledTimes(1)
+  expect(L.marker).toHaveBeenCalledTimes(2)
+  expect(L.marker).toHaveBeenCalledWith([point.centroid_lat, point.centroid_lng], expect.objectContaining({ title: point.name }))
+  expect(map.setView).toHaveBeenCalledWith([point.centroid_lat, point.centroid_lng], 16, expect.anything())
+  expect(map.openPopup).toHaveBeenCalledWith(expect.stringContaining('Hộ &lt;b&gt;chè&lt;/b&gt;'), [point.centroid_lat, point.centroid_lng], expect.anything())
+  const groups = (L.layerGroup as jest.Mock).mock.results
+  const initial = groups[groups.length - 1].value
+  expect(initial.addLayer).toHaveBeenCalledTimes(3)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Ranh giới' }))
+  expect(initial.remove).toHaveBeenCalled()
+  expect(groups[groups.length - 1].value.addLayer).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Điểm đánh dấu' }))
+  expect(groups[groups.length - 1].value.addLayer).not.toHaveBeenCalled()
+  rerender(<FarmZoneMap {...props} parcels={[unlocated]} showSetup />)
+  expect(map.closePopup).toHaveBeenCalled()
+  expect(screen.getByRole('link', { name: 'Vẽ ranh giới ngay' })).toHaveAttribute('href', '/officer/farm-zones/setup?householdId=a%26b')
 })

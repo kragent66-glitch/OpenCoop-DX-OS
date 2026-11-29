@@ -4,7 +4,7 @@
 import React from 'react'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { CheckSquare, ChevronRight, Newspaper, BarChart3 } from 'lucide-react'
+import { CalendarDays, ChevronRight, Globe, BarChart3 } from 'lucide-react'
 
 import { GetHtxProfileUseCase } from '@/application/useCases/GetHtxProfileUseCase'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
@@ -15,20 +15,18 @@ import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
 import { loadDirectorBoard } from '@/lib/board/director-board-data'
 import { loadHpdiMaturity } from '@/lib/board/hpdi-data'
-import { HeroBanner, Panel, EmptyState } from '@/components/ui'
+import { HpdiMaturityCard } from '@/components/features/board/HpdiMaturityCard'
 
 import { NoticesAndWeather, RainAlert } from '@/components/features/dashboard/NoticesAndWeather'
 import { PendingJournals } from '@/components/features/dashboard/PendingJournals'
 import { DirectorBoardView } from '@/components/features/board/DirectorBoardView'
 import styles from './Dashboard.module.css'
-import layout from '@/components/features/dashboard/dashboard.module.css'
 import boardStyles from '@/components/features/board/board.module.css'
 
 /** The analysis mini-app's id in its manifest (miniapps/htx-dashboard/app.yaml). */
 const ANALYSIS_APP_ID = 'htx-dashboard'
 
-function getGreeting(): string {
-  const now = new Date()
+function getGreeting(now: Date): string {
   const vnTime = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }))
   const hour = vnTime.getHours()
   if (hour < 12) return 'Chào buổi sáng'
@@ -63,6 +61,7 @@ export default async function ManagerDashboard() {
   }
 
   const { htxCode } = await requireTenant()
+  const today = new Date()
 
   const profileRepo = new PrismaHtxProfileRepository(prisma)
   const useCase = new GetHtxProfileUseCase(profileRepo)
@@ -105,8 +104,8 @@ export default async function ManagerDashboard() {
           parcel: { select: { parcel_code: true, household: { select: { name: true } } } }
         }
       }),
-      loadDirectorBoard(profileId, new Date(), 'manager'),
-      loadHpdiMaturity(profileId, htxCode, new Date()),
+      loadDirectorBoard(profileId, today, 'manager'),
+      loadHpdiMaturity(profileId, htxCode, today),
       new PrismaInstalledAppRepository().isEnabledFor(ANALYSIS_APP_ID, htxCode).catch(() => false),
     ])
     pending = entries
@@ -116,21 +115,24 @@ export default async function ManagerDashboard() {
   }
 
   return (
-    <main className={hasProfile ? layout.page : styles.container}>
+    <div className={hasProfile ? styles.overview : styles.container}>
+      {hasProfile && (
+        <header className={styles.banner}>
+          <div className={styles.greeting}>
+            <p className={styles.coopName}>{htxName || 'Trưởng HTX'}</p>
+            <h1>{getGreeting(today)}, {session.user.name || 'Trưởng HTX'}</h1>
+            <p className={styles.season}><CalendarDays size={18} aria-hidden="true" />{[formatDate(today), seasonLabel].filter(Boolean).join(' · ')}</p>
+          </div>
+          {htxName && <span className={styles.fieldSign} aria-hidden="true"><span>{htxName}</span></span>}
+        </header>
+      )}
       {hasProfile && board ? (
         <>
-          <HeroBanner
-            eyebrow={htxName || 'Trưởng HTX'}
-            title={`${getGreeting()}, ${session.user.name}`}
-            subtitle={[formatDate(new Date()), seasonLabel].filter(Boolean).join(' · ')}
-            status="Đang hoạt động"
-          />
-
           <RainAlert />
 
-          <DirectorBoardView board={board} role="manager" hpdi={hpdi} />
+          <DirectorBoardView board={board} role="manager" />
 
-          <nav className={boardStyles.linkRow} aria-label="Liên kết khác">
+          <nav className={`${boardStyles.linkRow} ${boardStyles.managerLinks}`} aria-label="Liên kết khác">
             {analysisEnabled && (
               <Link href={`/manager/apps/${ANALYSIS_APP_ID}`} className={boardStyles.linkChip}>
                 <BarChart3 size={18} aria-hidden="true" />
@@ -139,7 +141,7 @@ export default async function ManagerDashboard() {
               </Link>
             )}
             <Link href="/manager/bulletin" className={boardStyles.linkChip}>
-              <Newspaper size={18} aria-hidden="true" />
+              <Globe size={18} aria-hidden="true" />
               <span>Giá chè thế giới</span>
               <ChevronRight size={16} aria-hidden="true" />
             </Link>
@@ -147,31 +149,21 @@ export default async function ManagerDashboard() {
 
           <NoticesAndWeather />
 
-          <Panel title="Nhật ký chờ duyệt" href="/manager/journal-approve">
-            {pending.length === 0 ? (
-              <EmptyState icon={<CheckSquare />} title="Không có nhật ký chờ duyệt" />
-            ) : (
-              <PendingJournals rows={pending.map(entry => ({
-                id: entry.id,
-                parcel: entry.parcel.parcel_code,
-                household: entry.parcel.household.name,
-                activity: ACTIVITY_LABELS[entry.activity_type] ?? entry.activity_type,
-                material: entry.activities?.[0]?.product_name || '—',
-                date: entry.entry_date.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
-              }))} />
-            )}
-          </Panel>
+          <div className={styles.journalSection}>
+            <PendingJournals rows={pending.map(entry => ({
+              id: entry.id,
+              parcel: entry.parcel.parcel_code,
+              household: entry.parcel.household.name,
+              activity: ACTIVITY_LABELS[entry.activity_type] ?? entry.activity_type,
+              material: entry.activities?.[0]?.product_name || '—',
+              date: entry.entry_date.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
+            }))} />
+          </div>
+
+          <HpdiMaturityCard hpdi={hpdi} />
         </>
       ) : hasProfile ? (
-        <>
-          <HeroBanner
-            eyebrow={htxName || 'Trưởng HTX'}
-            title={`${getGreeting()}, ${session.user.name}`}
-            subtitle={[formatDate(new Date()), seasonLabel].filter(Boolean).join(' · ')}
-            status="Đang hoạt động"
-          />
-          <p role="alert" className={boardStyles.failed}>Chưa tải được bảng điều hành. Vui lòng tải lại trang.</p>
-        </>
+        <p role="alert" className={boardStyles.failed}>Chưa tải được bảng điều hành. Vui lòng tải lại trang.</p>
       ) : (
         <>
           <h1 className={styles.heading}>Tổng quan — Trưởng HTX</h1>
@@ -185,6 +177,6 @@ export default async function ManagerDashboard() {
           </section>
         </>
       )}
-    </main>
+    </div>
   )
 }

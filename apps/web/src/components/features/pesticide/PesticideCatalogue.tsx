@@ -4,6 +4,8 @@
 'use client'
 
 import React, { useCallback, useEffect, useState } from 'react'
+import { Box, CalendarDays, FileText, Layers, Leaf, PackageCheck, Pill as PillIcon } from 'lucide-react'
+import type { InputItemView } from '@/domain/ledger/views'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import kit from '@/components/features/farmer-web/kit.module.css'
@@ -12,7 +14,8 @@ import type { PesticideRow } from '@/lib/pesticide/catalogue'
 import { GROUP_LABELS, NEEDS_LABEL_CHECK_TEXT } from './PesticidePicker'
 import styles from './PesticideCatalogue.module.css'
 
-export function PesticideCatalogue() {
+export function PesticideCatalogue({ managerView = false }: { managerView?: boolean }) {
+  const [units, setUnits] = useState<Map<string, Set<string>> | 'failed' | null>(null)
   const [rows, setRows] = useState<PesticideRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -30,6 +33,25 @@ export function PesticideCatalogue() {
       .finally(() => setLoading(false))
   }, [])
   useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    if (!managerView) return
+    let active = true
+    fetchJson<{ data: InputItemView[] }>('/api/input-items')
+      .then(({ data }) => {
+        if (!active) return
+        const byProduct = new Map<string, Set<string>>()
+        for (const item of data) {
+          if (!item.active || item.kind !== 'PESTICIDE' || !item.pesticide_product_id || !item.unit.trim()) continue
+          const values = byProduct.get(item.pesticide_product_id) ?? new Set<string>()
+          values.add(item.unit.trim())
+          byProduct.set(item.pesticide_product_id, values)
+        }
+        setUnits(byProduct)
+      })
+      .catch(() => { if (active) setUnits('failed') })
+    return () => { active = false }
+  }, [managerView])
 
   const open = (row: PesticideRow) => {
     setEditing(row); setDays(String(row.label?.label_phi_days ?? row.floor_days)); setNote(row.label?.label_note ?? '')
@@ -57,41 +79,61 @@ export function PesticideCatalogue() {
   }
 
   async function removeLabel(row: PesticideRow) {
-    const res = await fetch(`/api/pesticides/${row.id}/label`, { method: 'DELETE' })
-    if (res.ok) load(); else setError('Không gỡ được nhãn.')
+    try {
+      const res = await fetch(`/api/pesticides/${row.id}/label`, { method: 'DELETE' })
+      if (res.ok) load(); else setError('Không gỡ được nhãn.')
+    } catch { setError('Không gỡ được nhãn.') }
   }
 
   return (
-    <div className={kit.page}>
-      <div className={kit.hd}>
+    <div className={managerView ? styles.manager : kit.page}>
+      <div className={managerView ? styles.hero : kit.hd}>
         <div className={kit.hdText}>
           <h1 className={kit.h1}>Danh mục thuốc</h1>
-          <p className={kit.sub}>Số ngày cách ly hiệu lực của HTX cho từng loại thuốc.</p>
+          <p className={kit.sub}>{managerView ? 'Danh sách thuốc và thời gian cách ly áp dụng trong sản xuất chè của HTX.' : 'Số ngày cách ly hiệu lực của HTX cho từng loại thuốc.'}</p>
         </div>
       </div>
       {loading && <p>Đang tải...</p>}
       {error && <p role="alert" className={styles.error}>{error}</p>}
-      <div className={styles.scroll}>
+      {managerView && units === 'failed' && <p role="status" className={styles.check}>Chưa tải được đơn vị tính từ danh mục vật tư.</p>}
+      <div className={styles.scroll} role={managerView ? 'region' : undefined} aria-label={managerView ? 'Danh sách thuốc' : undefined} tabIndex={managerView ? 0 : undefined}>
         <table className={styles.table}>
-          <thead><tr><th>Thuốc</th><th>Nhóm</th><th>Ngày cách ly</th><th>Nguồn</th><th /></tr></thead>
+          <thead><tr>
+            <th scope="col">{managerView ? <><PillIcon /> Tên thuốc</> : 'Thuốc'}</th>
+            <th scope="col">{managerView && <Layers />} Nhóm</th>
+            {managerView && <th scope="col"><Box /> Đơn vị tính</th>}
+            <th scope="col">{managerView && <CalendarDays />} Ngày cách ly</th>
+            <th scope="col">{managerView ? <><FileText /> Mô tả</> : 'Nguồn'}</th>
+            <th scope="col" aria-label="Thao tác" />
+          </tr></thead>
           <tbody>
             {rows.map(row => (
               <tr key={row.id}>
-                <td><strong>{row.trade_name}</strong><br /><span className={kit.muted}>{row.active_ingredient}</span></td>
+                <td><div className={styles.product}>
+                  {managerView && <span className={styles.leaf}><Leaf aria-hidden="true" /></span>}
+                  <div><strong>{row.trade_name}</strong><br /><span className={kit.muted}>{row.active_ingredient}</span></div>
+                </div></td>
                 <td>{GROUP_LABELS[row.group]}</td>
-                <td>{row.floor_days} ngày</td>
+                {managerView && <td>{units instanceof Map ? Array.from(units.get(row.id) ?? []).join(', ') || '—' : units === null ? '…' : '—'}</td>}
+                <td>{row.floor_days} ngày
+                  {managerView && <small className={styles.source}>{row.label ? 'Nhãn HTX' : 'Mặc định'}</small>}
+                </td>
                 <td>
-                  {row.label ? <>Nhãn HTX{row.label.label_note ? ` · ${row.label.label_note}` : ''}</> : 'Mặc định'}
-                  {row.needs_label_check && <><br /><span className={styles.check}>{NEEDS_LABEL_CHECK_TEXT}</span></>}
+                  {managerView ? <>
+                    <div className={styles.targets}>{row.targets.join(', ') || '—'}</div>
+                    {row.label?.label_note}
+                  </> : row.label ? <>Nhãn HTX{row.label.label_note ? ` · ${row.label.label_note}` : ''}</> : 'Mặc định'}
+                  {row.needs_label_check && <div className={styles.check}>{NEEDS_LABEL_CHECK_TEXT}</div>}
                 </td>
-                <td className={styles.actions}>
-                  <Button size="sm" variant="secondary" aria-label={`Cập nhật theo nhãn ${row.trade_name}`} onClick={() => open(row)}>Cập nhật theo nhãn</Button>
+                <td><div className={styles.actions}>
+                  <Button size="sm" variant="secondary" aria-label={`Cập nhật theo nhãn ${row.trade_name}`} onClick={() => open(row)}>{managerView && <PackageCheck size={14} aria-hidden="true" />}Cập nhật theo nhãn</Button>
                   {row.label && <Button size="sm" variant="secondary" aria-label={`Gỡ nhãn ${row.trade_name}`} onClick={() => removeLabel(row)}>Gỡ nhãn</Button>}
-                </td>
+                </div></td>
               </tr>
             ))}
           </tbody>
         </table>
+        {managerView && !loading && !error && !rows.length && <p className={styles.empty} role="status">Danh mục thuốc chưa có dữ liệu.</p>}
       </div>
 
       <Modal isOpen={!!editing} onClose={() => setEditing(null)} title={editing ? `Cập nhật theo nhãn: ${editing.trade_name}` : ''} size="sm">

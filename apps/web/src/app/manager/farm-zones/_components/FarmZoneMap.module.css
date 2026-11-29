@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: MIT
+   SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+.frame.frame {
+  container-type: inline-size;
+  grid-area: auto;
+  min-height: 306px;
+  height: 100%;
+  border-radius: var(--rounded-md);
+  color: var(--color-ink-primary);
+}
+
+.frame[data-expanded='true'] {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.toolbar, .fullscreen, .legend, .setup {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--rounded-md);
+  background: var(--color-surface-card);
+  color: var(--color-ink-primary);
+  box-shadow: var(--shadow-card);
+  font-size: 12px;
+}
+
+.toolbar, .fullscreen, .details { position: absolute; z-index: 1; }
+.toolbar { top: 10px; left: 66px; padding: 0 10px; }
+.toolbar label, .setup a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.toolbar input { accent-color: var(--color-primary); }
+.toolbar label:focus-within { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.fullscreen { right: 10px; bottom: 24px; width: 44px; height: 44px; justify-content: center; cursor: pointer; }
+.details { left: 10px; right: 64px; bottom: 24px; display: grid; justify-items: start; gap: 4px; pointer-events: none; }
+.setup, .legend { flex-wrap: wrap; padding: 4px 10px; }
+.setup { gap: 0 10px; }
+.setup a { pointer-events: auto; color: var(--color-primary); font-weight: 600; text-decoration: underline; }
+.legend { color: var(--color-ink-secondary); font-size: 11px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+.frame .canvas :global(.leaflet-bar a) { width: 44px; height: 44px; line-height: 44px; }
+.frame .canvas :global(.leaflet-control-layers label) { min-height: 44px; }
+.frame .canvas :global(.leaflet-control-attribution) { font-size: 11px; }
+.pin { display: grid; place-items: center; color: var(--color-primary-foreground); }
+.pin svg { overflow: visible; }
+.pin path:first-child { fill: var(--color-primary); stroke: var(--color-surface-card); stroke-width: 2; }
+
+@media (max-width: 767px) {
+  .frame.frame { min-height: 365px; }
+}
+
+/* In a narrow column the two layer menus occupy opposite corners. */
+@container (max-width: 500px) {
+  .toolbar { left: 10px; flex-direction: column; align-items: stretch; gap: 0; }
+  .canvas :global(.leaflet-top.leaflet-left) { top: 99px; }
+  .canvas :global(.leaflet-control-layers-base) { flex-direction: column; gap: 0; }
+  .details { right: 10px; }
+  .fullscreen { top: 112px; bottom: auto; }
+  .legend { column-gap: 8px; }
+  .setup { padding-block: 2px; }
+  .frame:has(:global(.leaflet-popup)) :is(.toolbar, .details, .fullscreen),
+  .canvas:has(:global(.leaflet-popup)) :is(:global(.leaflet-control-layers), :global(.leaflet-control-zoom)) {
+    visibility: hidden;
+  }
+}
+.frame .canvas :global(.leaflet-popup-content) { margin-right: 40px; max-width: calc(100cqw - 70px); }
+.frame .canvas :global(.leaflet-popup-close-button) { width: 44px; height: 44px; line-height: 44px; }

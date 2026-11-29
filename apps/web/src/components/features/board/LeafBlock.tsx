@@ -16,7 +16,7 @@ interface Props {
 /** Block 1: fresh leaf weighed today, its value and the change against yesterday. */
 export function LeafBlock({ leaf, base }: Props) {
   return (
-    <BoardBlock title="Búp thu hôm nay" href={`${base}/leaf-tickets`} failedText={leaf ? undefined : 'Chưa tải được số liệu thu mua hôm nay.'}>
+    <BoardBlock kpi={base === '/manager' ? 'leaf' : undefined} title="Búp thu hôm nay" href={`${base}/leaf-tickets`} failedText={leaf ? undefined : 'Chưa tải được số liệu thu mua hôm nay.'}>
       {leaf && (
         <>
           <p className={styles.bigValue}>{kgText(leaf.net_kg)} kg <span className={styles.unit}>tịnh</span></p>

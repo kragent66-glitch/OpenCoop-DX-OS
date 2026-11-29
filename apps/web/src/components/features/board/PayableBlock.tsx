@@ -15,7 +15,7 @@ interface Props {
 /** Block 3: what the cooperative owes members, in three parts and the total. */
 export function PayableBlock({ payable, base }: Props) {
   return (
-    <BoardBlock title="Phải trả xã viên" href={`${base}/settlements`} failedText={payable ? undefined : 'Chưa tải được số tiền phải trả.'}>
+    <BoardBlock kpi={base === '/manager' ? 'payable' : undefined} title="Phải trả xã viên" href={`${base}/settlements`} failedText={payable ? undefined : 'Chưa tải được số tiền phải trả.'}>
       {payable && (
         <>
           <p className={styles.bigValue}>{formatVnd(payable.total_vnd)} đ</p>

@@ -84,3 +84,40 @@
 @media (max-width: 1023px) {
   .details { grid-template-columns: minmax(0, 1fr); }
 }
+
+.manager { gap: 8px; }
+.manager .heading { margin: 0 0 6px; line-height: 1.25; font-size: clamp(18px, 1.45vw, 22px); }
+.manager .scene {
+  gap: 0;
+  padding: 8px 20px 12px;
+  border-radius: 18px;
+  background-image: linear-gradient(color-mix(in srgb, var(--color-hero-bg) 62%, transparent), color-mix(in srgb, var(--color-hero-bg) 53%, transparent)), url('/images/tea-hills-rain.jpg');
+}
+.manager .scene[data-open='false'] { padding-block: 3px; background-position: center 74%; }
+.manager .summary { min-height: 58px; }
+.manager .bigIcon { justify-content: center; width: 56px; }
+.manager .where { flex: 1.4; }
+.manager .temperature { font-size: clamp(30px, 2.5vw, 44px); }
+.manager .glass { background: none; border: 0; border-top: 1px solid color-mix(in srgb, var(--color-hero-text) 47%, transparent); border-radius: 0; padding: 10px; }
+.manager .stats { padding-block: 10px; }
+.manager .hoursHead { margin-bottom: 3px; }
+.manager .hours { scrollbar-width: auto; padding-bottom: 6px; }
+.manager .hours::-webkit-scrollbar { height: 12px; }
+.manager .hours::-webkit-scrollbar-track { border-radius: var(--radius-pill); background: var(--color-hero-text); }
+.manager .hours::-webkit-scrollbar-thumb { border: 2px solid var(--color-hero-text); border-radius: var(--radius-pill); background: var(--accent-lime); }
+.manager .hours:focus-visible { outline: 2px solid var(--accent-lime); outline-offset: 1px; }
+.manager .hour { gap: 2px; }
+.manager .more { align-self: stretch; justify-content: start; padding: 7px 14px; min-height: 36px; color: var(--color-hero-bg); background: color-mix(in srgb, var(--color-success) 22%, var(--color-hero-text)); }
+.manager .more svg:last-child { margin-left: auto; }
+@media (max-width: 767px) {
+  .manager .scene { padding: 6px 12px 10px; }
+  .manager .summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; }
+  .manager .bigIcon { width: 34px; }
+  .manager .bigIcon svg { width: 32px; }
+  .manager .sky { grid-column: 2 / -1; }
+  .manager .temperature { grid-column: 1; grid-row: 2; font-size: 25px; }
+  .manager .toggle { grid-column: 3; grid-row: 1; }
+  .manager .glass { padding-inline: 0; }
+  .manager .more { min-height: 44px; text-align: left; }
+  .manager .stats dd { font-size: 17px; }
+}

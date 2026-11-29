@@ -345,6 +345,64 @@ Bo góc vừa phải: 6px cho điều khiển nhỏ, 10px cho nút và ô nhập
 - The five sample shop/tour/revenue screens keep their existing sample datasets and computations; the shared strip changes presentation only. Tables stay tables.
 - Household cards use initials, retained phone/address, icon facts and an inset full-width pale-green detail link. Lot and disease cards reuse the pale icon/facts/footer treatment while preserving QR export, review buttons, photos and confidence. Existing CSS class names and E2E action names remain intact. Card grids shrink to the available mobile width; actions are at least 44px and retain keyboard focus outlines. Dark mode uses the same existing semantic tokens.
 
+## Manager overview
+
+- Trên `/manager/dashboard`, banner đồi chè đặt tên HTX, lời chào, ngày theo giờ Việt Nam và lứa hái trên nền xanh đậm. Tranh toàn cảnh phủ khung bằng `cover` để giữ tỷ lệ người và luống chè. Tên trên biển gỗ lấy từ hồ sơ HTX. Ở màn hình hẹp, chỉ dòng tên ở đầu banner được hiển thị để dành chỗ cho lời chào.
+- Sáu thẻ điều hành nằm trên một hàng khi đủ rộng, sau đó là liên kết nghiệp vụ, thông báo, thời tiết và nhật ký chờ duyệt. Chỉ số H-P-D-I nằm dưới nhật ký. Nội dung dài được xuống dòng và bảng nhật ký cuộn trong khung.
+- Nền đồi chè sáng được dùng chung với Lịch thu hái. Từ 1500px, nhân vật ở cả ba trang quản lý có cùng chiều cao và điểm neo ở chân màn hình sát sidebar. Hình ẩn khi thu gọn sidebar hoặc mở hộp thoại. Trên Tổng quan, giỏ chè nằm ở chân trang và hai mép khung nhật ký chờ duyệt thẳng hàng với khung thông báo và thời tiết. Màu chữ, bề mặt và đường viền theo token sáng/tối. Tổng quan, Lịch thu hái và Duyệt nhật ký dùng chung sidebar rộng 240px từ màn hình 1024px, thu gọn còn 74px. Logo, thẻ HTX, các hàng menu và hồ sơ có cùng kích thước khi chuyển trang. Giao diện cảm ứng giữ vùng chạm rộng.
+
+## Manager harvest calendar
+
+Trang `/manager/schedule` dùng tranh đồi chè sáng với mây và lá trà ở hai mép, giảm sáng theo giao diện tối. Lịch tháng và chi tiết ngày nằm cạnh nhau trên màn rộng, xếp dọc trên điện thoại. Ảnh giỏ chè chỉ trang trí trạng thái ngày trống. Các nhãn cách ly và cảnh báo ngày hái vẫn đi kèm số liệu thật.
+
+## Manager journal approval
+
+Trang `/manager/journal-approve` có bốn thẻ lọc trạng thái tương tác, tiếp đến là bộ lọc hoạt động, nông hộ, khoảng ngày và bảng nhật ký. Nút xuất CSV và duyệt nằm cạnh tiêu đề trên desktop. Cậu bé đội nón cầm bảng kiểm, bên cạnh có giỏ chè; bảng dữ liệu cuộn ngang trong khung trên điện thoại.
+
+## Manager growing zones
+
+Trang Vùng trồng dùng bản đồ thật và bộ lọc bên phải trên desktop. Trên điện thoại bộ lọc nằm dưới bản đồ, bảng cuộn trong khung. Phần đầu trang ghi tổng của toàn bộ thửa trong phạm vi HTX hoặc nông hộ. Dải số liệu và danh sách bên dưới theo bộ lọc. Giá trị diện tích chưa biết hiển thị bằng dấu gạch ngang. Hình bé gái nâng giỏ chè dùng chung chiều cao và điểm neo với nhân vật ở các trang quản lý khác.
+
+## Manager pesticide catalogue
+
+Trang Danh mục thuốc dùng tiêu đề minh họa lọ thuốc, đồi chè và giỏ chè. Bảng có các hàng xen kẽ, hiện tên thương mại, hoạt chất, nhóm, đơn vị vật tư liên kết, số ngày cách ly hiệu lực, đối tượng và nguồn nhãn của HTX. Khi thiếu đơn vị, ô hiển thị dấu gạch ngang. Nút cập nhật và gỡ nhãn nằm trên hàng của sản phẩm. Bảng cuộn ngang trong khung trên điện thoại, các hành động cảm ứng cao ít nhất 44px.
+
+## Manager purchase prices
+
+Trang Giá thu mua dùng chung sidebar và tranh đồi chè với các trang quản lý. Người dùng chọn loại chè để sửa giá, sau đó công bố bảng giá trong ngày. Khung Phiên bản lịch sử có nhãn “Chưa hỗ trợ” và các điều khiển bị khóa. Quản lý phẩm cấp nằm ngay dưới khung này và có thể mở bằng bàn phím.
+
+## Manager weighing tickets
+
+Trang Phiếu cân dùng hình cân xách tay ở tiêu đề và cân bàn cạnh giỏ chè ở góc dưới. Bộ lọc ngày, trạng thái và hộ đứng cùng hàng trên desktop, xếp dọc trên điện thoại. Hai thẻ hiển thị tổng kg tịnh và thành tiền do API trả về cho bộ lọc. Bảng phiếu cuộn trong khung riêng. CSV xuất theo ngày đã chọn.
+
+## Manager input supplies
+
+Trang Vật tư đặt danh mục trên cùng, tiếp đến là biểu mẫu cấp ứng cạnh danh sách phiếu trong ngày, rồi đến tài khoản nhận tiền. Trên điện thoại các khối xếp dọc theo cùng thứ tự. Họa tiết bao vật tư, người hái chè và thẻ ngân hàng chỉ để trang trí. Các khối dùng chung sidebar và token sáng/tối của khu vực quản lý.
+
+## Manager settlements
+
+Trang Quyết toán đặt bộ chọn khoảng ngày ngay dưới tiêu đề báo cáo. Người dùng xác nhận ngày trong hộp thoại trước khi tạo kỳ nháp. Các kỳ đã có vẫn dẫn đến trang đối soát tương ứng. Nền đồi chè và sidebar dùng chung với trang Phiếu cân, hình bảng kê và máy tính nằm sau nội dung.
+
+## Manager season reports
+
+Trang chọn báo cáo vụ / năm dùng nền đồi chè chung. Đặt hai lối tắt theo năm trong thẻ đầu và biểu mẫu khoảng ngày trong thẻ tiếp theo. Năm hiện tại dùng nút chính. Thu gọn minh họa khi thiếu chỗ cho nội dung.
+
+## Manager processing workshop
+
+Trang Xưởng sao sấy đặt kế hoạch mẻ ở đầu trang, bộ chọn mẻ cạnh kết quả và dự báo 14 ngày bên dưới. Trên điện thoại, các khối xếp dọc. Khối lượng tươi lấy từ phiếu cân, chè khô ghi theo hạng trong chi tiết mẻ. Máy sao và nhà xưởng ở tiêu đề dùng làm minh họa.
+
+## Manager certificates
+
+Trang Chứng nhận đặt danh sách bên trái và biểu mẫu thêm chứng nhận bên phải. Khi danh sách trống, hình tờ chứng nhận và lời hướng dẫn nằm giữa thẻ. Các trường bắt buộc, gồm tệp PDF, JPG hoặc PNG, được đánh dấu. Phạm vi chứng nhận là tùy chọn. Trên điện thoại, hai khối xếp dọc.
+
+## Manager lots and administration
+
+Sáu trang Lô hàng, Quản lý thành viên, Bản đồ đối tác, Hồ sơ HTX, Bản tin và Thông báo dùng cùng chiều rộng sidebar và kiểu tiêu đề trên nền đồi chè. Minh họa thùng chè, kho hàng và nhóm thành viên giúp nhận diện từng trang. Trên điện thoại, dành chiều rộng cho nội dung và đưa các nút xuống dòng.
+
+- Lô hàng đặt bảng cạnh tiến trình của lô đang chọn. Quản lý thành viên đưa tìm kiếm và nhóm vai trò lên trước danh sách.
+- Bản đồ đối tác đặt danh sách cạnh bản đồ; nhãn nhóm phản ánh các loại đối tác mà hệ thống lưu. Hồ sơ HTX đặt thông tin hợp tác xã cạnh tổng quan và các thiết lập.
+- Bản tin ưu tiên thời tiết vùng trồng trước danh sách bài. Thông báo phân biệt mục chưa đọc bằng dấu chấm và nhãn chữ, với thao tác gửi ở đầu trang.
+
 ## Officer overview
 
 - `/officer/dashboard` follows `design-handoff/officer-web/overview-target.png`: greeting/weather, four linked figures, urgent queue, journal plus disease/harvest lists, schematic plus activity chart, households plus sample shop/tours. Body is 13px, 10–12px gaps, compact panels; two-column groups stack below 1200px. Narrow tables scroll inside their panel, not the page. Existing colour/background tokens are unchanged; all new styles are local to this dashboard.

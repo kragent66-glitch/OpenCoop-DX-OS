@@ -11,3 +11,76 @@
 .input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 .error { margin: 8px 0; color: var(--color-danger); font-weight: 600; font-size: 13px; }
 .check { color: var(--color-warning); font-size: 12.5px; font-weight: 600; }
+
+.manager { min-width: 0; color: var(--color-ink-primary); }
+.manager::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, light-dark(color-mix(in srgb, var(--color-surface-card) 44%, transparent), color-mix(in srgb, var(--color-surface-page) 88%, transparent)), light-dark(color-mix(in srgb, var(--color-surface-card) 60%, transparent), color-mix(in srgb, var(--color-surface-page) 85%, transparent)) 82%, light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 72%, transparent))),
+    var(--color-surface-page) url('../schedule/harvest-landscape.webp') center bottom / cover no-repeat;
+}
+.hero { display: flex; align-items: center; gap: 6px; position: relative; isolation: isolate; min-height: 88px; }
+.hero::before {
+  content: '';
+  flex: 0 0 92px;
+  align-self: stretch;
+  background: url('../../../app/manager/pesticides/catalogue-bottle.webp') center bottom / contain no-repeat;
+}
+.hero::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 32%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(to right, light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 80%, transparent)) 50%, transparent 85%),
+    url('../../../app/manager/pesticides/catalogue-basket.webp') right bottom / auto 100% no-repeat,
+    url('../schedule/harvest-hills.webp') center bottom / 100% auto no-repeat;
+  mask-image: linear-gradient(to right, transparent, currentColor 18%);
+}
+.hero > div { flex: 0 1 48%; }
+.hero h1 { font-size: clamp(23px, 2vw, 30px); line-height: 1.15; }
+.hero p { color: var(--color-ink-primary); }
+.manager .scroll {
+  padding: 12px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-card);
+  box-shadow: var(--shadow-card);
+}
+.manager .scroll:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.manager .table { min-width: 825px; border-collapse: separate; border-spacing: 0; font-size: 13px; line-height: 1.18; }
+.manager .table th { padding: 7px 9px; border: 0; background: var(--color-table-head); color: var(--color-ink-heading); white-space: nowrap; }
+.manager .table th svg { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: text-bottom; color: var(--color-primary); }
+.manager .table td { padding: 1px 9px; border: 0; vertical-align: middle; line-height: 1.1; }
+.manager .table tr > :first-child { border-radius: 7px 0 0 7px; }
+.manager .table tr > :last-child { border-radius: 0 7px 7px 0; }
+.manager .table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--color-surface-sunken) 64%, var(--color-surface-card)); }
+.manager .table tbody tr:focus-within { background: var(--color-primary-subtle); }
+.manager .table th:first-child { padding-left: 40px; }
+.manager .table td:first-child { width: 26%; }
+.manager .table td:nth-child(3) { max-width: 12em; }
+.manager .table td:last-child { width: 1%; }
+.manager .product { display: flex; align-items: center; gap: 12px; }
+.manager .product strong { color: var(--color-ink-heading); }
+.manager .product span:not(.leaf) { font-size: 11.5px; }
+.leaf { display: grid; flex: none; place-items: center; width: 36px; height: 26px; border-radius: 7px; background: var(--color-success-subtle); color: var(--color-success); }
+.leaf svg { width: 16px; height: 16px; }
+.source { display: block; color: var(--color-ink-secondary); font-size: 11.5px; }
+.targets, .manager .check { font-weight: 600; color: var(--color-warning); }
+.manager .table .actions { gap: 4px; justify-content: flex-end; flex-wrap: nowrap; }
+.manager .table button { min-height: 26px; padding: 2px 9px; border-radius: 7px; font-size: 12px; white-space: nowrap; }
+.empty { padding: 16px; text-align: center; color: var(--color-ink-secondary); }
+@media (min-width: 1024px) { .manager::before { left: var(--sidebar-width); } }
+@media (max-width: 767px) {
+  .hero { min-height: 78px; gap: 8px; }
+  .hero::before { flex-basis: 54px; background-position: center; }
+  .hero::after { inset-inline-start: 60%; opacity: .3; }
+  .hero > div { flex: 1; }
+  .manager .scroll { padding: 8px; }
+}
+@media (pointer: coarse) { .manager .table button { min-height: 44px; } }

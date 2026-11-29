@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.4] - 2026-11-29
+
+### Changed
+
+- Updated the manager lot register, members, partner map, cooperative profile, bulletin and notifications to use the illustrated manager layout.
+
+- The manager certificate page places the register beside the upload form and shows an illustrated empty state.
+
+- The manager workshop groups batch planning, selection and processing results above the two-week forecast. The seasonal report picker uses smaller type.
+
+- The manager report picker groups the annual shortcuts and custom date range in two illustrated panels.
+
+- Managers can select a date range on the illustrated settlement page and review it before creating a draft period.
+
+- The manager input-supplies page groups the catalogue, household advances, daily total and bank details in a responsive illustrated workspace.
+
+- The manager weighing-ticket page groups date, status and household filters above the filtered weight and amount, with daily CSV export and locally scrollable ticket details.
+
+- The manager purchase-price page groups daily price editing by grade and reserves a clearly disabled panel for price history.
+
+- The manager pesticide catalogue adds an illustrated header and a compact table showing product targets, linked material units and the source of the effective withdrawal period.
+
+- The manager growing-zones page pairs the interactive parcel map with area, status and crop filters, a filtered summary, and CSV export for visible or selected parcels.
+
+- The manager journal approval page pairs four status filters with the review table, CSV export and bulk approval on an illustrated tea landscape.
+
+- The manager overview and harvest schedule use illustrated tea landscapes. The overview groups six operational figures with notices, weather and pending journals. The harvest calendar pairs the selected day with its planned work and lists parcels awaiting a date.
+
+### Fixed
+
+- Manager journal approval shows the child holding a checklist at the same height and position as the tea picker on overview and harvest schedule. The pending journal panel aligns with the overview panels above it.
+
+- The sidebar keeps the same width and menu spacing when switching between manager overview, harvest schedule and journal approval.
+
 ## [1.26.3] - 2026-11-29
 
 The 1.26.2 fixes, released. The v1.26.2 tag stays, but its release gate failed and nothing was published under it.

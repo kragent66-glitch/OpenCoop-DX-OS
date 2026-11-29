@@ -3,6 +3,7 @@
 
 'use client'
 
+import { LogOut, UserRound } from 'lucide-react'
 import React, { useTransition } from 'react'
 import { signOutAction } from '@/app/actions/signout-action'
 import { Button } from '@/components/ui'
@@ -47,8 +48,8 @@ export function AccountSection({ name, role }: AccountSectionProps) {
   }
 
   return (
-    <section aria-label="Tài khoản cá nhân" className={styles.accountSection}>
-      <h2 className={styles.sectionTitle}>Tài khoản cá nhân</h2>
+    <section aria-label="Tài khoản cá nhân" className={role === 'manager' ? `${styles.accountSection} ${styles.manager}` : styles.accountSection}>
+      <h2 className={styles.sectionTitle}>{role === 'manager' && <UserRound size={19} aria-hidden="true" />}Tài khoản cá nhân</h2>
       
       <div className={styles.avatarBlock}>
         <div className={styles.avatarCircle}>{getInitials(name)}</div>
@@ -62,8 +63,8 @@ export function AccountSection({ name, role }: AccountSectionProps) {
         <div className={styles.securityRow}>
           <div className={styles.securityRowLabel}>Vân tay / FaceID</div>
           <div className={styles.securityRowRight}>
-            <span className={`${styles.statusBadge} ${styles.statusBadgeGreen}`}>
-              Đang sử dụng
+            <span className={`${styles.statusBadge} ${role === 'manager' ? styles.unknown : styles.statusBadgeGreen}`}>
+              {role === 'manager' ? 'Chưa có thông tin' : 'Đang sử dụng'}
             </span>
           </div>
         </div>
@@ -71,14 +72,14 @@ export function AccountSection({ name, role }: AccountSectionProps) {
         <div className={styles.securityRow}>
           <div className={styles.securityRowLabel}>Mã PIN 6 số</div>
           <div className={styles.securityRowRight}>
-            <button className={styles.securityBtn} type="button">Đổi PIN</button>
+            <button className={styles.securityBtn} type="button" disabled={role === 'manager'} title={role === 'manager' ? 'Chức năng chưa được hỗ trợ' : undefined}>Đổi PIN</button>
           </div>
         </div>
 
         <div className={styles.securityRow}>
           <div className={styles.securityRowLabel}>Thiết bị đăng nhập</div>
           <div className={styles.securityRowRight}>
-            <button className={styles.securityBtn} type="button">Quản lý</button>
+            <button className={styles.securityBtn} type="button" disabled={role === 'manager'} title={role === 'manager' ? 'Chức năng chưa được hỗ trợ' : undefined}>Quản lý</button>
           </div>
         </div>
       </div>
@@ -90,6 +91,7 @@ export function AccountSection({ name, role }: AccountSectionProps) {
           disabled={isPending}
           variant="secondary"
         >
+          {role === 'manager' && <LogOut size={15} aria-hidden="true" />}
           {isPending ? 'Đang đăng xuất...' : 'Đăng xuất'}
         </Button>
       </div>

@@ -62,6 +62,30 @@ describe('season report view', () => {
 })
 
 describe('season report picker', () => {
+  test('the manager picker links straight to each calendar year and submits required custom dates by GET', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-31T18:00:00Z'))
+    try {
+      render(<ReportPicker basePath="/manager" />)
+      const presets = within(screen.getByRole('region', { name: 'Chọn kỳ báo cáo' }))
+      for (const year of [2027, 2026]) {
+        expect(presets.getByRole('link', { name: `Năm ${year}` })).toHaveAttribute(
+          'href', `/manager/reports/view?from=${year}-01-01&to=${year}-12-31`,
+        )
+      }
+      const custom = within(screen.getByRole('region', { name: 'Khoảng thời gian khác' }))
+      const form = custom.getByRole('button', { name: 'Xem báo cáo' }).closest('form')!
+      expect(form).toHaveAttribute('action', '/manager/reports/view')
+      expect(form).toHaveAttribute('method', 'get')
+      expect(form.checkValidity()).toBe(false)
+      fireEvent.change(custom.getByLabelText('Từ ngày'), { target: { value: '2026-10-01' } })
+      fireEvent.change(custom.getByLabelText('Đến ngày'), { target: { value: '2026-10-31' } })
+      expect(form.checkValidity()).toBe(true)
+      expect(Object.fromEntries(new FormData(form))).toEqual({ from: '2026-10-01', to: '2026-10-31' })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   test('the picker offers this year, last year and a custom range that posts to the view', () => {
     render(<ReportPicker basePath="/accountant" />)
     const thisYear = new Date().getFullYear()

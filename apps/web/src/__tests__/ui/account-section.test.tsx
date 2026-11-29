@@ -66,6 +66,13 @@ describe('AccountSection', () => {
     expect(screen.getByRole('button', { name: 'Quản lý' })).toBeInTheDocument()
   })
 
+  it('shows an unknown biometric status and disables unsupported manager controls', () => {
+    render(<AccountSection name="Test User" role="manager" />)
+    expect(screen.getByText('Chưa có thông tin')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Đổi PIN' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Quản lý' })).toBeDisabled()
+  })
+
   it('T8: "Đăng xuất" button tồn tại và enable by default', () => {
     render(<AccountSection name="Test User" role="manager" />)
     

@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 OpenTea Developers */
+
+.page {
+  display: grid;
+  align-content: start;
+  gap: clamp(12px, 1.1vw, 20px);
+  min-width: 0;
+}
+.page::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 89%, transparent)), light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 80%, transparent))),
+    var(--color-surface-page) url('../../features/schedule/harvest-landscape.webp') center bottom / cover no-repeat;
+}
+.hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  min-height: clamp(104px, 7.2vw, 132px);
+  padding: 14px clamp(8px, 1vw, 18px);
+}
+.hero::after {
+  position: absolute;
+  content: '';
+  inset: 0 0 0 36%;
+  z-index: -1;
+  pointer-events: none;
+  background: url('../../features/schedule/harvest-hills.webp') right bottom / 100% auto no-repeat;
+  mask-image: linear-gradient(to right, transparent, currentColor 35%);
+}
+:global([data-theme='dark']) .hero::after { opacity: .38; }
+.heroIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: clamp(54px, 4.4vw, 74px);
+  aspect-ratio: 1;
+  border-radius: 20px;
+  color: var(--color-primary);
+  background: var(--color-primary-subtle);
+}
+.heroIcon svg { width: 53%; height: 53%; }
+.heroText { flex: 1 1 230px; min-width: 0; }
+.heroText h1 { margin: 0; color: var(--color-ink-heading); font-size: clamp(23px, 2.1vw, 34px); font-weight: 800; line-height: 1.17; }
+.heroText p { margin: 5px 0 0; max-width: 62ch; font-size: 15px; color: var(--color-ink-primary); }
+.heroActions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-inline-start: auto; }
+.panel { min-width: 0; border: 1px solid var(--color-border); border-radius: 18px; background: var(--color-surface-card); box-shadow: var(--shadow-card); }
+
+@media (min-width: 1024px) {
+  .page::before { inset-inline-start: var(--sidebar-width); }
+}
+@media (max-width: 767px) {
+  .hero { min-height: 90px; gap: 8px 12px; padding: 8px 0; }
+  .heroIcon { width: 46px; border-radius: 14px; }
+  .heroText { flex-basis: calc(100% - 60px); }
+  .heroText p { font-size: 14px; }
+  .hero::after { opacity: .12; }
+  .heroActions { width: 100%; margin: 0; }
+}

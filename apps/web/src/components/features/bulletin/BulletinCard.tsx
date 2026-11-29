@@ -4,7 +4,7 @@
 'use client'
 
 import React, { useState, useRef, useCallback } from 'react'
-import { CheckCircle2, Volume2, Square, Loader2 } from 'lucide-react'
+import { ArrowRight, ChevronUp, Info, CheckCircle2, Volume2, Square, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import ReactMarkdown from 'react-markdown'
 import { Pill } from '@/components/ui/Pill'
@@ -13,6 +13,7 @@ import styles from './bulletin.module.css'
 export type BulletinCategory = 'market' | 'weather' | 'technical'
 
 export interface BulletinCardProps {
+  managerView?: boolean
   category: BulletinCategory
   headline: string
   summary: string
@@ -26,7 +27,7 @@ const CATEGORY_MAP: Record<BulletinCategory, { label: string, tone: 'green' | 'a
   technical: { label: 'Kỹ thuật', tone: 'amber' },
 }
 
-export function BulletinCard({ category, headline, summary, date, sourceCount }: BulletinCardProps) {
+export function BulletinCard({ managerView, category, headline, summary, date, sourceCount }: BulletinCardProps) {
   const meta = CATEGORY_MAP[category]
   const [ttsState, setTtsState] = useState<'idle' | 'loading' | 'playing'>('idle')
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -127,6 +128,51 @@ export function BulletinCard({ category, headline, summary, date, sourceCount }:
 
   const toggleExpand = () => setIsExpanded(!isExpanded)
 
+  const audioButton = (
+    <button
+      className={`${styles.audioBtn} ${ttsState === 'playing' ? styles.audioBtnActive : ''}`}
+      aria-label={ttsState === 'playing' ? 'Dừng phát' : 'Nghe bản tin'}
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        handleListen()
+      }}
+    >
+      {ttsState === 'loading' && <Loader2 size={16} className={styles.spinner} />}
+      {ttsState === 'playing' && <Square size={14} />}
+      {ttsState === 'idle' && <Volume2 size={18} />}
+    </button>
+  )
+
+  if (managerView) {
+    return (
+      <article className={styles.managerArticle}>
+        <div className={styles.managerPhoto} aria-hidden="true" />
+        <div className={styles.managerStory}>
+          <Pill tone={meta.tone}>{meta.label}</Pill>
+          <h3>{headline}</h3>
+          <div className={`${styles.articleSummary} ${isExpanded ? styles.articleSummaryExpanded : styles.managerPreview}`}>
+            <ReactMarkdown components={isExpanded ? undefined : { a: ({ children }) => <span>{children}</span> }}>
+              {summary}
+            </ReactMarkdown>
+          </div>
+          <div className={styles.managerSource}>
+            <Info size={15} aria-hidden="true" />
+            {sourceCount ? `${sourceCount} nguồn đã kiểm chứng` : 'Chưa có nguồn đã kiểm chứng'}
+          </div>
+          {isExpanded && audioButton}
+        </div>
+        <div className={styles.managerMeta}>
+          <span>{date}</span>
+          <button className={styles.expandButton} type="button" aria-expanded={isExpanded}
+            aria-label={`${isExpanded ? 'Thu gọn' : 'Đọc'} bản tin: ${headline}`} onClick={toggleExpand}>
+            {isExpanded ? <ChevronUp size={18} /> : <ArrowRight size={18} />}
+          </button>
+        </div>
+      </article>
+    )
+  }
+
   return (
     <article 
       className={`${styles.newsArticle} ${isExpanded ? styles.expanded : ''}`}
@@ -148,19 +194,7 @@ export function BulletinCard({ category, headline, summary, date, sourceCount }:
       
       <div className={styles.articleMeta}>
         <span>{date}</span>
-        <button
-          className={`${styles.audioBtn} ${ttsState === 'playing' ? styles.audioBtnActive : ''}`}
-          aria-label={ttsState === 'playing' ? 'Dừng phát' : 'Nghe bản tin'}
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            handleListen()
-          }}
-        >
-          {ttsState === 'loading' && <Loader2 size={16} className={styles.spinner} />}
-          {ttsState === 'playing' && <Square size={14} />}
-          {ttsState === 'idle' && <Volume2 size={18} />}
-        </button>
+        {audioButton}
       </div>
     </article>
   )

@@ -3,6 +3,7 @@
 
 'use client'
 
+import { Link2, Send, Users } from 'lucide-react'
 import React, { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
@@ -76,10 +77,14 @@ export function TelegramLinkCard({ role }: TelegramLinkCardProps) {
       setGroupCommand(data.command)
     })
 
+  const manager = role === 'manager'
+  const cardClass = manager ? `${styles.card} ${styles.manager}` : styles.card
+  const heading = <h2 className={styles.title}>{manager && <Send size={19} aria-hidden="true" />}Kết nối Telegram</h2>
+
   if (loadFailed) {
     return (
-      <section aria-label="Kết nối Telegram" className={styles.card}>
-        <h2 className={styles.title}>Kết nối Telegram</h2>
+      <section aria-label="Kết nối Telegram" className={cardClass}>
+        {heading}
         <p className={styles.description}>{LOAD_FAILED_MESSAGE}</p>
       </section>
     )
@@ -87,8 +92,8 @@ export function TelegramLinkCard({ role }: TelegramLinkCardProps) {
   if (!status) return null
   if (!status.configured) {
     return (
-      <section aria-label="Kết nối Telegram" className={styles.card}>
-        <h2 className={styles.title}>Kết nối Telegram</h2>
+      <section aria-label="Kết nối Telegram" className={cardClass}>
+        {heading}
         <p className={styles.description}>Telegram chưa được cấu hình cho hệ thống này.</p>
       </section>
     )
@@ -97,32 +102,34 @@ export function TelegramLinkCard({ role }: TelegramLinkCardProps) {
   // Farmers get only notices about their own work; proposals and reports go to managers and officers.
   const what = role === 'farmer' ? 'thông báo của HTX' : 'đề xuất và báo cáo của HTX'
   return (
-    <section aria-label="Kết nối Telegram" className={styles.card}>
-      <h2 className={styles.title}>Kết nối Telegram</h2>
-      <p className={styles.description}>
-        {status.linked
-          ? `Đã kết nối. Bạn sẽ nhận ${what} qua Telegram.`
-          : `Nhận ${what} qua Telegram. Tin nhắn được gửi qua máy chủ của Telegram.`}
-      </p>
-      <div className={styles.actions}>
-        {status.linked ? (
-          <Button variant="secondary" onClick={disconnect} disabled={busy}>
-            Gỡ liên kết
-          </Button>
-        ) : (
-          <Button onClick={connect} disabled={busy}>
-            Kết nối Telegram
-          </Button>
+    <section aria-label="Kết nối Telegram" className={cardClass}>
+      {heading}
+      <div className={styles.personal}>
+        <p className={styles.description}>
+          {status.linked
+            ? `Đã kết nối. Bạn sẽ nhận ${what} qua Telegram.`
+            : `Nhận ${what} qua Telegram. Tin nhắn được gửi qua máy chủ của Telegram.`}
+        </p>
+        <div className={styles.actions}>
+          {status.linked ? (
+            <Button variant="secondary" onClick={disconnect} disabled={busy}>
+              Gỡ liên kết
+            </Button>
+          ) : (
+            <Button variant={manager ? 'secondary' : 'primary'} onClick={connect} disabled={busy}>
+              {manager && <Link2 size={15} aria-hidden="true" />} Kết nối Telegram
+            </Button>
+          )}
+        </div>
+        {linkUrl && (
+          <p className={styles.hint}>
+            Mở liên kết, rồi bấm Start trong Telegram. Mã chỉ dùng được một lần và hết hạn sau 10 phút:{' '}
+            <a href={linkUrl} target="_blank" rel="noopener noreferrer" className={styles.link}>
+              Mở Telegram
+            </a>
+          </p>
         )}
       </div>
-      {linkUrl && (
-        <p className={styles.hint}>
-          Mở liên kết, rồi bấm Start trong Telegram. Mã chỉ dùng được một lần và hết hạn sau 10 phút:{' '}
-          <a href={linkUrl} target="_blank" rel="noopener noreferrer" className={styles.link}>
-            Mở Telegram
-          </a>
-        </p>
-      )}
 
       {role === 'manager' && (
         <div className={styles.group}>
@@ -134,7 +141,7 @@ export function TelegramLinkCard({ role }: TelegramLinkCardProps) {
           </p>
           <div className={styles.actions}>
             <Button variant="secondary" onClick={createGroupCode} disabled={busy}>
-              Tạo lệnh cho nhóm
+              <Users size={15} aria-hidden="true" /> Tạo lệnh cho nhóm
             </Button>
           </div>
           {groupCommand && (

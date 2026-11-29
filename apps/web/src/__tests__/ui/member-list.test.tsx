@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { MemberList } from '@/app/manager/members/_components/member-list';
 import '@testing-library/jest-dom';
 
@@ -67,6 +67,29 @@ describe('MemberList UI', () => {
     expect(screen.queryByRole('link', { name: 'Chi tiết hộ Trần Thị D' })).not.toBeInTheDocument();
   });
 
+  test('filters actual joined members by role and search, and opens the invitation from empty results', async () => {
+    await act(async () => { render(<MemberList />); });
+    fireEvent.click(screen.getByRole('button', { name: 'Quản trị · 1' }));
+    expect(screen.getByText('Nguyễn Văn A')).toBeVisible();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm thành viên' }), { target: { value: '999' } });
+    expect(screen.getByRole('heading', { name: 'Không tìm thấy thành viên nào.' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Xuất danh sách' })).toBeDisabled();
+    expect(screen.getByText('Lê Văn C')).toBeVisible();
+    const empty = screen.getByRole('region', { name: 'Không tìm thấy thành viên nào.' });
+    fireEvent.click(within(empty).getByRole('button', { name: 'Thêm thành viên' }));
+    expect(screen.getByText('Thêm thành viên mới')).toBeVisible();
+  });
+
+  test('a failed member request displays a retry and only a successful empty list shows the invitation', async () => {
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: false })
+      .mockResolvedValue({ ok: true, json: async () => ({ data: [] }) });
+    render(<MemberList />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tải danh sách thành viên.');
+    expect(screen.queryByText('Không tìm thấy thành viên nào.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(await screen.findByRole('heading', { name: 'Không tìm thấy thành viên nào.' })).toBeVisible();
+  });
+
   test('8.11-UNIT-002: invite flow requires confirmation (shows modal)', async () => {
     await act(async () => {
       render(<MemberList />);
@@ -76,7 +99,7 @@ describe('MemberList UI', () => {
       expect(screen.getByText('Nguyễn Văn A')).toBeInTheDocument();
     });
 
-    const inviteButton = screen.getByText('+ Thêm thành viên');
+    const inviteButton = screen.getByRole('button', { name: 'Thêm thành viên' });
     fireEvent.click(inviteButton);
     
     expect(screen.getByText('Thêm thành viên mới')).toBeInTheDocument();

@@ -42,6 +42,25 @@ describe('members with several roles', () => {
     expect(within(screen.getByText('Giám đốc An').closest('tr')!).getByText('Trưởng HTX')).toBeInTheDocument()
   })
 
+  test('filters each joined role, including a legacy accountant and a person with two roles', async () => {
+    const accountant = { id: 'a1', name: 'Mai Kế Toán', role: 'ACCOUNTANT', status: 'ACTIVE' }
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true, json: async () => ({ data: url === '/api/members' ? [...members, accountant] : [] }),
+    }))
+    await open()
+    const filters = within(screen.getByRole('group', { name: 'Lọc theo vai trò' }))
+    expect(filters.getByRole('button', { name: 'Tất cả · 3' })).toHaveAttribute('aria-pressed', 'true')
+    for (const [label, name] of [
+      ['Nông hộ', 'Hùng Nhiều Vai'], ['Kế toán', 'Mai Kế Toán'],
+      ['Kỹ thuật', 'Hùng Nhiều Vai'], ['Quản trị', 'Giám đốc An'],
+    ]) {
+      fireEvent.click(filters.getByRole('button', { name: label + ' · 1' }))
+      const table = within(screen.getByRole('table'))
+      expect(table.getAllByRole('row')).toHaveLength(2)
+      expect(table.getByText(name)).toBeVisible()
+    }
+  })
+
   test('a manager row has no delete button', async () => {
     await open()
     expect(within(screen.getByText('Giám đốc An').closest('tr')!).queryByText('Xóa')).toBeNull()
@@ -88,7 +107,7 @@ describe('members with several roles', () => {
 
   test('the invitation can carry several roles', async () => {
     await open()
-    fireEvent.click(screen.getByText('+ Thêm thành viên'))
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm thành viên' }))
     fireEvent.click(screen.getByLabelText('Kế toán'))
     fireEvent.change(screen.getByPlaceholderText('VD: Nguyễn Văn A'), { target: { value: 'Trần Văn B' } })
     fireEvent.change(screen.getByPlaceholderText('VD: 0912345678'), { target: { value: '0912345678' } })

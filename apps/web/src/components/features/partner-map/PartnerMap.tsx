@@ -7,12 +7,14 @@ import React, { useEffect, useRef, useState, useCallback } from 'react'
 import Link from 'next/link'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { MapPin, Search, Plus, Trash2, Edit2, List, Loader2, X } from 'lucide-react'
+import { MapPin, Search, Plus, Trash2, Edit2, List, Loader2, X, ShoppingCart, Store, Warehouse, Users, Phone, Package, EllipsisVertical, LocateFixed } from 'lucide-react'
 import { toast } from 'sonner'
 import { Modal } from '@/components/ui/Modal/Modal'
 import { Button } from '@/components/ui'
 import { escapeHtml } from '@/lib/sanitize'
+import type { GeocodingResult } from '@/domain/shared/ports/GeocodingPort'
 import styles from './partner-map.module.css'
+import manager from '@/components/layout/AppShell/manager-page.module.css'
 import mapStyles from '@/components/features/map/ZoneMap.module.css'
 import { DEFAULT_MAP_VIEW } from '@/lib/map-config'
 import { addMapBaseLayers } from '@/components/features/map/map-layers'
@@ -28,11 +30,22 @@ type Partner = {
   primary_commodities?: string[]
 }
 
-const PARTNER_TYPE_MAP: Record<string, string> = {
-  BUYER: 'Người mua',
-  MIDDLEMAN: 'Thương lái',
-  WAREHOUSE: 'Nhà kho'
+const partnerTypes: Record<string, { label: string; icon: typeof Users }> = {
+  BUYER: { label: 'Người mua', icon: ShoppingCart },
+  MIDDLEMAN: { label: 'Thương lái', icon: Store },
+  WAREHOUSE: { label: 'Nhà kho', icon: Warehouse },
 }
+
+function hasLocation({ lat, lng }: Pick<Partner, 'lat' | 'lng'>) {
+  // Address-only records are stored as (0, 0) when geocoding returns no match.
+  return Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0)
+}
+
+const pin = L.divIcon({
+  className: styles.pin,
+  iconSize: [44, 44], iconAnchor: [22, 41], popupAnchor: [0, -36],
+  html: '<svg aria-hidden="true" width="30" height="38" viewBox="0 0 30 38"><path d="M15 36S2 22 2 15a13 13 0 1 1 26 0c0 7-13 21-13 21Z"/><circle cx="15" cy="15" r="5"/></svg>',
+})
 
 export default function PartnerMap() {
   const [partners, setPartners] = useState<Partner[]>([])
@@ -48,7 +61,7 @@ export default function PartnerMap() {
   }, [isAdding])
   const [query, setQuery] = useState('')
   const [isSearching, setIsSearching] = useState(false)
-  const [suggests, setSuggests] = useState<any[]>([])
+  const [suggests, setSuggests] = useState<GeocodingResult[]>([])
   const [selected, setSelected] = useState<{ lat: number; lng: number } | null>(null)
   const [flyToLocation, setFlyToLocation] = useState<{ lat: number; lng: number } | null>(null)
   const [form, setForm] = useState<{ name: string; partner_type: string; contact_phone: string; address: string }>({
@@ -74,19 +87,6 @@ export default function PartnerMap() {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const dropdownRef = useRef<HTMLDivElement>(null)
-
-  // Leaflet icon fix for Next.js (webpack replaces _getIconUrl)
-  useEffect(() => {
-    import('leaflet').then(L => {
-      // @ts-ignore — Leaflet webpack workaround (AD-18)
-      delete L.Icon.Default.prototype._getIconUrl
-      L.Icon.Default.mergeOptions({
-        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-        iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-        shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-      })
-    })
-  }, [])
 
   // Load partners from API
   useEffect(() => {
@@ -129,21 +129,22 @@ export default function PartnerMap() {
     }
 
     setIsSearching(true)
+    const controller = new AbortController()
     const t = setTimeout(() => {
-      fetch(`/api/geocode?q=${encodeURIComponent(query.trim())}`)
+      fetch(`/api/geocode?q=${encodeURIComponent(query.trim())}`, { signal: controller.signal })
         .then(r => r.json())
         .then(j => {
-          setSuggests(j.data || j.results || [])
+          if (!controller.signal.aborted) setSuggests(j.data || j.results || [])
         })
         .catch(() => {
-          setSuggests([])
+          if (!controller.signal.aborted) setSuggests([])
         })
         .finally(() => {
-          setIsSearching(false)
+          if (!controller.signal.aborted) setIsSearching(false)
         })
     }, 400)
 
-    return () => clearTimeout(t)
+    return () => { clearTimeout(t); controller.abort() }
   }, [query])
 
   // Handle map click-to-pick
@@ -246,7 +247,7 @@ export default function PartnerMap() {
         setSelected(null)
         setIsAdding(false)
         setCategory('all')
-        setFlyToLocation({ lat: j.data.lat, lng: j.data.lng })
+        if (hasLocation(j.data)) setFlyToLocation({ lat: j.data.lat, lng: j.data.lng })
         setQuery('')
         toast.success(`Đã thêm đối tác ${j.data.name} thành công!`)
       } else {
@@ -262,22 +263,15 @@ export default function PartnerMap() {
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const markersLayerRef = useRef<L.LayerGroup | null>(null)
-  const selectedMarkerRef = useRef<L.Marker | null>(null)
 
   // Initialize pure Leaflet map
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return
 
-    delete (L.Icon.Default.prototype as any)._getIconUrl
-    L.Icon.Default.mergeOptions({
-      iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-      iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-      shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-    })
-
     const map = L.map(mapContainerRef.current, {
       ...DEFAULT_MAP_VIEW,
-      minZoom: 6,
+      minZoom: 4,
+      zoomSnap: 0.25,
       maxBounds: [
         [8.0, 102.0],
         [23.5, 109.5]
@@ -312,7 +306,6 @@ export default function PartnerMap() {
       map.remove()
       mapRef.current = null
       markersLayerRef.current = null
-      selectedMarkerRef.current = null
     }
   }, [handleMapClick])
 
@@ -321,11 +314,11 @@ export default function PartnerMap() {
     if (!mapRef.current || !markersLayerRef.current) return
     markersLayerRef.current.clearLayers()
 
-    partners.filter(p => (category === 'all' || p.partner_type === category) && Number.isFinite(p.lat) && Number.isFinite(p.lng)).forEach(p => {
-      const marker = L.marker([p.lat, p.lng])
+    partners.filter(p => (category === 'all' || p.partner_type === category) && hasLocation(p)).forEach(p => {
+      const marker = L.marker([p.lat, p.lng], { icon: pin, title: p.name })
       
       const safeName = escapeHtml(p.name)
-      const safeType = escapeHtml(PARTNER_TYPE_MAP[p.partner_type] || p.partner_type)
+      const safeType = escapeHtml(partnerTypes[p.partner_type]?.label || p.partner_type)
       const safePhone = escapeHtml(p.contact_phone)
       const safeAddress = escapeHtml(p.address)
 
@@ -356,49 +349,36 @@ export default function PartnerMap() {
         setDeletingPartner(p)
       })
 
-      marker.bindPopup(popupDiv)
+      marker.bindPopup(popupDiv, { maxWidth: 260, maxHeight: 190, autoPanPadding: [12, 12] })
       markersLayerRef.current?.addLayer(marker)
     })
   }, [partners, category])
 
   // Fit real locations when the loaded list changes, not while selecting a pin.
   useEffect(() => {
-    const points = partners.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)).map(p => [p.lat, p.lng] as [number, number])
+    const points = partners.filter(hasLocation).map(p => [p.lat, p.lng] as [number, number])
     if (points.length && mapRef.current) {
-      mapRef.current.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: DEFAULT_MAP_VIEW.zoom })
+      const narrow = (mapContainerRef.current?.clientWidth ?? 0) <= 500
+      mapRef.current.fitBounds(L.latLngBounds(points), {
+        paddingTopLeft: [40, narrow ? 112 : 40], paddingBottomRight: [40, narrow ? 66 : 40], maxZoom: DEFAULT_MAP_VIEW.zoom,
+      })
     }
   }, [partners])
 
   // Sync selected coordinate marker
   useEffect(() => {
     if (!mapRef.current) return
-    if (selected) {
-      if (!selectedMarkerRef.current) {
-        const marker = L.marker([selected.lat, selected.lng], { opacity: 0.9 })
-        const popupDiv = document.createElement('div')
-        popupDiv.className = 'text-xs p-1 font-sans'
-        popupDiv.innerHTML = `
-          <strong class="text-[var(--color-primary)] block mb-1">Vị trí đang chấm ghim</strong>
-          <div>Tọa độ: ${selected.lat.toFixed(4)}, ${selected.lng.toFixed(4)}</div>
-        `
-        marker.bindPopup(popupDiv)
-        marker.addTo(mapRef.current)
-        selectedMarkerRef.current = marker
-      } else {
-        selectedMarkerRef.current.setLatLng([selected.lat, selected.lng])
-      }
-    } else {
-      if (selectedMarkerRef.current) {
-        selectedMarkerRef.current.remove()
-        selectedMarkerRef.current = null
-      }
-    }
+    if (!selected) return
+    const marker = L.marker([selected.lat, selected.lng], { icon: pin, opacity: 0.8, title: 'Vị trí đang chấm ghim' })
+    marker.bindPopup(`<strong>Vị trí đang chấm ghim</strong><div>Tọa độ: ${selected.lat.toFixed(4)}, ${selected.lng.toFixed(4)}</div>`)
+    marker.addTo(mapRef.current)
+    return () => { marker.remove() }
   }, [selected])
 
-  // Sync flyTo location
+  // Finish positioning before a keyboard user opens the marker popup.
   useEffect(() => {
     if (flyToLocation && mapRef.current) {
-      mapRef.current.flyTo([flyToLocation.lat, flyToLocation.lng], 15, { duration: 1.5 })
+      mapRef.current.setView([flyToLocation.lat, flyToLocation.lng], 15, { animate: false })
     }
   }, [flyToLocation])
 
@@ -406,23 +386,32 @@ export default function PartnerMap() {
   const canSubmit = form.name.trim().length > 0 && (selected !== null || form.address.trim().length > 0)
 
   return (
-    <div>
-      <div className={mapStyles.toolbar}>
-        {partners.length > 0 ? (
-        <div className={mapStyles.chips} role="group" aria-label="Loại đối tác">
-          <button type="button" className={mapStyles.chip} aria-pressed={category === 'all'} onClick={() => setCategory('all')}>Tất cả · {partners.length}</button>
-          {Object.entries(PARTNER_TYPE_MAP).map(([type, label]) => (
-            <button key={type} type="button" className={mapStyles.chip} aria-pressed={category === type} onClick={() => setCategory(type)}>{label} · {partners.filter(p => p.partner_type === type).length}</button>
+    <section className={`${manager.panel} ${styles.board}`} aria-label="Quản lý đối tác">
+      <div className={styles.toolbar}>
+        <div className={styles.chips} role="group" aria-label="Loại đối tác">
+          <button type="button" aria-pressed={category === 'all'} onClick={() => setCategory('all')}>
+            Tất cả{!isLoadingList && !loadFailed && ` · ${partners.length}`}
+          </button>
+          {Object.entries(partnerTypes).map(([type, { icon: Icon, label }]) => (
+            <button key={type} type="button" aria-pressed={category === type} onClick={() => setCategory(type)}>
+              <Icon size={17} aria-hidden="true" />{label}{!isLoadingList && !loadFailed && ` · ${partners.filter(p => p.partner_type === type).length}`}
+            </button>
           ))}
         </div>
-        ) : <span />}
-        <Button type="button" onClick={() => setIsAdding(value => !value)} aria-expanded={isAdding} aria-controls="add-partner-form">
-          {isAdding ? <X size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
-          {isAdding ? 'Đóng biểu mẫu' : 'Thêm đối tác'}
-        </Button>
+        <div className={styles.actions}>
+          <Link href="/manager/partners"><List size={17} aria-hidden="true" />Danh bạ đối tác</Link>
+          <button type="button" className={styles.add} onClick={() => setIsAdding(value => !value)} aria-expanded={isAdding} aria-controls="add-partner-form">
+            {isAdding ? <X size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
+            {isAdding ? 'Đóng biểu mẫu' : 'Thêm đối tác'}
+          </button>
+        </div>
       </div>
-      <div className={mapStyles.workspace}>
-      <div className={mapStyles.sidebar}>
+      <div className={styles.workspace}>
+        <section className={`${mapStyles.mapFrame} ${styles.mapFrame}`} aria-label="Bản đồ đối tác">
+          <div ref={mapContainerRef} className={mapStyles.mapCanvas} />
+          <div className={styles.hint}><LocateFixed size={16} aria-hidden="true" />Kéo để xem bản đồ, nhấn để chấm ghim mới</div>
+        </section>
+        <div className={styles.sidebar}>
         {/* Keep the map interactive while the form is open. */}
         {isAdding && <div id="add-partner-form" className={styles.panel}>
           <div className="px-5 py-4 border-b border-[var(--color-border-default)] bg-[var(--color-surface-card)]">
@@ -437,6 +426,7 @@ export default function PartnerMap() {
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-[var(--color-ink-tertiary)]" aria-hidden="true" />
                 <input 
                   type="text"
+                  aria-label="Tìm kiếm vị trí"
                   placeholder="Tìm kiếm vị trí trên bản đồ..." 
                   value={query} 
                   onChange={e => setQuery(e.target.value)} 
@@ -466,7 +456,8 @@ export default function PartnerMap() {
                         className={styles.suggestItem}
                         onClick={() => {
                           const lat = parseFloat(s.lat)
-                          const lng = parseFloat(s.lon || s.lng)
+                          const lng = parseFloat(s.lon)
+                          if (!hasLocation({ lat, lng })) return
                           setSelected({ lat, lng })
                           setFlyToLocation({ lat, lng })
                           setForm({ ...form, address: s.display_name })
@@ -528,19 +519,19 @@ export default function PartnerMap() {
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-[var(--color-ink-secondary)]">Loại đối tác</label>
                   <select 
+                    aria-label="Loại đối tác"
                     value={form.partner_type} 
                     onChange={e => setForm({ ...form, partner_type: e.target.value })} 
                     className="w-full px-3 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border-default)] rounded-lg text-sm text-[var(--color-ink-primary)] focus:outline-none focus:border-[var(--color-primary)] focus:ring-1 focus:ring-[var(--color-primary)] transition-colors"
                   >
-                    <option value="BUYER">Người mua</option>
-                    <option value="MIDDLEMAN">Thương lái</option>
-                    <option value="WAREHOUSE">Nhà kho</option>
+                    {Object.entries(partnerTypes).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </div>
                 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-[var(--color-ink-secondary)]">Số điện thoại</label>
                   <input 
+                    aria-label="Số điện thoại"
                     placeholder="VD: 0987654321" 
                     value={form.contact_phone} 
                     onChange={e => setForm({ ...form, contact_phone: e.target.value })} 
@@ -551,6 +542,7 @@ export default function PartnerMap() {
                 <div className="space-y-1.5 col-span-2">
                   <label className="text-xs font-medium text-[var(--color-ink-secondary)]">Địa chỉ chi tiết</label>
                   <input 
+                    aria-label="Địa chỉ chi tiết"
                     placeholder="Nhập địa chỉ hoặc chọn từ gợi ý..." 
                     value={form.address} 
                     onChange={e => setForm({ ...form, address: e.target.value })} 
@@ -583,23 +575,15 @@ export default function PartnerMap() {
         {/* Partners List */}
         {!isAdding && <div className={styles.panel}>
           <div className={styles.panelHeader}>
-            <h2 className="font-semibold text-[var(--color-ink-primary)]">Danh Sách Đối Tác</h2>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-medium bg-[var(--color-surface-sunken)] px-2.5 py-1 rounded-full text-[var(--color-ink-secondary)]">
-                {partners.length} đối tác
-              </span>
-              <Link 
-                href="/manager/partners" 
-                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-primary)] hover:underline bg-[var(--color-primary)]/10 px-2.5 py-1 rounded-full transition-colors"
-                title="Chuyển sang xem dạng bảng danh bạ"
-              >
-                <List size={13} aria-hidden="true" />
-                Xem dạng bảng
-              </Link>
+            <Users size={22} aria-hidden="true" />
+            <div><h2>Danh sách đối tác</h2>
+              {!isLoadingList && !loadFailed && <div className={styles.listMeta}>
+                <span>{visiblePartners.length} đối tác</span>
+                {category !== 'all' && <span className={styles.badge}>{partnerTypes[category].label}</span>}
+              </div>}
             </div>
           </div>
-          
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          <div className={styles.cards}>
             {isLoadingList ? (
               <div className="text-center py-12 text-[var(--color-ink-tertiary)] flex flex-col items-center gap-2">
                 <Loader2 className="h-6 w-6 animate-spin text-[var(--color-primary)]" aria-hidden="true" />
@@ -612,73 +596,39 @@ export default function PartnerMap() {
             ) : visiblePartners.length === 0 ? (
               <p className="p-4 text-sm text-ink-secondary">Không có đối tác thuộc loại này</p>
             ) : (
-              visiblePartners.map(p => (
-                <div 
-                  key={p.id} 
-                  className={styles.partnerItem}
-                >
-                  <div className="flex justify-between items-start gap-4 mb-2">
-                    <div>
-                      <h3 className="font-medium text-[var(--color-ink-primary)] line-clamp-1 group-hover:text-[var(--color-primary)] transition-colors" title={p.name}>
-                        {p.name}
-                      </h3>
-                      <span className="inline-block mt-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)] capitalize">
-                        {PARTNER_TYPE_MAP[p.partner_type] || p.partner_type}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button 
-                        type="button"
-                        onClick={e => { e.stopPropagation(); handleOpenEdit(p); }} 
-                        className="p-1.5 text-[var(--color-ink-tertiary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 rounded-md transition-colors" 
-                        title="Chỉnh sửa thông tin"
-                        aria-label="Chỉnh sửa đối tác"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                      <button 
-                        type="button"
-                        onClick={e => { e.stopPropagation(); setDeletingPartner(p); }} 
-                        className="p-1.5 text-[var(--color-ink-tertiary)] hover:text-danger hover:bg-danger-subtle rounded-md transition-colors" 
-                        title="Xóa đối tác"
-                        aria-label="Xóa đối tác"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                  
-                  <button type="button" className={styles.locate} disabled={!Number.isFinite(p.lat) || !Number.isFinite(p.lng)} onClick={() => setFlyToLocation({ lat: p.lat, lng: p.lng })}>
-                    <MapPin size={14} aria-hidden="true" /> Định vị trên bản đồ
-                  </button>
-                  <div className="space-y-1.5 text-xs text-[var(--color-ink-secondary)]">
-                    {p.contact_phone && (
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium min-w-[32px]">SĐT:</span>
-                        <span>{p.contact_phone}</span>
+              visiblePartners.map(p => {
+                const Icon = partnerTypes[p.partner_type]?.icon ?? Users
+                return (
+                  <article key={p.id} className={styles.partnerItem} aria-label={p.name}>
+                    <div className={styles.cardHead}>
+                      <span className={styles.cardIcon}><Icon size={17} aria-hidden="true" /></span>
+                      <div><h3>{p.name}</h3><span className={styles.badge}>{partnerTypes[p.partner_type]?.label ?? p.partner_type}</span></div>
+                      <div className={styles.cardActions}>
+                        <button type="button" onClick={() => handleOpenEdit(p)} aria-label="Chỉnh sửa đối tác" title="Chỉnh sửa đối tác"><Edit2 size={16} /></button>
+                        <details>
+                          <summary aria-label={`Thao tác khác cho ${p.name}`} title="Thao tác khác"><EllipsisVertical size={17} /></summary>
+                          <button type="button" className={styles.remove} onClick={() => setDeletingPartner(p)}><Trash2 size={15} />Xóa đối tác</button>
+                        </details>
                       </div>
-                    )}
-                    {p.address && (
-                      <div className="flex items-start gap-2">
-                        <span className="font-medium min-w-[32px]">Đ/c:</span>
-                        <span className="line-clamp-2" title={p.address}>{p.address}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))
+                    </div>
+                    <div className={styles.facts}>
+                      <button type="button" disabled={!hasLocation(p)} aria-label={`Định vị ${p.name} trên bản đồ`}
+                        title={hasLocation(p) ? 'Định vị trên bản đồ' : 'Chưa có tọa độ'} onClick={() => {
+                          mapContainerRef.current?.scrollIntoView({ block: 'center' })
+                          setFlyToLocation({ lat: p.lat, lng: p.lng })
+                        }}>
+                        <MapPin size={14} aria-hidden="true" />{p.address || (hasLocation(p) ? 'Định vị trên bản đồ' : 'Chưa có vị trí')}
+                      </button>
+                      {p.contact_phone && <span><Phone size={14} aria-hidden="true" />{p.contact_phone}</span>}
+                      {!!p.primary_commodities?.length && <span><Package size={14} aria-hidden="true" />{p.primary_commodities.join(', ')}</span>}
+                    </div>
+                  </article>
+                )
+              })
             )}
           </div>
         </div>}
-      </div>
-
-      <div className={mapStyles.mapFrame} aria-label="Bản đồ đối tác">
-        <div ref={mapContainerRef} className={mapStyles.mapCanvas} />
-        <div className={mapStyles.legend} aria-label="Chú giải bản đồ">
-          <span><MapPin size={14} aria-hidden="true" /> Đối tác đã lưu</span>
-          <span>Nhấp bản đồ để chấm ghim mới</span>
         </div>
-      </div>
       </div>
 
       {/* Edit Partner Modal */}
@@ -692,6 +642,7 @@ export default function PartnerMap() {
             <label className="text-xs font-medium text-[var(--color-ink-secondary)]">Tên đối tác</label>
             <input
               required
+              aria-label="Tên đối tác"
               value={editForm.name}
               onChange={e => setEditForm({ ...editForm, name: e.target.value })}
               className="w-full px-3 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border-default)] rounded-lg text-sm text-[var(--color-ink-primary)] focus:outline-none focus:border-[var(--color-primary)] focus:ring-1 focus:ring-[var(--color-primary)] transition-colors"
@@ -701,18 +652,18 @@ export default function PartnerMap() {
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[var(--color-ink-secondary)]">Loại đối tác</label>
               <select
+                aria-label="Loại đối tác"
                 value={editForm.partner_type}
                 onChange={e => setEditForm({ ...editForm, partner_type: e.target.value })}
                 className="w-full px-3 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border-default)] rounded-lg text-sm text-[var(--color-ink-primary)] focus:outline-none focus:border-[var(--color-primary)] focus:ring-1 focus:ring-[var(--color-primary)] transition-colors"
               >
-                <option value="BUYER">Người mua</option>
-                <option value="MIDDLEMAN">Thương lái</option>
-                <option value="WAREHOUSE">Nhà kho</option>
+                {Object.entries(partnerTypes).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[var(--color-ink-secondary)]">Số điện thoại</label>
               <input
+                aria-label="Số điện thoại"
                 value={editForm.contact_phone}
                 onChange={e => setEditForm({ ...editForm, contact_phone: e.target.value })}
                 className="w-full px-3 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border-default)] rounded-lg text-sm text-[var(--color-ink-primary)] focus:outline-none focus:border-[var(--color-primary)] focus:ring-1 focus:ring-[var(--color-primary)] transition-colors"
@@ -722,6 +673,7 @@ export default function PartnerMap() {
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-[var(--color-ink-secondary)]">Địa chỉ</label>
             <input
+              aria-label="Địa chỉ"
               value={editForm.address}
               onChange={e => setEditForm({ ...editForm, address: e.target.value })}
               className="w-full px-3 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border-default)] rounded-lg text-sm text-[var(--color-ink-primary)] focus:outline-none focus:border-[var(--color-primary)] focus:ring-1 focus:ring-[var(--color-primary)] transition-colors"
@@ -764,6 +716,6 @@ export default function PartnerMap() {
         </div>
       </Modal>
 
-    </div>
+    </section>
   )
 }

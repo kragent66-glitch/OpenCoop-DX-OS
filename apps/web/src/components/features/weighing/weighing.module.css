@@ -96,3 +96,179 @@
   :global(body) .printArea * { visibility: visible; }
   :global(body) .printArea { position: absolute; left: 0; top: 0; width: 80mm; }
 }
+
+.weighingPage { display: grid; min-width: 0; gap: clamp(16px, 1.6vw, 28px); }
+.weighingPage::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, light-dark(color-mix(in srgb, var(--color-surface-card) 28%, transparent), color-mix(in srgb, var(--color-surface-page) 90%, transparent)), light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 76%, transparent))),
+    var(--color-surface-page) url('../schedule/harvest-landscape.webp') center bottom / cover no-repeat;
+}
+.weighingHero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  position: relative;
+  isolation: isolate;
+  min-height: 120px;
+  margin-bottom: calc(-1 * clamp(16px, 1.6vw, 28px));
+}
+.weighingHero::before {
+  content: '';
+  flex: 0 0 clamp(60px, 6vw, 96px);
+  aspect-ratio: 1.25;
+  background: url('../../../app/manager/leaf-prices/price-coins.webp') center / contain no-repeat;
+}
+.weighingHero::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 38%;
+  z-index: -1;
+  background:
+    linear-gradient(to right, light-dark(transparent, var(--color-surface-page)), transparent 75%),
+    url('../schedule/harvest-hills.webp') right bottom / 100% auto no-repeat;
+  mask-image: linear-gradient(to right, transparent, currentColor 22%);
+}
+.weighingHero h1 { margin: 0; color: var(--color-ink-heading); font-size: clamp(26px, 2.25vw, 38px); font-weight: 800; line-height: 1.15; }
+.weighingHero p { margin: 4px 0 0; color: var(--color-ink-primary); }
+.weighingPage > section { padding: 4px; border-radius: 20px; }
+.weighingPage > section > :first-child:has(h2) {
+  padding: 10px clamp(14px, 1.4vw, 26px);
+  gap: 14px;
+  border: 0;
+  border-radius: 15px;
+  background: linear-gradient(110deg, var(--color-primary-subtle), var(--color-table-head));
+  font-size: clamp(17px, 1.3vw, 21px);
+}
+.weighingPage > section > :first-child:has(h2)::before { display: none; }
+.weighingPage h2 { display: flex; align-items: center; gap: 12px; }
+.historyStatus { font-weight: 500; font-size: 12px; color: var(--color-ink-secondary); }
+.weighingPage .priceRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(160px, 15vw, 230px);
+  gap: 6px 24px;
+  padding: 16px min(11%, 155px) 10px clamp(14px, 1.5vw, 26px);
+  border: 0;
+  background: url('../schedule/harvest-icon.webp') right bottom / min(10%, 125px) 96% no-repeat;
+}
+.weighingPage .priceInput { max-width: none; }
+.weighingPage .priceRow small { grid-column: 1 / -1; }
+.weighingPage .publishBar > p:first-child { margin: 0; color: var(--color-primary); }
+.weighingPage :is(input, select) { min-height: 44px; font-size: 16px; }
+.weighingPage .publishBar { padding: 12px clamp(14px, 1.5vw, 26px) 16px; }
+.weighingPage .publishBar > [role='group'], .weighingPage .publishBar > [role='alert'] { flex-basis: 100%; }
+.weighingPage .carryActions { align-items: center; }
+.weighingPage .publishBar > .carryActions { margin-inline-start: auto; }
+.weighingPage button svg { vertical-align: middle; flex-shrink: 0; }
+.historyFields { min-width: 0; margin: 0; padding: 16px clamp(14px, 1.5vw, 26px) 20px; border: 0; display: grid; gap: 16px; }
+.historyFields > div { display: flex; gap: 12px; align-items: flex-end; }
+.historyFields label { flex: 1; }
+.historyFields button { min-height: 44px; }
+.gradeDetails { border-radius: 14px; background: var(--color-surface-card); border: 1px solid var(--color-border); }
+.gradeDetails summary { width: fit-content; padding: 12px 20px; min-height: 44px; cursor: pointer; color: var(--color-primary); font-size: 14px; font-weight: 650; }
+.gradeDetails summary:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -3px; border-radius: inherit; }
+.gradeDetails > section { border: 0; box-shadow: none; }
+@media (min-width: 1024px) {
+  .weighingPage::before { left: var(--sidebar-width); }
+}
+@media (max-width: 767px) {
+  .weighingHero { min-height: 106px; gap: 8px; padding-bottom: 10px; }
+  .weighingHero::after { inset-inline-start: 65%; opacity: .13; }
+  .weighingHero p { font-size: 14px; }
+  .weighingPage .priceRow { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; background: none; }
+  .weighingPage .carryActions > button { flex: 1 1 210px; padding: 10px 14px; }
+  .historyFields > div { flex-wrap: wrap; }
+  .historyFields label { flex-basis: 100%; }
+}
+
+.ticketPage::after {
+  content: '';
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: min(37vw, 680px);
+  height: min(33vh, 340px);
+  background: url('../../../app/manager/leaf-tickets/ticket-harvest.webp') right bottom / contain no-repeat;
+  pointer-events: none;
+  z-index: -1;
+}
+.ticketPage .weighingHero { min-height: 136px; }
+.ticketPage .weighingHero::before {
+  flex-basis: clamp(74px, 7vw, 118px);
+  background-image: url('../../../app/manager/leaf-tickets/ticket-scale.webp');
+}
+.ticketPage > section { padding: 10px; }
+.ticketPage .filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(14px, 1.6vw, 28px);
+  align-items: start;
+  padding: 18px clamp(14px, 1.4vw, 26px);
+}
+.ticketPage .filters label { color: var(--color-ink-primary); font-size: 15px; }
+.ticketPage .totals {
+  gap: 18px;
+  margin: 0 10px;
+  padding: 8px;
+  border: 1px solid var(--color-border-row);
+  border-radius: 20px;
+}
+.ticketPage .totals > div {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: center;
+  min-height: 90px;
+  padding: 8px 14px 8px 92px;
+  border-radius: 16px;
+  background: linear-gradient(110deg, var(--color-surface-card), var(--color-primary-subtle));
+}
+.ticketPage .totals > div:last-child {
+  background: linear-gradient(110deg, var(--color-surface-card), var(--color-accent-subtle));
+}
+.ticketPage .totals > div::after {
+  content: '';
+  position: absolute;
+  inset: 18% 0 0 65%;
+  z-index: -1;
+  background: url('../../../app/_components/home-tea-sprig.webp') right bottom / contain no-repeat;
+  opacity: .5;
+}
+.ticketPage .totals dt { color: var(--color-ink-primary); font-size: 16px; }
+.ticketPage .totals dt svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 62px;
+  height: 62px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  color: var(--color-success);
+  background: var(--color-success-subtle);
+}
+.ticketPage .totals > div:last-child svg { color: var(--color-accent); background: var(--color-accent-subtle); }
+.ticketPage .totals dd { font-size: clamp(24px, 2vw, 32px); line-height: 1.15; overflow-wrap: anywhere; }
+.ticketPage section > p { display: flex; align-items: center; gap: 10px; margin: 0; padding: 18px 24px; }
+.ticketPage section > p svg { flex: none; color: var(--color-primary); }
+.ticketPage .tableScroll { margin: 14px 10px 4px; border-radius: 10px; }
+.ticketPage .tableScroll:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
+.ticketPage .table { min-width: 780px; }
+.ticketPage .csvRow { font-size: 12px; font-weight: 500; }
+@media (max-width: 767px) {
+  .ticketPage::after { width: 45vw; height: 20vh; }
+  .ticketPage .weighingHero { min-height: 112px; }
+  .ticketPage .weighingHero::before { flex-basis: 60px; }
+  .ticketPage > section > :first-child:has(h2) { flex-wrap: wrap; gap: 4px 10px; }
+  .ticketPage h2 { flex-basis: 100%; }
+  .ticketPage .filters { grid-template-columns: minmax(0, 1fr); }
+  .ticketPage .totals { grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; }
+  .ticketPage .totals > div { min-height: 70px; padding-left: 70px; }
+  .ticketPage .totals dt svg { left: 10px; width: 48px; height: 48px; padding: 10px; }
+  .ticketPage section > p { padding-inline: 12px; }
+}

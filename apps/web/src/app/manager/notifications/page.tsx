@@ -3,7 +3,7 @@
 
 import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
-import { NotificationInbox } from '@/components/features/notification/NotificationInbox'
+import { ManagerNotifications } from './ManagerNotifications'
 
 export const metadata = {
   title: 'Thông báo',
@@ -15,5 +15,5 @@ export default async function ManagerNotificationsPage() {
   if (!session) redirect('/login')
   if (session.user.role !== 'manager') redirect('/unauthorized')
 
-  return <NotificationInbox role="manager" />
+  return <ManagerNotifications />
 }

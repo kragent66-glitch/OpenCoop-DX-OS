@@ -4,6 +4,7 @@
 import React from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
+import userEvent from '@testing-library/user-event'
 import { SettlementPeriodView } from '@/components/features/ledger/SettlementPeriodView'
 import { SettlementList } from '@/components/features/ledger/SettlementList'
 import { SettlementSlip } from '@/components/features/ledger/SettlementSlip'
@@ -114,6 +115,59 @@ test('creating a period shows the server rule that refused it', async () => {
   fireEvent.click(screen.getAllByRole('button', { name: 'Tạo kỳ' })[1])
   expect(await screen.findByRole('alert')).toHaveTextContent('Còn phiếu trước ngày bắt đầu kỳ.')
   expect(screen.getByText('Chưa có kỳ quyết toán nào. Bấm “Tạo kỳ”.')).toBeInTheDocument()
+})
+
+test('manager report validates the inline dates and opens the prefilled confirmation by keyboard', async () => {
+  const user = userEvent.setup()
+  render(<SettlementList basePath="/manager" />)
+  const report = within(screen.getByRole('region', { name: 'Báo cáo quyết toán' }))
+  expect(report.getByText('Chọn khoảng thời gian để lập kỳ quyết toán nháp.')).toBeVisible()
+  const range = within(report.getByRole('group', { name: 'Khoảng thời gian' }))
+  const open = report.getByRole('button', { name: 'Tạo báo cáo' })
+  await user.click(open)
+  expect(report.getByRole('alert')).toHaveTextContent('Chọn đủ ngày')
+  fireEvent.change(range.getByLabelText('Từ ngày'), { target: { value: '2026-11-02' } })
+  fireEvent.change(range.getByLabelText('Đến ngày'), { target: { value: '2026-11-01' } })
+  await user.click(open)
+  expect(report.getByRole('alert')).toHaveTextContent('Ngày bắt đầu phải trước hoặc cùng ngày kết thúc.')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.change(range.getByLabelText('Đến ngày'), { target: { value: '2026-11-02' } })
+  open.focus()
+  await user.keyboard('{Enter}')
+  const modal = within(screen.getByRole('dialog', { name: 'Tạo kỳ quyết toán' }))
+  expect(modal.getByLabelText('Từ ngày')).toHaveValue('2026-11-02')
+  expect(modal.getByLabelText('Đến ngày')).toHaveValue('2026-11-02')
+  await user.click(modal.getByRole('button', { name: 'Hủy' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(global.fetch).not.toHaveBeenCalledWith('/api/settlements', expect.objectContaining({ method: 'POST' }))
+})
+
+test('manager confirmation submits once while busy and refreshes the real period link', async () => {
+  let finish!: (response: unknown) => void
+  const pending = new Promise(resolve => { finish = resolve })
+  const fetch = jest.fn().mockResolvedValueOnce(ok({ data: [] })).mockReturnValueOnce(pending)
+    .mockResolvedValue(ok({ data: [period] }))
+  global.fetch = fetch
+  render(<SettlementList basePath="/manager" />)
+  const range = within(screen.getByRole('group', { name: 'Khoảng thời gian' }))
+  fireEvent.change(range.getByLabelText('Từ ngày'), { target: { value: period.date_from } })
+  fireEvent.change(range.getByLabelText('Đến ngày'), { target: { value: period.date_to } })
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo báo cáo' }))
+  const modal = within(screen.getByRole('dialog', { name: 'Tạo kỳ quyết toán' }))
+  const confirm = modal.getByRole('button', { name: 'Tạo kỳ' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  fireEvent.click(confirm)
+  expect(confirm).toBeDisabled()
+  fireEvent.click(confirm)
+  fireEvent.click(modal.getByRole('button', { name: 'Đóng' }))
+  expect(screen.getByRole('dialog')).toBeVisible()
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(fetch).toHaveBeenLastCalledWith('/api/settlements', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ date_from: period.date_from, date_to: period.date_to }),
+  }))
+  finish(ok({ data: period }))
+  expect(await screen.findByText(`Đã tạo kỳ ${period.code}.`)).toBeVisible()
+  expect(await screen.findByRole('link', { name: period.code })).toHaveAttribute('href', '/manager/settlements/p1')
 })
 
 test('the slip shows the VietQR for the payable amount', async () => {

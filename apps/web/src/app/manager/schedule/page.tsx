@@ -5,9 +5,5 @@ import React from 'react'
 import { HarvestCalendar } from '@/components/features/schedule/HarvestCalendar'
 
 export default function ManagerSchedulePage() {
-  return (
-    <div>
-      <HarvestCalendar userRole="MANAGER" />
-    </div>
-  )
+  return <HarvestCalendar userRole="MANAGER" />
 }

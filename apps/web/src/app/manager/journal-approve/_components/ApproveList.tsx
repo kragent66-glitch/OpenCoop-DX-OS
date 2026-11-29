@@ -5,7 +5,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, CheckCircle2, CheckSquare, Clock, Download, Pencil } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, Clock, Download, Pencil } from 'lucide-react'
 import { EmptyState, PageHeader, Pill } from '@/components/ui'
 import table from '@/components/features/dashboard/dashboard.module.css'
 import kit from '@/components/features/dashboard/page-kit.module.css'
@@ -199,9 +199,9 @@ export function ApproveList() {
   })
 
   return (
-    <div className={kit.page}>
+    <div className={`${kit.page} ${styles.journal}`}>
       <PageHeader
-        icon={<CheckSquare size={28} />}
+        icon={<span className={styles.clipboard} />}
         title="Duyệt nhật ký"
         description="Nhật ký canh tác đang chờ Trưởng HTX phê duyệt"
         actions={
@@ -240,7 +240,7 @@ export function ApproveList() {
         ]} />
       )}
 
-      <div className={kit.card}>
+      <div className={`${kit.card} ${styles.panel}`}>
         {!loading && !loadFailed && entries.length > 0 && (
           <div className={styles.filters}>
             <label>Hoạt động
@@ -268,7 +268,7 @@ export function ApproveList() {
           <EmptyState icon={<CheckCircle2 size={28} />} title={view === 'PENDING' ? 'Không có nhật ký nào đang chờ duyệt!' : 'Không có nhật ký nào trong mục này.'} />
         ) : (
           <>
-            <div className={table.tableWrap}>
+            <div className={`${table.tableWrap} ${styles.scroll}`} role="region" aria-label="Danh sách nhật ký" tabIndex={0}>
               <table className={table.table}>
                 <thead>
                   <tr>
@@ -312,7 +312,7 @@ export function ApproveList() {
                 </tbody>
               </table>
             </div>
-            <div className={kit.footer}>Đã chọn {chosen.length} · Hiển thị {shown.length} nhật ký</div>
+            <div className={kit.footer} aria-live="polite">Đã chọn {chosen.length} · Hiển thị {shown.length} nhật ký</div>
           </>
         )}
       </div>

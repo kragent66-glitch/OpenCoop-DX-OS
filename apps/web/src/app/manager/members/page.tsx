@@ -6,8 +6,8 @@ import { Metadata } from 'next';
 import { MemberList } from './_components/member-list';
 
 export const metadata: Metadata = {
-  title: 'Member Management',
-  description: 'Manage cooperative members and invitations.',
+  title: 'Quản lý thành viên',
+  description: 'Tìm kiếm, lọc và quản lý thành viên trong HTX.',
 };
 
 export default function ManagerMembersPage() {

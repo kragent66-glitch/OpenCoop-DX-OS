@@ -153,3 +153,11 @@
   .brandMobile { font-size: var(--font-size-body-large); }
   .right { gap: var(--spacing-2); }
 }
+
+@media (max-width: 360px) {
+  :global([data-manager-page]) .topBar { gap: 4px; padding-inline: 8px; }
+  :global([data-manager-page]) .left { gap: 6px; }
+  :global([data-manager-page]) .brandMobile { font-size: 14px; }
+  :global([data-manager-page]) .menuButton { min-width: 44px; min-height: 44px; }
+  :global([data-manager-page]) .right { flex: none; gap: 4px; }
+}
