@@ -1,0 +1,37 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Cài đặt{% endblock %}
+{% block head %}
+{% call kit.app_header("Cài đặt", "Chu kỳ kiểm tra nhanh, trang bàn cân cho nông dân, khu vực") %}
+  <a class="button" href="{{ href('/manage/equipment/new', theme) }}">Thêm thiết bị</a>
+{% endcall %}
+{% endblock %}
+{% block main %}
+<form method="post" action="{{ href('/manage/settings', theme) }}">
+  <label>Kiểm tra nhanh bàn cân
+    <select name="quick_check_days"{% if errors.get("quick_check_days") %} aria-invalid="true"{% endif %}>
+      {% for value, text in choices %}<option value="{{ value }}"{% if settings.quick_check_days == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>{{ kit.field_error(errors, "quick_check_days") }}
+  </label>
+  <label><input type="checkbox" name="farmer_scale_view" value="1"{% if settings.farmer_scale_view %} checked{% endif %}> Cho nông dân xem trạng thái bàn cân thu mua (trang "Bàn cân HTX")</label>
+  <button type="submit">Lưu cài đặt</button>
+</form>
+
+<h2>Khu vực</h2>
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Tên</th><th role="columnheader">Thao tác</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for a in areas %}
+    <tr role="row">
+      <td role="cell" data-label="Tên">{{ a.name }}</td>
+      <td role="cell" data-label="Thao tác"><form method="post" action="{{ href('/manage/areas/' ~ a.id ~ '/archive', theme) }}"><button type="submit" class="secondary">Ngừng dùng</button></form></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form method="post" action="{{ href('/manage/areas', theme) }}">
+  <label>Thêm khu vực <input name="name" maxlength="80" required{% if errors.get("name") %} aria-invalid="true"{% endif %}>{{ kit.field_error(errors, "name") }}</label>
+  <button type="submit">Thêm</button>
+</form>
+{% endblock %}

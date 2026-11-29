@@ -1,0 +1,68 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Sẵn sàng kiểm tra{% endblock %}
+{% block head %}
+{% call kit.app_header("Sẵn sàng kiểm tra", "Hôm nay " ~ (today | vn_date)) %}
+  <a class="button" href="{{ href('/hygiene/new', theme) }}">Ghi sổ vệ sinh ca</a>
+{% endcall %}
+{% endblock %}
+{% block main %}
+{% if lot_alert %}
+<div class="error" role="alert">Hôm nay HTX có lô mới ({{ lot_alert | join(", ") }}) nhưng chưa có nhật ký vệ sinh đầu ca.
+  <a href="{{ href('/hygiene/new', theme, phase='dau_ca') }}">Ghi ngay</a></div>
+{% endif %}
+{% if lots_unread %}<p class="empty">Chưa đọc được lô hàng từ lõi, nên chưa nhắc được việc ghi sổ theo lô mới.</p>{% endif %}
+
+<ul class="stats">
+  <li><span class="stat-label">Vệ sinh ca hôm nay</span>
+    <span class="stat-value"><span class="{{ pill(hygiene.level) }}">{{ hygiene.text }}</span></span></li>
+  <li><span class="stat-label">Bàn cân</span>
+    <span class="stat-value">Xanh {{ scale_counts.green }} · Vàng {{ scale_counts.yellow }} · Đỏ {{ scale_counts.red }}</span></li>
+  <li><span class="stat-label">Máy sao, vò, sấy</span>
+    <span class="stat-value">Đến kỳ trong tuần {{ machines_soon }} · Quá hạn {{ machines_late }}</span></li>
+</ul>
+
+<h2>Việc khắc phục còn mở</h2>
+{% if remediations %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ngày</th><th role="columnheader">Ca</th><th role="columnheader">Mục không đạt</th><th role="columnheader">Hành động đã ghi</th><th role="columnheader">Thao tác</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in remediations %}
+    <tr role="row">
+      <td role="cell" data-label="Ngày">{{ r.work_date | vn_date }}</td>
+      <td role="cell" data-label="Ca">{{ label(r.shift) }} · {{ label(r.phase) }}</td>
+      <td role="cell" data-label="Mục không đạt">{{ checklist.ITEM_SHORT[r.item_key] }}</td>
+      <td role="cell" data-label="Hành động đã ghi">{{ r.corrective_action }}</td>
+      <td role="cell" data-label="Thao tác"><a class="button secondary" href="{{ href('/hygiene/' ~ r.log_id, theme) }}">Xác nhận khắc phục</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if remediation_total > remediations | length %}<p>Còn {{ remediation_total - remediations | length }} việc khác.</p>{% endif %}
+{% else %}{{ kit.empty("Không có mục không đạt nào chờ khắc phục.") }}{% endif %}
+
+<h2>Thiết bị cần chú ý</h2>
+{% if attention %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Thiết bị</th><th role="columnheader">Khu vực</th><th role="columnheader">Trạng thái</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in attention %}
+    <tr role="row">
+      <td role="cell" data-label="Thiết bị"><a href="{{ href('/equipment/' ~ r.equipment.id, theme) }}">{{ r.equipment.name }} ({{ r.equipment.code }})</a></td>
+      <td role="cell" data-label="Khu vực">{{ r.equipment.area_name or "—" }}</td>
+      <td role="cell" data-label="Trạng thái"><span class="{{ pill(r.light.level) }}">{{ r.light.label }}</span> {{ r.light.text }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ kit.empty("Mọi thiết bị đều đúng hạn.") }}{% endif %}
+
+<h2>Việc cần làm đang mở</h2>
+{% if followups %}
+<ul>
+  {% for f in followups %}<li>{{ f.title }} (hạn {{ f.due_on | vn_date }})</li>{% endfor %}
+</ul>
+<p><a class="button secondary" href="{{ href('/followups', theme) }}">Xem và đóng việc</a></p>
+{% else %}{{ kit.empty("Chưa có việc nào được giao.") }}{% endif %}
+{% endblock %}

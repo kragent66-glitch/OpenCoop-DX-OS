@@ -1,0 +1,148 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% import "kit.html" as kit -%}
+<!doctype html>
+<html lang="vi"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sổ vệ sinh xưởng {{ htx_name }} · {{ today | vn_date }}</title>
+<link rel="stylesheet" href="/dxos-app.css">
+<link rel="stylesheet" href="{{ prefix }}/assets/{{ print_css }}">
+</head>
+<body class="print-sheet"><main>
+{{ kit.print_bar(back) }}
+<h1>Sổ vệ sinh xưởng và hiệu chuẩn cân</h1>
+<p>{{ htx_name }} · Từ {{ start | vn_date }} đến {{ today | vn_date }}</p>
+<p class="print-only">In ngày {{ today | vn_date }}</p>
+{% if metrics.lots_source == "unavailable" %}<p>Chưa đọc được lô hàng từ lõi: số ngày sản xuất chỉ tính theo ngày có nhật ký.</p>{% endif %}
+
+<h2>1. Nhật ký vệ sinh theo ca</h2>
+{% if data.logs %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ngày</th><th role="columnheader">Ca</th>
+    {% for key, text in items %}<th role="columnheader">{{ checklist.ITEM_SHORT[key] }}</th>{% endfor %}
+    <th role="columnheader">Khắc phục</th><th role="columnheader">Người ký, giờ ghi</th><th role="columnheader">Ghi chú</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for e in data.logs %}
+    <tr role="row">
+      <td role="cell" data-label="Ngày">{{ e.work_date | vn_date }}</td>
+      <td role="cell" data-label="Ca">{{ label(e.shift) }} · {{ label(e.phase) }}</td>
+      {% for key, text in items %}
+        {% set i = (e["items"] | selectattr("item_key", "equalto", key) | list | first) %}
+        <td role="cell" data-label="{{ checklist.ITEM_SHORT[key] }}">{{ label(i.result) }}</td>
+      {% endfor %}
+      <td role="cell" data-label="Khắc phục">
+        {% for i in e["items"] if i.result == "khong_dat" %}
+          {{ checklist.ITEM_SHORT[i.item_key] }}: {{ i.corrective_action }}
+          {% if i.remedy_at %}→ đã khắc phục: {{ i.remedy_note }} ({{ i.remedy_name }}, {{ i.remedy_at | vn_time }}){% else %}→ chưa khắc phục{% endif %}<br>
+        {% endfor %}
+      </td>
+      <td role="cell" data-label="Người ký, giờ ghi">{{ e.signed_name }}<br>{{ e.signed_at | vn_time }}</td>
+      <td role="cell" data-label="Ghi chú">
+        {% if late(e) %}ghi muộn{% endif %}
+        {% if e.corrected_by %}(đã được sửa: {{ e.corrected_reason }}){% elif e.corrects_id %}Bản sửa: {{ e.correction_reason }}{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>Không có bản ghi.</p>{% endif %}
+
+<h2>2. Kiểm tra nhanh bàn cân</h2>
+{% if data.checks %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ngày</th><th role="columnheader">Bàn cân</th><th role="columnheader">Quả cân chuẩn (g)</th><th role="columnheader">Cân đọc (g)</th><th role="columnheader">Cho phép (g)</th><th role="columnheader">Kết quả, xử lý</th><th role="columnheader">Người ký, giờ ghi</th><th role="columnheader">Ghi chú</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for e in data.checks %}
+    <tr role="row">
+      <td role="cell" data-label="Ngày">{{ e.checked_on | vn_date }}</td>
+      <td role="cell" data-label="Bàn cân">{{ e.equipment_name }} ({{ e.equipment_code }})</td>
+      <td role="cell" data-label="Quả cân chuẩn (g)">{{ e.reference_g }}</td>
+      <td role="cell" data-label="Cân đọc (g)">{{ e.reading_g }}</td>
+      <td role="cell" data-label="Cho phép (g)">{{ e.tolerance_g }}</td>
+      <td role="cell" data-label="Kết quả, xử lý">{{ "Đạt" if e.within_tolerance else "Lệch" }}{% if e.action_note %}: {{ e.action_note }}{% endif %}</td>
+      <td role="cell" data-label="Người ký, giờ ghi">{{ e.signed_name }}<br>{{ e.signed_at | vn_time }}</td>
+      <td role="cell" data-label="Ghi chú">{% if e.corrected_by %}(đã được sửa: {{ e.corrected_reason }}){% elif e.corrects_id %}Bản sửa: {{ e.correction_reason }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>Không có bản ghi.</p>{% endif %}
+
+<h2>3. Hiệu chuẩn, kiểm định bàn cân</h2>
+{% if data.calibrations %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ngày</th><th role="columnheader">Bàn cân</th><th role="columnheader">Cách, đơn vị</th><th role="columnheader">Số biên bản</th><th role="columnheader">Số tem</th><th role="columnheader">Kết quả</th><th role="columnheader">Hạn kế tiếp</th><th role="columnheader">Người ký, giờ ghi</th><th role="columnheader">Ghi chú</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for e in data.calibrations %}
+    <tr role="row">
+      <td role="cell" data-label="Ngày">{{ e.done_on | vn_date }}</td>
+      <td role="cell" data-label="Bàn cân">{{ e.equipment_name }} ({{ e.equipment_code }})</td>
+      <td role="cell" data-label="Cách, đơn vị">{{ label(e.method) }}{% if e.provider %} · {{ e.provider }}{% endif %}</td>
+      <td role="cell" data-label="Số biên bản">{{ e.certificate_no or "—" }}</td>
+      <td role="cell" data-label="Số tem">{{ e.stamp_no or "—" }}</td>
+      <td role="cell" data-label="Kết quả">{{ label(e.result) }}</td>
+      <td role="cell" data-label="Hạn kế tiếp">{{ e.next_due | vn_date }}</td>
+      <td role="cell" data-label="Người ký, giờ ghi">{{ e.signed_name }}<br>{{ e.signed_at | vn_time }}</td>
+      <td role="cell" data-label="Ghi chú">{{ e.note }}{% if e.corrected_by %} (đã được sửa: {{ e.corrected_reason }}){% elif e.corrects_id %} Bản sửa: {{ e.correction_reason }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>Không có bản ghi.</p>{% endif %}
+
+<h2>4. Bảo dưỡng máy</h2>
+{% if data.maintenance %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ngày</th><th role="columnheader">Máy</th><th role="columnheader">Loại</th><th role="columnheader">Nội dung đã làm</th><th role="columnheader">Người ký, giờ ghi</th><th role="columnheader">Ghi chú</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for e in data.maintenance %}
+    <tr role="row">
+      <td role="cell" data-label="Ngày">{{ e.done_on | vn_date }}</td>
+      <td role="cell" data-label="Máy">{{ e.equipment_name }} ({{ e.equipment_code }})</td>
+      <td role="cell" data-label="Loại">{{ label(e.kind) }}</td>
+      <td role="cell" data-label="Nội dung đã làm">{% for field, text in checklist.MAINTENANCE_BOXES %}{{ text }}: {{ "có" if e[field] else "không" }}{{ "; " if not loop.last }}{% endfor %}</td>
+      <td role="cell" data-label="Người ký, giờ ghi">{{ e.signed_name }}<br>{{ e.signed_at | vn_time }}</td>
+      <td role="cell" data-label="Ghi chú">{{ e.note }}{% if e.corrected_by %} (đã được sửa: {{ e.corrected_reason }}){% elif e.corrects_id %} Bản sửa: {{ e.correction_reason }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>Không có bản ghi.</p>{% endif %}
+
+<h2>5. Thiết bị và trạng thái ngày {{ today | vn_date }}</h2>
+{% if board %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Mã</th><th role="columnheader">Tên</th><th role="columnheader">Loại</th><th role="columnheader">Khu vực</th><th role="columnheader">Trạng thái</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in board %}
+    <tr role="row">
+      <td role="cell" data-label="Mã">{{ r.equipment.code }}</td>
+      <td role="cell" data-label="Tên">{{ r.equipment.name }}</td>
+      <td role="cell" data-label="Loại">{{ label(r.equipment.kind) }}</td>
+      <td role="cell" data-label="Khu vực">{{ r.equipment.area_name or "—" }}</td>
+      <td role="cell" data-label="Trạng thái">{{ r.light.label }}: {{ r.light.text }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>Chưa có thiết bị.</p>{% endif %}
+
+<h2>6. Chỉ số trong {{ metrics.window_days }} ngày gần nhất</h2>
+<ul>
+  <li>Ngày sản xuất: {{ metrics.production_days }}; ngày đủ sổ vệ sinh: {{ metrics.full_days }}{% if metrics.hygiene_ratio is not none %} ({{ (metrics.hygiene_ratio * 100) | round(1) }}%){% endif %}</li>
+  <li>Bàn cân còn hạn hiệu chuẩn: {{ metrics.scales_in_date }}/{{ metrics.scales_active }}{% if metrics.scales_in_date_ratio is not none %} ({{ (metrics.scales_in_date_ratio * 100) | round(1) }}%){% endif %}</li>
+</ul>
+
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Quản đốc xưởng</th><th role="columnheader">Chủ nhiệm HTX</th></tr></thead>
+  <tbody role="rowgroup">
+    <tr role="row">
+      <td role="cell" class="signature" data-label="Quản đốc xưởng">(Ký, ghi rõ họ tên)</td>
+      <td role="cell" class="signature" data-label="Chủ nhiệm HTX">(Ký, ghi rõ họ tên)</td>
+    </tr>
+  </tbody>
+</table>
+</main></body>
+</html>

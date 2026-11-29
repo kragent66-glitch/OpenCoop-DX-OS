@@ -1,0 +1,28 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}{{ kind.title }}{% endblock %}
+{% block head %}{{ kit.app_header(("Sửa: " if old else "") ~ kind.title, equipment.name ~ " (" ~ equipment.code ~ ") · sai số cho phép " ~ (old.tolerance_g if old else equipment.tolerance_g) ~ " g") }}{% endblock %}
+{% block main %}
+<form method="post" action="{{ href(action, theme) }}">
+  {% if errors.get("form") %}<div class="error" role="alert">{{ errors.form }}</div>{% endif %}
+  <label>Ngày kiểm tra
+    <select name="checked_on"{% if errors.get("checked_on") %} aria-invalid="true"{% endif %}>
+      {% for value, text in days %}<option value="{{ value }}"{% if form.get("checked_on") == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      {% if old and form.get("checked_on") not in days | map(attribute=0) | list %}<option value="{{ form.checked_on }}" selected>{{ old.checked_on | vn_date }}</option>{% endif %}
+    </select>
+    {{ kit.field_error(errors, "checked_on") }}
+  </label>
+  <label>Khối lượng quả cân chuẩn (g) <input name="reference_g" inputmode="numeric" maxlength="7" required value="{{ form.get('reference_g', '') }}"{% if errors.get("reference_g") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "reference_g") }}
+  </label>
+  <label>Số cân đọc được (g) <input name="reading_g" inputmode="numeric" maxlength="7" required value="{{ form.get('reading_g', '') }}"{% if errors.get("reading_g") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "reading_g") }}
+  </label>
+  <label>Cách xử lý (bắt buộc khi cân lệch quá sai số) <input name="action_note" maxlength="300" value="{{ form.get('action_note', '') }}"{% if errors.get("action_note") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "action_note") }}
+  </label>
+  {% include "reason_field.html" %}
+  <button type="submit">{{ "Lưu bản sửa" if old else "Ký và ghi sổ" }}</button>
+</form>
+{% endblock %}

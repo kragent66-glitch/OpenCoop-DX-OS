@@ -1,0 +1,49 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Kho sổ{% endblock %}
+{% block head %}
+{% call kit.app_header("Kho sổ", "Mọi bản ghi, kể cả bản đã được sửa, trong " ~ f.months ~ " tháng gần nhất") %}
+  {{ kit.print_link(print_href, "In sổ") }}
+  {{ kit.export_link(export_href) }}
+  <a class="button secondary" href="{{ metrics_href }}">Chỉ số OCOP (JSON)</a>
+{% endcall %}
+{% endblock %}
+{% block main %}
+<form class="toolbar" method="get" action="{{ href('/archive') }}">
+  {% if theme %}<input type="hidden" name="theme" value="{{ theme }}">{% endif %}
+  <label>Khoảng thời gian
+    <select name="months">{% for m in months %}<option value="{{ m }}"{% if f.months == m %} selected{% endif %}>{{ m }} tháng</option>{% endfor %}</select>
+  </label>
+  <label>Thiết bị
+    <select name="equipment"><option value="">Tất cả</option>
+      {% for e in equipment %}<option value="{{ e.id }}"{% if f.equipment_id == e.id %} selected{% endif %}>{{ e.name }} ({{ e.code }})</option>{% endfor %}
+    </select>
+  </label>
+  <label>Khu vực (chỉ tính bản ghi thiết bị)
+    <select name="area"><option value="">Tất cả</option>
+      {% for a in areas %}<option value="{{ a.id }}"{% if f.area_id == a.id %} selected{% endif %}>{{ a.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Lọc</button>
+  <a class="button secondary" href="{{ href('/archive', theme) }}">Xoá lọc</a>
+</form>
+{% if rows %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ngày</th><th role="columnheader">Loại sổ</th><th role="columnheader">Ca hoặc thiết bị</th><th role="columnheader">Kết quả</th><th role="columnheader">Người ký</th><th role="columnheader">Bản</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in rows %}
+    <tr role="row">
+      <td role="cell" data-label="Ngày">{{ r.day | vn_date }}</td>
+      <td role="cell" data-label="Loại sổ">{{ r.kind }}</td>
+      <td role="cell" data-label="Ca hoặc thiết bị">{{ r.subject }}</td>
+      <td role="cell" data-label="Kết quả">{{ r.result }}{% if r.late %} <span class="pill warn">ghi muộn</span>{% endif %}</td>
+      <td role="cell" data-label="Người ký">{{ r.signed_name }}<br>{{ r.signed_at | vn_time }}</td>
+      <td role="cell" data-label="Bản">{% if r.version == "Đã được sửa" %}(đã được sửa){% elif r.version == "Bản sửa" %}Bản sửa: {{ r.reason }}{% else %}Bản gốc{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{{ kit.pagination(page_info, prev_href, next_href) }}
+{% else %}{{ kit.empty("Không có bản ghi nào trong khoảng này.") }}{% endif %}
+{% endblock %}

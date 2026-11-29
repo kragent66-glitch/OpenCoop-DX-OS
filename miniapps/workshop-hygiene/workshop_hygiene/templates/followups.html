@@ -1,0 +1,47 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Việc cần làm{% endblock %}
+{% block head %}{{ kit.app_header("Việc cần làm", "Việc do trợ lý đề xuất và người duyệt đã đồng ý giao") }}{% endblock %}
+{% block main %}
+<h2>Đang mở</h2>
+{% if open_items %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Hạn</th><th role="columnheader">Việc</th><th role="columnheader">Đóng việc</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for f in open_items %}
+    <tr role="row">
+      <td role="cell" data-label="Hạn">{{ f.due_on | vn_date }}{% if f.due_on < today %} <span class="pill danger">Quá hạn</span>{% endif %}</td>
+      <td role="cell" data-label="Việc">{{ f.title }}</td>
+      <td role="cell" data-label="Đóng việc">
+        <form method="post" action="{{ href('/followups/' ~ f.id ~ '/close', theme) }}">
+          <label>Kết quả xử lý <input name="note" maxlength="300" required value="{{ form.get(f.id | string, '') }}"{% if errors.get(f.id | string) %} aria-invalid="true"{% endif %}>
+            {{ kit.field_error(errors, f.id | string) }}
+          </label>
+          <button type="submit">Đóng việc</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ kit.empty("Không có việc nào đang mở.") }}{% endif %}
+
+<h2>Đã đóng gần đây</h2>
+{% if closed %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Việc</th><th role="columnheader">Hạn</th><th role="columnheader">Đóng lúc</th><th role="columnheader">Người đóng</th><th role="columnheader">Kết quả</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for f in closed %}
+    <tr role="row">
+      <td role="cell" data-label="Việc">{{ f.title }}</td>
+      <td role="cell" data-label="Hạn">{{ f.due_on | vn_date }}</td>
+      <td role="cell" data-label="Đóng lúc">{{ f.closed_at | vn_time }}</td>
+      <td role="cell" data-label="Người đóng">{{ f.closed_name }}</td>
+      <td role="cell" data-label="Kết quả">{{ f.close_note }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ kit.empty("Chưa đóng việc nào.") }}{% endif %}
+{% endblock %}

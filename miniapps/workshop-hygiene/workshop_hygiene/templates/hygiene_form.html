@@ -1,0 +1,55 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}{{ "Ghi bản sửa nhật ký" if old else "Ghi sổ vệ sinh ca" }}{% endblock %}
+{% block head %}{{ kit.app_header("Ghi bản sửa nhật ký" if old else "Ghi sổ vệ sinh ca", "Mỗi mục chọn một kết quả; mục Không đạt phải ghi hành động khắc phục." if not old else "Bản cũ vẫn được giữ trong sổ. Bản sửa phải có lý do.") }}{% endblock %}
+{% block main %}
+<form method="post" action="{{ href(('/hygiene/' ~ old.id ~ '/correct') if old else '/hygiene/new', theme) }}">
+  {% if errors.get("form") %}<div class="error" role="alert">{{ errors.form }}</div>{% endif %}
+  {% if old %}
+  <p>Ngày {{ old.work_date | vn_date }} · {{ label(old.shift) }} · {{ label(old.phase) }}</p>
+  {% else %}
+  <label>Ngày làm việc
+    <select name="work_date"{% if errors.get("work_date") %} aria-invalid="true"{% endif %}>
+      {% for value, text in days %}<option value="{{ value }}"{% if form.get("work_date") == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+    {{ kit.field_error(errors, "work_date") }}
+  </label>
+  <label>Ca
+    <select name="shift">
+      {% for value, text in checklist.SHIFTS %}<option value="{{ value }}"{% if form.get("shift") == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+    {{ kit.field_error(errors, "shift") }}
+  </label>
+  <label>Đầu ca hay cuối ca
+    <select name="phase">
+      {% for value, text in checklist.PHASES %}<option value="{{ value }}"{% if form.get("phase") == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+    {{ kit.field_error(errors, "phase") }}
+  </label>
+  {% endif %}
+  <label>Mã mẻ (không bắt buộc) <input name="batch_code" maxlength="40" value="{{ form.get('batch_code', '') }}"{% if errors.get("batch_code") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "batch_code") }}
+  </label>
+  {% for key, text in items %}
+  <fieldset>
+    <legend>{{ loop.index }}. {{ text }}</legend>
+    {% for value, name in checklist.RESULTS %}
+    <input type="radio" id="result_{{ key }}_{{ value }}" name="result_{{ key }}" value="{{ value }}"{% if form.get("result_" ~ key) == value %} checked{% endif %}>
+    <label for="result_{{ key }}_{{ value }}">{{ name }}</label>
+    {% endfor %}
+    {{ kit.field_error(errors, "result_" ~ key) }}
+    <label>Hành động khắc phục (bắt buộc khi Không đạt)
+      <input name="action_{{ key }}" maxlength="500" value="{{ form.get('action_' ~ key, '') }}"{% if errors.get("action_" ~ key) %} aria-invalid="true"{% endif %}>
+      {{ kit.field_error(errors, "action_" ~ key) }}
+    </label>
+  </fieldset>
+  {% endfor %}
+  {% if old %}
+  <label>Lý do sửa <input name="reason" maxlength="300" required value="{{ form.get('reason', '') }}"{% if errors.get("reason") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "reason") }}
+  </label>
+  {% endif %}
+  <button type="submit">{{ "Lưu bản sửa" if old else "Ký và ghi sổ" }}</button>
+</form>
+{% endblock %}

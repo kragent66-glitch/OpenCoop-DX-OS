@@ -1,0 +1,31 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}{{ kind.title }}{% endblock %}
+{% block head %}{{ kit.app_header(("Sửa: " if old else "") ~ kind.title, equipment.name ~ " (" ~ equipment.code ~ ")") }}{% endblock %}
+{% block main %}
+<form method="post" action="{{ href(action, theme) }}">
+  {% if errors.get("form") %}<div class="error" role="alert">{{ errors.form }}</div>{% endif %}
+  <label>Ngày thực hiện
+    <select name="done_on"{% if errors.get("done_on") %} aria-invalid="true"{% endif %}>
+      {% for value, text in days %}<option value="{{ value }}"{% if form.get("done_on") == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      {% if old and form.get("done_on") not in days | map(attribute=0) | list %}<option value="{{ form.done_on }}" selected>{{ old.done_on | vn_date }}</option>{% endif %}
+    </select>
+    {{ kit.field_error(errors, "done_on") }}
+  </label>
+  <label>Loại
+    <select name="kind"{% if errors.get("kind") %} aria-invalid="true"{% endif %}>
+      {% for value, text in checklist.MAINTENANCE_KINDS %}<option value="{{ value }}"{% if form.get("kind") == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+    {{ kit.field_error(errors, "kind") }}
+  </label>
+  {% for field, text in checklist.MAINTENANCE_BOXES %}
+  <label><input type="checkbox" name="{{ field }}" value="1"{% if form.get(field) %} checked{% endif %}> {{ text }}</label>
+  {% endfor %}
+  <label>Ghi chú <input name="note" maxlength="300" value="{{ form.get('note', '') }}">
+    {{ kit.field_error(errors, "note") }}
+  </label>
+  {% include "reason_field.html" %}
+  <button type="submit">{{ "Lưu bản sửa" if old else "Ký và ghi sổ" }}</button>
+</form>
+{% endblock %}

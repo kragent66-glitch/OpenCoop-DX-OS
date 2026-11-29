@@ -1,0 +1,35 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Thiết bị{% endblock %}
+{% block head %}
+{% call kit.app_header("Thiết bị", "Bàn cân và máy theo khu vực, kèm trạng thái theo hạn") %}
+  {% if is_manager %}<a class="button" href="{{ href('/manage/equipment/new', theme) }}">Thêm thiết bị</a>{% endif %}
+{% endcall %}
+{% endblock %}
+{% block main %}
+{% for area, rows in areas.items() %}
+<h2>{{ area }}</h2>
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Mã</th><th role="columnheader">Tên</th><th role="columnheader">Loại</th><th role="columnheader">Trạng thái</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in rows %}
+    <tr role="row">
+      <td role="cell" data-label="Mã">{{ r.equipment.code }}</td>
+      <td role="cell" data-label="Tên"><a href="{{ href('/equipment/' ~ r.equipment.id, theme) }}">{{ r.equipment.name }}</a></td>
+      <td role="cell" data-label="Loại">{{ label(r.equipment.kind) }}</td>
+      <td role="cell" data-label="Trạng thái"><span class="{{ pill(r.light.level) }}">{{ r.light.label }}</span> {{ r.light.text }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+{{ kit.empty("Chưa có thiết bị nào." ) }}
+{% endfor %}
+{% if archived %}
+<details class="disclosure">
+  <summary>Đã ngừng dùng ({{ archived | length }})</summary>
+  <ul>{% for e in archived %}<li><a href="{{ href('/equipment/' ~ e.id, theme) }}">{{ e.name }} ({{ e.code }})</a></li>{% endfor %}</ul>
+</details>
+{% endif %}
+{% endblock %}

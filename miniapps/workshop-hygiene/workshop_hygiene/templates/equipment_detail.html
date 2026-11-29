@@ -1,0 +1,67 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}{{ equipment.name }}{% endblock %}
+{% block head %}
+{% call kit.app_header(equipment.name, equipment.code ~ " · " ~ label(equipment.kind) ~ (" · " ~ equipment.area_name if equipment.area_name else "")) %}
+  {% if equipment.active %}
+    {% if equipment.is_scale %}
+      <a class="button" href="{{ href('/equipment/' ~ equipment.id ~ '/check', theme) }}">Kiểm tra nhanh</a>
+      <a class="button" href="{{ href('/equipment/' ~ equipment.id ~ '/calibration', theme) }}">Ghi hiệu chuẩn</a>
+    {% else %}
+      <a class="button" href="{{ href('/equipment/' ~ equipment.id ~ '/maintenance', theme) }}">Ghi bảo dưỡng</a>
+    {% endif %}
+    {% if is_manager %}<a class="button secondary" href="{{ href('/manage/equipment/' ~ equipment.id ~ '/edit', theme) }}">Sửa thiết bị</a>{% endif %}
+  {% endif %}
+{% endcall %}
+{% endblock %}
+{% block main %}
+{% if not equipment.active %}<p class="notice">Thiết bị đã ngừng dùng. Lịch sử vẫn nằm trong sổ.</p>{% endif %}
+<ul class="stats">
+  {% for name, l in lights.items() %}
+  <li><span class="stat-label">{{ name }}</span><span class="stat-value"><span class="{{ pill(l.level) }}">{{ l.label }}</span></span><span class="stat-hint">{{ l.text }}</span></li>
+  {% endfor %}
+</ul>
+<p>
+  {% if equipment.is_scale %}
+    {{ label(equipment.scale_type) }} · tải tối đa {{ equipment.max_kg | kg }} kg · sai số cho phép {{ equipment.tolerance_g | g }} g · hiệu chuẩn mỗi {{ equipment.calibration_months }} tháng
+  {% elif equipment.maintenance_days %}
+    Bảo dưỡng mỗi {{ equipment.maintenance_days }} ngày{% if due %} · hạn kế tiếp {{ due | vn_date }}{% endif %}
+  {% endif %}
+  {% if equipment.note %}<br>{{ equipment.note }}{% endif %}
+</p>
+
+{% for key, title in (("check", "Kiểm tra nhanh"), ("calibration", "Hiệu chuẩn"), ("maintenance", "Bảo dưỡng")) %}
+{% if key in history %}
+<h2>{{ title }}</h2>
+{% if history[key] %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ngày</th><th role="columnheader">Nội dung</th><th role="columnheader">Người ký</th><th role="columnheader">Bản</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in history[key] %}
+    <tr role="row">
+      <td role="cell" data-label="Ngày">{{ (r.checked_on if key == "check" else r.done_on) | vn_date }}</td>
+      <td role="cell" data-label="Nội dung">
+        {% if key == "check" %}Quả cân {{ r.reference_g | g }} g, cân đọc {{ r.reading_g | g }} g ·
+          {% if r.within_tolerance %}Đạt{% else %}Lệch {{ (r.reading_g - r.reference_g) | abs }} g (cho phép {{ r.tolerance_g }} g){% endif %}{% if r.action_note %} · {{ r.action_note }}{% endif %}
+        {% elif key == "calibration" %}{{ label(r.method) }}{% if r.provider %} · {{ r.provider }}{% endif %} · {{ label(r.result) }} · hạn kế tiếp {{ r.next_due | vn_date }}
+          {% if r.certificate_no %} · biên bản {{ r.certificate_no }}{% endif %}{% if r.stamp_no %} · tem {{ r.stamp_no }}{% endif %}{% if r.note %} · {{ r.note }}{% endif %}
+        {% else %}{{ label(r.kind) }} · {% for field, text in checklist.MAINTENANCE_BOXES %}{{ text }}: {{ "có" if r[field] else "không" }}{{ "; " if not loop.last }}{% endfor %}{% if r.note %} · {{ r.note }}{% endif %}
+        {% endif %}
+      </td>
+      <td role="cell" data-label="Người ký">{{ r.signed_name }}<br>{{ r.signed_at | vn_time }}</td>
+      <td role="cell" data-label="Bản">
+        {% if r.corrected_by %}<span class="pill neutral">(đã được sửa)</span> {{ r.corrected_reason }}
+        {% else %}
+          {% if r.corrects_id %}Bản sửa: {{ r.correction_reason }}<br>{% endif %}
+          <a class="button secondary" href="{{ href('/records/' ~ key ~ '/' ~ r.id ~ '/correct', theme) }}">Ghi bản sửa</a>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ kit.empty("Chưa có bản ghi nào.") }}{% endif %}
+{% endif %}
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,41 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}{{ "Sửa thiết bị" if equipment else "Thêm thiết bị" }}{% endblock %}
+{% block head %}{{ kit.app_header("Sửa thiết bị" if equipment else "Thêm thiết bị", "Chỉ cần điền các ô của loại thiết bị đã chọn; ô thừa được bỏ qua.") }}{% endblock %}
+{% block main %}
+<form method="post" action="{{ href(('/manage/equipment/' ~ equipment.id ~ '/edit') if equipment else '/manage/equipment/new', theme) }}">
+  {% if errors.get("form") %}<div class="error" role="alert">{{ errors.form }}</div>{% endif %}
+  <label>Mã thiết bị <input name="code" maxlength="30" required value="{{ form.get('code', '') }}"{% if errors.get("code") %} aria-invalid="true"{% endif %}>{{ kit.field_error(errors, "code") }}</label>
+  <label>Tên <input name="name" maxlength="80" required value="{{ form.get('name', '') }}"{% if errors.get("name") %} aria-invalid="true"{% endif %}>{{ kit.field_error(errors, "name") }}</label>
+  <label>Loại
+    <select name="kind"{% if errors.get("kind") %} aria-invalid="true"{% endif %}>
+      {% for value, text in kinds %}<option value="{{ value }}"{% if form.get("kind") == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>{{ kit.field_error(errors, "kind") }}
+  </label>
+  <label>Khu vực
+    <select name="area_id"><option value="">Chưa gắn khu vực</option>
+      {% for a in areas %}<option value="{{ a.id }}"{% if form.get("area_id") == a.id | string %} selected{% endif %}>{{ a.name }}</option>{% endfor %}
+    </select>{{ kit.field_error(errors, "area_id") }}
+  </label>
+  <h2>Chỉ với bàn cân</h2>
+  <label>Loại cân
+    <select name="scale_type"{% if errors.get("scale_type") %} aria-invalid="true"{% endif %}>
+      {% for value, text in scale_types %}<option value="{{ value }}"{% if form.get("scale_type") == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>{{ kit.field_error(errors, "scale_type") }}
+  </label>
+  <label>Tải tối đa (kg) <input name="max_kg" inputmode="decimal" maxlength="10" value="{{ form.get('max_kg', '') }}"{% if errors.get("max_kg") %} aria-invalid="true"{% endif %}>{{ kit.field_error(errors, "max_kg") }}</label>
+  <label>Sai số cho phép (g) <input name="tolerance_g" inputmode="numeric" maxlength="5" value="{{ form.get('tolerance_g', '') }}"{% if errors.get("tolerance_g") %} aria-invalid="true"{% endif %}>{{ kit.field_error(errors, "tolerance_g") }}</label>
+  <label>Chu kỳ hiệu chuẩn (tháng) <input name="calibration_months" inputmode="numeric" maxlength="2" value="{{ form.get('calibration_months', '') }}"{% if errors.get("calibration_months") %} aria-invalid="true"{% endif %}>{{ kit.field_error(errors, "calibration_months") }}</label>
+  <h2>Chỉ với máy</h2>
+  <label>Chu kỳ bảo dưỡng (ngày) <input name="maintenance_days" inputmode="numeric" maxlength="3" value="{{ form.get('maintenance_days', '') }}"{% if errors.get("maintenance_days") %} aria-invalid="true"{% endif %}>{{ kit.field_error(errors, "maintenance_days") }}</label>
+  <label>Ghi chú <input name="note" maxlength="300" value="{{ form.get('note', '') }}">{{ kit.field_error(errors, "note") }}</label>
+  <button type="submit">Lưu thiết bị</button>
+</form>
+{% if equipment %}
+<form method="post" action="{{ href('/manage/equipment/' ~ equipment.id ~ '/archive', theme) }}">
+  <p>Ngừng dùng thiết bị này: không còn trong trạng thái, gợi ý và form ghi mới; lịch sử vẫn nằm trong kho sổ.</p>
+  <button type="submit" class="secondary">Ngừng dùng</button>
+</form>
+{% endif %}
+{% endblock %}
