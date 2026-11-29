@@ -9,6 +9,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PACKAGES=(
   miniapps/leaf-purchase/leaf_purchase
+  miniapps/workshop-hygiene/workshop_hygiene
   miniapps/tea-shop/tea_shop
   miniapps/farm-supply/farm_supply
   miniapps/tea-tour/tea_tour
