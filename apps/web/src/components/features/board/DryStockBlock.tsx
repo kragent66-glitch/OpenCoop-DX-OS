@@ -15,7 +15,7 @@ interface Props {
 /** Block 4: dry tea left in finished batches, per grade, all five grades, and the 14-day forecast line. */
 export function DryStockBlock({ stock }: Props) {
   return (
-    <BoardBlock title="Tồn chè khô" href="/manager/processing" failedText={stock ? undefined : 'Chưa tải được tồn chè khô.'}>
+    <BoardBlock kpi="stock" title="Tồn chè khô" href="/manager/processing" failedText={stock ? undefined : 'Chưa tải được tồn chè khô.'}>
       {stock && (
         <ul className={styles.list}>
           {stock.grades.map(row => (

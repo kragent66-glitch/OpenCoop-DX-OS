@@ -27,7 +27,7 @@ interface Props {
 export function DirectorBoardView({ board, role, hpdi }: Props) {
   const base = role === 'manager' ? '/manager' : '/accountant'
   return (
-    <div className={styles.grid} data-testid="director-board">
+    <div className={role === 'manager' ? `${styles.grid} ${styles.managerGrid}` : styles.grid} data-testid="director-board">
       <LeafBlock leaf={board.leaf} base={base} />
       <PricesBlock prices={board.prices} canPublish={role === 'manager'} />
       <PayableBlock payable={board.payable} base={base} />

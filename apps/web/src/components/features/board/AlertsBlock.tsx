@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { ShieldCheck } from 'lucide-react'
 import Link from 'next/link'
 import React from 'react'
 import { MONEY_ALERTS, type BoardAlert } from '@/domain/board/views'
@@ -32,8 +33,13 @@ function forRole(alert: BoardAlert, role: Props['role']): BoardAlert {
 export function AlertsBlock({ alerts, role }: Props) {
   const visible = alerts?.filter(a => role === 'manager' || MONEY_ALERTS.includes(a.kind)).map(a => forRole(a, role)) ?? null
   return (
-    <BoardBlock title="Có gì đỏ" failedText={visible ? undefined : 'Chưa tải được cảnh báo.'}>
-      {visible && visible.length === 0 && <p className={styles.allClear}>Không có cảnh báo</p>}
+    <BoardBlock kpi={role === 'manager' ? 'alerts' : undefined} title="Có gì đỏ" failedText={visible ? undefined : 'Chưa tải được cảnh báo.'}>
+      {visible && visible.length === 0 && (
+        <>
+          <p className={styles.allClear}>Không có cảnh báo</p>
+          {role === 'manager' && <ShieldCheck className={styles.cardArt} aria-hidden="true" />}
+        </>
+      )}
       {visible && visible.length > 0 && (
         <ul className={styles.alertList}>
           {visible.map(a => (

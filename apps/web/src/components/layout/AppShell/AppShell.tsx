@@ -67,7 +67,12 @@ export const AppShell: React.FC<AppShellProps> = ({
     .sort((a, b) => b.href.length - a.href.length)[0]?.label
 
   return (
-    <div className={styles.shell} data-role={role} data-collapsed={collapsed || undefined}>
+    <div
+      className={styles.shell}
+      data-role={role}
+      data-manager-page={pathname === '/manager/dashboard' || pathname === '/manager/schedule' ? pathname : undefined}
+      data-collapsed={collapsed || undefined}
+    >
       {/* Mobile Backdrop */}
       {sidebarOpen && !hideSidebar && (
         <button 

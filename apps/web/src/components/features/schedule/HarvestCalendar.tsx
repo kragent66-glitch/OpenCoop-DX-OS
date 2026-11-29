@@ -5,19 +5,23 @@
 
 import React, { useState } from 'react'
 import useSWR from 'swr'
-import { AlertTriangle, Ban, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Leaf, Plus } from 'lucide-react'
+import { AlertTriangle, Ban, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleX, Leaf, Plus, Sprout } from 'lucide-react'
 import kit from '@/components/features/dashboard/page-kit.module.css'
 import farmer from '@/components/features/farmer-web/kit.module.css'
 import styles from './HarvestCalendar.module.css'
 import { Button } from '@/components/ui/Button/Button'
+import { Modal } from '@/components/ui/Modal'
+import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import type { HarvestEvent } from '@/domain/farm/entities/HarvestEvent'
 import { ApproveHarvestButton } from './ApproveHarvestButton'
 import { WeighingReconciliation } from '@/components/features/weighing/WeighingReconciliation'
 import { addDays, dayStart, spansOf, weekBars, weeksOf, type SpanKind } from './calendar-model'
 
-type ScheduleEvent = HarvestEvent & { parcelStatus?: string; canApprove?: boolean }
-
-const fetcher = (url: string) => fetch(url).then((res) => res.json())
+async function fetchCycles(url: string) {
+  const body = await fetchJson<{ data: HarvestEvent[] }>(url)
+  if (!Array.isArray(body?.data)) throw new Error(LOAD_FAILED_MESSAGE)
+  return body.data
+}
 
 const KIND: Record<SpanKind, { label: string; icon: typeof Leaf }> = {
   quarantine: { label: 'Cách ly', icon: Ban },
@@ -36,12 +40,11 @@ export function HarvestCalendar({ userRole }: { userRole: 'MANAGER' | 'OFFICER' 
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
   const [selectedDay, setSelectedDay] = useState(() => dayStart(new Date()))
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
-  const [selectedEvent, setSelectedEvent] = useState<HarvestEvent | null>(null)
-  const [newDateStr, setNewDateStr] = useState('')
-
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false)
-  const [selectedUnscheduledCycleId, setSelectedUnscheduledCycleId] = useState('')
-  const [newAddDateStr, setNewAddDateStr] = useState('')
+  const [dialog, setDialog] = useState<'add' | HarvestEvent | null>(null)
+  const [cycleId, setCycleId] = useState('')
+  const [dateInput, setDateInput] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
 
   const isManager = userRole === 'MANAGER'
   const weeks = weeksOf(month.getFullYear(), month.getMonth())
@@ -49,18 +52,17 @@ export function HarvestCalendar({ userRole }: { userRole: 'MANAGER' | 'OFFICER' 
   const from = new Date(addDays(weeks[0][0], -31)).toISOString()
   const to = new Date(addDays(weeks[weeks.length - 1][6], 32) - 1).toISOString()
 
-  const { data, mutate } = useSWR<{ data: ScheduleEvent[] }>(`/api/schedule/harvest?start_date=${from}&end_date=${to}`, fetcher)
-  const { data: unscheduledData, mutate: mutateUnscheduled } = useSWR<{ data: HarvestEvent[] }>(isManager ? '/api/schedule/unscheduled' : null, fetcher)
-
-  const events = data?.data ?? []
+  const { data, error, mutate } = useSWR(`/api/schedule/harvest?start_date=${from}&end_date=${to}`, fetchCycles)
+  const { data: unscheduled, error: listError, mutate: mutateUnscheduled } = useSWR(isManager ? '/api/schedule/unscheduled' : null, fetchCycles)
+  const events = isManager && error ? [] : data ?? []
   const spans = spansOf(events)
   const today = dayStart(new Date())
   const monthStart = month.getTime()
   const monthEnd = dayStart(new Date(month.getFullYear(), month.getMonth() + 1, 0))
   const inMonth = (value: string | null | undefined) => !!value && dayStart(value) >= monthStart && dayStart(value) <= monthEnd
   const stats = [
-    { label: 'Lứa trong tháng', value: events.filter(e => inMonth(e.estimatedHarvestDate)).length, icon: Leaf, tone: styles.green },
-    { label: 'Thửa cách ly', value: new Set(spans.filter(x => x.kind === 'quarantine' && x.to >= monthStart && x.from <= monthEnd).map(x => x.event.parcelId)).size, icon: Ban, tone: styles.red },
+    { label: 'Lứa trong tháng', value: events.filter(e => inMonth(e.estimatedHarvestDate)).length, icon: isManager ? CircleCheck : Leaf, tone: styles.green },
+    { label: 'Thửa cách ly', value: new Set(spans.filter(x => x.kind === 'quarantine' && x.to >= monthStart && x.from <= monthEnd).map(x => x.event.parcelId)).size, icon: isManager ? CircleX : Ban, tone: styles.red },
     { label: 'Lứa đã hái', value: events.filter(e => inMonth(e.harvestedAt)).length, icon: CircleCheck, tone: styles.green },
   ]
 
@@ -82,65 +84,59 @@ export function HarvestCalendar({ userRole }: { userRole: 'MANAGER' | 'OFFICER' 
     const date = new Date(time)
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
   }
-  const addOnSelectedDay = () => {
-    setNewAddDateStr(toInputDate(selectedDay))
-    setIsAddModalOpen(true)
+  const openAdd = (id = '', date = '') => {
+    setCycleId(id)
+    setDateInput(date)
+    setSaveError('')
+    setDialog('add')
   }
   const edit = (event: HarvestEvent) => {
-    setSelectedEvent(event)
-    setNewDateStr(event.estimatedHarvestDate ? event.estimatedHarvestDate.split('T')[0] : '')
+    setCycleId(event.cycleId)
+    setDateInput(event.estimatedHarvestDate?.split('T')[0] ?? '')
+    setSaveError('')
+    setDialog(event)
   }
 
-  const handleUpdateDate = async () => {
-    if (!selectedEvent || !newDateStr) return
+  const canSave = isManager && !!dateInput && !!dialog && (dialog === 'add'
+    ? !listError && unscheduled?.some(cycle => cycle.cycleId === cycleId)
+    : !error && data?.some(cycle => cycle.cycleId === cycleId && !cycle.harvestedAt))
+
+  async function saveDate(e: React.FormEvent) {
+    e.preventDefault()
+    if (!canSave || saving) return
+    setSaving(true)
+    setSaveError('')
     try {
-      const res = await fetch(`/api/schedule/harvest/${selectedEvent.cycleId}`, {
+      const res = await fetch(`/api/schedule/harvest/${cycleId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ estimated_harvest_date: new Date(newDateStr).toISOString() }),
+        body: JSON.stringify({ estimated_harvest_date: new Date(dateInput).toISOString() }),
       })
-      if (res.ok) {
-        mutate() // Refresh data
-        mutateUnscheduled()
-        setSelectedEvent(null)
-      } else {
-        alert('Lỗi cập nhật ngày thu hoạch')
+      if (!res.ok) {
+        const body = await res.json().catch(() => null)
+        setSaveError(body?.error?.message || 'Không thể lưu lịch thu hái. Vui lòng thử lại.')
+        return
       }
-    } catch (e) {
-      console.error(e)
+      setDialog(null)
+      void mutate()
+      void mutateUnscheduled()
+    } catch {
+      setSaveError('Không thể kết nối để lưu lịch thu hái. Vui lòng thử lại.')
+    } finally {
+      setSaving(false)
     }
   }
 
-  const handleAssignNewDate = async () => {
-    if (!selectedUnscheduledCycleId || !newAddDateStr) return
-    try {
-      const res = await fetch(`/api/schedule/harvest/${selectedUnscheduledCycleId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ estimated_harvest_date: new Date(newAddDateStr).toISOString() }),
-      })
-      if (res.ok) {
-        mutate()
-        mutateUnscheduled()
-        setIsAddModalOpen(false)
-        setSelectedUnscheduledCycleId('')
-        setNewAddDateStr('')
-      } else {
-        alert('Lỗi thêm lịch thu hoạch')
-      }
-    } catch (e) {
-      console.error(e)
-    }
-  }
+  const listMessage = listError ? 'Không thể tải danh sách chưa xếp lịch.' : !unscheduled
+    ? 'Đang tải danh sách chưa xếp lịch…' : unscheduled.length === 0 ? 'Thửa nào cũng đã có lịch.' : null
 
   return (
-    <div className={`${kit.page} ${styles.page}`}>
+    <div className={`${kit.page} ${styles.page} ${isManager ? styles.manager : ''}`}>
       <div className={styles.top}>
         <div>
           <h1>Lịch thu hái</h1>
-          <p>Theo dõi ngày hái của từng thửa, tránh thu hái trong thời gian cách ly.</p>
+          <p>{isManager ? 'Theo dõi và quản lý lịch thu hái chè, nắm kế hoạch thu hoạch theo từng vùng trồng.' : 'Theo dõi ngày hái của từng thửa, tránh thu hái trong thời gian cách ly.'}</p>
         </div>
-        {isManager && <Button onClick={() => setIsAddModalOpen(true)}><Plus size={16} aria-hidden="true" />Thêm lứa hái</Button>}
       </div>
 
       <div className={styles.layout}>
@@ -149,12 +145,17 @@ export function HarvestCalendar({ userRole }: { userRole: 'MANAGER' | 'OFFICER' 
             {stats.map(({ label, value, icon: Icon, tone }) => (
               <div key={label}>
                 <span className={tone}><Icon size={20} aria-hidden="true" /></span>
-                <dd>{value}</dd>
+                <dd>{isManager && (!data || error) ? '—' : value}</dd>
                 <dt>{label}</dt>
               </div>
             ))}
           </dl>
 
+          {isManager && (
+            <div className={styles.addSlot}>
+              <Button onClick={() => openAdd()}><Plus size={18} aria-hidden="true" />Thêm lịch thu hái</Button>
+            </div>
+          )}
           <div className={styles.calendar}>
             <div className={styles.header}>
               <button type="button" className={styles.nav} onClick={() => showMonth(month.getFullYear(), month.getMonth() - 1)} aria-label="Tháng trước"><ChevronLeft size={16} aria-hidden="true" /></button>
@@ -164,6 +165,7 @@ export function HarvestCalendar({ userRole }: { userRole: 'MANAGER' | 'OFFICER' 
               <ul className={styles.legend} aria-label="Chú thích">
                 <li><i className={styles.ready} />Được hái</li>
                 <li><i className={styles.quarantine} />Cách ly</li>
+                {isManager && <li><i className={styles.blocked} />{KIND.blocked.label}</li>}
                 <li><i className={styles.harvested} />Đã hái</li>
               </ul>
             </div>
@@ -194,6 +196,7 @@ export function HarvestCalendar({ userRole }: { userRole: 'MANAGER' | 'OFFICER' 
                         <button key={span.key} type="button" className={`${styles.bar} ${styles[span.kind]}`}
                           style={{ gridColumn: `${column} / span ${width}`, gridRow: row + 1 }}
                           title={`${span.event.parcelName} · ${KIND[span.kind].label}`}
+                          aria-label={isManager ? `${span.event.parcelName} · ${KIND[span.kind].label}` : undefined}
                           onClick={() => choose(Math.max(span.from, week[0]), span.key)}>
                           <Icon size={12} aria-hidden="true" />
                           <span>{span.event.parcelName}</span>
@@ -214,7 +217,11 @@ export function HarvestCalendar({ userRole }: { userRole: 'MANAGER' | 'OFFICER' 
             <p className={styles.warning}><CircleAlert size={18} aria-hidden="true" />Có thửa đang trong thời gian cách ly, không được thu hái.</p>
           )}
           <h3>Lịch thu hái trong ngày</h3>
-          {dayItems.length === 0 ? (
+          {isManager && error ? (
+            <p role="alert" className={styles.error}>Không thể tải lịch thu hái.</p>
+          ) : isManager && !data ? (
+            <p role="status" className={styles.muted}>Đang tải lịch thu hái…</p>
+          ) : dayItems.length === 0 ? (
             <p className={styles.muted}>Ngày này chưa có lịch thu hoạch.</p>
           ) : (
             <ul className={styles.items}>
@@ -252,35 +259,38 @@ export function HarvestCalendar({ userRole }: { userRole: 'MANAGER' | 'OFFICER' 
               </dl>
               {userRole !== 'FARMER' && selected.event.harvestedAt && <WeighingReconciliation cycleId={selected.event.cycleId} />}
               {isManager && !selected.event.harvestedAt && <Button variant="secondary" onClick={() => edit(selected.event)}>Đổi ngày</Button>}
-              {userRole !== 'FARMER' && (selected.event as ScheduleEvent).parcelStatus === 'TENDING' && !selected.event.harvestedAt && (
+              {userRole !== 'FARMER' && selected.event.parcelStatus === 'TENDING' && !selected.event.harvestedAt && (
                 <ApproveHarvestButton parcelId={selected.event.parcelId} parcelCode={selected.event.parcelName ?? ''}
-                  canApprove={!!(selected.event as ScheduleEvent).canApprove} safeHarvestDate={selected.event.safeHarvestDate}
+                  canApprove={!!selected.event.canApprove} safeHarvestDate={selected.event.safeHarvestDate}
                   onDone={() => { mutate(); mutateUnscheduled() }} />
               )}
             </>
           )}
-          {isManager && <Button variant="secondary" onClick={addOnSelectedDay}>+ Thêm lứa hái cho ngày này</Button>}
+          {isManager && <Button variant="secondary" onClick={() => openAdd('', toInputDate(selectedDay))}><Plus size={16} aria-hidden="true" />Thêm lứa hái cho ngày này</Button>}
+          {isManager && data && !error && !dayItems.length && <div className={styles.basket} aria-hidden="true" />}
         </section>
       </div>
 
       {isManager && (
-        <section className={farmer.pn} aria-label="Chưa xếp lịch">
+        <section className={`${farmer.pn} ${styles.queue}`} aria-label="Chưa xếp lịch">
           <div className={farmer.ph}>
+            <span className={styles.sprout}><Sprout size={16} aria-hidden="true" /></span>
             <h2>Chưa xếp lịch</h2>
-            <span className={`${farmer.tag} ${farmer.wt}`}>{unscheduledData?.data?.length ?? 0} thửa</span>
+            {unscheduled && !listError && <span className={`${farmer.tag} ${farmer.wt}`}>{unscheduled.length} thửa</span>}
           </div>
-          {!unscheduledData?.data?.length ? (
-            <p className={farmer.muted} style={{ margin: 0, padding: 18, fontSize: 13.5 }}>Thửa nào cũng đã có lịch.</p>
+          {listMessage ? (
+            <p role={listError ? 'alert' : 'status'} className={listError ? styles.error : styles.muted}>{listMessage}</p>
           ) : (
             <ul className={farmer.list}>
-              {unscheduledData.data.map(cycle => (
+              {unscheduled?.map(cycle => (
                 <li key={cycle.cycleId} className={farmer.row}>
+                  <span className={styles.sprout}><Sprout size={20} aria-hidden="true" /></span>
                   <span className={farmer.grow}>
                     <strong>{cycle.parcelName} · {cycle.householdName}</strong>
                     <br />
                     <span className={farmer.muted}>{cycle.cropType}</span>
                   </span>
-                  <button type="button" className={farmer.btn2} aria-label={`Xếp lịch cho ${cycle.parcelName}`} onClick={() => { setSelectedUnscheduledCycleId(cycle.cycleId); setIsAddModalOpen(true) }}>
+                  <button type="button" className={farmer.btn2} aria-label={`Xếp lịch cho ${cycle.parcelName}`} onClick={() => openAdd(cycle.cycleId)}>
                     Xếp lịch
                   </button>
                 </li>
@@ -290,73 +300,36 @@ export function HarvestCalendar({ userRole }: { userRole: 'MANAGER' | 'OFFICER' 
         </section>
       )}
 
-      {/* Edit Modal */}
-      {selectedEvent && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modalContent}>
-            <h3 className="text-lg font-bold">Điều chỉnh ngày thu hoạch</h3>
-            <p className="text-sm text-ink-tertiary">
-              Thửa: {selectedEvent.parcelName} - Hộ: {selectedEvent.householdName}
-            </p>
-            <div className="flex flex-col gap-2">
-              <label className="text-sm font-medium">Ngày dự kiến mới</label>
-              <input
-                type="date"
-                value={newDateStr}
-                onChange={(e) => setNewDateStr(e.target.value)}
-                className="border p-2 rounded-md"
-              />
-              {selectedEvent.safeHarvestDate && (
-                <p className="text-xs text-accent flex items-center gap-1 mt-1">
-                  <AlertTriangle size={12} aria-hidden="true" /> Ngày an toàn: {new Date(selectedEvent.safeHarvestDate).toLocaleDateString()}
-                </p>
-              )}
-            </div>
+      {isManager && (
+        <Modal isOpen={dialog !== null} onClose={() => { if (!saving) setDialog(null) }}
+          title={dialog === 'add' ? 'Thêm lịch thu hoạch mới' : 'Điều chỉnh ngày thu hoạch'} size="sm">
+          <form className={styles.form} onSubmit={saveDate}>
+            {dialog === 'add' ? (
+              <>
+                <label className={farmer.fl}>Chọn nương chè (đang canh tác)
+                  <select className={farmer.inp} value={cycleId} onChange={e => setCycleId(e.target.value)} disabled={saving || !!listMessage} required>
+                    <option value="">-- Chọn nương chè --</option>
+                    {unscheduled?.map(cycle => (
+                      <option key={cycle.cycleId} value={cycle.cycleId}>{cycle.parcelName} - Hộ: {cycle.householdName} ({cycle.cropType})</option>
+                    ))}
+                  </select>
+                </label>
+                {listMessage && <p role={listError ? 'alert' : 'status'} className={listError ? styles.error : styles.muted}>{listMessage}</p>}
+              </>
+            ) : dialog && <p>Thửa: {dialog.parcelName} · Hộ: {dialog.householdName}</p>}
+            <label className={farmer.fl}>{dialog === 'add' ? 'Ngày dự kiến thu hoạch' : 'Ngày dự kiến mới'}
+              <input className={farmer.inp} type="date" value={dateInput} onChange={e => setDateInput(e.target.value)} disabled={saving} required />
+            </label>
+            {dialog && dialog !== 'add' && dialog.safeHarvestDate && (
+              <p className={styles.warning}><AlertTriangle size={16} aria-hidden="true" />Ngày an toàn: {fullDay(dialog.safeHarvestDate)}</p>
+            )}
+            {saveError && <p role="alert" className={styles.error}>{saveError}</p>}
             <div className={styles.modalActions}>
-              <Button variant="secondary" onClick={() => setSelectedEvent(null)}>Hủy</Button>
-              <Button onClick={handleUpdateDate}>Cập nhật</Button>
+              <Button variant="secondary" disabled={saving} onClick={() => setDialog(null)}>Hủy</Button>
+              <Button type="submit" disabled={!canSave} isLoading={saving}>{dialog === 'add' ? 'Lưu lịch' : 'Cập nhật'}</Button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Add Modal */}
-      {isAddModalOpen && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modalContent}>
-            <h3 className="text-lg font-bold">Thêm lịch thu hoạch mới</h3>
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-2">
-                <label className="text-sm font-medium">Chọn nương chè (đang canh tác)</label>
-                <select
-                  className="border p-2 rounded-md"
-                  value={selectedUnscheduledCycleId}
-                  onChange={(e) => setSelectedUnscheduledCycleId(e.target.value)}
-                >
-                  <option value="">-- Chọn nương chè --</option>
-                  {unscheduledData?.data?.map(cycle => (
-                    <option key={cycle.cycleId} value={cycle.cycleId}>
-                      {cycle.parcelName} - Hộ: {cycle.householdName} ({cycle.cropType})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex flex-col gap-2">
-                <label className="text-sm font-medium">Ngày dự kiến thu hoạch</label>
-                <input
-                  type="date"
-                  value={newAddDateStr}
-                  onChange={(e) => setNewAddDateStr(e.target.value)}
-                  className="border p-2 rounded-md"
-                />
-              </div>
-            </div>
-            <div className={styles.modalActions}>
-              <Button variant="secondary" onClick={() => setIsAddModalOpen(false)}>Hủy</Button>
-              <Button onClick={handleAssignNewDate} disabled={!selectedUnscheduledCycleId || !newAddDateStr}>Lưu lịch</Button>
-            </div>
-          </div>
-        </div>
+          </form>
+        </Modal>
       )}
     </div>
   )

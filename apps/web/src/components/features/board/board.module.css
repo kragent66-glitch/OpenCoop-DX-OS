@@ -44,3 +44,111 @@
   .block { padding: 14px; }
   .bigValue { font-size: 22px; }
 }
+
+.managerGrid {
+  container: manager-board / inline-size;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.kpi {
+  position: relative;
+  isolation: isolate;
+  grid-column: span 6;
+  min-height: 150px;
+  padding: 6px 12px 10px;
+  gap: 5px;
+  border-color: color-mix(in srgb, currentColor 24%, var(--color-border));
+  border-radius: var(--rounded-lg);
+  background-image: linear-gradient(145deg,
+    color-mix(in srgb, currentColor 2%, var(--color-surface-card)),
+    color-mix(in srgb, currentColor 14%, var(--color-surface-card)));
+  box-shadow: var(--shadow-card);
+}
+.leaf, .alerts:has(.allClear) {
+  color: var(--color-success);
+  background-image: linear-gradient(145deg, var(--color-surface-card),
+    color-mix(in srgb, var(--accent-lime) 22%, var(--color-surface-card)));
+}
+.prices { color: color-mix(in srgb, var(--color-accent) 68%, var(--color-danger)); }
+.payable { color: var(--color-info); }
+.stock { color: var(--color-accent); }
+.receivables { color: color-mix(in srgb, var(--color-info) 58%, var(--color-danger)); }
+.alerts { color: var(--color-danger); }
+
+.kpi .blockHead { min-height: 32px; flex-wrap: nowrap; align-items: center; gap: 4px; }
+.kpi .blockTitle { display: flex; align-items: center; gap: 5px; color: inherit; font-size: var(--font-size-meta); line-height: 1.25; }
+.kpi .blockTitle span { color: var(--color-ink-heading); }
+.kpi .blockTitle svg { flex: none; }
+.alerts .blockTitle svg { color: var(--color-danger); }
+.kpi .blockLink { display: inline-flex; align-items: center; flex: none; min-height: 44px; margin-block: -6px; font-size: 11px; }
+.kpi .bigValue { font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.kpi .list { gap: 3px; }
+.kpi .row, .kpi .line, .kpi .muted, .kpi .failed, .kpi .danger { font-size: var(--font-size-meta); line-height: 1.4; }
+.kpi .row { gap: 5px; }
+.kpi .row, .kpi .line { color: var(--color-ink-primary); }
+.kpi .row > strong { max-width: 55%; text-align: end; }
+.kpi .allClear { color: var(--pill-ok-fg); font-size: 16px; }
+.kpi .primaryButton { gap: 6px; padding-inline: 8px; font-size: 13px; text-align: center; }
+.kpi .primaryButton svg { flex: none; }
+.kpi .alertItem { padding: 0; }
+.kpi .alertLink { display: flex; align-items: center; min-height: 44px; padding: 4px 8px; font-size: var(--font-size-meta); }
+.kpi .blockLink:hover, .kpi .alertLink:hover { text-decoration: underline; }
+.kpi .primaryButton:hover { background: var(--color-primary-hover); }
+
+.leaf::before, .prices::before, .stock::before, .alerts:has(.allClear)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: auto 1px 0 auto;
+  width: 102px;
+  aspect-ratio: 3 / 2;
+  background: url('../../../app/_components/home-tea-sprig.webp') right bottom / 80% auto no-repeat,
+    url('../../../app/_components/home-tea-sprig.webp') left bottom / 56% auto no-repeat;
+  pointer-events: none;
+}
+.leaf > :last-child { padding-inline-end: 94px; }
+.prices { padding-bottom: 30px; }
+.prices::before { width: 62px; opacity: .78; }
+.stock { gap: 2px; padding-block: 4px 2px; }
+.stock::before { width: 36px; }
+.stock .list:last-child { padding-bottom: 18px; }
+.stock .muted { padding-inline-end: 25px; font-size: 11px; line-height: 1.2; }
+.stock .list { gap: 1px; }
+.stock .row, .payable .row { font-size: 12px; line-height: 1.25; }
+.kpi:has(.cardArt) { padding-bottom: 53px; }
+.cardArt {
+  position: absolute;
+  right: 12px;
+  bottom: 5px;
+  width: 52px;
+  height: 52px;
+  stroke-width: 1.4;
+  fill: color-mix(in srgb, currentColor 23%, transparent);
+}
+.receivables .cardArt { color: color-mix(in srgb, currentColor 68%, var(--color-surface-card)); }
+.alerts .cardArt { fill: color-mix(in srgb, var(--accent-lime) 75%, currentColor); }
+.alerts .cardArt path:last-child { stroke: var(--color-primary); fill: none; stroke-width: 2; }
+.alerts:has(.allClear)::before { right: 62px; width: 80px; }
+
+@container manager-board (min-width: 440px) { .kpi { grid-column: span 3; } }
+@container manager-board (min-width: 690px) { .kpi { grid-column: span 2; } }
+@container manager-board (min-width: 1190px) { .kpi { grid-column: span 1; } }
+
+.managerLinks { gap: 6px 12px; }
+.managerLinks .linkChip {
+  min-width: min(100%, 180px);
+  max-width: 100%;
+  padding-inline: 12px;
+  border-radius: var(--rounded-md);
+  box-shadow: var(--shadow-card);
+  font-size: 13px;
+}
+.managerLinks .linkChip svg { flex: none; }
+.managerLinks .linkChip svg:last-child { margin-inline-start: auto; color: var(--color-primary); }
+.managerLinks .linkChip:hover { border-color: var(--color-primary); background: var(--color-primary-subtle); }
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .kpi .primaryButton { min-height: 35px; margin-top: 5px; }
+  .managerLinks .linkChip { min-width: 198px; min-height: 35px; padding-inline: 16px; }
+}

@@ -96,3 +96,33 @@
     --sidebar-width: 74px;
   }
 }
+
+.shell[data-manager-page] { --topbar-height: 56px; }
+.shell[data-manager-page='/manager/dashboard'] { isolation: isolate; }
+.shell[data-manager-page] .content > header {
+  background-color: color-mix(in srgb, var(--color-surface-card) 72%, transparent);
+  backdrop-filter: blur(10px);
+}
+.shell[data-manager-page] .pageContent {
+  max-width: 1640px;
+  padding-bottom: clamp(56px, 10vh, 120px);
+}
+
+@media (min-width: 1024px) {
+  .shell[data-manager-page]:not([data-collapsed]) { --sidebar-width: 240px; }
+  .shell[data-manager-page] .pageContent {
+    padding-inline: clamp(24px, 4vw, 78px);
+    padding-top: 20px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .shell[data-manager-page='/manager/schedule']:not([data-collapsed]) {
+    --sidebar-width: 225px;
+  }
+
+  .shell[data-manager-page='/manager/schedule'] .pageContent {
+    max-width: 1390px;
+    padding: 9px clamp(24px, 3vw, 54px) 64px clamp(24px, 2.5vw, 45px);
+  }
+}

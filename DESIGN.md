@@ -345,6 +345,16 @@ Bo góc vừa phải: 6px cho điều khiển nhỏ, 10px cho nút và ô nhập
 - The five sample shop/tour/revenue screens keep their existing sample datasets and computations; the shared strip changes presentation only. Tables stay tables.
 - Household cards use initials, retained phone/address, icon facts and an inset full-width pale-green detail link. Lot and disease cards reuse the pale icon/facts/footer treatment while preserving QR export, review buttons, photos and confidence. Existing CSS class names and E2E action names remain intact. Card grids shrink to the available mobile width; actions are at least 44px and retain keyboard focus outlines. Dark mode uses the same existing semantic tokens.
 
+## Manager overview
+
+- Trên `/manager/dashboard`, banner đồi chè đặt tên HTX, lời chào, ngày theo giờ Việt Nam và lứa hái trên nền xanh đậm. Tranh toàn cảnh phủ khung bằng `cover` để giữ tỷ lệ người và luống chè. Tên trên biển gỗ lấy từ hồ sơ HTX. Ở màn hình hẹp, chỉ dòng tên ở đầu banner được hiển thị để dành chỗ cho lời chào.
+- Sáu thẻ điều hành nằm trên một hàng khi đủ rộng, sau đó là liên kết nghiệp vụ, thông báo, thời tiết và nhật ký chờ duyệt. Chỉ số H-P-D-I nằm dưới nhật ký. Nội dung dài được xuống dòng và bảng nhật ký cuộn trong khung.
+- Nền đồi chè sáng được dùng chung với Lịch thu hái. Ở màn hình rộng, người hái chè nằm sát mép trái của bảng nhật ký, giỏ chè nằm ở chân trang. Màu chữ, bề mặt và đường viền theo token sáng/tối. Menu bên trái dùng mật độ gọn trên desktop dùng chuột; giao diện cảm ứng giữ vùng chạm rộng.
+
+## Manager harvest calendar
+
+Trang `/manager/schedule` dùng tranh đồi chè sáng với mây và lá trà ở hai mép, giảm sáng theo giao diện tối. Lịch tháng và chi tiết ngày nằm cạnh nhau trên màn rộng, xếp dọc trên điện thoại. Ảnh giỏ chè chỉ trang trí trạng thái ngày trống. Các nhãn cách ly và cảnh báo ngày hái vẫn đi kèm số liệu thật.
+
 ## Officer overview
 
 - `/officer/dashboard` follows `design-handoff/officer-web/overview-target.png`: greeting/weather, four linked figures, urgent queue, journal plus disease/harvest lists, schematic plus activity chart, households plus sample shop/tours. Body is 13px, 10–12px gaps, compact panels; two-column groups stack below 1200px. Narrow tables scroll inside their panel, not the page. Existing colour/background tokens are unchanged; all new styles are local to this dashboard.
