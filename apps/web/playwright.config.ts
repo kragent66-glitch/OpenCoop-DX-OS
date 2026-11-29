@@ -20,6 +20,9 @@ export default defineConfig({
   use: {
     baseURL,
     trace: 'on-first-retry',
+    // The PWA service worker can hold the browser's six connections per host (next.config.js), and two CI runs hung on
+    // a mini-app frame with sw.js still pending. No spec tests the service worker, so it stays out of the browser tests.
+    serviceWorkers: 'block',
   },
   projects: [
     {
