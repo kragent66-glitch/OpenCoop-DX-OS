@@ -30,6 +30,8 @@ CREATE TABLE feedings (
   FOREIGN KEY (htx_code, pond_code) REFERENCES ponds (htx_code, code)
 );
 CREATE INDEX feedings_pond_day ON feedings (htx_code, pond_code, fed_on);
+-- A line is corrected once: a second correction of the same line is refused, also when two arrive together.
+CREATE UNIQUE INDEX feedings_one_correction ON feedings (corrects_id) WHERE corrects_id IS NOT NULL;
 
 CREATE TABLE harvests (
   id           uuid             PRIMARY KEY DEFAULT gen_random_uuid(),

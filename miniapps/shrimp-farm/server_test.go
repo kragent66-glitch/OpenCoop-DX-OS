@@ -5,6 +5,7 @@ package main
 
 import (
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -92,15 +93,6 @@ func splitCall(call string) (string, string) {
 	return call, ""
 }
 
-func TestRootRedirectsToPonds(t *testing.T) {
-	server, _, _ := newTestServer(t)
-	rec := do(server, "GET", "/?theme=dark", userToken("u1", "A", "ST", "manager"), nil)
-	mustStatus(t, rec, http.StatusSeeOther)
-	if got := rec.Header().Get("Location"); got != "/apps/shrimp-farm/ponds?theme=dark" {
-		t.Errorf("Location = %q", got)
-	}
-}
-
 func TestThemeIsKeptOnlyWhenKnown(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	manager := userToken("u1", "A", "ST", "manager")
@@ -139,4 +131,31 @@ func TestReadClaimsActorTokenTakesThePersonFromHeaders(t *testing.T) {
 	if !ok || got.Actor || got.Sub != "u1" || got.Htx != "TC" || got.Has("manager") {
 		t.Errorf("claims = %+v, %v", got, ok)
 	}
+}
+
+// The agent's token and the actor's token are not interchangeable with a person's token: each is accepted on its own route only.
+func TestTokensAreAcceptedOnTheirOwnRouteOnly(t *testing.T) {
+	server, store, _ := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Name: "Ao 1", Active: true}}
+	acting := []string{"X-Dxos-Acting-Sub", "u9", "X-Dxos-Acting-Role", "manager", "X-Dxos-Acting-Htx", "ST"}
+	agentAndManager := userToken("a1", "", "ST", "agent", "manager") // a token that claims both: still the agent's
+	pondForm := url.Values{"code": {"A2"}, "name": {"Ao 2"}, "area_m2": {"1"}}
+	for _, path := range []string{"/ponds", "/feedings", "/harvests", "/dashboards/overview", "/ponds/A1"} {
+		mustStatus(t, do(server, "GET", path, actorToken, nil, acting...), http.StatusForbidden) // the executor's token
+		mustStatus(t, do(server, "GET", path, agentAndManager, nil), http.StatusForbidden)
+	}
+	mustStatus(t, do(server, "POST", "/ponds", actorToken, pondForm, acting...), http.StatusForbidden)
+	mustStatus(t, do(server, "POST", "/ponds", agentAndManager, pondForm), http.StatusForbidden)
+	if len(store.ponds["ST"]) != 1 {
+		t.Error("a pond was written by a token that is not a person's")
+	}
+	// The worker route is for the agent only: not the executor, not a person.
+	mustStatus(t, do(server, "GET", "/agent/pond-watch", actorToken, nil, acting...), http.StatusForbidden)
+	mustStatus(t, do(server, "GET", "/agent/pond-watch", managerST, nil), http.StatusForbidden)
+	// The action route is for the executor only: not the agent, not a person.
+	mustStatus(t, actionRequest(server, `{"pond_code":"A1"}`, "manager", "ST"), http.StatusOK)
+	mustStatus(t, doBody(server, "POST", "/agent/actions/notify-low-oxygen", agentST, "application/json", `{"pond_code":"A1"}`), http.StatusForbidden)
+	direct := doBody(server, "POST", "/agent/actions/notify-low-oxygen", managerST, "application/json", `{"pond_code":"A1"}`)
+	mustStatus(t, direct, http.StatusForbidden)
+	contains(t, direct, "message_vi") // the web shows this text on the proposal
 }

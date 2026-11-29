@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
@@ -16,6 +17,8 @@ import (
 	"strings"
 	"time"
 )
+
+const agentClientPrefix = "dxos-agent-" // the azp of a cooperative's agent token is dxos-agent-<htx>
 
 const (
 	appPrefix   = "/apps/shrimp-farm" // every link and form goes back through the web proxy and the gateway
@@ -37,7 +40,14 @@ type Config struct {
 	Secret        string           // DXOS_APP_GATEWAY_SECRET
 	PublicBaseURL string           // DXOS_PUBLIC_BASE_URL, for the QR code; empty means no QR code
 	Now           func() time.Time // replaceable in tests
+	PageTimeout   time.Duration    // the whole of a page request, core calls and queries included; default 8 s
+	WorkerTimeout time.Duration    // the whole of a worker run; default 12 s (the agent waits 15 s)
 }
+
+const (
+	defaultPageTimeout   = 8 * time.Second // the web gives an app 10 s
+	defaultWorkerTimeout = 12 * time.Second
+)
 
 // Server holds the plugin's dependencies.
 type Server struct {
@@ -45,6 +55,7 @@ type Server struct {
 	core  Core
 	cfg   Config
 	pages map[string]*template.Template
+	audit *auditCache // the audit verdict of a lot, kept for a minute so anonymous views do not each cost a core call
 }
 
 // NewServer parses the page templates and returns the server.
@@ -52,33 +63,37 @@ func NewServer(store Store, core Core, cfg Config) *Server {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if cfg.PageTimeout == 0 {
+		cfg.PageTimeout = defaultPageTimeout
+	}
+	if cfg.WorkerTimeout == 0 {
+		cfg.WorkerTimeout = defaultWorkerTimeout
+	}
 	pages := make(map[string]*template.Template, len(pageNames))
 	for _, name := range pageNames {
 		pages[name] = template.Must(template.New("layout.html").Funcs(templateFuncs).ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html"))
 	}
-	return &Server{store: store, core: core, cfg: cfg, pages: pages}
+	return &Server{store: store, core: core, cfg: cfg, pages: pages, audit: newAuditCache(cfg.Now, auditCacheTTL, auditCacheMax)}
 }
 
 // Handler is the whole app: the gateway guard around the routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { s.redirect(w, r, "/ponds") })
-
 	farm := []string{"manager", "officer", "farmer"}
 	office := []string{"manager", "officer"}
-	mux.HandleFunc("GET /ponds", s.protected(farm, s.listPonds))
-	mux.HandleFunc("POST /ponds", s.protected(office, s.savePond))
-	mux.HandleFunc("GET /ponds/{code}", s.protected(farm, s.showPond))
-	mux.HandleFunc("POST /ponds/{code}/deactivate", s.protected(office, s.deactivatePond))
-	mux.HandleFunc("GET /feedings", s.protected(farm, s.listFeedings))
-	mux.HandleFunc("POST /feedings", s.protected(farm, s.addFeeding))
-	mux.HandleFunc("GET /feedings/{id}", s.protected(farm, s.showFeeding))
-	mux.HandleFunc("POST /feedings/{id}", s.protected(farm, s.editFeeding))
-	mux.HandleFunc("GET /harvests", s.protected(office, s.listHarvests))
-	mux.HandleFunc("POST /harvests", s.protected(office, s.addHarvest))
-	mux.HandleFunc("GET /dashboards/overview", s.protected(office, s.dashboard))
-	mux.HandleFunc("GET /agent/pond-watch", s.protected([]string{"agent"}, s.pondWatch))
-	mux.HandleFunc("POST /agent/actions/notify-low-oxygen", s.protected(office, s.notifyLowOxygen))
+	mux.HandleFunc("GET /ponds", s.protected(userRoute, farm, s.listPonds))
+	mux.HandleFunc("POST /ponds", s.protected(userRoute, office, s.savePond))
+	mux.HandleFunc("GET /ponds/{code}", s.protected(userRoute, farm, s.showPond))
+	mux.HandleFunc("POST /ponds/{code}/deactivate", s.protected(userRoute, office, s.deactivatePond))
+	mux.HandleFunc("GET /feedings", s.protected(userRoute, farm, s.listFeedings))
+	mux.HandleFunc("POST /feedings", s.protected(userRoute, farm, s.addFeeding))
+	mux.HandleFunc("GET /feedings/{id}", s.protected(userRoute, farm, s.showFeeding))
+	mux.HandleFunc("POST /feedings/{id}", s.protected(userRoute, farm, s.editFeeding))
+	mux.HandleFunc("GET /harvests", s.protected(userRoute, office, s.listHarvests))
+	mux.HandleFunc("POST /harvests", s.protected(userRoute, office, s.addHarvest))
+	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
+	mux.HandleFunc("GET /agent/pond-watch", s.protected(agentRoute, []string{"agent"}, s.pondWatch))
+	mux.HandleFunc("POST /agent/actions/notify-low-oxygen", s.protected(actorRoute, office, s.notifyLowOxygen))
 	mux.HandleFunc("GET /public/{htx}/lot/{code}", s.traceLot) // a visitor: no token, no cooperative but the path's
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +106,14 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
+		// One deadline for the whole request: every core call and query below uses this context.
+		timeout := s.cfg.PageTimeout
+		if r.URL.Path == "/agent/pond-watch" {
+			timeout = s.cfg.WorkerTimeout
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		r = r.WithContext(ctx)
 		r.Body = http.MaxBytesReader(w, r.Body, maxFormBody)
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "Yêu cầu không hợp lệ", http.StatusBadRequest)
@@ -114,6 +137,7 @@ type Claims struct {
 	Htx   string
 	Roles []string
 	Actor bool // the call is the web's executor running an approved proposal
+	Agent bool // the cooperative's agent: realm role "agent" and azp "dxos-agent-<htx>", as the gateway checks
 }
 
 // Has reports whether the caller has the role.
@@ -173,15 +197,36 @@ func readClaims(authorization string, header http.Header) (Claims, bool) {
 			}
 		}
 	}
+	claims.Agent = claims.Has("agent") && strings.HasPrefix(payload.Azp, agentClientPrefix)
 	return claims, true
 }
 
+// routeKind says whose token a route accepts. A user token, the agent's token and the actor's token are never
+// interchangeable: the agent's has the realm role "agent" and an azp starting "dxos-agent-", the actor's is the one whose azp is "dxos-apps-actor".
+type routeKind int
+
+const (
+	userRoute  routeKind = iota // a signed-in person: neither the agent's nor the actor's token
+	agentRoute                  // the cooperative's agent (the worker)
+	actorRoute                  // the web's executor of an approved proposal
+)
+
 // protected checks the token and the role before the handler runs; the gateway checked them too, this is the second lock.
-func (s *Server) protected(roles []string, handler func(http.ResponseWriter, *http.Request, Claims)) http.HandlerFunc {
+func (s *Server) protected(kind routeKind, roles []string, handler func(http.ResponseWriter, *http.Request, Claims)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims, ok := readClaims(r.Header.Get("Authorization"), r.Header)
 		if !ok {
 			http.Error(w, "Cần đăng nhập", http.StatusUnauthorized)
+			return
+		}
+		if (kind == userRoute && (claims.Actor || claims.Has("agent"))) ||
+			(kind == agentRoute && (claims.Actor || !claims.Agent)) ||
+			(kind == actorRoute && !claims.Actor) {
+			if kind == actorRoute {
+				messageVI(w, http.StatusForbidden, "Hành động này chỉ chạy sau khi có người duyệt đề xuất.") // the web shows this text on the proposal
+				return
+			}
+			s.forbidden(w)
 			return
 		}
 		for _, role := range roles {
@@ -282,4 +327,10 @@ func (s *Server) redirect(w http.ResponseWriter, r *http.Request, path string) {
 		target += "?theme=" + theme
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
 }

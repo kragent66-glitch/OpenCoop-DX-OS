@@ -62,7 +62,9 @@ type Store interface {
 
 	ListHarvests(ctx context.Context, htx string, limit int) ([]Harvest, error)
 	GetHarvest(ctx context.Context, htx, lotCode string) (Harvest, bool, error)
-	CreateHarvest(ctx context.Context, htx string, harvest Harvest) (Harvest, error) // sets the lot code
+	// CreateHarvest numbers and saves the lot, and calls record with it before the save is final: when record fails
+	// nothing is saved and its error comes back unchanged.
+	CreateHarvest(ctx context.Context, htx string, harvest Harvest, record func(Harvest) error) (Harvest, error)
 	HarvestTotals(ctx context.Context, htx string, from, to time.Time) (lots int, weightKg float64, err error)
 	HasData(ctx context.Context, htx string) (bool, error)
 }
@@ -111,7 +113,15 @@ var allSQL = []string{
 
 const dateLayout = "2006-01-02"
 
-// maxLotAttempts is how often CreateHarvest retries when two lots of one day race for the same number.
+// errAlreadyCorrected: a line can be corrected once (a unique index on corrects_id).
+var errAlreadyCorrected = errors.New("the feeding line is already corrected")
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// maxLotAttempts is how often CreateHarvest starts again when two lots of one day race for the same number.
 const maxLotAttempts = 5
 
 // PgStore is the Store on PostgreSQL, through pgx.
@@ -192,6 +202,9 @@ func (s *PgStore) GetFeeding(ctx context.Context, htx, id string) (Feeding, bool
 
 func (s *PgStore) AddFeeding(ctx context.Context, htx string, f Feeding) error {
 	_, err := s.pool.Exec(ctx, sqlAddFeeding, htx, f.PondCode, f.FedOn.Format(dateLayout), f.Feed, f.AmountKg, f.RecordedBySub, f.RecordedByName, f.CreatedAt, f.CorrectsID, f.Note)
+	if isUniqueViolation(err) {
+		return errAlreadyCorrected
+	}
 	return err
 }
 
@@ -234,24 +247,43 @@ func (s *PgStore) GetHarvest(ctx context.Context, htx, lotCode string) (Harvest,
 	return h, err == nil, err
 }
 
-// CreateHarvest numbers the lot by counting the cooperative's lots of that day. Two lots created at the same moment
-// can pick the same number; the unique key (htx_code, lot_code) refuses the second, which then counts again.
-func (s *PgStore) CreateHarvest(ctx context.Context, htx string, h Harvest) (Harvest, error) {
-	day := h.HarvestedOn.Format(dateLayout)
+// CreateHarvest numbers the lot by counting the cooperative's lots of that day, inserts it, and calls record inside the
+// same transaction: the lot is committed only when record succeeded. Two lots created at the same moment can pick the
+// same number; the unique key (htx_code, lot_code) refuses the second, which then starts again and counts again.
+func (s *PgStore) CreateHarvest(ctx context.Context, htx string, h Harvest, record func(Harvest) error) (Harvest, error) {
 	for attempt := 0; attempt < maxLotAttempts; attempt++ {
-		var count int
-		if err := s.pool.QueryRow(ctx, sqlCountLotsOfDay, htx, day).Scan(&count); err != nil {
-			return Harvest{}, err
+		saved, taken, err := s.tryHarvest(ctx, htx, h, record)
+		if !taken {
+			return saved, err
 		}
-		h.LotCode = LotCode(htx, h.HarvestedOn, count+1)
-		err := s.pool.QueryRow(ctx, sqlInsertHarvest, htx, h.LotCode, h.PondCode, day, h.WeightKg, h.SizePerKg).Scan(&h.CreatedAt)
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation: another lot took this number
-			continue
-		}
-		return h, err
 	}
 	return Harvest{}, errors.New("could not number the lot, try again")
+}
+
+// tryHarvest is one attempt; taken is true when the number was already used.
+func (s *PgStore) tryHarvest(ctx context.Context, htx string, h Harvest, record func(Harvest) error) (saved Harvest, taken bool, err error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Harvest{}, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+	day := h.HarvestedOn.Format(dateLayout)
+	var count int
+	if err := tx.QueryRow(ctx, sqlCountLotsOfDay, htx, day).Scan(&count); err != nil {
+		return Harvest{}, false, err
+	}
+	h.LotCode = LotCode(htx, h.HarvestedOn, count+1)
+	err = tx.QueryRow(ctx, sqlInsertHarvest, htx, h.LotCode, h.PondCode, day, h.WeightKg, h.SizePerKg).Scan(&h.CreatedAt)
+	if isUniqueViolation(err) {
+		return Harvest{}, true, nil
+	}
+	if err != nil {
+		return Harvest{}, false, err
+	}
+	if err := record(h); err != nil {
+		return Harvest{}, false, err
+	}
+	return h, false, tx.Commit(ctx)
 }
 
 func (s *PgStore) HarvestTotals(ctx context.Context, htx string, from, to time.Time) (int, float64, error) {

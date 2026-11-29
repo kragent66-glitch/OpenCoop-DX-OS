@@ -2,7 +2,8 @@
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
 {{define "content"}}{{with .Data}}<h1>Ao {{.Pond.Code}}: {{.Pond.Name}}</h1>
 <p><span class="pill">{{.StatusLabel}}</span>{{if not .Pond.Active}} Ao đã ngừng.{{end}} Diện tích {{.Pond.AreaM2}} m².</p>
-<h2>Số đo nước 24 giờ qua</h2>
+<h2>Số đo gần đây</h2>
+<p>Tối đa 100 số đo mới nhất của mỗi cảm biến trong 24 giờ qua; các con số dưới đây tính trên những số đo đó.</p>
 <table>
 <thead><tr><th>Cảm biến</th><th>Mới nhất</th><th>Thấp nhất</th><th>Trung bình</th><th>Cao nhất</th><th>Số lần đo</th></tr></thead>
 <tbody>
@@ -10,7 +11,7 @@
 <td data-label="Cảm biến">{{.Label}}{{if .Unit}} ({{.Unit}}){{end}}</td>
 {{if .Failed}}<td data-label="Mới nhất" colspan="5">Chưa lấy được số đo từ lõi.</td>
 {{else if eq .Summary.Count 0}}<td data-label="Mới nhất" colspan="5">Chưa có số đo.</td>
-{{else}}<td data-label="Mới nhất">{{number .Summary.Latest}}</td>
+{{else}}<td data-label="Mới nhất">{{.Latest}}</td>
 <td data-label="Thấp nhất">{{number .Summary.Min}}</td>
 <td data-label="Trung bình">{{number .Summary.Avg}}</td>
 <td data-label="Cao nhất">{{number .Summary.Max}}</td>

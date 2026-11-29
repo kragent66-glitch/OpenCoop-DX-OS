@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"net/url"
 	"strings"
 	"testing"
@@ -153,4 +154,54 @@ func TestFeedingPageEscapesValues(t *testing.T) {
 	rec := do(server, "GET", "/feedings", managerST, nil)
 	lacks(t, rec, "<script>alert")
 	contains(t, rec, "&lt;script&gt;")
+}
+
+func TestALineIsCorrectedOnlyOnce(t *testing.T) {
+	server, store, _ := newTestServer(t)
+	seedFeeding(store, "ST", feedingID, testNow.Add(-30*time.Hour), "f1")
+	correction := func(note string) url.Values {
+		return url.Values{"pond_code": {"A1"}, "fed_on": {"2026-11-30"}, "feed": {"Cám"}, "amount_kg": {"10"}, "corrects": {feedingID}, "note": {note}}
+	}
+	mustStatus(t, do(server, "POST", "/feedings", managerST, correction("lần một")), 303)
+	rec := do(server, "POST", "/feedings", managerST, correction("lần hai"))
+	mustStatus(t, rec, 409)
+	contains(t, rec, "đã được đính chính rồi")
+	corrections := 0
+	for _, line := range store.feedings["ST"] {
+		if line.CorrectsID == feedingID {
+			corrections++
+		}
+	}
+	if corrections != 1 || len(store.feedings["ST"]) != 2 {
+		t.Errorf("corrections of the line = %d, lines = %d, want exactly one correction", corrections, len(store.feedings["ST"]))
+	}
+	// The line page offers no second correction, and the correction itself can still be corrected.
+	page := do(server, "GET", "/feedings/"+feedingID, managerST, nil)
+	mustStatus(t, page, 200)
+	contains(t, page, "đã được đính chính rồi")
+	lacks(t, page, "Thêm dòng đính chính")
+	latest := store.feedings["ST"][1].ID
+	again := correction("sửa dòng đính chính")
+	again.Set("corrects", latest)
+	mustStatus(t, do(server, "POST", "/feedings", managerST, again), 303)
+}
+
+func TestTwoCorrectionsAtTheSameTimeLeaveOne(t *testing.T) {
+	// The page check passed for both; the unique index of the real table refuses the second, and the handler says 409.
+	server, store, _ := newTestServer(t)
+	seedFeeding(store, "ST", feedingID, testNow.Add(-30*time.Hour), "f1")
+	store.feedings["ST"] = append(store.feedings["ST"], Feeding{ID: "00000000-0000-0000-0000-0000000000bb", PondCode: "A1", FedOn: day(2026, 11, 30), Feed: "x", AmountKg: 1, CorrectsID: feedingID})
+	racing := &racingStore{fakeStore: store}
+	server.store = racing
+	form := url.Values{"pond_code": {"A1"}, "fed_on": {"2026-11-30"}, "feed": {"Cám"}, "amount_kg": {"10"}, "corrects": {feedingID}}
+	mustStatus(t, do(server, "POST", "/feedings", managerST, form), 409)
+}
+
+// racingStore reports the line as not yet corrected when the handler asks, like a second request that arrived at the same moment.
+type racingStore struct{ *fakeStore }
+
+func (r *racingStore) GetFeeding(ctx context.Context, htx, id string) (Feeding, bool, error) {
+	line, found, err := r.fakeStore.GetFeeding(ctx, htx, id)
+	line.Corrected = false
+	return line, found, err
 }

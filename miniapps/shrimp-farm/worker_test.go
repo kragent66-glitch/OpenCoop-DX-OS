@@ -4,11 +4,20 @@
 package main
 
 import (
+	"bytes"
+	"io"
+	"log"
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
 
-var agentST = userToken("agent-st", "", "ST", "agent")
+func agentToken(sub, htx, azp string, roles ...string) string {
+	return "Bearer " + jwt(map[string]any{"sub": sub, "htx_code": htx, "azp": azp, "realm_access": map[string]any{"roles": roles}})
+}
+
+var agentST = agentToken("agent-st", "ST", "dxos-agent-ST", "agent")
 
 type suggestions struct {
 	Suggestions []struct {
@@ -116,26 +125,19 @@ func TestPondWatchSuggestsAtMostTen(t *testing.T) {
 
 var actorToken = "Bearer " + jwt(map[string]any{"sub": "svc", "azp": "dxos-apps-actor"})
 
-func TestActionNotifiesManagersAndOfficersOfTheApproversCooperative(t *testing.T) {
+func TestActionNotifiesManagersAndOfficersWithOneCall(t *testing.T) {
 	server, store, core := newTestServer(t)
 	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Name: "Ao 1", Active: true}}
-	req := actionRequest(server, `{"pond_code":"A1"}`, "manager", "ST")
-	mustStatus(t, req, 200)
-	if len(core.notified) != 2 {
-		t.Fatalf("notified = %+v", core.notified)
+	mustStatus(t, actionRequest(server, `{"pond_code":"A1"}`, "manager", "ST"), 200)
+	if len(core.notified) != 1 {
+		t.Fatalf("notified = %+v, want one call", core.notified)
 	}
-	links := map[string]bool{}
-	for _, n := range core.notified {
-		if n.who.Htx != "ST" || n.who.Authorization != "" {
-			t.Errorf("core called as %+v, want app mode for ST", n.who)
-		}
-		links[n.n.Link] = true
-		if len(n.n.Roles) != 1 || n.n.Title == "" || n.n.Body == "" {
-			t.Errorf("notification = %+v", n.n)
-		}
+	n := core.notified[0]
+	if n.who.Htx != "ST" || n.who.Authorization != "" {
+		t.Errorf("core called as %+v, want app mode for ST", n.who)
 	}
-	if !links["/manager/apps/shrimp-farm/ponds/A1"] || !links["/officer/apps/shrimp-farm/ponds/A1"] {
-		t.Errorf("links = %v", links)
+	if len(n.n.Roles) != 2 || n.n.Roles[0] != "manager" || n.n.Roles[1] != "officer" || n.n.Title == "" || n.n.Body == "" || n.n.Link != "" {
+		t.Errorf("notification = %+v", n.n)
 	}
 }
 
@@ -185,8 +187,118 @@ func TestActionAnswersAFailureOfTheCoreWithAMessage(t *testing.T) {
 	contains(t, rec, "message_vi")
 }
 
-func TestWorkerAndActionStayWithinTheManifestBounds(t *testing.T) {
-	if lowOxygenWindow != 60*time.Minute || maxSuggestions != 10 {
-		t.Errorf("window %v, max %d", lowOxygenWindow, maxSuggestions)
+func TestWorkerAndActionMatchTheManifest(t *testing.T) {
+	manifest, err := os.ReadFile("app.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"name: " + lowOxygenAction, "path: /agent/actions/notify-low-oxygen", "path: /agent/pond-watch", "every_minutes: 30"} {
+		if !strings.Contains(string(manifest), want) {
+			t.Errorf("app.yaml lacks %q", want)
+		}
+	}
+}
+
+func TestPondWatchAnswersBadGatewayWhenNoPondCouldBeRead(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}, "A2": {Code: "A2", Active: true}, "A3": {Code: "A3", Active: false}}
+	core.failReads = map[string]bool{"A1": true, "A2": true}
+	rec := do(server, "GET", "/agent/pond-watch", agentST, nil)
+	mustStatus(t, rec, 502)
+	contains(t, rec, "message_vi")
+}
+
+func TestPondWatchKeepsWhatItHasWhenSomePondsFail(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}, "A2": {Code: "A2", Active: true}}
+	core.failReads = map[string]bool{"A1": true}
+	core.readings = map[string][]Reading{"A2/dissolved_oxygen": lowOxygen(1)}
+	rec := do(server, "GET", "/agent/pond-watch", agentST, nil)
+	mustStatus(t, rec, 200)
+	var got suggestions
+	decodeJSON(t, rec, &got)
+	if len(got.Suggestions) != 1 || got.Suggestions[0].Payload["pond_code"] != "A2" {
+		t.Errorf("suggestions = %+v", got.Suggestions)
+	}
+}
+
+func TestPondWatchWithNoActivePondAnswersEmptyAndOK(t *testing.T) {
+	server, store, _ := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A3": {Code: "A3", Active: false}}
+	rec := do(server, "GET", "/agent/pond-watch", agentST, nil)
+	mustStatus(t, rec, 200)
+	var got suggestions
+	decodeJSON(t, rec, &got)
+	if got.Suggestions == nil || len(got.Suggestions) != 0 {
+		t.Errorf("suggestions = %#v", got.Suggestions)
+	}
+}
+
+func TestPondWatchAnswersBadGatewayWithinItsDeadlineWhenTheCoreHangs(t *testing.T) {
+	server, store, core := newTestServer(t)
+	server.cfg.WorkerTimeout = 100 * time.Millisecond
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}, "A2": {Code: "A2", Active: true}}
+	core.delay = 10 * time.Second
+	start := time.Now()
+	rec := do(server, "GET", "/agent/pond-watch", agentST, nil)
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("took %v", took)
+	}
+	mustStatus(t, rec, 502)
+}
+
+func TestPondWatchReadsAtMostFourPondsAtATime(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{}
+	for _, code := range []string{"P01", "P02", "P03", "P04", "P05", "P06", "P07", "P08", "P09"} {
+		store.ponds["ST"][code] = Pond{Code: code, Active: true}
+	}
+	core.trackConcurrency = true
+	mustStatus(t, do(server, "GET", "/agent/pond-watch", agentST, nil), 200)
+	if core.peak < 2 || core.peak > watchParallel {
+		t.Errorf("peak of simultaneous reads = %d, want between 2 and %d", core.peak, watchParallel)
+	}
+}
+
+func TestWorkerNeedsTheAgentClient(t *testing.T) {
+	server, store, _ := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
+	mustStatus(t, do(server, "GET", "/agent/pond-watch", agentST, nil), 200)
+	// The role alone is not enough: the token must come from the agent's client, as the gateway checks.
+	for name, token := range map[string]string{
+		"no azp":         agentToken("a", "ST", "", "agent"),
+		"a person's web": agentToken("a", "ST", "dxos-web", "agent"),
+		"azp near miss":  agentToken("a", "ST", "dxos-agent", "agent"),
+		"no agent role":  agentToken("a", "ST", "dxos-agent-ST", "manager"),
+	} {
+		if rec := do(server, "GET", "/agent/pond-watch", token, nil); rec.Code != 403 {
+			t.Errorf("%s: status %d, want 403", name, rec.Code)
+		}
+	}
+}
+
+// The deadline ends the run after the first group of ponds: the ones never started count as failed and are logged.
+func TestPondWatchCountsPondsNotReachedWhenTheDeadlineEndsTheRun(t *testing.T) {
+	server, store, core := newTestServer(t)
+	server.cfg.WorkerTimeout = 100 * time.Millisecond
+	store.ponds["ST"] = map[string]Pond{}
+	core.readings = map[string][]Reading{}
+	for _, code := range []string{"P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9"} {
+		store.ponds["ST"][code] = Pond{Code: code, Active: true}
+		core.readings[code+"/dissolved_oxygen"] = lowOxygen(1)
+	}
+	core.hangAfter = 4 // the first group of four answers, every later read waits for the deadline
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(io.Discard)
+	rec := do(server, "GET", "/agent/pond-watch", agentST, nil)
+	mustStatus(t, rec, 200)
+	var got suggestions
+	decodeJSON(t, rec, &got)
+	if len(got.Suggestions) != 4 {
+		t.Errorf("suggestions = %d, want the four of the first group", len(got.Suggestions))
+	}
+	if !strings.Contains(logs.String(), "9 ponds, read 4, failed 5 (not reached: 1)") {
+		t.Errorf("log = %q", logs.String())
 	}
 }

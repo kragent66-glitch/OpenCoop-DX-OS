@@ -11,6 +11,7 @@
 <label>Ghi chú <input name="note" maxlength="200" value="{{.Line.Note}}"></label>
 <button type="submit">Lưu</button>
 </form>
+{{else if .Line.Corrected}}<p class="notice">Dòng này đã được đính chính rồi, không đính chính thêm lần nữa. Xem dòng đính chính trong nhật ký.</p>
 {{else}}<h2>Thêm dòng đính chính</h2>
 <p>Dòng này đã qua ngày ghi nên không sửa được. Dòng đính chính thay cho nó khi tính số liệu.</p>
 <form method="post" action="{{$.Action "/feedings"}}">

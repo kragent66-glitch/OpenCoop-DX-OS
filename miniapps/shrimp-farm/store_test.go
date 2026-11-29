@@ -47,10 +47,12 @@ func TestEveryParameterNumberIsUsedFromOneWithoutGaps(t *testing.T) {
 }
 
 func TestTraceQueryNeverSelectsWhoWroteTheLine(t *testing.T) {
-	for _, column := range []string{"recorded_by", "created_at"} {
-		if strings.Contains(sqlLotFeedings, column) && column == "recorded_by" {
-			t.Errorf("the trace query reads %s", column)
-		}
+	// Only date, feed and amount leave the table; created_at is used to order the lines, and recorded_by_* is not read at all.
+	if !strings.HasPrefix(sqlLotFeedings, "SELECT f.fed_on, f.feed_type, f.amount_kg FROM feedings f") {
+		t.Errorf("the trace query selects other columns:\n%s", sqlLotFeedings)
+	}
+	if strings.Contains(sqlLotFeedings, "recorded_by") || !strings.Contains(sqlLotFeedings, "ORDER BY f.fed_on, f.created_at") {
+		t.Errorf("unexpected use of columns:\n%s", sqlLotFeedings)
 	}
 	if !strings.Contains(sqlLotFeedings, "NOT EXISTS") {
 		t.Error("the trace query must leave out the lines that a correction replaces")
@@ -70,5 +72,15 @@ func TestMigrationGivesEveryTableACooperativeColumn(t *testing.T) {
 		if !strings.Contains(table[2], "htx_code") {
 			t.Errorf("table %s has no htx_code", table[1])
 		}
+	}
+}
+
+func TestMigrationRefusesASecondCorrectionOfOneLine(t *testing.T) {
+	data, err := os.ReadFile("migrations/001_init.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "CREATE UNIQUE INDEX feedings_one_correction ON feedings (corrects_id) WHERE corrects_id IS NOT NULL") {
+		t.Error("the unique index on corrects_id is missing")
 	}
 }

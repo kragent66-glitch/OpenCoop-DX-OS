@@ -86,16 +86,33 @@ func TestHarvestIsRecordedInTheAuditChainAsTheUser(t *testing.T) {
 	}
 }
 
-func TestHarvestKeepsTheLotWhenTheAuditCallFails(t *testing.T) {
+func TestHarvestIsNotSavedWhenTheAuditCallFails(t *testing.T) {
 	server, store, core := newTestServer(t)
 	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
 	core.failAudit = errNoCore
 	form := url.Values{"pond_code": {"A1"}, "harvested_on": {"2026-11-30"}, "weight_kg": {"480"}, "size_per_kg": {"55"}}
 	rec := do(server, "POST", "/harvests", managerST, form)
-	mustStatus(t, rec, 200)
-	contains(t, rec, "ST-20261130-1", "chưa ghi được vào chuỗi kiểm toán")
-	if len(store.harvests["ST"]) != 1 {
-		t.Error("the lot was lost")
+	mustStatus(t, rec, 502)
+	contains(t, rec, "chưa lưu lô nào", `role="alert"`)
+	if len(store.harvests["ST"]) != 0 {
+		t.Error("a lot was kept without its audit event")
+	}
+	// Trying again after the core is back gives the first number of the day, not the second.
+	core.failAudit = nil
+	mustStatus(t, do(server, "POST", "/harvests", managerST, form), 303)
+	if got := store.harvests["ST"]; len(got) != 1 || got[0].LotCode != "ST-20261130-1" {
+		t.Errorf("lots = %+v", got)
+	}
+}
+
+func TestHarvestRedirectsToTheLotPage(t *testing.T) {
+	server, store, _ := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
+	form := url.Values{"pond_code": {"A1"}, "harvested_on": {"2026-11-30"}, "weight_kg": {"480"}, "size_per_kg": {"55"}, "theme": {"dark"}}
+	rec := do(server, "POST", "/harvests?theme=dark", managerST, form)
+	mustStatus(t, rec, 303)
+	if got := rec.Header().Get("Location"); got != "/apps/shrimp-farm/public/ST/lot/ST-20261130-1?theme=dark" {
+		t.Errorf("Location = %q", got)
 	}
 }
 

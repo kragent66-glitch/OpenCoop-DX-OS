@@ -6,6 +6,7 @@ package main
 import (
 	"net/url"
 	"testing"
+	"time"
 )
 
 var managerST = userToken("u1", "Quan Ly", "ST", "manager")
@@ -104,44 +105,66 @@ func TestDeactivatePondStopsTheEntity(t *testing.T) {
 	mustStatus(t, do(server, "POST", "/ponds/A1/deactivate", userToken("m1", "N", "TC", "manager"), url.Values{}), 404)
 }
 
-func TestDashboardCards(t *testing.T) {
+func TestPondListMarksMissingAndOldReadings(t *testing.T) {
 	server, store, core := newTestServer(t)
-	store.ponds["ST"] = map[string]Pond{
-		"A1": {Code: "A1", Active: true}, "A2": {Code: "A2", Active: true}, "B1": {Code: "B1", Active: true}, "Z": {Code: "Z", Active: false},
-	}
-	core.latest = map[string]Latest{"A1": {DissolvedOxygen: f(2)}, "A2": {PH: f(9)}, "B1": {DissolvedOxygen: f(6)}, "Z": {DissolvedOxygen: f(1)}}
-	store.harvests["ST"] = []Harvest{
-		{LotCode: "ST-20261110-1", HarvestedOn: day(2026, 11, 10), WeightKg: 100},
-		{LotCode: "ST-20261129-1", HarvestedOn: day(2026, 11, 29), WeightKg: 250.5},
-		{LotCode: "ST-20261031-1", HarvestedOn: day(2026, 10, 31), WeightKg: 999},
-	}
-	rec := do(server, "GET", "/dashboards/overview", managerST, nil)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Name: "Ao 1", Active: true}, "A2": {Code: "A2", Name: "Ao 2", Active: true}}
+	core.latest = map[string]Latest{"A1": {DissolvedOxygen: old(2)}} // A2 has no reading at all
+	rec := do(server, "GET", "/ponds", managerST, nil)
 	mustStatus(t, rec, 200)
-	var answer struct {
-		Cards []struct {
-			Label  string `json:"label_vi"`
-			Value  any    `json:"value"`
-			Unit   string `json:"unit"`
-			Status string `json:"status"`
-			Href   string `json:"href"`
-		} `json:"cards"`
+	contains(t, rec, "Số đo cũ", "Chưa có số đo")
+	lacks(t, rec, "Cảnh báo", "Ổn định")
+}
+
+func TestPondDetailAsksForTheNewestHundredReadings(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Name: "Ao 1", Active: true}}
+	rec := do(server, "GET", "/ponds/A1", managerST, nil)
+	mustStatus(t, rec, 200)
+	contains(t, rec, "Số đo gần đây", "Tối đa 100 số đo mới nhất")
+	lacks(t, rec, "24 giờ qua</h2>")
+	if len(core.limits) != 4 {
+		t.Fatalf("limits = %v", core.limits)
 	}
-	decodeJSON(t, rec, &answer)
-	want := map[string]any{"Ao đang nuôi": 3.0, "Ao cần chú ý": 2.0, "Thu hoạch tháng này": 350.5, "Lô tháng này": 2.0}
-	if len(answer.Cards) != len(want) {
-		t.Fatalf("cards = %+v", answer.Cards)
-	}
-	for _, c := range answer.Cards {
-		if v, ok := want[c.Label]; !ok || c.Value != v {
-			t.Errorf("card %q = %v, want %v", c.Label, c.Value, v)
-		}
-		if len(c.Label) > 40 || c.Href == "" || c.Href[0] != '/' {
-			t.Errorf("card %+v breaks the contract", c)
+	for _, limit := range core.limits {
+		if limit != 100 {
+			t.Errorf("limit = %d, want 100", limit)
 		}
 	}
-	for _, c := range answer.Cards {
-		if c.Label == "Ao cần chú ý" && c.Status != "alert" {
-			t.Errorf("a pond in alert must turn its card to alert, got %q", c.Status)
-		}
+}
+
+func TestPondDetailShowsAnOldReadingAsOld(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Name: "Ao 1", Active: true}}
+	core.readings = map[string][]Reading{"A1/dissolved_oxygen": {{Value: 2, TS: testNow.Add(-5 * time.Hour)}}}
+	rec := do(server, "GET", "/ponds/A1", managerST, nil)
+	contains(t, rec, "Số đo cũ")
+	lacks(t, rec, "Cảnh báo")
+}
+
+func TestPondDetailAnswersWithinItsDeadlineWhenTheCoreHangs(t *testing.T) {
+	server, store, core := newTestServer(t)
+	server.cfg.PageTimeout = 100 * time.Millisecond
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Name: "Ao 1", Active: true}}
+	core.delay = 10 * time.Second
+	start := time.Now()
+	rec := do(server, "GET", "/ponds/A1", managerST, nil)
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("took %v", took)
 	}
+	mustStatus(t, rec, 200)
+	contains(t, rec, "Chưa lấy được số đo từ lõi")
+}
+
+func TestPondListAnswersWithinItsDeadlineWhenTheCoreHangs(t *testing.T) {
+	server, store, core := newTestServer(t)
+	server.cfg.PageTimeout = 100 * time.Millisecond
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Name: "Ao 1", Active: true}}
+	core.delay = 10 * time.Second
+	start := time.Now()
+	rec := do(server, "GET", "/ponds", managerST, nil)
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("took %v", took)
+	}
+	mustStatus(t, rec, 200)
+	contains(t, rec, "Chưa lấy được số đo")
 }

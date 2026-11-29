@@ -9,7 +9,7 @@
 <tr><th>Cỡ tôm</th><td data-label="Cỡ tôm">{{.Lot.SizePerKg}} con/kg</td></tr>
 </tbody>
 </table>
-<h2>Cho ăn 30 ngày trước thu hoạch</h2>
+<h2>Cho ăn 30 ngày trước ngày thu hoạch</h2>
 {{if .Feedings}}<table>
 <thead><tr><th>Ngày</th><th>Thức ăn hoặc chế phẩm</th><th>Khối lượng (kg)</th></tr></thead>
 <tbody>
@@ -20,7 +20,7 @@
 </tr>
 {{end}}</tbody>
 </table>
-{{else}}<p class="notice">Không có dòng nhật ký cho ăn trong 30 ngày này.</p>
+{{else}}<p class="notice">Không có dòng nhật ký cho ăn trong 30 ngày trước ngày thu hoạch.</p>
 {{end}}<h2>Chuỗi kiểm toán</h2>
 {{if eq .Chain "intact"}}<p class="notice">Chuỗi kiểm toán còn nguyên</p>
 {{else if eq .Chain "broken"}}<p class="error" role="alert">Chuỗi kiểm toán có vấn đề</p>

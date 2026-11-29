@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -95,6 +95,7 @@ func (s *fakeStore) isCorrected(htx, id string) bool {
 func (s *fakeStore) GetFeeding(_ context.Context, htx, id string) (Feeding, bool, error) {
 	for _, f := range s.feedings[htx] {
 		if f.ID == id {
+			f.Corrected = s.isCorrected(htx, id)
 			return f, true, nil
 		}
 	}
@@ -102,6 +103,9 @@ func (s *fakeStore) GetFeeding(_ context.Context, htx, id string) (Feeding, bool
 }
 
 func (s *fakeStore) AddFeeding(_ context.Context, htx string, f Feeding) error {
+	if f.CorrectsID != "" && s.isCorrected(htx, f.CorrectsID) {
+		return errAlreadyCorrected // the unique index of the real table
+	}
 	s.nextID++
 	f.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", s.nextID)
 	s.feedings[htx] = append(s.feedings[htx], f)
@@ -142,7 +146,7 @@ func (s *fakeStore) GetHarvest(_ context.Context, htx, lot string) (Harvest, boo
 	return Harvest{}, false, nil
 }
 
-func (s *fakeStore) CreateHarvest(_ context.Context, htx string, h Harvest) (Harvest, error) {
+func (s *fakeStore) CreateHarvest(_ context.Context, htx string, h Harvest, record func(Harvest) error) (Harvest, error) {
 	n := 0
 	for _, other := range s.harvests[htx] {
 		if other.HarvestedOn.Equal(h.HarvestedOn) {
@@ -150,6 +154,9 @@ func (s *fakeStore) CreateHarvest(_ context.Context, htx string, h Harvest) (Har
 		}
 	}
 	h.LotCode = LotCode(htx, h.HarvestedOn, n+1)
+	if err := record(h); err != nil { // like the transaction: nothing is kept when record fails
+		return Harvest{}, err
+	}
 	s.harvests[htx] = append(s.harvests[htx], h)
 	return h, s.fail("CreateHarvest")
 }
@@ -171,19 +178,40 @@ func (s *fakeStore) HasData(_ context.Context, htx string) (bool, error) {
 
 // fakeCore records what the plugin asks of the core and answers from fields the test sets.
 type fakeCore struct {
-	registered  []string // "<mode>:<code>"
-	retired     []string
-	latest      map[string]Latest
-	readings    map[string][]Reading // "<code>/<sensor>"
-	audits      []fakeAudit
-	auditResult AuditResult
-	notified    []fakeNotice
-	readingCall []Caller
-	failAudit   error
-	failNotify  error
-	failEvents  error
-	failLatest  error
-	eventsCalls []fakeAudit
+	registered       []string // "<mode>:<code>"
+	retired          []string
+	latest           map[string]Latest
+	readings         map[string][]Reading // "<code>/<sensor>"
+	audits           []fakeAudit
+	auditResult      AuditResult
+	notified         []fakeNotice
+	readingCall      []Caller
+	failAudit        error
+	failNotify       error
+	failEvents       error
+	failLatest       error
+	eventsCalls      []fakeAudit
+	limits           []int           // the limit of each readings call
+	failReads        map[string]bool // ponds whose readings fail
+	delay            time.Duration   // every readings and latest call waits this long, or until its context ends
+	hangAfter        int             // when set, readings calls after this many wait for their context to end
+	calls            int
+	trackConcurrency bool // measure how many readings calls run at once (each waits 20 ms)
+	running, peak    int
+	mu               sync.Mutex // the pond page and the worker call the core from several goroutines
+}
+
+// wait is a core that answers slowly.
+func (c *fakeCore) wait(ctx context.Context) error {
+	if c.delay == 0 {
+		return nil
+	}
+	select {
+	case <-time.After(c.delay):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 type fakeAudit struct {
@@ -207,12 +235,39 @@ func (c *fakeCore) RetirePond(_ context.Context, who Caller, code string) error 
 	return nil
 }
 
-func (c *fakeCore) LatestByPond(context.Context, Caller) (map[string]Latest, error) {
+func (c *fakeCore) LatestByPond(ctx context.Context, _ Caller) (map[string]Latest, error) {
+	if err := c.wait(ctx); err != nil {
+		return nil, err
+	}
 	return c.latest, c.failLatest
 }
 
-func (c *fakeCore) PondReadings(_ context.Context, who Caller, code, sensor string, _ time.Time) ([]Reading, error) {
+func (c *fakeCore) PondReadings(ctx context.Context, who Caller, code, sensor string, _ time.Time, limit int) ([]Reading, error) {
+	c.mu.Lock()
 	c.readingCall = append(c.readingCall, who)
+	c.limits = append(c.limits, limit)
+	failed := c.failReads[code]
+	c.calls++
+	hang := c.hangAfter > 0 && c.calls > c.hangAfter
+	if c.trackConcurrency {
+		c.running++
+		c.peak = max(c.peak, c.running)
+	}
+	c.mu.Unlock()
+	if c.trackConcurrency {
+		time.Sleep(20 * time.Millisecond)
+		defer func() { c.mu.Lock(); c.running--; c.mu.Unlock() }()
+	}
+	if hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if err := c.wait(ctx); err != nil {
+		return nil, err
+	}
+	if failed {
+		return nil, errNoCore
+	}
 	return c.readings[code+"/"+sensor], nil
 }
 
@@ -314,8 +369,6 @@ func lacks(t *testing.T, rec *httptest.ResponseRecorder, nots ...string) {
 }
 
 func day(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
-
-var _ = http.StatusOK
 
 var errNoCore = errors.New("the core did not answer")
 

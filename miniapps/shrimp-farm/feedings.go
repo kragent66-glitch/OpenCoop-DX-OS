@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"math"
 	"net/http"
 	"regexp"
@@ -24,6 +25,8 @@ var vietnam = func() *time.Location {
 }()
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+const msgAlreadyCorrected = "Dòng này đã được đính chính rồi, không đính chính thêm lần nữa. Hãy xem dòng đính chính trong danh sách."
 
 const (
 	maxFeedChars  = 80
@@ -151,6 +154,10 @@ func (s *Server) addFeeding(w http.ResponseWriter, r *http.Request, c Claims) {
 			s.forbidden(w)
 			return
 		}
+		if original.Corrected {
+			s.feedingsPage(w, r, c, http.StatusConflict, msgAlreadyCorrected)
+			return
+		}
 		in.PondCode = original.PondCode // a correction stays on the pond of the line it corrects
 	}
 	if !ValidPondCode(in.PondCode) {
@@ -168,7 +175,10 @@ func (s *Server) addFeeding(w http.ResponseWriter, r *http.Request, c Claims) {
 	}
 	line := Feeding{PondCode: in.PondCode, FedOn: in.FedOn, Feed: in.Feed, AmountKg: in.AmountKg, Note: in.Note, CorrectsID: in.Corrects,
 		RecordedBySub: c.Sub, RecordedByName: c.Name, CreatedAt: s.cfg.Now()}
-	if err := s.store.AddFeeding(ctx, c.Htx, line); err != nil {
+	if err := s.store.AddFeeding(ctx, c.Htx, line); errors.Is(err, errAlreadyCorrected) {
+		s.feedingsPage(w, r, c, http.StatusConflict, msgAlreadyCorrected) // two corrections arrived together
+		return
+	} else if err != nil {
 		s.serverError(w, "add feeding", err)
 		return
 	}

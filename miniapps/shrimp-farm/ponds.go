@@ -4,12 +4,11 @@
 package main
 
 import (
-	"encoding/json"
-	"math"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -29,24 +28,55 @@ func ValidPondCode(code string) bool {
 	return pondCodePattern.MatchString(code)
 }
 
+// freshFor is how long a reading counts as current: an older one says nothing about the water now.
+const freshFor = 60 * time.Minute
+
 // WaterStatus is how a pond looks from its newest readings.
 type WaterStatus string
 
 const (
-	StatusOK    WaterStatus = "ok"
-	StatusWarn  WaterStatus = "warn"
-	StatusAlert WaterStatus = "alert"
+	StatusOK      WaterStatus = "ok"
+	StatusWarn    WaterStatus = "warn"
+	StatusAlert   WaterStatus = "alert"
+	StatusStale   WaterStatus = "stale"   // readings exist but none is current
+	StatusUnknown WaterStatus = "unknown" // no reading yet
 )
 
-// Assess judges the newest readings; a sensor with no reading counts as fine.
-func Assess(l Latest) WaterStatus {
-	if l.DissolvedOxygen != nil && *l.DissolvedOxygen < lowOxygenMgL {
+func isFresh(s *Sample, now time.Time) bool { return s != nil && now.Sub(s.At) <= freshFor }
+
+// Assess judges the readings of the last 60 minutes only: dissolved oxygen under 4 mg/L is an alert, pH outside
+// 7.5 to 8.5 a warning, and the pond is fine only when its dissolved oxygen is current and in range. Old readings are not judged, and no reading is not "fine".
+func Assess(l Latest, now time.Time) WaterStatus {
+	do, ph := l.DissolvedOxygen, l.PH
+	if isFresh(do, now) && do.Value < lowOxygenMgL {
 		return StatusAlert
 	}
-	if l.PH != nil && (*l.PH < phLow || *l.PH > phHigh) {
+	if isFresh(ph, now) && (ph.Value < phLow || ph.Value > phHigh) {
 		return StatusWarn
 	}
-	return StatusOK
+	// Dissolved oxygen is the alert sensor: without a current reading of it the pond is never "ok", whatever pH says.
+	switch {
+	case isFresh(do, now):
+		return StatusOK
+	case do != nil:
+		return StatusStale
+	default:
+		return StatusUnknown
+	}
+}
+
+// describe is the text of one sensor in a table cell.
+func describe(s *Sample, now time.Time) string {
+	switch {
+	case s == nil:
+		return "Chưa có số đo"
+	case isFresh(s, now):
+		return number(s.Value)
+	case s.At.IsZero():
+		return "Số đo cũ: " + number(s.Value)
+	default:
+		return "Số đo cũ: " + number(s.Value) + " lúc " + s.At.In(vietnam).Format("15:04 02/01")
+	}
 }
 
 // Summary describes the readings of one sensor over a period.
@@ -87,6 +117,7 @@ const (
 	maxPondNameChars = 80
 	maxAreaM2        = 10000000
 	readingsWindow   = 24 * time.Hour
+	recentReadings   = 100 // the newest readings of each sensor the pond page shows
 )
 
 // sensors are the four water sensors of a pond, in the order of the pond page (names as in app.yaml).
@@ -97,17 +128,10 @@ var sensors = []struct{ Name, Label, Unit string }{
 	{"water_temp", "Nhiệt độ nước", "°C"},
 }
 
-var statusLabels = map[WaterStatus]string{StatusOK: "Ổn định", StatusWarn: "Chú ý", StatusAlert: "Cảnh báo"}
+var statusLabels = map[WaterStatus]string{StatusOK: "Ổn định", StatusWarn: "Chú ý", StatusAlert: "Cảnh báo", StatusStale: "Số đo cũ", StatusUnknown: "Chưa có số đo"}
 
 // number formats a reading or a weight with one decimal.
 func number(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) }
-
-func numberOrDash(v *float64) string {
-	if v == nil {
-		return "–"
-	}
-	return number(*v)
-}
 
 // PondRow is one line of the pond list.
 type PondRow struct {
@@ -137,9 +161,9 @@ func (s *Server) pondRows(r *http.Request, c Claims) ([]PondRow, bool, error) {
 	}
 	rows := make([]PondRow, 0, len(ponds))
 	for _, p := range ponds {
-		l := latest[p.Code]
-		row := PondRow{Pond: p, Status: Assess(l), DO: numberOrDash(l.DissolvedOxygen), PH: numberOrDash(l.PH),
-			Salinity: numberOrDash(l.Salinity), WaterTemp: numberOrDash(l.WaterTemp)}
+		l, now := latest[p.Code], s.cfg.Now()
+		row := PondRow{Pond: p, Status: Assess(l, now), DO: describe(l.DissolvedOxygen, now), PH: describe(l.PH, now),
+			Salinity: describe(l.Salinity, now), WaterTemp: describe(l.WaterTemp, now)}
 		row.StatusLabel = statusLabels[row.Status]
 		rows = append(rows, row)
 	}
@@ -195,6 +219,7 @@ type SensorView struct {
 	Label   string
 	Unit    string
 	Summary Summary
+	Latest  string // the newest reading as text, marked when it is old
 	Failed  bool
 }
 
@@ -223,27 +248,42 @@ func (s *Server) showPond(w http.ResponseWriter, r *http.Request, c Claims) {
 		return
 	}
 	page := PondPage{Pond: pond, CanEdit: c.Has("manager") || c.Has("officer")}
+	// The four sensors are read at the same time, so a slow core costs one wait, not four.
+	type answer struct {
+		readings []Reading
+		err      error
+	}
+	answers := make([]answer, len(sensors))
+	var wait sync.WaitGroup
+	since, now := s.cfg.Now().Add(-readingsWindow), s.cfg.Now()
+	for i, sensor := range sensors {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			answers[i].readings, answers[i].err = s.core.PondReadings(r.Context(), userCaller(r), code, sensor.Name, since, recentReadings)
+		}()
+	}
+	wait.Wait()
 	var latest Latest
-	for _, sensor := range sensors {
-		view := SensorView{Label: sensor.Label, Unit: sensor.Unit}
-		readings, err := s.core.PondReadings(r.Context(), userCaller(r), code, sensor.Name, s.cfg.Now().Add(-readingsWindow))
-		if err != nil {
-			s.logf("readings of %s: %v", sensor.Name, err)
+	for i, sensor := range sensors {
+		view := SensorView{Label: sensor.Label, Unit: sensor.Unit, Summary: Summarize(answers[i].readings)}
+		if answers[i].err != nil {
+			s.logf("readings of %s: %v", sensor.Name, answers[i].err)
 			view.Failed = true
 		}
-		view.Summary = Summarize(readings)
 		if view.Summary.Count > 0 {
-			newest := view.Summary.Latest
+			newest := &Sample{Value: view.Summary.Latest, At: view.Summary.LatestAt}
+			view.Latest = describe(newest, now)
 			switch sensor.Name {
 			case "dissolved_oxygen":
-				latest.DissolvedOxygen = &newest
+				latest.DissolvedOxygen = newest
 			case "ph":
-				latest.PH = &newest
+				latest.PH = newest
 			}
 		}
 		page.Sensors = append(page.Sensors, view)
 	}
-	page.Status = Assess(latest)
+	page.Status = Assess(latest, now)
 	page.StatusLabel = statusLabels[page.Status]
 	s.render(w, r, http.StatusOK, "pond", "Ao "+pond.Name, "", "", page)
 }
@@ -273,58 +313,4 @@ func (s *Server) deactivatePond(w http.ResponseWriter, r *http.Request, c Claims
 		return
 	}
 	s.redirect(w, r, "/ponds")
-}
-
-// card is one dashboard card (docs/miniapps.md, "Bảng số liệu của plugin").
-type card struct {
-	Label  string `json:"label_vi"`
-	Value  any    `json:"value"`
-	Unit   string `json:"unit,omitempty"`
-	Status string `json:"status"`
-	Href   string `json:"href"`
-}
-
-// dashboard answers the cards of the overview: active ponds, ponds needing attention, this month's harvest.
-func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, c Claims) {
-	rows, coreOK, err := s.pondRows(r, c)
-	if err != nil {
-		s.serverError(w, "list ponds", err)
-		return
-	}
-	active, attention, worst := 0, 0, StatusOK
-	for _, row := range rows {
-		if !row.Pond.Active {
-			continue
-		}
-		active++
-		if row.Status != StatusOK {
-			attention++
-		}
-		if row.Status == StatusAlert || (row.Status == StatusWarn && worst == StatusOK) {
-			worst = row.Status
-		}
-	}
-	today := vietnamDay(s.cfg.Now())
-	monthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-	lots, kg, err := s.store.HarvestTotals(r.Context(), c.Htx, monthStart, monthStart.AddDate(0, 1, 0))
-	if err != nil {
-		s.serverError(w, "harvest totals", err)
-		return
-	}
-	attentionCard := card{Label: "Ao cần chú ý", Value: attention, Unit: "ao", Status: string(worst), Href: "/ponds"}
-	if !coreOK {
-		attentionCard.Value, attentionCard.Unit, attentionCard.Status = "chưa rõ", "", string(StatusWarn) // the core did not answer
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"cards": []card{
-		{Label: "Ao đang nuôi", Value: active, Unit: "ao", Status: "ok", Href: "/ponds"},
-		attentionCard,
-		{Label: "Thu hoạch tháng này", Value: math.Round(kg*10) / 10, Unit: "kg", Status: "ok", Href: "/harvests"},
-		{Label: "Lô tháng này", Value: lots, Unit: "lô", Status: "ok", Href: "/harvests"},
-	}})
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }

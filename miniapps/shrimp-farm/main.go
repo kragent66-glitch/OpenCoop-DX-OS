@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -69,7 +71,12 @@ func serve() error {
 	}
 	defer store.Close()
 	core := NewCoreClient(os.Getenv("DXOS_CORE_INTERNAL_URL"), secret)
-	app := NewServer(store, core, Config{Secret: secret, PublicBaseURL: os.Getenv("DXOS_PUBLIC_BASE_URL")})
+	base, err := parsePublicBase(os.Getenv("DXOS_PUBLIC_BASE_URL"))
+	if err != nil {
+		log.Printf("DXOS_PUBLIC_BASE_URL ignored (%v): the trace page draws no QR code", err)
+		base = ""
+	}
+	app := NewServer(store, core, Config{Secret: secret, PublicBaseURL: base})
 	server := &http.Server{Addr: listenAddr, Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
@@ -151,9 +158,23 @@ func seedDemo(ctx context.Context, store Store, core Core, htx string, now time.
 		{PondCode: "A2", HarvestedOn: today.AddDate(0, 0, -8), WeightKg: 610, SizePerKg: 60},
 	}
 	for _, lot := range lots {
-		if _, auditErr, err := recordHarvest(ctx, store, core, who, htx, lot); err != nil || auditErr != nil {
-			return "", fmt.Errorf("record harvest of %s: %w", lot.PondCode, errors.Join(err, auditErr))
+		if _, err := recordHarvest(ctx, store, core, who, htx, lot); err != nil {
+			return "", fmt.Errorf("record harvest of %s: %w", lot.PondCode, err)
 		}
 	}
 	return fmt.Sprintf("seed-demo %s: ponds=%d feedings=%d harvests=%d", htx, len(demoPonds), feedings, len(lots)), nil
+}
+
+// parsePublicBase accepts the empty string (no QR code) or an absolute http or https origin: a host, no user, path,
+// query or fragment. It returns the origin without a trailing slash.
+func parsePublicBase(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(raw, " \t\r\n") {
+		return "", errors.New("it must be an absolute http or https origin such as https://opentea.example.com")
+	}
+	return u.Scheme + "://" + u.Host, nil
 }

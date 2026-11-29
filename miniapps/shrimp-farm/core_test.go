@@ -124,7 +124,7 @@ func TestInvalidPondCodeIsRefusedBeforeAnyCoreCall(t *testing.T) {
 		if err := core.RetirePond(ctx, who, code); !errors.Is(err, errInvalidPondCode) {
 			t.Errorf("RetirePond(%q) = %v", code, err)
 		}
-		if _, err := core.PondReadings(ctx, who, code, "ph", time.Now()); !errors.Is(err, errInvalidPondCode) {
+		if _, err := core.PondReadings(ctx, who, code, "ph", time.Now(), 0); !errors.Is(err, errInvalidPondCode) {
 			t.Errorf("PondReadings(%q) = %v", code, err)
 		}
 	}
@@ -152,7 +152,7 @@ func TestRetirePondIgnoresNotFound(t *testing.T) {
 
 func TestLatestByPondReadsNgsiEntities(t *testing.T) {
 	body := `[{"id":"urn:ngsi-ld:FishContainment:ST:A1","type":"FishContainment","name":{"type":"Property","value":"Ao 1"},
-	  "dissolvedOxygen":{"type":"Property","value":3.5},"ph":{"type":"Property","value":8.1}},
+	  "dissolvedOxygen":{"type":"Property","value":3.5,"observedAt":"2026-11-30T02:50:00Z"},"ph":{"type":"Property","value":8.1,"observedAt":"2026-11-30T01:00:00Z"}},
 	  {"id":"urn:ngsi-ld:FishContainment:ST:B1","type":"FishContainment"}]`
 	core, last, _ := recordingCore(t, 200, body)
 	got, err := core.LatestByPond(context.Background(), Caller{Authorization: "Bearer u"})
@@ -162,7 +162,8 @@ func TestLatestByPondReadsNgsiEntities(t *testing.T) {
 	if last.URL.RawQuery != "type=FishContainment" {
 		t.Errorf("query = %q", last.URL.RawQuery)
 	}
-	if a := got["A1"]; a.DissolvedOxygen == nil || *a.DissolvedOxygen != 3.5 || a.PH == nil || *a.PH != 8.1 || a.Salinity != nil {
+	wantAt := time.Date(2026, 11, 30, 2, 50, 0, 0, time.UTC)
+	if a := got["A1"]; a.DissolvedOxygen == nil || a.DissolvedOxygen.Value != 3.5 || !a.DissolvedOxygen.At.Equal(wantAt) || a.PH == nil || a.PH.Value != 8.1 || a.Salinity != nil {
 		t.Errorf("A1 = %+v", a)
 	}
 	if b, ok := got["B1"]; !ok || b.DissolvedOxygen != nil {
@@ -174,14 +175,14 @@ func TestPondReadingsAsksForOneSensorSince(t *testing.T) {
 	body := `{"readings":[{"sensor":"dissolved_oxygen","ts":"2026-11-30T10:00:00Z","value":3.2}]}`
 	core, last, _ := recordingCore(t, 200, body)
 	since := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
-	got, err := core.PondReadings(context.Background(), Caller{Htx: "ST"}, "A1", "dissolved_oxygen", since)
+	got, err := core.PondReadings(context.Background(), Caller{Htx: "ST"}, "A1", "dissolved_oxygen", since, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0].Value != 3.2 {
 		t.Errorf("readings = %+v", got)
 	}
-	if q := last.URL.Query(); q.Get("sensor") != "dissolved_oxygen" || q.Get("from") != "2026-11-30T09:00:00Z" {
+	if q := last.URL.Query(); q.Get("sensor") != "dissolved_oxygen" || q.Get("from") != "2026-11-30T09:00:00Z" || q.Get("limit") != "100" {
 		t.Errorf("query = %v", q)
 	}
 }
@@ -220,5 +221,11 @@ func TestNotifyBodyHasAudienceLinkAndChannels(t *testing.T) {
 	}
 	if strings.Contains(body, "htx") {
 		t.Errorf("body carries a cooperative: %s", body)
+	}
+	if err := NewCoreClient(server.URL, testSecret).Notify(context.Background(), Caller{Htx: "ST"}, Notification{Roles: []string{"manager"}, Title: "a", Body: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(body, "link") {
+		t.Errorf("an empty link must be left out: %s", body)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -51,12 +52,18 @@ type Reading struct {
 	Value  float64   `json:"value"`
 }
 
-// Latest holds the newest value of each water sensor of a pond; a nil value means no reading yet.
+// Sample is one reading and the moment it was taken.
+type Sample struct {
+	Value float64
+	At    time.Time
+}
+
+// Latest holds the newest reading of each water sensor of a pond; a nil value means no reading yet.
 type Latest struct {
-	DissolvedOxygen *float64
-	PH              *float64
-	Salinity        *float64
-	WaterTemp       *float64
+	DissolvedOxygen *Sample
+	PH              *Sample
+	Salinity        *Sample
+	WaterTemp       *Sample
 }
 
 // AuditEvent is one event of the audit chain as the core returns it.
@@ -86,7 +93,7 @@ type Core interface {
 	RegisterPond(ctx context.Context, who Caller, code, name string, areaM2 int) error
 	RetirePond(ctx context.Context, who Caller, code string) error
 	LatestByPond(ctx context.Context, who Caller) (map[string]Latest, error)
-	PondReadings(ctx context.Context, who Caller, code, sensor string, since time.Time) ([]Reading, error)
+	PondReadings(ctx context.Context, who Caller, code, sensor string, since time.Time, limit int) ([]Reading, error)
 	RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error
 	AuditEvents(ctx context.Context, who Caller, subject string) (AuditResult, error)
 	Notify(ctx context.Context, who Caller, n Notification) error
@@ -199,7 +206,8 @@ func (c *CoreClient) RetirePond(ctx context.Context, who Caller, code string) er
 // LatestByPond returns the newest value of each sensor for every active pond, keyed by pond code (NGSI-LD, one call).
 func (c *CoreClient) LatestByPond(ctx context.Context, who Caller) (map[string]Latest, error) {
 	type property struct {
-		Value *float64 `json:"value"`
+		Value      *float64  `json:"value"`
+		ObservedAt time.Time `json:"observedAt"` // zero when the core left it out: the reading then counts as old
 	}
 	var entities []struct {
 		ID   string    `json:"id"` // urn:ngsi-ld:<type>:<htx>:<code>
@@ -212,11 +220,11 @@ func (c *CoreClient) LatestByPond(ctx context.Context, who Caller) (map[string]L
 		return nil, err
 	}
 	latest := make(map[string]Latest, len(entities))
-	value := func(p *property) *float64 {
-		if p == nil {
+	value := func(p *property) *Sample {
+		if p == nil || p.Value == nil {
 			return nil
 		}
-		return p.Value
+		return &Sample{Value: *p.Value, At: p.ObservedAt}
 	}
 	for _, e := range entities {
 		code := e.ID[strings.LastIndex(e.ID, ":")+1:]
@@ -226,12 +234,15 @@ func (c *CoreClient) LatestByPond(ctx context.Context, who Caller) (map[string]L
 }
 
 // PondReadings returns the readings of one sensor since the given time, newest first.
-func (c *CoreClient) PondReadings(ctx context.Context, who Caller, code, sensor string, since time.Time) ([]Reading, error) {
+func (c *CoreClient) PondReadings(ctx context.Context, who Caller, code, sensor string, since time.Time, limit int) ([]Reading, error) {
 	path, err := pondPath(code)
 	if err != nil {
 		return nil, err
 	}
 	query := url.Values{"sensor": {sensor}, "from": {since.UTC().Format(time.RFC3339)}}
+	if limit > 0 {
+		query.Set("limit", strconv.Itoa(limit))
+	}
 	var answer struct {
 		Readings []Reading `json:"readings"`
 	}
@@ -262,8 +273,10 @@ func (c *CoreClient) Notify(ctx context.Context, who Caller, n Notification) err
 		"audience": map[string]any{"roles": n.Roles},
 		"title_vi": n.Title,
 		"body_vi":  n.Body,
-		"link":     n.Link,
 		"channels": []string{"in_app", "telegram"},
+	}
+	if n.Link != "" {
+		body["link"] = n.Link
 	}
 	return c.do(ctx, who, http.MethodPost, "/notifications", body, nil)
 }

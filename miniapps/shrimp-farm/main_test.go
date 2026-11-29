@@ -69,3 +69,21 @@ func TestSeedDemoRefusesABadCooperativeCode(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePublicBase(t *testing.T) {
+	good := map[string]string{
+		"": "", "https://opentea.example.com": "https://opentea.example.com", "http://localhost:3000/": "http://localhost:3000",
+		"https://demo.example.org:8443": "https://demo.example.org:8443",
+	}
+	for raw, want := range good {
+		if got, err := parsePublicBase(raw); err != nil || got != want {
+			t.Errorf("%q: %q, %v; want %q", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{"opentea.example.com", "//opentea.example.com", "ftp://x.example.com", "https://", "https://x.example.com/app",
+		"https://x.example.com?a=1", "https://x.example.com#f", "https://user@x.example.com", "https://x.example.com /", "javascript:alert(1)", "https:///path"} {
+		if got, err := parsePublicBase(raw); err == nil {
+			t.Errorf("%q must be refused, got %q", raw, got)
+		}
+	}
+}

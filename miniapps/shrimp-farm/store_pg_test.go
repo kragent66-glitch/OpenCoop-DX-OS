@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"os"
 	"sync"
@@ -82,6 +83,10 @@ func TestPGPondsFeedingsAndHarvests(t *testing.T) {
 	if err != nil || len(trace) != 2 { // 28 Nov, and the correction of 29 Nov; the corrected line and 1 Oct are left out
 		t.Fatalf("trace feedings = %+v, %v", trace, err)
 	}
+	// A line is corrected once: the unique index refuses a second correction of the same line.
+	if err := store.AddFeeding(ctx, a, Feeding{PondCode: "A1", FedOn: first.FedOn, Feed: "Lại", AmountKg: 3, RecordedBySub: "u2", RecordedByName: "M", CreatedAt: written, CorrectsID: first.ID}); !errors.Is(err, errAlreadyCorrected) {
+		t.Fatalf("a second correction: err = %v, want errAlreadyCorrected", err)
+	}
 	if ok, err := store.UpdateFeeding(ctx, a, Feeding{ID: first.ID, FedOn: first.FedOn, Feed: "Cám 2", AmountKg: 11}); err != nil || !ok {
 		t.Fatalf("update = %v, %v", ok, err)
 	}
@@ -95,6 +100,19 @@ func TestPGPondsFeedingsAndHarvests(t *testing.T) {
 		t.Error("another cooperative reads the line")
 	}
 
+	// A lot is saved only when record succeeds: after a failure nothing is left and the number is free again.
+	boom := errors.New("audit failed")
+	if _, err := store.CreateHarvest(ctx, a, Harvest{PondCode: "A1", HarvestedOn: day(2026, 9, 15), WeightKg: 1, SizePerKg: 1}, func(Harvest) error { return boom }); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the error of record", err)
+	}
+	if _, ok, _ := store.GetHarvest(ctx, a, a+"-20260915-1"); ok {
+		t.Fatal("a lot was kept although record failed")
+	}
+	kept, err := store.CreateHarvest(ctx, a, Harvest{PondCode: "A1", HarvestedOn: day(2026, 9, 15), WeightKg: 1, SizePerKg: 1}, func(Harvest) error { return nil })
+	if err != nil || kept.LotCode != a+"-20260915-1" {
+		t.Fatalf("lot = %+v, %v", kept, err)
+	}
+
 	// Five lots of one day created at once get five different numbers.
 	var wait sync.WaitGroup
 	codes := make(chan string, 5)
@@ -102,7 +120,7 @@ func TestPGPondsFeedingsAndHarvests(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			lot, err := store.CreateHarvest(ctx, a, Harvest{PondCode: "A1", HarvestedOn: day(2026, 11, 30), WeightKg: 100, SizePerKg: 50})
+			lot, err := store.CreateHarvest(ctx, a, Harvest{PondCode: "A1", HarvestedOn: day(2026, 11, 30), WeightKg: 100, SizePerKg: 50}, func(Harvest) error { return nil })
 			if err != nil {
 				t.Error(err)
 				return
