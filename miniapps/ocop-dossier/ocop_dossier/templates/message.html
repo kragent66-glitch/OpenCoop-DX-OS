@@ -1,0 +1,9 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Lỗi{% endblock %}
+{% block main %}
+<h1>Hồ sơ OCOP</h1>
+<p class="error" role="alert">{{ message }}</p>
+<p><a href="{{ href('/', theme) }}">← Các hồ sơ</a></p>
+{% endblock %}

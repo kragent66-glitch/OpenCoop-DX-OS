@@ -14,6 +14,7 @@ PACKAGES=(
   miniapps/tea-tour/tea_tour
   miniapps/custom-books/custom_books
   miniapps/htx-dashboard/htx_dashboard
+  miniapps/ocop-dossier/ocop_dossier
   # The builder's replay fixture: its kit gate compares these bytes with platform/appkit.
   platform/builder/replay/fertiliser-stock/fertiliser_stock
 )

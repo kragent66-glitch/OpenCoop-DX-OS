@@ -1,0 +1,26 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% block title %}Tạo hồ sơ mới{% endblock %}
+{% block head %}{{ kit.app_header("Tạo hồ sơ mới", "Mỗi hồ sơ là một sản phẩm đăng ký OCOP trong một kỳ nộp") }}{% endblock %}
+{% block main %}
+<p><a href="{{ href('/', theme) }}">← Các hồ sơ</a></p>
+<form method="post" action="{{ href('/dossiers/new', theme) }}">
+  <label>Tên sản phẩm <input name="product_name" maxlength="120" required value="{{ form.product_name }}"{% if errors.get("product_name") %} aria-invalid="true"{% endif %}>
+    {{ kit.field_error(errors, "product_name") }}
+  </label>
+  <label>Loại hồ sơ
+    <select name="dossier_type" required{% if errors.get("dossier_type") %} aria-invalid="true"{% endif %}>
+      {% for key, label in criteria.DOSSIER_TYPES.items() %}<option value="{{ key }}"{% if form.dossier_type == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {{ kit.field_error(errors, "dossier_type") }}
+  </label>
+  <label>Hạn nộp
+    <select name="deadline" required{% if errors.get("deadline") %} aria-invalid="true"{% endif %}>
+      {% for day in deadlines %}<option value="{{ day.isoformat() }}"{% if form.deadline == day.isoformat() %} selected{% endif %}>{{ day | vn_date }}</option>{% endfor %}
+    </select>
+    {{ kit.field_error(errors, "deadline") }}
+  </label>
+  <button type="submit">Tạo hồ sơ</button>
+</form>
+{% endblock %}
