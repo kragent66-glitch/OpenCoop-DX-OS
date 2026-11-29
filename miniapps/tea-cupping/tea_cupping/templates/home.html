@@ -1,0 +1,92 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% import "kit.html" as kit %}
+{% block title %}Thử nếm trà{% endblock %}
+{% block head %}{{ kit.app_header("Sổ thử nếm trà", "Chấm cảm quan trà theo TCVN 3218 cho từng lô") }}{% endblock %}
+{% block main %}
+<h2>Trợ lý AI gợi ý</h2>
+{% if tips %}
+<ul class="tips">
+{% for t in tips %}
+  <li>{{ t.text }}
+    <span class="actions"><a href="{{ t.href }}">{{ t.link }}</a>{% if t.post %}<form method="post" action="{{ t.post }}"><button type="submit">{{ t.button }}</button></form>{% endif %}</span>
+  </li>
+{% endfor %}
+</ul>
+<p class="note-small">Trợ lý chỉ gợi ý, không chấm điểm thay người. Các gợi ý chấm lô mới và chấm lại cũng được gửi sang trợ lý AI của hệ thống để người có quyền duyệt.</p>
+{% else %}
+<p class="note-small">Hiện chưa có gợi ý nào.</p>
+{% endif %}
+
+<h2>Lô chưa có phiếu thử nếm</h2>
+{% if core_error %}
+<p class="error" role="alert">{{ core_error }}</p>
+{% elif waiting %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Mã lô</th><th role="columnheader">Sản phẩm</th><th role="columnheader">Hạng</th><th role="columnheader">Ngày thu hái</th><th role="columnheader">Khối lượng</th><th role="columnheader">Thao tác</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for lot in waiting %}
+    <tr role="row">
+      <td role="cell" data-label="Mã lô">{{ lot.lot_code }}</td>
+      <td role="cell" data-label="Sản phẩm">{{ lot.commodity or "—" }}</td>
+      <td role="cell" data-label="Hạng">{{ lot.quality_grade or "—" }}</td>
+      <td role="cell" data-label="Ngày thu hái">{{ (lot.harvest_date | vn_date) if lot.harvest_date else "—" }}</td>
+      <td role="cell" data-label="Khối lượng">{{ ((lot.weight_kg | num) ~ " kg") if lot.weight_kg is not none else "—" }}</td>
+      <td role="cell" data-label="Thao tác"><span class="actions"><a class="button" href="{{ href('/sessions/new', theme, lot=lot.id) }}">Tạo phiên</a></span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+{{ kit.empty("Mọi lô đã có phiên thử nếm.") }}
+{% endif %}
+
+<h2>Các phiên thử nếm</h2>
+<form class="toolbar" method="get" action="{{ href('/') }}">
+  {% if theme %}<input type="hidden" name="theme" value="{{ theme }}">{% endif %}
+  <label>Trạng thái
+    <select name="status"><option value="">Tất cả</option>
+      {% for key, label in tcvn.STATUS.items() %}<option value="{{ key }}"{% if f.status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Xếp loại
+    <select name="grade"><option value="">Tất cả</option>
+      {% for g in tcvn.GRADES %}<option value="{{ g.key }}"{% if f.grade == g.key %} selected{% endif %}>{{ g.label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Sản phẩm
+    <select name="product"><option value="">Tất cả</option>
+      {% for p in products %}<option value="{{ p }}"{% if f.product == p %} selected{% endif %}>{{ p }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Từ ngày <input type="date" name="from" value="{{ f.date_from.isoformat() if f.date_from }}"></label>
+  <label>Đến ngày <input type="date" name="to" value="{{ f.date_to.isoformat() if f.date_to }}"></label>
+  <button type="submit">Lọc</button>
+  <a class="button secondary" href="{{ href('/', theme) }}">Xoá lọc</a>
+</form>
+<p><a href="{{ trend_href }}">Xu hướng chất lượng</a></p>
+{% if rows %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Ngày</th><th role="columnheader">Mã lô</th><th role="columnheader">Sản phẩm</th><th role="columnheader">Loại kiểm tra</th><th role="columnheader">Số người chấm</th><th role="columnheader">Điểm D/20</th><th role="columnheader">Xếp loại</th><th role="columnheader">Trạng thái</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in rows %}
+    <tr role="row">
+      <td role="cell" data-label="Ngày">{{ r.session.cupped_on | vn_date }}</td>
+      <td role="cell" data-label="Mã lô"><a href="{{ href('/sessions/' ~ r.session.id, theme) }}">{{ lot_label(r.session) }}</a></td>
+      <td role="cell" data-label="Sản phẩm">{{ r.session.product or "—" }}</td>
+      <td role="cell" data-label="Loại kiểm tra">{{ tcvn.CHECK_TYPES[r.session.check_type] }}</td>
+      <td role="cell" data-label="Số người chấm">{{ r.cards | length }}</td>
+      <td role="cell" data-label="Điểm D/20">{% if r.panel and (r.session.locked or not r.session.blind) %}{{ r.panel.total | num }}/20{% else %}—{% endif %}</td>
+      <td role="cell" data-label="Xếp loại">{% if r.session.locked and r.panel %}<span class="{{ grade_pill(r.panel.grade.key) }}">{{ r.panel.grade.label }}</span>{% else %}—{% endif %}</td>
+      <td role="cell" data-label="Trạng thái"><span class="{{ status_pill(r.status) }}">{{ tcvn.STATUS[r.status] }}</span>{% if r.session.published %} <span class="pill">Đã phát hành phiếu</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% elif filtered %}
+{{ kit.empty("Không có phiên nào khớp bộ lọc.", "Xoá lọc", href('/', theme)) }}
+{% else %}
+{{ kit.empty("Chưa có phiên thử nếm nào. Chọn một lô ở trên để tạo phiên đầu tiên.") }}
+{% endif %}
+{% endblock %}

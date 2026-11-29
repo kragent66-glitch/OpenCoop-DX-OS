@@ -1,0 +1,61 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% import "kit.html" as kit %}
+{% block title %}Phiên {{ lot_label(s) }}{% endblock %}
+{% block head %}{% include "session_head.html" %}{% endblock %}
+{% block main %}
+{% if can_edit %}
+{% include "card.html" %}
+{% else %}
+<p class="notice" role="status">Phiên đã chốt, không sửa phiếu được.</p>
+{% endif %}
+
+<h2>Phiếu của các người chấm</h2>
+{% if sees_all %}
+  {% if cards %}
+  <table role="table">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader">Người chấm</th>{% for c in tcvn.CRITERIA %}<th role="columnheader">{{ c.label }}</th>{% endfor %}<th role="columnheader">Điểm D/20</th><th role="columnheader">Thẻ mô tả</th><th role="columnheader">Ghi chú</th></tr></thead>
+    <tbody role="rowgroup">
+    {% for card in cards %}
+      <tr role="row">
+        <td role="cell" data-label="Người chấm">{{ card.judge_name or "Người chấm" }}</td>
+        {% for c in tcvn.CRITERIA %}<td role="cell" data-label="{{ c.label }}">{{ card.scores[c.key] | score }} · <span class="note-small">{{ remark(c.key, tcvn.raw(card.scores[c.key])) }}</span></td>{% endfor %}
+        <td role="cell" data-label="Điểm D/20">{{ card.total | num }}</td>
+        <td role="cell" data-label="Thẻ mô tả">{% for t in card.tags %}<span class="pill neutral">{{ tcvn.TAG_LABELS.get(t, t) }}</span> {% endfor %}</td>
+        <td role="cell" data-label="Ghi chú">{{ card.note }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  {{ kit.empty("Chưa có phiếu chấm nào.") }}
+  {% endif %}
+{% else %}
+<p class="notice" role="status">Chế độ chấm mù: điểm của người khác sẽ hiện sau khi trưởng HTX chốt phiên.</p>
+<p>Đã có {{ count }} phiếu</p>
+{% endif %}
+
+<h2 id="anh">Ảnh mẫu trà và ảnh scan phiếu</h2>
+<p class="note-small">Ảnh được thu nhỏ và xoá thông tin vị trí trước khi lưu. Ảnh scan phiếu giấy chỉ dùng trong HTX, không in lên phiếu gửi khách.</p>
+{% set photo_base = prefix ~ '/sessions/' ~ s.id ~ '/photos/' %}{% set photo_delete = can_edit %}
+{% include "photos.html" %}
+{% if not photo_list %}{{ kit.empty("Chưa có ảnh.") }}{% endif %}
+{% if photo_error %}<div class="error" role="alert">{{ photo_error }}</div>{% endif %}
+{% if can_edit and photo_list | length < photo_max %}
+<form method="post" enctype="multipart/form-data" action="{{ href('/sessions/' ~ s.id ~ '/photos', theme) }}">
+  <label>Loại ảnh
+    <select name="kind" required>
+      {% for key, label in photo_kinds.items() %}<option value="{{ key }}"{% if photo_form.get("kind") == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Chọn ảnh hoặc chụp bằng điện thoại (JPEG, PNG, WebP, tối đa 8 MB)
+    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" capture="environment" required>
+  </label>
+  <label>Chú thích (không bắt buộc) <input name="caption" maxlength="120" value="{{ photo_form.get('caption', '') }}"></label>
+  <button class="secondary" type="submit">Tải ảnh lên</button>
+</form>
+{% elif can_edit %}
+<p class="note-small">Đã đủ {{ photo_max }} ảnh cho phiên này. Xoá bớt ảnh để thêm ảnh mới.</p>
+{% endif %}
+{% endblock %}

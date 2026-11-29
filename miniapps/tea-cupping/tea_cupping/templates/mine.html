@@ -1,0 +1,31 @@
+{# SPDX-License-Identifier: MIT #}
+{#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
+{% extends "base.html" %}
+{% import "kit.html" as kit %}
+{% block title %}Chất lượng lứa chè{% endblock %}
+{% block head %}{{ kit.app_header("Chất lượng lứa chè", "Kết quả thử nếm các lô có thửa của anh/chị, khi HTX chia sẻ") }}{% endblock %}
+{% block main %}
+{% if core_error %}
+<p class="error" role="alert">{{ core_error }}</p>
+{% elif items %}
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Mã lô</th><th role="columnheader">Sản phẩm</th><th role="columnheader">Ngày thử nếm</th><th role="columnheader">Kết quả</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for i in items %}
+    <tr role="row">
+      <td role="cell" data-label="Mã lô">{{ i.lot.lot_code }}</td>
+      <td role="cell" data-label="Sản phẩm">{{ i.product or "—" }}</td>
+      <td role="cell" data-label="Ngày thử nếm">{{ (i.day | vn_date) if i.day else "—" }}</td>
+      <td role="cell" data-label="Kết quả">
+        {% if i.passed is none %}Chưa có kết quả chia sẻ
+        {% elif i.passed %}<span class="pill">Đạt yêu cầu</span>
+        {% else %}<span class="pill warn">Chưa đạt</span><br><span class="note-small">{{ advice }}</span>{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+{{ kit.empty("Chưa có lô nào có thửa của anh/chị.") }}
+{% endif %}
+{% endblock %}
