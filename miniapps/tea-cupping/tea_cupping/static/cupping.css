@@ -258,3 +258,21 @@ form.cupping-form {
   width: auto;
   min-height: 0;
 }
+
+/* "Minh hoạ chấm": a closed list of what 5 to 1 points mean. */
+.scale-guide {
+  font-size: var(--font-size-label);
+}
+
+.scale-guide summary {
+  cursor: pointer;
+}
+
+.scale-guide ul {
+  margin: var(--spacing-2) 0 0;
+  padding-left: var(--spacing-4);
+}
+
+.scale-guide li {
+  margin: 0;
+}

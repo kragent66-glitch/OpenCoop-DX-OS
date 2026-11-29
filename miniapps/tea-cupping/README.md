@@ -63,6 +63,10 @@ Mọi thao tác ghi là `POST` và trả 303 về một trang dưới `/apps/tea
 
 `/trend.csv?product=<sản phẩm>` tải xu hướng điểm của 10 phiên đã chốt gần nhất (UTF-8 có BOM, cột: ngày, mã lô, sản phẩm, bốn điểm trung bình, tổng D, xếp loại). Tệp này là dữ liệu mà `ocop-dossier` Phần C sẽ dùng sau này; hiện chưa có liên thông tự động.
 
+## Thang điểm và nhận xét
+
+Mỗi chỉ tiêu có mô tả cho 1 đến 5 điểm (`levels` trong `tcvn.py`). Phiếu chấm có khối đóng "Thang điểm ..." để đối chiếu khi chấm. Điểm đơn hoặc điểm trung bình được làm tròn half-up đến điểm nguyên gần nhất (3,5 thành 4) rồi hiện lời nhận xét tương ứng: ở danh sách phiếu, bảng tổng hợp, phiếu kết quả (xem trước, in A4, công khai). Trang xã viên không hiện nhận xét: xã viên chỉ thấy "Đạt yêu cầu" hoặc "Chưa đạt". Lời mô tả là mẫu, cần đối chiếu TCVN 3218 hiện hành.
+
 ## Giới hạn của bản 0.1.0
 
 - Chưa có ảnh bã trà hay nước trà (mini-app chưa có kho tệp).

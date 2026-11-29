@@ -28,6 +28,7 @@ class Criterion:
     label: str
     k: Decimal
     tags: tuple[tuple[str, str], ...]  # (key, label)
+    levels: tuple[str, str, str, str, str]  # what 1..5 points mean (index 0 is 1 điểm); a sample, see MAU_NOTE
 
     @property
     def max_weighted(self) -> Decimal:
@@ -37,16 +38,25 @@ class Criterion:
 CRITERIA: tuple[Criterion, ...] = (
     Criterion("appearance", "Ngoại hình", Decimal("1.0"), (
         ("xoan_chat", "Cánh xoăn chặt"), ("deu_canh", "Đều cánh"), ("moc_trang", "Có mốc trắng nhẹ"),
-        ("nhieu_cang", "Nhiều cẫng"), ("vun", "Nhiều vụn"))),
+        ("nhieu_cang", "Nhiều cẫng"), ("vun", "Nhiều vụn")), (
+        "Rời rạc, lẫn tạp chất hoặc có dấu hiệu mốc", "Xoăn lỏng, không đều, nhiều cẫng vụn",
+        "Xoăn vừa, chưa đều, có cẫng và vụn", "Xoăn tương đối chặt, khá đều, ít cẫng",
+        "Cánh xoăn chặt, đều, màu đặc trưng, có tuyết, không lẫn tạp")),
     Criterion("liquor", "Màu nước", Decimal("0.6"), (
         ("xanh_anh_vang", "Xanh ánh vàng"), ("trong_sang", "Trong sáng"), ("sanh_mat", "Sánh mật"),
-        ("hoi_duc", "Hơi đục"), ("nga_do", "Ngả đỏ"))),
+        ("hoi_duc", "Hơi đục"), ("nga_do", "Ngả đỏ")), (
+        "Đỏ sẫm, đục, có cặn", "Vàng đậm hoặc hơi đục", "Vàng, hơi kém sáng", "Vàng xanh, trong sáng",
+        "Xanh vàng sáng, trong, sánh")),
     Criterion("aroma", "Mùi", Decimal("1.2"), (
         ("com_non", "Hương cốm non"), ("hoa_buoi", "Hương hoa bưởi"), ("hoa_nhai", "Hương hoa nhài"),
-        ("thom_thanh", "Thơm thanh"), ("am_khoi", "Ám khói"), ("hoi_nong", "Hơi nồng"))),
+        ("thom_thanh", "Thơm thanh"), ("am_khoi", "Ám khói"), ("hoi_nong", "Hơi nồng")), (
+        "Mùi lạ rõ (ôi, mốc, khét)", "Thơm yếu, thoáng mùi lạ (khói, nồng)", "Thơm vừa, kém bền",
+        "Thơm rõ, dễ chịu", "Thơm mạnh, đặc trưng, bền (cốm non, hoa)")),
     Criterion("taste", "Vị", Decimal("1.2"), (
         ("chat_diu", "Chát dịu"), ("tien_chat_hau_ngot", "Tiền chát hậu ngọt"), ("ngot_sau", "Ngọt sâu"),
-        ("dam_day", "Vị đậm dày"), ("chat_gat", "Chát gắt"), ("lo", "Vị lợ"))),
+        ("dam_day", "Vị đậm dày"), ("chat_gat", "Chát gắt"), ("lo", "Vị lợ")), (
+        "Vị lạ rõ (lợ, đắng gắt, ôi)", "Chát gắt hoặc nhạt, hậu kém", "Chát vừa, hậu ngắn",
+        "Chát dịu, có hậu ngọt", "Chát dịu, đậm, hậu ngọt sâu")),
 )
 KEYS = tuple(c.key for c in CRITERIA)
 BY_KEY = {c.key: c for c in CRITERIA}
@@ -87,6 +97,16 @@ def half_up(value: Decimal, digits: int = 1) -> Decimal:
 def raw(half: int) -> Decimal:
     """A stored half-point integer as the score it stands for: 7 -> 3.5."""
     return Decimal(half) / 2
+
+
+def remark_level(score: Decimal) -> int:
+    """A raw 1,0..5,0 score rounded half-up to the whole point it is closest to, kept within 1..5."""
+    return min(5, max(1, int(Decimal(score).quantize(Decimal(1), rounding=ROUND_HALF_UP))))
+
+
+def remark(key: str, score: Decimal) -> str:
+    """The level text of the criterion for a card's score or a panel mean."""
+    return BY_KEY[key].levels[remark_level(score) - 1]
 
 
 def weighted(key: str, score: Decimal) -> Decimal:

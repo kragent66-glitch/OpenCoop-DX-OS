@@ -109,3 +109,24 @@ def test_status_and_labels():
     assert [tcvn.status(0, False), tcvn.status(2, False), tcvn.status(2, True)] == ["cho", "dang", "chot"]
     assert tcvn.CHECK_TYPES["dau_me"] == "Kiểm tra đầu mẻ sao"
     assert tcvn.score_text(7) == "3,5" and tcvn.score_text(10) == "5"
+
+
+def test_every_criterion_has_five_level_texts():
+    for c in tcvn.CRITERIA:
+        assert len(c.levels) == 5 and all(text.strip() for text in c.levels), c.key
+        assert len(set(c.levels)) == 5, c.key
+
+
+@pytest.mark.parametrize("score, level", [("1.0", 1), ("1.4", 1), ("1.5", 2), ("2.5", 3), ("3.49", 3), ("3.5", 4),
+                                          ("4.75", 5), ("5.0", 5)])
+def test_remark_level_rounds_half_up(score, level):
+    assert tcvn.remark_level(D(score)) == level
+
+
+def test_remark_returns_the_level_text():
+    assert tcvn.remark("aroma", D("4.0")) == "Thơm rõ, dễ chịu"
+    assert tcvn.remark("taste", D("2.5")) == "Chát vừa, hậu ngắn"
+    assert tcvn.remark("liquor", D("1.0")) == "Đỏ sẫm, đục, có cặn"
+    assert tcvn.remark("appearance", D("5.0")).startswith("Cánh xoăn chặt, đều")
+    for c in tcvn.CRITERIA:
+        assert [tcvn.remark(c.key, D(n)) for n in range(1, 6)] == list(c.levels)

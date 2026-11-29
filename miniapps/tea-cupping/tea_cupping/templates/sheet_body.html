@@ -12,7 +12,7 @@
   <dt>Số người chấm</dt><dd>{{ r.count }}</dd>
 </dl>
 <table role="table">
-  <thead role="rowgroup"><tr role="row"><th role="columnheader">Chỉ tiêu</th><th role="columnheader">Hệ số</th><th role="columnheader">Điểm TB</th><th role="columnheader">Điểm có trọng lượng</th></tr></thead>
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Chỉ tiêu</th><th role="columnheader">Hệ số</th><th role="columnheader">Điểm TB</th><th role="columnheader">Điểm có trọng lượng</th><th role="columnheader">Nhận xét</th></tr></thead>
   <tbody role="rowgroup">
   {% for l in r.lines %}
     <tr role="row">
@@ -20,6 +20,7 @@
       <td role="cell" data-label="Hệ số">×{{ l.c.k | num }}</td>
       <td role="cell" data-label="Điểm TB">{{ l.mean | num(2) }}</td>
       <td role="cell" data-label="Điểm có trọng lượng">{{ l.weighted | num(2) }} / {{ l.c.max_weighted | num }}</td>
+      <td role="cell" data-label="Nhận xét">{{ remark(l.c.key, l.mean) }}</td>
     </tr>
   {% endfor %}
   </tbody>

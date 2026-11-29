@@ -20,7 +20,7 @@
     {% for card in cards %}
       <tr role="row">
         <td role="cell" data-label="Người chấm">{{ card.judge_name or "Người chấm" }}</td>
-        {% for c in tcvn.CRITERIA %}<td role="cell" data-label="{{ c.label }}">{{ card.scores[c.key] | score }}</td>{% endfor %}
+        {% for c in tcvn.CRITERIA %}<td role="cell" data-label="{{ c.label }}">{{ card.scores[c.key] | score }} · <span class="note-small">{{ remark(c.key, tcvn.raw(card.scores[c.key])) }}</span></td>{% endfor %}
         <td role="cell" data-label="Điểm D/20">{{ card.total | num }}</td>
         <td role="cell" data-label="Thẻ mô tả">{% for t in card.tags %}<span class="pill neutral">{{ tcvn.TAG_LABELS.get(t, t) }}</span> {% endfor %}</td>
         <td role="cell" data-label="Ghi chú">{{ card.note }}</td>

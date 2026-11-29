@@ -14,6 +14,14 @@
       {% endfor %}
     </div>
     {{ kit.field_error(errors, c.key) }}
+    {% if form.scores[c.key] %}<p class="note-small">Nhận xét: {{ remark(c.key, tcvn.raw(form.scores[c.key])) }}</p>{% endif %}
+    <details class="scale-guide">
+      <summary>Thang điểm {{ c.label }}</summary>
+      <ul>
+        {% for text in c.levels | reverse %}<li><strong>{{ 5 - loop.index0 }}</strong> — {{ text }}</li>
+        {% endfor %}
+      </ul>
+    </details>
     <fieldset class="tag-list" aria-label="Thẻ mô tả {{ c.label }}">
       {% for key, label in c.tags %}
       <label class="tag-option"><input type="checkbox" name="tags" value="{{ key }}"{% if key in form.tags %} checked{% endif %}><span>{{ label }}</span></label>

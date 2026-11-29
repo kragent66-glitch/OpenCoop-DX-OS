@@ -14,7 +14,7 @@
 {% else %}
 {% if blind_manager_note %}<p class="notice" role="status">Chỉ trưởng HTX xem được bảng này khi chấm mù.</p>{% endif %}
 <table role="table">
-  <thead role="rowgroup"><tr role="row"><th role="columnheader">Chỉ tiêu</th>{% for j in judges %}<th role="columnheader">{{ j }}</th>{% endfor %}<th role="columnheader">Điểm TB</th><th role="columnheader">Độ lệch</th><th role="columnheader">Điểm TB × hệ số</th><th role="columnheader">Ghi chú</th></tr></thead>
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Chỉ tiêu</th>{% for j in judges %}<th role="columnheader">{{ j }}</th>{% endfor %}<th role="columnheader">Điểm TB</th><th role="columnheader">Độ lệch</th><th role="columnheader">Điểm TB × hệ số</th><th role="columnheader">Nhận xét</th><th role="columnheader">Cần thảo luận</th></tr></thead>
   <tbody role="rowgroup">
   {% for l in lines %}
     <tr role="row">
@@ -23,7 +23,8 @@
       <td role="cell" data-label="Điểm TB">{{ l.mean | num(2) }}</td>
       <td role="cell" data-label="Độ lệch">{{ l.spread | num }}</td>
       <td role="cell" data-label="Điểm TB × hệ số">{{ l.weighted | num(2) }}</td>
-      <td role="cell" data-label="Ghi chú">{% if l.flag %}<span class="flag">Cần thảo luận lại</span>{% else %}—{% endif %}</td>
+      <td role="cell" data-label="Nhận xét">{{ remark(l.c.key, l.mean) }}</td>
+      <td role="cell" data-label="Cần thảo luận">{% if l.flag %}<span class="flag">Cần thảo luận lại</span>{% else %}—{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

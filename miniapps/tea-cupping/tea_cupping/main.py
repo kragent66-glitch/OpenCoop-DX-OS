@@ -86,7 +86,7 @@ def conditions(s: store.Session) -> str:
     return text + (f", nước {s.water_source}" if s.water_source else "")
 
 
-templates.env.globals.update(href=href, prefix=PREFIX, grade_pill=grade_pill, status_pill=status_pill, tcvn=tcvn,
+templates.env.globals.update(href=href, prefix=PREFIX, grade_pill=grade_pill, status_pill=status_pill, tcvn=tcvn, remark=tcvn.remark,
                              conditions=conditions, css_name=CSS_NAME, TREND_N=10, mau_note=tcvn.MAU_NOTE, warning_note=tcvn.WARNING_NOTE)
 templates.env.filters["num"] = appkit.number
 templates.env.filters["vn_date"] = appkit.vn_date

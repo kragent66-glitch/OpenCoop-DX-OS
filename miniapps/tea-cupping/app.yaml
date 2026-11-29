@@ -4,7 +4,7 @@ apiVersion: dxos/v1
 id: tea-cupping
 name: Sổ thử nếm trà
 description: Chấm điểm cảm quan trà theo TCVN 3218 cho từng lô, nhiều người chấm, phiếu kết quả gửi khách mua.
-version: 0.1.0
+version: 0.2.0
 license: MIT
 publisher: OpenTea Developers
 requires: { core: ">=1.10.0" }
