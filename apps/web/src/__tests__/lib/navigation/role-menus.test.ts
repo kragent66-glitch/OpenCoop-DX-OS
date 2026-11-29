@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+import { menuFor, type Role } from '@/lib/navigation/role-menus'
+
+type Pinned = { label: string; href: string; group: string; icon: string; hidden?: true }
+const e = (label: string, href: string, group: string, icon: string, hidden?: true): Pinned =>
+  hidden ? { label, href, group, icon, hidden } : { label, href, group, icon }
+
+// Copied from the four role layouts as they were before the menus moved to one source (R1).
+const PINNED: Record<Role, Pinned[]> = {
+  manager: [
+    e('Tổng quan', '/manager/dashboard', 'Vận hành', 'Home'),
+    e('Lịch thu hái', '/manager/schedule', 'Vận hành', 'Calendar'),
+    e('Duyệt nhật ký', '/manager/journal-approve', 'Vận hành', 'CheckSquare'),
+    e('Vùng trồng', '/manager/farm-zones', 'Vận hành', 'Sprout'),
+    e('Danh mục thuốc', '/manager/pesticides', 'Vận hành', 'FlaskConical'),
+    e('Giá thu mua', '/manager/leaf-prices', 'Vận hành', 'Banknote'),
+    e('Phiếu cân', '/manager/leaf-tickets', 'Vận hành', 'Receipt'),
+    e('Vật tư', '/manager/inputs', 'Vận hành', 'Boxes'),
+    e('Quyết toán', '/manager/settlements', 'Vận hành', 'Wallet'),
+    e('Bán hàng', '/manager/sales', 'Vận hành', 'ShoppingCart'),
+    e('Báo cáo vụ/năm', '/manager/reports', 'Vận hành', 'FileText'),
+    e('Xưởng sao sấy', '/manager/processing', 'Vận hành', 'Flame'),
+    e('Chứng nhận', '/manager/certificates', 'Vận hành', 'Award'),
+    e('Lô hàng', '/manager/lots', 'Vận hành', 'Package'),
+    e('Quản lý thành viên', '/manager/members', 'Quản trị', 'Users'),
+    e('Bản đồ đối tác', '/manager/partner-map', 'Quản trị', 'Map'),
+    e('Hồ sơ HTX', '/manager/profile', 'Quản trị', 'Landmark'),
+    e('Bản tin', '/manager/bulletin', 'Quản trị', 'Newspaper'),
+    e('Thông báo', '/manager/notifications', 'Quản trị', 'Bell'),
+    e('Thông báo Zalo', '/manager/zalo', 'Quản trị', 'MessageSquare'),
+    e('Chatbot', '/manager/chat', 'Ứng dụng', 'MessageCircle'),
+    e('Đề xuất AI', '/manager/ai', 'Ứng dụng', 'Sparkles'),
+    e('Kho ứng dụng', '/manager/app-store', 'Ứng dụng', 'Store'),
+  ],
+  officer: [
+    e('Tổng quan', '/officer/dashboard', 'Vận hành', 'Home'),
+    e('Lịch thu hái', '/officer/schedule', 'Vận hành', 'Calendar'),
+    e('Bản đồ', '/officer/farm-zones', 'Vận hành', 'Map'),
+    e('Nông hộ', '/officer/households', 'Vận hành', 'Users'),
+    e('Nhật ký', '/officer/journal', 'Vận hành', 'FileText'),
+    e('Xưởng sao sấy', '/officer/processing', 'Vận hành', 'Flame'),
+    e('Chứng nhận', '/officer/certificates', 'Vận hành', 'Award'),
+    e('Lô hàng', '/officer/lots', 'Vận hành', 'PackageCheck'),
+    e('Nhật ký bệnh', '/officer/diseases', 'Vận hành', 'Stethoscope'),
+    e('Danh mục thuốc', '/officer/pesticides', 'Vận hành', 'FlaskConical'),
+    e('Tài liệu', '/officer/documents', 'Tài nguyên', 'FolderOpen'),
+    e('Chatbot', '/officer/chat', 'Tài nguyên', 'MessageCircle'),
+    e('Đề xuất AI', '/officer/ai', 'Tài nguyên', 'Sparkles'),
+    e('Thông báo', '/officer/notifications', 'Cá nhân', 'Bell'),
+    e('Tài khoản', '/officer/profile', 'Cá nhân', 'User'),
+  ],
+  farmer: [
+    e('Tổng quan', '/farmer/dashboard', 'Canh tác', 'Home'),
+    e('Lịch thu hái', '/farmer/schedule', 'Canh tác', 'Calendar'),
+    e('Nhật ký', '/farmer/journal', 'Canh tác', 'FileText'),
+    e('Sổ tiền', '/farmer/ledger', 'Canh tác', 'Wallet'),
+    e('Chẩn đoán', '/farmer/diagnosis', 'Canh tác', 'ShieldCheck'),
+    e('Cẩm nang', '/farmer/handbook', 'Hỗ trợ', 'BookOpen'),
+    e('Bản tin', '/farmer/bulletin', 'Hỗ trợ', 'Newspaper'),
+    e('Thông báo', '/farmer/notifications', 'Cá nhân', 'Bell'),
+    e('Tài khoản', '/farmer/profile', 'Cá nhân', 'User', true),
+  ],
+  accountant: [
+    e('Tổng quan', '/accountant/dashboard', 'Vận hành', 'Home'),
+    e('Bàn cân', '/accountant/weighing', 'Vận hành', 'Scale'),
+    e('Phiếu cân', '/accountant/leaf-tickets', 'Vận hành', 'Receipt'),
+    e('Vật tư', '/accountant/inputs', 'Vận hành', 'Boxes'),
+    e('Quyết toán', '/accountant/settlements', 'Vận hành', 'Wallet'),
+    e('Bán hàng', '/accountant/sales', 'Vận hành', 'ShoppingCart'),
+    e('Báo cáo vụ/năm', '/accountant/reports', 'Vận hành', 'FileText'),
+    e('Chatbot', '/accountant/chat', 'Vận hành', 'MessageCircle'),
+    e('Thông báo', '/accountant/notifications', 'Cá nhân', 'Bell'),
+    e('Tài khoản', '/accountant/profile', 'Cá nhân', 'User'),
+  ],
+}
+
+const ROLES: Role[] = ['manager', 'officer', 'farmer', 'accountant']
+
+describe('menuFor with the tea pack', () => {
+  test.each(ROLES)('%s menu equals the pre-move menu entry by entry', (role) => {
+    const menu = menuFor(role, ['tea-core']).map(({ pack: _pack, ...entry }) => entry)
+    expect(menu).toEqual(PINNED[role])
+  })
+})
