@@ -370,3 +370,25 @@ def test_generated_flag_and_gen_prefix_go_together(valid):
     assert len(errs) == 1 and "generated" in errs[0]
     assert errors({**valid, "id": "gen-tea-log", "generated": False}, core="1.8.0") != []
     assert errors({**valid, "id": "gen-ab", "generated": True}, core="1.8.0") != []  # too short after the prefix
+
+
+def test_services_accepts_the_three_names(valid):
+    requires = {"core": ">=1.27.0", "services": ["audit", "files", "notify"]}
+    assert errors(mutated(valid, requires=requires), core="1.27.0") == []
+
+
+def test_services_rejects_unknown_and_duplicate(valid):
+    for services in (["audit", "audit"], ["zalo"]):
+        requires = {"core": ">=1.27.0", "services": services}
+        assert any("services" in e for e in errors(mutated(valid, requires=requires), core="1.27.0"))
+
+
+def test_new_key_needs_core_1_27(valid):
+    requires = {"core": ">=1.26.0", "services": ["audit"]}
+    assert any("1.27.0" in e for e in errors(mutated(valid, requires=requires), core="1.27.0"))
+
+
+def test_generated_app_cannot_declare_services(valid):
+    requires = {"core": ">=1.27.0", "services": ["audit"]}
+    errs = errors(mutated(valid, id="gen-abc", generated=True, requires=requires), core="1.27.0")
+    assert any("requires.services" in e and "generated" in e for e in errs)
