@@ -59,7 +59,7 @@
   {% for r in rows %}
     <tr role="row">
       <td role="cell" data-label="Ngày">{{ r.session.cupped_on | vn_date }}</td>
-      <td role="cell" data-label="Mã lô"><a href="{{ href('/sessions/' ~ r.session.id, theme) }}">{{ r.session.lot_code }}</a></td>
+      <td role="cell" data-label="Mã lô"><a href="{{ href('/sessions/' ~ r.session.id, theme) }}">{{ lot_label(r.session) }}</a></td>
       <td role="cell" data-label="Sản phẩm">{{ r.session.product or "—" }}</td>
       <td role="cell" data-label="Loại kiểm tra">{{ tcvn.CHECK_TYPES[r.session.check_type] }}</td>
       <td role="cell" data-label="Số người chấm">{{ r.cards | length }}</td>

@@ -2,7 +2,7 @@
 {#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
 {% extends "base.html" %}
 {% import "kit.html" as kit %}
-{% block title %}Tổng hợp {{ s.lot_code }}{% endblock %}
+{% block title %}Tổng hợp {{ lot_label(s) }}{% endblock %}
 {% block head %}{% include "session_head.html" %}{% endblock %}
 {% block main %}
 <h2>Tổng hợp hội đồng</h2>
@@ -58,5 +58,10 @@
 {% elif not s.locked %}
 <p class="note-small">Chỉ trưởng HTX chốt được phiên.</p>
 {% endif %}
+{% endif %}
+{% if photo_list %}
+<h2>Ảnh của phiên</h2>
+{% set photo_base = prefix ~ '/sessions/' ~ s.id ~ '/photos/' %}{% set photo_delete = false %}
+{% include "photos.html" %}
 {% endif %}
 {% endblock %}

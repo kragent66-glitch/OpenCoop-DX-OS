@@ -3,7 +3,7 @@
 {#- The body of a result sheet, shared by the preview, the A4 print and the public page; needs r (result_of). -#}
 {% set s = r.s %}{% set p = r.panel %}
 <dl class="facts">
-  <dt>Mã lô</dt><dd>{{ s.lot_code }}</dd>
+  <dt>Mã lô</dt><dd>{{ s.lot_code or s.lot_id }}</dd>
   <dt>Sản phẩm</dt><dd>{{ s.product or "—" }}</dd>
   <dt>Mẻ sao sấy</dt><dd>{{ s.batch_code or "—" }}</dd>
   <dt>Ngày thử nếm</dt><dd>{{ s.cupped_on | vn_date }}</dd>
@@ -28,9 +28,11 @@
 <p class="big-score"><strong>Tổng điểm D = {{ p.total | num }}/20</strong>
   <span class="{{ grade_pill(r.grade.key) }}">Xếp loại {{ r.grade.label }}</span></p>
 <p>{{ r.grade.note }}.</p>
+{% if s.flavor_text %}<h3>Mô tả hương vị</h3><p>{{ s.flavor_text }}</p>{% endif %}
 {% if r.tags %}
 <h3>Mô tả cảm quan</h3>
 <ul>{% for c, items in r.tags %}<li><strong>{{ c.label }}:</strong> {% for label, n in items %}{{ label }}{% if not loop.last %}, {% endif %}{% endfor %}</li>{% endfor %}</ul>
 {% endif %}
 {% if s.summary %}<h3>Nhận xét của trưởng HTX</h3><p>{{ s.summary }}</p>{% endif %}
+{% if photo_list %}<h3>Ảnh mẫu</h3>{% set photo_delete = false %}{% include "photos.html" %}{% endif %}
 <p class="note-small"><span class="pill warn">Mẫu</span> {{ mau_note }}</p>

@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+"""Ảnh mẫu trà và ảnh scan phiếu giấy: nhận JPEG, PNG hoặc WebP, thu về tối đa 1600 px và lưu lại dạng JPEG không metadata.
+
+Re-encoding drops every EXIF block (GPS position of the phone included) and anything hidden in the file, and keeps
+each stored photo small enough for the app's own database.
+"""
+import io
+import warnings
+from dataclasses import dataclass
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+MAX_STORED_BYTES = 1_500_000
+MAX_SIDE = 1600
+MAX_PER_SESSION = 6
+ACCEPTED_FORMATS = ("JPEG", "PNG", "WEBP")
+MAX_PIXELS = 25_000_000  # about a 6000 x 4000 phone photo; checked from the header, before any pixel is decoded
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS  # Pillow only refuses at twice this, so process() checks the size itself
+
+KINDS = {"canh_kho": "Cánh trà khô", "nuoc_tra": "Nước trà", "ba_tra": "Bã trà", "phieu_giay": "Ảnh scan phiếu chấm giấy"}
+SAMPLE_KINDS = ("canh_kho", "nuoc_tra", "ba_tra")  # shown on the print and the public sheet; scans stay internal
+
+TOO_LARGE = "Ảnh quá lớn, tối đa 8 MB."
+NOT_AN_IMAGE = "Tệp không phải ảnh JPEG, PNG hoặc WebP."
+TOO_MANY = f"Tối đa {MAX_PER_SESSION} ảnh cho một phiên."
+TOO_BIG_PICTURE = "Ảnh có kích thước quá lớn (tối đa khoảng 25 triệu điểm ảnh)."
+
+
+class PhotoError(ValueError):
+    """A photo the app refuses; the message is shown to the user."""
+
+
+@dataclass(frozen=True)
+class Processed:
+    data: bytes
+    width: int
+    height: int
+
+
+def process(raw: bytes) -> Processed:
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise PhotoError(TOO_LARGE)
+    if not raw:
+        raise PhotoError(NOT_AN_IMAGE)
+    try:
+        with warnings.catch_warnings():
+            # Pillow only warns between MAX_IMAGE_PIXELS and twice that; make it an error in production too.
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            image = Image.open(io.BytesIO(raw))
+    except (Image.DecompressionBombWarning, Image.DecompressionBombError) as exc:
+        raise PhotoError(TOO_BIG_PICTURE) from exc
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
+        raise PhotoError(NOT_AN_IMAGE) from exc
+    try:
+        with image:
+            if image.format not in ACCEPTED_FORMATS:
+                raise PhotoError(NOT_AN_IMAGE)
+            if image.width * image.height > MAX_PIXELS:  # a small file can unpack to gigabytes: refuse before load()
+                raise PhotoError(TOO_BIG_PICTURE)
+            if image.format == "JPEG":
+                image.draft("RGB", (MAX_SIDE, MAX_SIDE))  # JPEG decodes straight at a reduced scale: far less memory
+            image.load()
+            upright = ImageOps.exif_transpose(image)
+            picture = upright.convert("RGB")
+    except PhotoError:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
+        raise PhotoError(NOT_AN_IMAGE) from exc
+    picture.thumbnail((MAX_SIDE, MAX_SIDE))
+    for quality in (82, 70, 55):
+        out = io.BytesIO()
+        picture.save(out, "JPEG", quality=quality, optimize=True)  # no exif= argument: nothing of the original is kept
+        data = out.getvalue()
+        if len(data) <= MAX_STORED_BYTES:
+            return Processed(data, picture.width, picture.height)
+    raise PhotoError(TOO_LARGE)

@@ -41,7 +41,7 @@ def db(app_db_url, monkeypatch):
     """Empty tables and DXOS_APP_DB_URL set; yields a connection as the app role."""
     monkeypatch.setenv("DXOS_APP_DB_URL", app_db_url)
     with store.connect(app_db_url) as conn:
-        conn.execute("TRUNCATE cards, sessions")
+        conn.execute("TRUNCATE photos, cards, sessions")
         yield conn
 
 
@@ -80,3 +80,11 @@ def through_the_gateway(monkeypatch):
         self.headers["X-Dxos-App-Gateway"] = GATEWAY_SECRET
 
     monkeypatch.setattr(TestClient, "__init__", init)
+
+
+def acting(sub="kc-approver", htx="TC", role="manager") -> dict:
+    """What the web's executor sends for an approved AI proposal: the apps actor's token plus the three acting headers."""
+    claims = {"sub": "service-account-dxos-apps-actor", "azp": "dxos-apps-actor"}
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return {"Authorization": f"Bearer h.{payload}.s", "X-DXOS-Acting-Sub": sub, "X-DXOS-Acting-Role": role,
+            "X-DXOS-Acting-Htx": htx}

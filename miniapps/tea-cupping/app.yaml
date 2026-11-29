@@ -4,10 +4,10 @@ apiVersion: dxos/v1
 id: tea-cupping
 name: Sổ thử nếm trà
 description: Chấm điểm cảm quan trà theo TCVN 3218 cho từng lô, nhiều người chấm, phiếu kết quả gửi khách mua.
-version: 0.2.0
+version: 0.3.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.10.0" }
+requires: { core: ">=1.21.0" }
 runtime:
   build: .
   port: 8080
@@ -20,6 +20,36 @@ routes:
   protected:
     /: [officer, manager]
     /mine: [farmer]
+agent:
+  suggestions: /agent/suggestions
+  actions:
+    - name: session.create
+      title_vi: Tạo phiên thử nếm cho lô mới
+      risk: low
+      approver_roles: [officer, manager]
+      money: false
+      path: /agent/actions/session-create
+      payload:
+        type: object
+        required: [lot_id, check_type]
+        additionalProperties: false
+        properties:
+          lot_id: { type: string, minLength: 1, maxLength: 64 }
+          check_type: { type: string, enum: [dau_me, truoc_dong_tui, dinh_ky] }
+      preview_vi: "Tạo phiên thử nếm cho {lot_label}"
+    - name: session.recheck
+      title_vi: Chấm lại lô bị tụt điểm
+      risk: low
+      approver_roles: [manager]
+      money: false
+      path: /agent/actions/session-recheck
+      payload:
+        type: object
+        required: [session_id]
+        additionalProperties: false
+        properties:
+          session_id: { type: integer, minimum: 1, maximum: 9007199254740991 }
+      preview_vi: "Tạo phiên chấm lại cho lô {lot_label}"
 menu:
   - { label: Thử nếm trà, path: /, roles: [officer, manager] }
   - { label: Chất lượng lứa chè, path: /mine, roles: [farmer] }
@@ -31,11 +61,16 @@ store:
 
     Cán bộ và nghệ nhân cùng chấm một lô, có chế độ chấm mù để không ai chấm theo số đông. Trưởng HTX xem bảng tổng hợp, chốt phiên rồi phát hành phiếu kết quả cho khách mua qua liên kết hoặc mã QR. Mỗi sản phẩm có biểu đồ xu hướng điểm qua các phiên.
 
-    Xã viên chỉ thấy lô của mình đạt hay chưa đạt, khi HTX bật chia sẻ. Ứng dụng không tự chấm bằng AI, không khoá hay huỷ lô trong lõi.
+    Trợ lý AI nhắc chấm các lô mới chưa có phiếu và đề nghị chấm lại khi điểm Mùi hoặc Vị tụt, mọi đề xuất đều chờ người duyệt. AI cũng gợi ý đoạn mô tả hương vị từ các thẻ cảm quan để trưởng HTX sửa trước khi đưa lên phiếu. AI không bao giờ chấm điểm thay người, không khoá hay huỷ lô trong lõi.
+
+    Mỗi phiên lưu được tối đa 6 ảnh cánh trà, nước trà, bã trà hoặc ảnh scan phiếu chấm giấy. Ảnh được thu nhỏ và xoá thông tin vị trí trước khi lưu.
+
+    Xã viên chỉ thấy lô của mình đạt hay chưa đạt, khi HTX bật chia sẻ.
   data:
     - "Phiên thử nếm: lô, loại kiểm tra, ngày, điều kiện pha, chế độ chấm mù, nhận xét của trưởng HTX"
     - "Phiếu chấm của từng người: điểm bốn chỉ tiêu, thẻ mô tả cảm quan, ghi chú"
-    - "Phiếu kết quả công khai: mã tra cứu và trạng thái phát hành"
+    - "Phiếu kết quả công khai: mã tra cứu, trạng thái phát hành, đoạn mô tả hương vị"
+    - "Ảnh cánh trà, nước trà, bã trà và ảnh scan phiếu chấm giấy (đã thu nhỏ, không còn thông tin vị trí)"
   personal_data: "Lưu tên hiển thị của người chấm trên phiếu chấm; không lưu dữ liệu cá nhân của nông hộ."
   core_reads:
     - "Lô hàng: mã lô, sản phẩm, hạng, ngày thu hái, khối lượng, trạng thái"

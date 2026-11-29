@@ -2,7 +2,7 @@
 {#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
 {% import "kit.html" as kit %}
 <p class="no-print"><a href="{{ href('/', theme) }}">‹ Các phiên thử nếm</a></p>
-{{ kit.app_header("Phiên thử nếm " ~ s.lot_code, s.product or "Chưa ghi sản phẩm") }}
+{{ kit.app_header("Phiên thử nếm " ~ lot_label(s), s.product or "Chưa ghi sản phẩm") }}
 <p class="pill-row">
   <span class="{{ status_pill(row.status) }}">{{ tcvn.STATUS[row.status] }}</span>
   {% if s.published %}<span class="pill">Đã phát hành phiếu</span>{% endif %}
@@ -10,7 +10,7 @@
   {% if s.locked and row.panel %}<span class="{{ grade_pill(row.panel.grade.key) }}">Xếp loại {{ row.panel.grade.label }}</span>{% endif %}
 </p>
 <dl class="facts">
-  <dt>Mã lô</dt><dd>{{ s.lot_code }}</dd>
+  <dt>Mã lô</dt><dd>{{ lot_label(s) }}</dd>
   <dt>Sản phẩm</dt><dd>{{ s.product or "—" }}</dd>
   <dt>Mẻ sao sấy</dt><dd>{{ s.batch_code or "—" }}</dd>
   <dt>Loại kiểm tra</dt><dd>{{ tcvn.CHECK_TYPES[s.check_type] }}</dd>

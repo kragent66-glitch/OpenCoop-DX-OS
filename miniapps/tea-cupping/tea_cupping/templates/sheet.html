@@ -2,7 +2,7 @@
 {#- SPDX-FileCopyrightText: 2026 OpenTea Developers -#}
 {% extends "base.html" %}
 {% import "kit.html" as kit %}
-{% block title %}Phiếu kết quả {{ s.lot_code }}{% endblock %}
+{% block title %}Phiếu kết quả {{ lot_label(s) }}{% endblock %}
 {% block head %}{% include "session_head.html" %}{% endblock %}
 {% block main %}
 <h2>Phiếu kết quả</h2>
@@ -11,7 +11,27 @@
 {% else %}
 <p class="actions">{{ kit.print_link(href('/sessions/' ~ s.id ~ '/print', theme), "In phiếu A4") }}</p>
 {% if r.grade.warn %}<div class="error" role="alert">{{ warning_note }}</div>{% endif %}
+{% set photo_base = prefix ~ '/sessions/' ~ s.id ~ '/photos/' %}
 {% include "sheet_body.html" %}
+
+<h2>Mô tả hương vị trên phiếu</h2>
+{% if is_manager %}
+<form method="post" action="{{ href('/sessions/' ~ s.id ~ '/describe', theme) }}">
+  <p class="note-small">AI chỉ viết lại các thẻ cảm quan mà người chấm đã chọn thành câu văn, không chấm điểm. Trưởng HTX đọc, sửa rồi mới lưu lên phiếu.</p>
+  <button class="secondary" type="submit">Gợi ý bằng AI</button>
+</form>
+<form method="post" action="{{ href('/sessions/' ~ s.id ~ '/flavor', theme) }}">
+  {% if s.flavor_draft %}
+  <p>{% if s.flavor_draft_source == "ai" %}<span class="pill warn">AI gợi ý — cần đọc lại trước khi lưu</span>{% else %}<span class="pill neutral">Soạn tự động từ thẻ mô tả (AI chưa trả lời)</span>{% endif %}</p>
+  {% endif %}
+  <label>Đoạn mô tả hương vị (tối đa 800 ký tự)
+    <textarea name="flavor_text" maxlength="800" rows="4">{{ s.flavor_draft or s.flavor_text }}</textarea>
+  </label>
+  <button type="submit">Lưu mô tả</button>
+</form>
+{% elif not s.flavor_text %}
+<p class="note-small">Chưa có mô tả hương vị. Trưởng HTX soạn mô tả (có thể nhờ AI gợi ý).</p>
+{% endif %}
 
 <h2>Gửi khách mua</h2>
 {% if s.published %}

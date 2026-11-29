@@ -5,7 +5,7 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 # The only core service the app's network reaches; Hasura filters lots by the token's htx_code and role
@@ -15,6 +15,9 @@ LOTS_QUERY = ("query { lots(order_by: { created_at: desc }, limit: 200) { id lot
               "harvest_date total_weight_kg actual_weight_kg status created_at } }")
 FARMER_LOTS_QUERY = "query { lots(order_by: { created_at: desc }, limit: 200) { id lot_code commodity harvest_date } }"
 HTX_QUERY = "query { htx_profiles { name } }"
+# The agent role reads only id, status and dates of a lot (no lot code): enough to see which new lots have no session.
+AGENT_LOTS_QUERY = "query { lots(order_by: { created_at: desc }, limit: 50) { id status created_at } }"
+VN_TZ = timezone(timedelta(hours=7))
 TIMEOUT_S = 5
 
 
@@ -84,4 +87,32 @@ def htx_name(authorization: str, role: str) -> str:
     try:
         return str(_query(authorization, role, HTX_QUERY)["htx_profiles"][0]["name"])
     except (KeyError, IndexError, TypeError, AttributeError) as exc:
+        raise CoreError(str(exc)) from exc
+
+
+@dataclass(frozen=True)
+class AgentLot:
+    id: str
+    status: str
+    created_on: date | None  # Vietnam date
+
+
+def _vn_day(value) -> date | None:
+    """A Hasura timestamp (UTC, with or without an offset) as the date in Vietnam."""
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(VN_TZ).date()
+
+
+def agent_lots(authorization: str) -> list[AgentLot]:
+    """The newest lots of the agent token's HTX, as the agent role sees them."""
+    try:
+        rows = _query(authorization, "agent", AGENT_LOTS_QUERY)["lots"]
+        return [AgentLot(id=str(r["id"]), status=str(r.get("status") or ""), created_on=_vn_day(r.get("created_at")))
+                for r in rows]
+    except (KeyError, TypeError, AttributeError) as exc:
         raise CoreError(str(exc)) from exc

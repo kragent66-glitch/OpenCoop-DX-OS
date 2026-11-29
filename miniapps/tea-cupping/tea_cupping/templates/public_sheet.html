@@ -6,5 +6,6 @@
 {% block main %}
 {{ kit.app_header("Phiếu kết quả cảm quan", "HTX " ~ htx) }}
 <p class="pill-row"><span class="pill">Phiếu kết quả cảm quan đã được HTX xác nhận</span></p>
+{% set photo_base = prefix ~ '/public/' ~ htx ~ '/phieu/' ~ public_code ~ '/anh/' %}
 {% include "sheet_body.html" %}
 {% endblock %}

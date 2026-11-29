@@ -203,3 +203,10 @@ def status(cards: int, locked: bool) -> str:
     if locked:
         return "chot"
     return "dang" if cards else "cho"
+
+
+def flavor_template(tag_lists: Sequence[Sequence[str]]) -> str:
+    """The plain flavour text made from the judges' tags, used when the model does not answer or is refused."""
+    parts = [f"{c.label}: {', '.join(label[0].lower() + label[1:] for label, _ in items)}."
+             for c, items in tag_summary(tag_lists)]
+    return " ".join(parts) if parts else "Chưa có thẻ mô tả cảm quan."
