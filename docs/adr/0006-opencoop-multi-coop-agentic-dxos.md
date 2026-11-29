@@ -36,9 +36,13 @@ Theo chiến lược *"Nhả khớp"* và *"Nghĩ lớn, Bắt đầu nhỏ, M�
 4. **Event Outbox dùng PostgreSQL + `n8n` sẵn có (Không thêm Redis Streams):**
    - Sử dụng bảng `core.outbox` trên PostgreSQL (kết hợp `LISTEN/NOTIFY` hoặc polling nhẹ) đẩy sự kiện sang **n8n sẵn có**, giữ nguyên cam kết hạ tầng gọn nhẹ (`≤ 8 GB RAM`) và tránh phát sinh dịch vụ mới ngoài thiết kế.
 
-5. **Nâng cấp Xưởng AI Agentic (Mức 3–4) giữ chặt Rào chắn `Poka-yoke` (`Cập nhật ADR 0003 & ADR 0005`):**
+5. **Nâng cấp Xưởng AI Agentic (Mức tự chủ 3–4) giữ chặt Rào chắn `Poka-yoke` (`Cập nhật ADR 0003 & ADR 0005`):**
    - Mở rộng `dxos-agent` theo luồng: *Đầu vào đa phương thức (Ảnh/Giọng nói/Zalo/MQTT) → Tạo Bản nháp có cấu trúc → Kiểm tra Policy/Formal Guardrails → Bảng Duyệt Trung tâm (Batch Approval)*.
    - **Bất biến an toàn:** Mọi hành động liên quan đến **An toàn thực phẩm** (`harvest.approve`, ngày cách ly PHI) và **Tài chính/Tiền tệ** (`money: true`) luôn bắt buộc con người duyệt (`HITL`); chỉ tác vụ `low-risk` đã qua thời gian thử việc (`probation`) mới được tự động thực thi kèm ghi dấu chuỗi kiểm toán SHA-256.
+
+6. **Chiến lược Ngôn ngữ Polyglot — Ưu tiên Go cho Core Services & Plugins mới:**
+   - **Giữ nguyên sở trường hiện tại:** **Next.js/React** (`apps/web`) chỉ đảm nhiệm lớp Core UI Shell; **Python** (`dxos-agent`, `disease-api`) giữ nguyên cho AI/ML và nhận diện ảnh.
+   - **Ưu tiên dùng Go theo 3 mức:** (1) Các Domain Plugin mới từ Phase 1 (`shrimp-farm`, `lychee-orchard`, `rice-coop` — image ~15–25 MB, build 3–5 giây), (2) Core Backend API & `core.outbox` Dispatcher khi bóc tách khỏi Next.js ở Phase 2, và (3) MQTT Ingest Collector & `dxos` CLI khi tối ưu hiệu năng đa HTX.
 
 ## Hệ quả (Consequences)
 

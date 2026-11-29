@@ -29,6 +29,11 @@ Mọi Epic và User Story trong lộ trình v2.0 bám sát 4 nguyên lý cốt l
   * `platform/cli/dxos_cli/compose.py` hardcode healthcheck bằng Python.
 
 > **Nguyên tắc triển khai:** Thực hiện tuần tự từ **Phase 0 → Phase 4** theo chiến lược **Strangler Fig (bóc tách cuốn chiếu)**, dùng `core.outbox` trên **PostgreSQL + `n8n` sẵn có** (không thêm Redis Streams để giữ trần `≤ 8 GB RAM`), và giữ toàn bộ test suite + CI xanh sau mỗi chặng.
+>
+> **Phân công Ngôn ngữ Polyglot (Ưu tiên Go đúng chỗ):**
+> - **Next.js / TypeScript:** Lớp giao diện Core UI Shell (`apps/web`).
+> - **Python:** Lớp AI/ML (`dxos-agent`, `disease-api`).
+> - **Go (Ưu tiên theo thứ tự):** (1) Các Domain Plugin mới từ Phase 1 (`shrimp-farm`, `lychee-orchard`, `rice-coop` — image ~15–25 MB, build 3–5s), (2) Core Backend API & Postgres `core.outbox` Dispatcher khi tách khỏi Next.js ở Phase 2, (3) MQTT DataOps Ingest & `dxos` CLI khi tối ưu hiệu năng ở Phase 2/4.
 
 ---
 
