@@ -155,7 +155,8 @@ for w in 1 2; do
 done
 ( sleep 60; kill $CPIDS 2>/dev/null ) & WD=$!
 CFAIL=0; for p in $CPIDS; do wait "$p" || CFAIL=1; done
-pkill -P "$WD" 2>/dev/null; kill "$WD" 2>/dev/null; wait "$WD" 2>/dev/null || true
+# The watchdog may already be gone (its sleep ended or was killed): under set -e a failed pkill or kill must not end the smoke.
+pkill -P "$WD" 2>/dev/null || true; kill "$WD" 2>/dev/null || true; wait "$WD" 2>/dev/null || true
 assert_eq "$CFAIL" "0" "concurrent writer sessions finished cleanly"
 assert_eq "$(psql_app "select count(*) from audit.events where id>$CM and table_name='households' and row_id='hh_tc_1' and op='UPDATE'")" "40" "40 concurrent updates audited"
 assert_eq "$(psql_app "select first_bad_id is null from audit.verify_chain()")" "t" "audit chain intact after concurrent writers"
