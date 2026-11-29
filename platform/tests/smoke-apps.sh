@@ -11,25 +11,30 @@ source platform/tests/tokens.sh
 
 command -v jq >/dev/null || { echo "jq is required (brew/apt install jq)"; exit 1; }
 
-# This smoke purges the data of tea-tour, hello, the three business apps and custom-books and removes htx-dashboard, so it must never run on a stack where one is really installed.
+# This smoke purges fixture data and removes mini-apps, so never run it on a stack where any listed app is really installed.
 # Checked before the EXIT trap below, which would otherwise remove them on the way out.
 LISTED=$(./dxos list) || { echo "./dxos list failed; apps-smoke did not start"; exit 1; }
-for id in tea-tour hello leaf-purchase tea-shop farm-supply custom-books htx-dashboard; do
+for id in tea-tour hello leaf-purchase tea-shop farm-supply custom-books htx-dashboard ocop-dossier; do
   if grep -qxF "$id" <<<"$(cut -f1 <<<"$LISTED")"; then
-    echo "apps-smoke xoá dữ liệu của tea-tour, hello, leaf-purchase, tea-shop, farm-supply và custom-books và gỡ htx-dashboard, nhưng stack này đang cài $id. Không chạy trên stack có dữ liệu thật;" \
+    echo "apps-smoke xoá dữ liệu của tea-tour, hello, leaf-purchase, tea-shop, farm-supply, custom-books và ocop-dossier và gỡ htx-dashboard, nhưng stack này đang cài $id. Không chạy trên stack có dữ liệu thật;" \
       "hãy chạy trên stack riêng (COMPOSE_PROJECT_NAME=dxos-clean make platform-up) hoặc gỡ $id trước." >&2
     exit 1
   fi
 done
+assert_eq "$(psql_app "select count(*) from pg_namespace where nspname='app_ocop_dossier'")" 0 "OCOP smoke starts without an existing schema"
 
 # [store queue] state, defined before the trap so the trap can always call it: the background worker and the
 # temporary miniapps/broken-health copy.
 WORKER_PID=""
+OCOP_SMOKE_STARTED=0
 WORKER_OUT="$(mktemp)"
 cleanup_store() {
   [ -z "$WORKER_PID" ] || kill "$WORKER_PID" 2>/dev/null || true
   rm -r -f miniapps/broken-health miniapps/bad-shot
   for app in leaf-purchase tea-shop farm-supply custom-books; do ./dxos remove "$app" --purge >/dev/null 2>&1 || true; done
+  if [ "$OCOP_SMOKE_STARTED" = 1 ]; then
+    ./dxos remove ocop-dossier --purge >/dev/null 2>&1 || true
+  fi
   ./dxos remove htx-dashboard >/dev/null 2>&1 || true  # an app without a schema: nothing to purge
   psql_app "delete from telemetry.sensor_readings where parcel_code in ('TC-A1','TC-B1','TC-B2','LB-A1')" >/dev/null 2>&1 || true
 }
@@ -564,6 +569,30 @@ assert_eq "$(get_page "$TO" $CB/feed | jq -r --arg p "/b/$BOOK" '[.entries[] | s
 ./dxos remove custom-books >/dev/null && pass "./dxos remove custom-books exits 0"
 assert_eq "$(psql_app "select count(*) from app_custom_books.records")" 2 "remove without --purge keeps the rows"
 purged custom-books app_custom_books
+
+echo "[ocop-dossier]"
+OCOP_SMOKE_STARTED=1
+./dxos install miniapps/ocop-dossier || fail "./dxos install miniapps/ocop-dossier"
+pass "./dxos install miniapps/ocop-dossier exits 0"
+fresh_tokens
+OCOP=/apps/ocop-dossier
+wait_http 200 "manager token -> 200 on $OCOP/" -- -H "Authorization: Bearer $TM" "$APP_GW$OCOP/"
+page_ok "$TO" "$OCOP/" "officer OCOP home"
+assert_app_http 401 "no token -> 401 on $OCOP/" -- "$APP_GW$OCOP/"
+OCOP_HOME=$(get_page "$TM" "$OCOP/")
+grep -q 'Hồ sơ OCOP' <<<"$OCOP_HOME" || fail "OCOP home is missing the dossier heading"
+pass "OCOP home renders the dossier heading"
+OCOP_COMPOSE="$RUNTIME/apps/ocop-dossier.compose.yml"
+OCOP_LANGS=$($COMPOSE -f "$OCOP_COMPOSE" exec -T app-ocop-dossier tesseract --list-langs)
+grep -qx vie <<<"$OCOP_LANGS" || fail "OCOP container lacks Tesseract vie"
+pass "OCOP container has Vietnamese OCR data"
+for tool in pdftotext pdftoppm; do
+  $COMPOSE -f "$OCOP_COMPOSE" exec -T app-ocop-dossier "$tool" -v >/dev/null 2>&1 || fail "OCOP container lacks $tool"
+done
+pass "OCOP container has Poppler PDF tools"
+purged ocop-dossier app_ocop_dossier
+OCOP_SMOKE_STARTED=0
+wait_http 404 "removed OCOP route -> 404" -- -H "Authorization: Bearer $TM" "$APP_GW$OCOP/"
 
 echo "[htx-dashboard]"
 # Read-only app without a database: the checks are the gateway's roles, every tab against the real core (Hasura names, variable

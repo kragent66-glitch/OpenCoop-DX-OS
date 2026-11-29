@@ -60,7 +60,7 @@ AI chỉ nhắc việc và soạn nháp; người dùng duyệt, sửa và chấ
 ## Dữ liệu và mạng
 
 - Bảng `dossiers`, `documents`, `scores`, `scans`, `reminders` trong schema `app_ocop_dossier` (`migrations/001_init.sql` đến `006_reading_pending.sql`), đều có `htx_code`; mọi truy vấn lọc theo `htx_code` của token. Khoá ngoại gồm cả `htx_code`.
-- App đọc `DXOS_APP_DB_URL`; tối đa 8 kết nối cùng lúc, chờ quá 2 giây thì trả 503 "Hệ thống đang bận".
+- App đọc `DXOS_APP_DB_URL`; tối đa 8 kết nối cùng lúc, yêu cầu HTTP chờ quá 2 giây thì trả 503 "Hệ thống đang bận". Luồng OCR nền chờ tối đa 15 giây để ghi kết quả.
 - Số liệu lõi lấy từ `http://apisix:9081/api/data/graphql` bằng header `Authorization` và vai trò của người dùng, hết giờ sau 5 giây, và luôn đọc trước khi mở kết nối database. Cán bộ và trưởng HTX không có quyền aggregate nên app lấy các dòng rồi tự đếm. Ba truy vấn độc lập (HTX, hộ và thửa, lô); nhóm nào lỗi thì các dòng của nhóm đó hiện "Chưa đọc được từ lõi" và trang vẫn mở.
 - Ảnh số liệu chỉ lưu số đếm tổng hợp (số hộ, thửa, diện tích, lô), không lưu dữ liệu cá nhân của nông hộ.
 - Giao diện: `/dxos-app.css`, không JavaScript, `?theme=light|dark` đi theo mọi link, form và chuyển hướng. Ngày `dd/mm/yyyy`, giờ Việt Nam (UTC+7).

@@ -3,7 +3,10 @@
 import io
 import shutil
 import subprocess
+from contextlib import nullcontext
 from datetime import date
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from PIL import Image
@@ -225,3 +228,28 @@ def test_a_slow_reading_finishes_in_the_background(client, db, core, monkeypatch
             break
         time.sleep(0.05)
     assert (scan.read_status, scan.read_number) == ("found", "VG-2026-0187")
+
+
+@pytest.mark.parametrize("slot_available", [True, False])
+def test_scan_worker_waits_longer_to_save_its_result(monkeypatch, slot_available):
+    slots = Mock()
+    # The request can mark the scan pending. A slot for the result only frees up after the HTTP deadline.
+    slots.acquire.side_effect = lambda *, timeout: slots.acquire.call_count == 1 or (slot_available and timeout > 2)
+    save = Mock()
+    conn = object()
+    monkeypatch.setenv("DXOS_APP_DB_URL", "test")
+    monkeypatch.setattr(main, "DB_SLOTS", slots)
+    monkeypatch.setattr(store, "connect", lambda _: nullcontext(conn))
+    monkeypatch.setattr(store, "save_reading", save)
+    monkeypatch.setattr(reading, "read_fields", lambda *_: FOUND)
+
+    claims = SimpleNamespace(htx_code="TC")
+    state = main.read_scan(claims, 1, 2, "image/jpeg", b"scan")
+    assert [call.kwargs["timeout"] for call in slots.acquire.call_args_list] == [2, 15]
+    save.assert_any_call(conn, "TC", 1, 2, "pending")
+    if slot_available:
+        assert state == "found"
+        save.assert_called_with(conn, "TC", 1, 2, "found", FOUND.number, FOUND.issued_on, FOUND.expires_on)
+    else:
+        assert state == "pending"
+        assert save.call_count == 1

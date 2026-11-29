@@ -50,6 +50,7 @@ REQUEST_BUDGET_S = 9.0  # the web waits 10 s for an app
 READ_WAIT_S = 3.0  # how long an upload waits for the text of its scan before answering "still reading"
 DB_MAX_CONNECTIONS = 8  # the app role allows 10; leaves room for ./dxos install and an admin
 DB_WAIT_S = 2
+OCR_DB_WAIT_S = 15
 DB_SLOTS = threading.BoundedSemaphore(DB_MAX_CONNECTIONS)
 STORY_MAX, NUMBER_MAX, NOTE_MAX, SCORE_NOTE_MAX, NAME_MAX = 5000, 80, 500, 1000, 120
 
@@ -211,9 +212,9 @@ agent_only = role("agent")
 
 
 @contextmanager
-def open_db():
+def open_db(*, wait_s: float = DB_WAIT_S):
     """At most DB_MAX_CONNECTIONS at once, below the role's CONNECTION LIMIT 10; a full house answers 503."""
-    if not DB_SLOTS.acquire(timeout=DB_WAIT_S):
+    if not DB_SLOTS.acquire(timeout=wait_s):
         raise HTTPException(503)
     try:
         with store.connect(os.environ["DXOS_APP_DB_URL"]) as conn:
@@ -655,12 +656,13 @@ def read_scan(claims: Claims, dossier_id: int, scan_id: int, file_type: str, dat
             log.warning("Scan %s not read: %s", scan_id, exc)
             fields, status = reading.Fields(), "failed"
         try:
-            with open_db() as conn:  # no database slot is held while reading
+            with open_db(wait_s=OCR_DB_WAIT_S) as conn:  # no database slot is held while reading
                 store.save_reading(conn, claims.htx_code, dossier_id, scan_id, status, fields.number, fields.issued_on,
                                    fields.expires_on)
         except Exception:
             log.exception("Reading of scan %s not saved", scan_id)
-        result.append(status)
+        else:
+            result.append(status)
 
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
