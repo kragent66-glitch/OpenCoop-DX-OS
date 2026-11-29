@@ -57,7 +57,7 @@ export function toEpcisDocument(trace: LotTraceData, gtin: string, baseUrl: stri
 export interface NgsiParcelRow { parcel_code: string; area_ha: number; crop_type: string; status: string }
 export interface NgsiBatchRow { batch_code: string; processed_on: Date; status: string; fresh_kg: number | null; dry_kg: number | null; recovery_ratio: number | null }
 
-const NGSI_CONTEXT = 'https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context.jsonld'
+export const NGSI_CONTEXT = 'https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context.jsonld'
 const prop = (value: unknown) => ({ type: 'Property', value })
 
 /** ETSI NGSI-LD entities for one cooperative: codes, areas, quantities and states only, no people. */
@@ -95,7 +95,7 @@ export interface NgsiReading { sensor: string; value: number; ts: Date }
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null)
 /** soil_moisture -> soilMoisture: NGSI-LD attribute names are camelCase. */
-const attrName = (sensor: string) => sensor.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+export const attrName = (sensor: string) => sensor.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
 
 /** The digital twin of one parcel as an NGSI-LD AgriParcel: location, current cycle and the latest value of each sensor. */
 export function toNgsiLdParcelTwin(htxCode: string, parcel: NgsiParcelTwinRow, readings: NgsiReading[]): Record<string, unknown> {

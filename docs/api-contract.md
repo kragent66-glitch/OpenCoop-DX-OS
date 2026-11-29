@@ -1597,6 +1597,33 @@ Cần dịch vụ `audit`. **Request:** `{ "op": "TANK_CLEANED", "subject": "sam
 
 **Response:** 201 `{ "event_id": "41", "event_hash": "<64 ký tự hex>", "recorded_at": "<ISO 8601>" }`. **Errors:** 400 `VALIDATION_ERROR` (thân sai khuôn) hoặc `HTX_REQUIRED`; 401 `UNAUTHORIZED`; 403 `INTERNAL_GATEWAY_REQUIRED`, `HTX_MISMATCH`, `APP_NOT_ENABLED`, `SERVICE_NOT_DECLARED`; 404 `NOT_FOUND`; 429 từ gateway (300 yêu cầu mỗi phút cho mỗi app).
 
+#### Thực thể và số đo: `assets` và `ngsi-ld/entities`
+Cần khai `telemetry.asset_types` trong manifest (không cần `requires.services`), và chỉ dùng được với loại do chính app khai: loại khác, kể cả `plot` và `batch`, trả 403 `KIND_NOT_OWNED`. `kind` khớp `^[a-z][a-z0-9_]{1,30}$`, `code` khớp `^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$` (sai: 400 `VALIDATION_ERROR`, thông báo nêu trường). Mọi câu lệnh SQL lọc theo HTX của ngữ cảnh và theo loại của app.
+
+| Route | Việc làm |
+|---|---|
+| `PUT /assets/[kind]/[code]` | Thân `{ "name_vi": 1-80 ký tự, "attributes": {...} tối đa 4 KB }`. Đăng ký hoặc cập nhật, bật lại thực thể đang ngừng. 201 khi tạo, 200 khi cập nhật, thân `{ kind, code, name_vi, attributes, active: true }`. Đủ 1.000 thực thể đang hoạt động của app trong HTX: 409 `ASSET_LIMIT` |
+| `GET /assets?kind=` | `{ "assets": [{ kind, code, name_vi, attributes, active, registered_at }] }`, gồm cả thực thể đã ngừng |
+| `DELETE /assets/[kind]/[code]` | 204; chuyển sang ngừng, không xóa dòng hay số đo. 404 khi không có thực thể |
+| `GET /assets/[kind]/[code]/readings?sensor=&from=&to=&limit=` | `{ "readings": [{ sensor, ts, value }] }`, mới nhất trước. `sensor` phải là cảm biến loại đó khai (sai: 400); `from`, `to` là ISO 8601 có múi giờ (`Z` hoặc độ lệch, sai: 400); `limit` nguyên từ 1, mặc định và tối đa 1.000 (lớn hơn thì cắt về 1.000) |
+| `GET /ngsi-ld/entities?type=` | Mảng thực thể đang hoạt động, NGSI-LD dạng chuẩn hóa: `id` là `urn:ngsi-ld:<type>:<htx_code>:<code>`, `type` là `ngsi_type` hoặc `kind` viết hoa chữ đầu, `name`, mỗi thuộc tính và số đo mới nhất của từng cảm biến là `{ "type": "Property", "value" }` (số đo thêm `observedAt`). Tên thuộc tính và cảm biến viết camelCase (`water_temp` thành `waterTemp`), mỗi thực thể có `@context` lõi của ETSI như các xuất NGSI-LD khác. Cảm biến chưa có số đo thì không xuất hiện |
+
+#### Tệp: `files`, `files/status`, `files/download-url`
+Cần dịch vụ `files`. Tệp nằm trong bucket riêng tư `agrimarket-private` mà `dxos-scanner` quét; khoá `key` luôn do lõi dựng từ ngữ cảnh: `apps/<appId>/<htx_code>/<uuid>/<tên đã làm sạch>`.
+
+| Route | Việc làm |
+|---|---|
+| `POST /files` | Thân `{ "filename": 1-255 ký tự, "content_type", "size_bytes": 1 đến 52.428.800 }`. `content_type` một trong `image/jpeg`, `image/png`, `image/webp`, `application/pdf`, `text/csv`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. Tên tệp được hạ chữ thường, bỏ dấu, mỗi đoạn ký tự ngoài `[a-z0-9.]` thành `-`, giữ phần mở rộng; tên rỗng sau khi làm sạch (ví dụ `../`) là 400. 201 `{ "key", "upload_url", "expires_in": 300 }`; app tải lên bằng `PUT` vào `upload_url` |
+| `GET /files/status?key=` | 200 `{ "status": "pending" \| "clean" \| "quarantined" }`: chưa có dòng quét trong `audit.file_scans` là `pending`, dòng quét của đúng etag hiện tại của đối tượng có `status = 'clean'` và `uploaded_at` bằng `LastModified` là `clean` (tệp bị ghi đè sau đó quay về `pending`), mọi giá trị khác (`infected`, `unscannable`, hoặc đối tượng đã bị cách ly khỏi bucket) là `quarantined` |
+| `POST /files/download-url` | Thân `{ "key" }`. 200 `{ "download_url" }` chỉ khi tệp đã quét sạch; `pending` hoặc `quarantined`: 409 `FILE_NOT_CLEAN` |
+
+`key` của `status` và `download-url` phải đúng khuôn trên và nằm dưới `apps/<appId>/<htx_code>/` của đúng ngữ cảnh, không thì 403 `KEY_NOT_OWNED`, trước khi chạm kho lưu trữ hay cơ sở dữ liệu. **Errors:** 400 `VALIDATION_ERROR` (thông báo nêu trường sai); 403 `KEY_NOT_OWNED`, `SERVICE_NOT_DECLARED`, `APP_NOT_ENABLED`; 409 `FILE_NOT_CLEAN`.
+
+#### Thông báo: `POST /notifications`
+Cần dịch vụ `notify`. **Request:** `{ "audience": { "roles": ["manager"] } | { "users": ["<mã người dùng>", ...] }, "title_vi": 1-80, "body_vi": 1-500, "link": "/manager/apps/<appId>/...", "channels": ["in_app", "telegram"] }`. `roles` là một hoặc nhiều trong `farmer`, `officer`, `accountant`, `manager`; `users` tối đa 20 mã (mã Keycloak, cùng giá trị `HtxMembership.keycloak_user_id`); chỉ một trong hai (cả hai: 400). Người nhận chỉ là thành viên của HTX trong ngữ cảnh; mã không phải thành viên bị bỏ qua, không báo lỗi. `link` tuỳ chọn, phải là `/<vai trò>/apps/<appId>` hoặc đường dẫn con của nó (không `..`, `//`, `%`, `\`, `?`, `#`, không URL tuyệt đối), nếu không 400. `in_app` ghi một thông báo (loại `SYSTEM`) cho từng người nhận; `telegram` xếp tin `[<tên app>] <tiêu đề>\n<nội dung>` vào `platform.telegram_outbox` (`purpose = 'report'`, không nút) cho người nhận đã liên kết Telegram trong HTX; HTX không có liên kết nào thì kênh này là 0 và lời gọi vẫn thành công.
+
+**Response:** 202 `{ "queued": { "in_app": 3, "telegram": 0 } }` (số người được báo). Mỗi app tối đa 30 lời gọi trong 60 phút gần nhất cho một HTX (đếm trong `platform.app_notifications` dưới khoá advisory, nên lời gọi đồng thời không vượt được); vượt: 429 `RATE_LIMITED`, HTX khác của cùng app không bị ảnh hưởng. **Errors:** 400 `VALIDATION_ERROR` (thông báo nêu trường sai); 403 `SERVICE_NOT_DECLARED`, `APP_NOT_ENABLED`; 429 `RATE_LIMITED`.
+
 ### `GET /api/reports/season.csv`
 Một phần của báo cáo vụ/năm dưới dạng CSV (UTF-8 có BOM), `Content-Disposition: attachment; filename="bao-cao-<section>-<from>_<to>.csv"`. **Vai:** `manager`, `accountant`. **Query bắt buộc:** `from`, `to` (ngày thật, `from` không sau `to`, tối đa ba năm = 1.098 ngày), `section` (`members`, `purchases`, `member_money`, `processing`, `lots`, `sales`, `safety`). Cột tiếng Việt, mỗi phần một bảng. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; **503 `SECTION_UNAVAILABLE`** ("Phần này chưa có dữ liệu để xuất") khi phần đó không tải được hoặc chưa có bảng xuất.
 

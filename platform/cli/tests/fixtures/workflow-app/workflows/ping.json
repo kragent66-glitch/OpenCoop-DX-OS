@@ -1,0 +1,24 @@
+{
+  "name": "ping",
+  "nodes": [
+    {
+      "id": "0d6e4a34-61a3-4a52-9a52-0e6c3c2c1a01",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "7b0f3c1e-2d54-4f0e-8d3b-5f6f1b7a9c01",
+      "parameters": { "httpMethod": "POST", "path": "app-workflow-app/ping", "responseMode": "onReceived" }
+    },
+    {
+      "id": "0d6e4a34-61a3-4a52-9a52-0e6c3c2c1a02",
+      "name": "Call app",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "parameters": { "method": "POST", "url": "http://apisix:9081/apps/workflow-app/hooks/ping" }
+    }
+  ],
+  "connections": { "Webhook": { "main": [[{ "node": "Call app", "type": "main", "index": 0 }]] } },
+  "settings": { "executionOrder": "v1" }
+}

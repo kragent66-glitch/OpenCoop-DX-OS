@@ -956,6 +956,7 @@ Rule: Pre-signed read URL expires: 60 minutes
 ### 3.14 Số đo xưởng sao sấy (v1.25.0)
 
 - Chủ đề MQTT `htx/<HTX>/batch/<batch_code>/<sensor>`; tài khoản thiết bị chỉ được ghi dưới HTX của mình (cùng ACL với chủ đề `plot`).
+- Từ 1.27.0 bộ nhận nghe `htx/+/+/+/+` và ACL cho thiết bị ghi `htx/%u/+/+/+`: cùng quy ước `htx/<htx_code>/<asset_kind>/<asset_code>/<sensor>` cho loại do plugin khai (`telemetry.asset_types`, xem `docs/miniapps.md`); thiết bị của HTX này vẫn không ghi được topic của HTX khác.
 - Cảm biến và khoảng hợp lệ: `roast_temp` 0 đến 400 °C, `dry_temp` 0 đến 200 °C, `dry_humidity` 0 đến 100 %. Mã mẻ phải thuộc đúng HTX, nếu không bị ghi vào `telemetry.ingest_rejects` lý do `unknown_batch`.
 - Huy hiệu "Mẻ sao đạt chuẩn nhiệt" trên `/q`: đỉnh nhiệt chảo 240 đến 310 °C, giữ trong dải 240 đến 300 °C ít nhất 2 phút, và không bị đánh dấu `synthetic_flatline` (5 số đo trở lên của một cảm biến nhiệt mà không đổi giá trị). Không có số đo thì không hiện gì.
 - Nhận số đo chỉ tra view `telemetry.registered_assets (tenant_code, asset_kind, asset_code)`, `asset_kind` là `plot` hoặc `batch` (đoạn của chủ đề). View là bảng `telemetry.assets` (nơi một miền khác, hoặc bản triển khai không giao diện, đăng ký tài sản bằng một lệnh INSERT) hợp với thửa đất (`parcels`) và mẻ (`processing_batches`) của ứng dụng chè. Lý do từ chối `unknown_parcel` và `unknown_batch` giữ nguyên. `make up-headless` dựng Tầng 1 không có `web`.

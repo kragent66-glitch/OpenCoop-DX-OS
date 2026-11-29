@@ -214,3 +214,129 @@ def test_completed_publish_does_not_raise():
     client = FakePublisher(True)
     publish_all({"TC": client}, [("TC", "P-TC-001")], NOW)
     assert len(client.sent) == len(SENSORS) and all(qos == 1 for _, qos in client.sent)
+
+
+# --- generic kinds a plugin declared ------------------------------------------------------------------------------
+
+from dxos_dataops.ingest import KindCache, TOPIC_FILTERS  # noqa: E402
+
+GENERIC = "htx/TC/sample_tank/T1/level"
+GENERIC_BODY = b'{"ts":"2026-11-09T07:59:00Z","value":120}'
+KINDS = {"sample_tank": {"level": (0, 300)}}
+
+
+class Rows:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def fetchall(self):
+        return self._rows
+
+
+class GenericDb(FakeDb):
+    """FakeDb plus the tables of spec 4.4: asset_kinds and asset_readings."""
+
+    def __init__(self, *args, kinds=(("sample_tank", [{"name": "level", "unit": "cm", "min": 0, "max": 300}]),), **kw):
+        super().__init__(*args, **kw)
+        self.kinds = list(kinds)
+        self.kind_loads = 0
+        self.readings = {}
+
+    def execute(self, sql, params=()):
+        if "FROM telemetry.asset_kinds" in sql:
+            self.kind_loads += 1
+            return Rows(self.kinds)
+        if "INSERT INTO telemetry.asset_readings" in sql:
+            key = params[:5]
+            self.log.append(("insert_asset", key))
+            if key in self.readings:
+                return FakeCursor(0)
+            self.readings[key] = params[5]
+            return FakeCursor(1)
+        return super().execute(sql, params)
+
+
+@pytest.fixture
+def gdb():
+    return GenericDb([], {}, [], parcels=(("TC", "plot", "P-TC-001"), ("TC", "sample_tank", "T1")))
+
+
+def test_the_worker_listens_to_one_general_filter():
+    assert TOPIC_FILTERS == ("htx/+/+/+/+",)
+
+
+def test_a_declared_kind_is_stored_then_duplicate(gdb):
+    assert handle_message(gdb, GENERIC, GENERIC_BODY, NOW, KINDS) == "stored"
+    assert handle_message(gdb, GENERIC, GENERIC_BODY, NOW, KINDS) == "duplicate"
+    assert list(gdb.readings.values()) == [120.0] and not gdb.rejects
+
+
+@pytest.mark.parametrize("topic, body, reason, htx", [
+    ("htx/TC/unknown_kind/T1/level", GENERIC_BODY, "unknown_kind", "TC"),
+    ("htx/TC/sample_tank/T1/ph", GENERIC_BODY, "unknown_sensor", "TC"),
+    (GENERIC, b'{"ts":"2026-11-09T07:59:00Z","value":301}', "out_of_range", "TC"),
+    ("htx/TC/sample_tank/T9/level", GENERIC_BODY, "unknown_asset", "TC"),
+    ("htx/LB/sample_tank/T1/level", GENERIC_BODY, "unknown_asset", "LB"),  # an asset of another HTX is not this one's
+    ("htx/TC/sample_tank//level", GENERIC_BODY, "bad_topic", None),
+])
+def test_generic_rejects_are_recorded(gdb, topic, body, reason, htx):
+    assert handle_message(gdb, topic, body, NOW, KINDS) == reason
+    assert gdb.rejects[-1][2:] == (reason, htx) and not gdb.readings
+
+
+def test_an_unregistered_plot_is_still_unknown_parcel(gdb):
+    assert handle_message(gdb, "htx/TC/plot/NOPE/soil_moisture", BODY, NOW, KINDS) == "unknown_parcel"
+    assert gdb.rejects[-1][2:] == ("unknown_parcel", "TC")
+
+
+def test_plot_messages_never_load_the_kinds(gdb):
+    assert handle_message(gdb, TOPIC, BODY, NOW, lambda: pytest.fail("kinds loaded for a plot")) == "stored"
+    assert gdb.kind_loads == 0 and len(gdb.store) == 1
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_the_kind_cache_reloads_after_30_seconds(gdb):
+    clock = Clock()
+    cache = KindCache(lambda: gdb, clock)
+    assert cache() == KINDS and gdb.kind_loads == 1
+    clock.now += 29
+    cache()
+    assert gdb.kind_loads == 1  # still fresh
+    gdb.kinds.clear()  # the plugin was removed
+    assert handle_message(gdb, GENERIC, GENERIC_BODY, NOW, cache) == "stored"  # the old map still holds for 30 s
+    clock.now += 2
+    assert handle_message(gdb, GENERIC, GENERIC_BODY, NOW, cache) == "unknown_kind"
+    assert gdb.kind_loads == 2
+
+
+def test_the_worker_stores_a_declared_kind(env):
+    env.cfg_db = GenericDb(env.log, env.store, env.rejects, parcels=(("TC", "sample_tank", "T1"),))
+    worker = Worker(env.cfg, lambda: FakeClient(env.log), lambda: env.cfg_db)
+    client = FakeClient(env.log)
+    worker.on_message(client, None, msg(topic=GENERIC, payload=live_body()))
+    assert [e[0] for e in env.log] == ["insert_asset", "ack"]
+
+
+def test_a_malformed_kind_row_is_skipped_with_a_warning_and_never_stalls_ingest(gdb, caplog):
+    gdb.kinds = [("broken", [{"name": "level", "min": 0}]), ("not_a_list", {"x": 1}), ("sample_tank", gdb.kinds[0][1])]
+    cache = KindCache(lambda: gdb, Clock())
+    with caplog.at_level("WARNING"):
+        assert cache() == KINDS
+    assert [r.getMessage() for r in caplog.records].count("skipping malformed asset kind 'broken'") == 1
+    assert any("'not_a_list'" in r.getMessage() for r in caplog.records)
+
+
+def test_a_plot_message_is_stored_while_a_malformed_kind_row_exists(env):
+    db = GenericDb(env.log, env.store, env.rejects, kinds=(("broken", [{"name": "level"}]),))
+    worker = Worker(env.cfg, lambda: FakeClient(env.log), lambda: db)
+    worker.on_message(FakeClient(env.log), None, msg())  # a plot message
+    worker.on_message(FakeClient(env.log), None, msg(topic="htx/TC/broken/T1/level", mid=8))
+    assert len(env.store) == 1
+    assert [e[0] for e in env.log].count("ack") == 2 and env.rejects[-1][2] == "unknown_kind"

@@ -412,3 +412,37 @@ def test_sync_keeps_the_acting_headers_off_the_core_route_logic(tmp_path, core_m
     secret = (repo / "docker" / "runtime" / "apps" / "tea-tour.env").read_text(encoding="utf-8").split("=", 1)[1].strip()
     public = by_id(yaml.safe_load(text)["routes"])["app-tea-tour-public-1"]
     assert public["plugins"]["proxy-rewrite"]["headers"] == {"set": {"X-Dxos-App-Gateway": secret}, "remove": ACTING}
+
+
+WORKERS = [{"name": "tank-watch", "path": "/agent/tank-watch", "every_minutes": 30},
+           {"name": "pump-watch", "path": "/agent/pump-watch", "every_minutes": 60}]
+
+
+def test_each_worker_gets_an_agent_only_route_after_the_suggestions_route(agent_manifest, base_text):
+    agent_manifest["agent"]["workers"] = WORKERS
+    routes = merged_routes(base_text, {"tea-tour": app_routes(agent_manifest, SECRET)})
+    assert routes["app-tea-tour-agent-1"]["uri"] == "/apps/tea-tour/agent/suggestions"
+    for n, worker in ((2, WORKERS[0]), (3, WORKERS[1])):
+        route = routes[f"app-tea-tour-agent-{n}"]
+        assert route["uri"] == f"/apps/tea-tour{worker['path']}" and route["methods"] == ["GET"] and route["priority"] == 100
+        assert route["plugins"]["openid-connect"] == routes["internal-agent"]["plugins"]["openid-connect"]
+        assert route["plugins"]["proxy-rewrite"]["headers"]["set"] == GATEWAY
+
+
+def test_workers_without_suggestions_start_at_agent_1(agent_manifest, base_text):
+    del agent_manifest["agent"]["suggestions"]
+    agent_manifest["agent"]["workers"] = WORKERS
+    ids = by_id(app_routes(agent_manifest, SECRET))
+    assert [i for i in ids if "-agent-" in i] == ["app-tea-tour-agent-1", "app-tea-tour-agent-2"]
+    assert ids["app-tea-tour-agent-1"]["uri"] == "/apps/tea-tour/agent/tank-watch"
+
+
+def test_an_app_without_workers_keeps_exactly_its_old_agent_routes(agent_manifest):
+    assert [i for i in by_id(app_routes(agent_manifest, SECRET)) if "-agent-" in i] == ["app-tea-tour-agent-1"]
+
+
+def test_sync_accepts_worker_routes(tmp_path, agent_manifest):
+    agent_manifest["agent"]["workers"] = WORKERS
+    repo = make_repo(tmp_path)
+    write_fragment(repo, "tea-tour", app_routes(agent_manifest, SECRET))
+    sync_gateway(repo)

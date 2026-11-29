@@ -14,7 +14,7 @@ import threading
 import time as time_module
 
 from . import __version__
-from .agents import app_builder, app_suggestions, bulletin, cross_check, daily_campaign, disease_watch, field_watch, harvest_ready, improvement, staff_tasks, strategy
+from .agents import app_builder, app_suggestions, app_workers, bulletin, cross_check, daily_campaign, disease_watch, field_watch, harvest_ready, improvement, staff_tasks, strategy
 from .agents.assistant import run_assistant_once
 from .agents.digest import DigestSchedule, run_digest
 from .agents.journal_review import (
@@ -108,6 +108,7 @@ class _CooperativeRuntime:
     disease_fingerprint: str | None = None
     staff_tasks: DailySchedule = field(default_factory=lambda: DailySchedule(STAFF_TASKS_AT))
     app_suggestions: IntervalSchedule = field(default_factory=lambda: IntervalSchedule(APP_SUGGESTIONS_INTERVAL))
+    app_workers: dict[tuple[str, str], IntervalSchedule] = field(default_factory=dict)  # (app id, worker name) -> its clock
     daily_campaign: DailySchedule = field(default_factory=lambda: DailySchedule(CAMPAIGN_AT))
     bulletin: DailySchedule = field(default_factory=lambda: DailySchedule(BULLETIN_AT))
     improvement: WeeklySchedule = field(default_factory=lambda: WeeklySchedule(IMPROVEMENT_AT))
@@ -290,6 +291,7 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
     def app_suggestions_cycle() -> None:
         if runtime.app_suggestions.is_due(now):
             app_suggestions.run_app_suggestions(gateway, now)
+            app_workers.run_app_workers(gateway, now, runtime.app_workers)
             runtime.app_suggestions.record(now)  # one failing app is logged inside; a failure of the list itself is retried
 
     def campaign_cycle() -> None:

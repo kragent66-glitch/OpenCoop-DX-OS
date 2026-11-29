@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Manifest app.yaml: nạp, kiểm schema và các luật ngữ nghĩa (spec §4)."""
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -18,6 +19,8 @@ OSI_LICENSES = frozenset({
 _CORE_RE = re.compile(r"^>=(\d+)\.(\d+)\.(\d+)$")
 # The first core that knows the keys added for plugins; a manifest using one must require at least this core.
 NEW_KEYS_CORE = (1, 27, 0)
+N8N_ID_MAX = 36  # workflow_entity.id is varchar(36) in n8n
+ENTITY_KEYS = ("id", "type", "name")  # a sensor of these names would overwrite the NGSI-LD entity's own key
 GENERATED_ID_RE = re.compile(r"^gen-[a-z0-9-]{3,30}$")
 
 
@@ -81,6 +84,8 @@ def _schema_message(error) -> str:
         if field == "runtime.image":
             return "'runtime.image': image phải ghim digest dạng <ref>@sha256:<64 ký tự hex>"
         return f"'{field}': giá trị '{error.instance}' sai định dạng (cần khớp {error.validator_value})"
+    if error.validator == "anyOf" and field == "agent":
+        return "'agent': phải khai 'suggestions' hoặc 'workers' (hoặc cả hai)"
     if error.validator == "oneOf":
         return f"'{field}': phải khai đúng một trong 'build' hoặc 'image'"
     if error.validator == "type":
@@ -88,7 +93,7 @@ def _schema_message(error) -> str:
     return f"'{field}': {error.message}"
 
 
-def _covers(prefix: str, path: str) -> bool:
+def covers(prefix: str, path: str) -> bool:
     return (path.rstrip("/") + "/").startswith(prefix.rstrip("/") + "/")
 
 
@@ -123,14 +128,16 @@ def _agent_errors(data: dict, routes: dict) -> list[str]:
         out.append("'generated': app do AI sinh ra không được khai 'agent.actions'")
     protected = routes.get("protected") if isinstance(routes.get("protected"), dict) else {}
     public = [p for p in routes.get("public", []) if isinstance(p, str)] if isinstance(routes.get("public"), list) else []
+    workers = [w for w in agent.get("workers", []) if isinstance(w, dict)] if isinstance(agent.get("workers"), list) else []
     paths = [("agent.suggestions", agent.get("suggestions"))] + [
+        (f"agent.workers.{n}.path", w.get("path")) for n, w in enumerate(workers)] + [
         (f"agent.actions.{n}.path", a.get("path")) for n, a in enumerate(actions) if isinstance(a, dict)]
     for where, path in paths:
         if not isinstance(path, str) or not path.startswith("/"):
             continue
-        if not any(_covers(p, path) for p in protected if isinstance(p, str)):
+        if not any(covers(p, path) for p in protected if isinstance(p, str)):
             out.append(f"'{where}': đường dẫn '{path}' phải nằm dưới một tiền tố cần đăng nhập trong 'routes.protected'")
-        if any(_covers(p, path) for p in public):
+        if any(covers(p, path) for p in public):
             out.append(f"'{where}': đường dẫn '{path}' không được nằm dưới một đường dẫn công khai")
     for key, label in (("name", "tên"), ("path", "đường dẫn")):
         seen = set()
@@ -139,6 +146,16 @@ def _agent_errors(data: dict, routes: dict) -> list[str]:
             if value in seen:
                 out.append(f"'agent.actions': {label} '{value}' bị khai hai lần")
             seen.add(value)
+    # A worker is called like suggestions but is its own route, so no two may share a name or an exact uri.
+    taken = {agent.get("suggestions")} | {a.get("path") for a in actions if isinstance(a, dict)}
+    seen_names = set()
+    for n, worker in enumerate(workers):
+        if worker.get("name") in seen_names:
+            out.append(f"'agent.workers': worker '{worker['name']}' bị khai hai lần")
+        seen_names.add(worker.get("name"))
+        if worker.get("path") in taken:
+            out.append(f"'agent.workers.{n}.path': đường dẫn '{worker.get('path')}' trùng với 'suggestions', một hành động hoặc một worker khác")
+        taken.add(worker.get("path"))
     for n, action in enumerate(a for a in actions if isinstance(a, dict)):
         payload = action.get("payload")
         props = payload.get("properties") if isinstance(payload, dict) else None
@@ -154,10 +171,90 @@ def _agent_errors(data: dict, routes: dict) -> list[str]:
     return out
 
 
+def _asset_type_errors(data: dict) -> list[str]:
+    """What the schema cannot say: unique kinds and sensors, finite bounds with min < max."""
+    telemetry = data.get("telemetry")
+    types = telemetry.get("asset_types") if isinstance(telemetry, dict) else None
+    out, kinds, ngsi_types = [], set(), {}
+    for n, item in enumerate(types if isinstance(types, list) else []):
+        if not isinstance(item, dict):
+            continue
+        where = f"telemetry.asset_types.{n}"
+        if item.get("kind") in kinds:
+            out.append(f"'{where}.kind': loại '{item['kind']}' bị khai hai lần")
+        kinds.add(item.get("kind"))
+        if isinstance(item.get("kind"), str) and item["kind"]:
+            # The entity id is urn:ngsi-ld:<type>:<htx>:<code>, so two kinds of one type could collide on a code.
+            effective = item.get("ngsi_type") or item["kind"][0].upper() + item["kind"][1:]
+            if effective in ngsi_types:
+                out.append(f"'{where}.ngsi_type': loại NGSI-LD '{effective}' trùng với loại thực thể '{ngsi_types[effective]}'")
+            ngsi_types.setdefault(effective, item["kind"])
+        names = set()
+        for m, spec in enumerate(item.get("sensors") if isinstance(item.get("sensors"), list) else []):
+            if not isinstance(spec, dict):
+                continue
+            if spec.get("name") in names:
+                out.append(f"'{where}.sensors.{m}.name': cảm biến '{spec['name']}' bị khai hai lần")
+            names.add(spec.get("name"))
+            if spec.get("name") in ENTITY_KEYS:
+                out.append(f"'{where}.sensors.{m}.name': cảm biến không được đặt tên '{spec['name']}' (trùng khoá của thực thể NGSI-LD)")
+            low, high = spec.get("min"), spec.get("max")
+            if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (low, high)):
+                if not (math.isfinite(low) and math.isfinite(high)):
+                    out.append(f"'{where}.sensors.{m}': 'min' và 'max' phải là số hữu hạn")
+                elif low >= high:
+                    out.append(f"'{where}.sensors.{m}': 'min' phải nhỏ hơn 'max'")
+    return out
+
+
+def _workflow_errors(data: dict) -> list[str]:
+    """What the schema cannot say: each workflow name once."""
+    items = data.get("workflows")
+    out, seen = [], set()
+    for item in items if isinstance(items, list) else []:
+        name = item.get("name") if isinstance(item, dict) else None
+        if name in seen:
+            out.append(f"'workflows': workflow '{name}' bị khai hai lần")
+        seen.add(name)
+        # n8n keeps the workflow id in a varchar(36); the import would fail after the container is already up.
+        wid = f"app-{data.get('id')}-{name}"
+        if isinstance(data.get("id"), str) and isinstance(name, str) and len(wid) > N8N_ID_MAX:
+            out.append(f"'workflows': id n8n '{wid}' dài {len(wid)} ký tự, giới hạn là {N8N_ID_MAX}; rút ngắn id của app hoặc tên workflow")
+    return out
+
+
+def _dashboard_errors(data: dict, routes: dict) -> list[str]:
+    """What the schema cannot say: each id once, and every role of a dashboard may enter the prefix its path falls under."""
+    items = data.get("dashboards")
+    protected = routes.get("protected") if isinstance(routes.get("protected"), dict) else {}
+    out, seen = [], set()
+    for n, item in enumerate(items if isinstance(items, list) else []):
+        if not isinstance(item, dict):
+            continue
+        if item.get("id") in seen:
+            out.append(f"'dashboards': bảng '{item.get('id')}' bị khai hai lần")
+        seen.add(item.get("id"))
+        path, roles = item.get("path"), item.get("roles")
+        if not (isinstance(path, str) and path.startswith("/") and isinstance(roles, list)):
+            continue
+        covering = [p for p in protected if isinstance(p, str) and covers(p, path)]
+        if not covering:
+            out.append(f"'dashboards.{n}.path': đường dẫn '{path}' phải nằm dưới một tiền tố cần đăng nhập trong 'routes.protected'")
+            continue
+        prefix = max(covering, key=len)  # the gateway takes the longest prefix, so its roles decide
+        allowed = protected[prefix] if isinstance(protected[prefix], list) else []
+        out += [f"'dashboards.{n}.roles': vai '{role}' không được vào '{prefix}' (cho phép: {', '.join(map(str, allowed))})"
+                for role in roles if role not in allowed]
+    return out
+
+
 def _new_key_errors(data: dict) -> list[str]:
     """Rules for the keys added in 1.27.0 (requires.services, ...): they need that core and no generated app may use them."""
     requires = data.get("requires") if isinstance(data.get("requires"), dict) else {}
-    used = [key for key, present in (("requires.services", "services" in requires),) if present]
+    agent = data.get("agent") if isinstance(data.get("agent"), dict) else {}
+    used = [key for key, present in (("requires.services", "services" in requires), ("telemetry", "telemetry" in data),
+                                     ("workflows", "workflows" in data), ("agent.workers", "workers" in agent),
+                                     ("dashboards", "dashboards" in data)) if present]
     if not used:
         return []
     needed = ".".join(map(str, NEW_KEYS_CORE))
@@ -167,7 +264,7 @@ def _new_key_errors(data: dict) -> list[str]:
     if match and tuple(int(g) for g in match.groups()) < NEW_KEYS_CORE:
         out.append(f"'requires.core': khoá {', '.join(used)} cần 'requires.core' từ >={needed} trở lên, manifest khai {core}")
     if data.get("generated") is True:
-        out += [f"'generated': app do AI sinh ra không được khai '{key}'" for key in used]
+        out += [f"'generated': app do AI sinh ra không được khai '{key}'" for key in used if key != "dashboards"]
     return out
 
 
@@ -198,14 +295,14 @@ def validate_manifest(data: dict, core_version: str, installed_ids: set[str]) ->
                 isinstance(p, str) and covered.startswith(p.rstrip("/") + "/") for p in protected):
             errors.append(f"'feed': đường dẫn '{feed}' phải nằm dưới một tiền tố cần đăng nhập trong 'routes.protected'")
     if isinstance(routes, dict):
-        errors += _agent_errors(data, routes)
+        errors += _agent_errors(data, routes) + _dashboard_errors(data, routes)
     # The id decides the app's private network, so the flag and the prefix must agree (M13).
     is_gen_id = isinstance(app_id, str) and app_id.startswith("gen-")
     if data.get("generated") is True and not (isinstance(app_id, str) and GENERATED_ID_RE.match(app_id)):
         errors.append("'generated': app do AI xây phải có id dạng gen-<tên> (gen-, rồi 3 đến 30 ký tự a-z, 0-9, -)")
     elif is_gen_id and data.get("generated") is not True:
         errors.append("'id': id bắt đầu bằng gen- chỉ dành cho app do AI xây, cần 'generated: true'")
-    errors += _new_key_errors(data)
+    errors += _asset_type_errors(data) + _workflow_errors(data) + _new_key_errors(data)
     requires = data.get("requires")
     core = requires.get("core") if isinstance(requires, dict) else None
     match = _CORE_RE.match(core) if isinstance(core, str) else None
