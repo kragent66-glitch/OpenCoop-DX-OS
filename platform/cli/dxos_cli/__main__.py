@@ -61,8 +61,10 @@ def cmd_install(args) -> int:
             commands.upgrade_commit(root, args.id)
             print(f"Đã đăng ký bản mới của {args.id}")
         elif args.command == "commit":
-            commands.commit(root, args.id, not args.no_enable_all)
+            commands.commit(root, args.id, not args.no_enable_all, args.enable_for)
             print(f"Đã đăng ký {args.id}")
+        elif args.command == "enable":
+            print(commands.enable_for(args.id, args.htx))
         elif args.command == "abort":
             commands.abort(root, args.id)
             print(f"Đã hoàn tác bản cài dở của {args.id}")
@@ -147,7 +149,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("upgrade-commit", help="Ghi phiên bản mới của app đã nâng cấp").add_argument("id")
     commit = sub.add_parser("commit", help="Đăng ký app đã chuẩn bị xong")
     commit.add_argument("id")
-    commit.add_argument("--no-enable-all", action="store_true", help="Không bật app cho mọi HTX ('*')")
+    enabling = commit.add_mutually_exclusive_group()
+    enabling.add_argument("--no-enable-all", action="store_true", help="Không bật app cho mọi HTX ('*')")
+    enabling.add_argument("--enable-for", metavar="HTX[,HTX...]", help="Chỉ bật app cho các HTX này, không bật cho mọi HTX")
+    enable = sub.add_parser("enable", help="Bật app đã cài cho các HTX được nêu (ghi thêm, không bớt)")
+    enable.add_argument("id")
+    enable.add_argument("htx", metavar="HTX[,HTX...]")
     sub.add_parser("catalog-sync", help="Đồng bộ miniapps/*/app.yaml vào kho ứng dụng")
     sub.add_parser("worker-start", help="Đồng bộ kho, đánh dấu lỗi yêu cầu dở; in id app cài dở")
     claim = sub.add_parser("worker-claim", help="Nhận yêu cầu cũ nhất; in một dòng hoặc không in gì")
@@ -174,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     remove.add_argument("--purge", action="store_true", help="Xoá cả schema, role và tệp env của app")
     sub.add_parser("list", help="Liệt kê app đã cài")
     args = parser.parse_args(argv)
-    if args.command in ("prepare", "commit", "abort", "remove", "list", "upgrade-prepare", "upgrade-commit", "workflows-archive", "workflows-rollback"):
+    if args.command in ("prepare", "commit", "enable", "abort", "remove", "list", "upgrade-prepare", "upgrade-commit", "workflows-archive", "workflows-rollback"):
         return cmd_install(args)
     if args.command in ("catalog-sync", "worker-start", "worker-claim", "worker-finish", "worker-progress"):
         return cmd_store(args)

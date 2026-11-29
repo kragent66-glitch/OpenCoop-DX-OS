@@ -710,3 +710,138 @@ def test_rollback_without_a_journal_does_nothing(root, workflow_app):
     before = stage_of(root)
     assert main(["workflows-rollback", "workflow-app"]) == 0  # the journal is gone after commit
     assert stage_of(root) == before and sorted(before) == ["ping.json"]
+
+
+def all_enablements(root):
+    with psycopg.connect(root_db_url()) as conn:
+        return [row[0] for row in conn.execute("SELECT htx_code FROM platform.app_enablements WHERE app_id = 'tea-tour' ORDER BY 1")]
+
+
+def test_commit_enable_for_one_cooperative_enables_only_it(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--enable-for", "ST"]) == 0
+    assert all_enablements(root) == ["ST"]
+
+
+def test_commit_enable_for_two_cooperatives_enables_both_and_not_every_cooperative(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--enable-for", "ST,TC"]) == 0
+    assert all_enablements(root) == ["ST", "TC"]
+
+
+def test_commit_without_enable_for_still_enables_every_cooperative(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour"]) == 0
+    assert all_enablements(root) == ["*"]
+
+
+def test_commit_no_enable_all_still_enables_nobody(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--no-enable-all"]) == 0
+    assert all_enablements(root) == []
+
+
+@pytest.mark.parametrize("codes", ["st", "ST,", ",ST", "S T", "ST;DROP", "A" * 21, "", "ST,*"])
+def test_commit_enable_for_refuses_a_bad_code_and_registers_nothing(root, capsys, codes):
+    assert main(["prepare", app_dir(root)]) == 0
+    capsys.readouterr()
+    assert main(["commit", "tea-tour", "--enable-for", codes]) == 1
+    assert "Mã HTX" in capsys.readouterr().err
+    with psycopg.connect(root_db_url()) as conn:
+        assert conn.execute("SELECT count(*) FROM platform.installed_apps").fetchone() == (0,)
+    assert all_enablements(root) == []
+    assert main(["commit", "tea-tour", "--enable-for", "ST"]) == 0  # the prepared install is still there to commit
+
+
+def test_commit_refuses_enable_for_together_with_no_enable_all(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    with pytest.raises(SystemExit):
+        main(["commit", "tea-tour", "--enable-for", "ST", "--no-enable-all"])
+
+
+def test_enable_on_an_installed_app_adds_the_cooperatives_and_twice_changes_nothing(root, capsys):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--no-enable-all"]) == 0
+    capsys.readouterr()
+    assert main(["enable", "tea-tour", "ST,TC"]) == 0
+    assert "Đã bật tea-tour cho: ST, TC" in capsys.readouterr().out
+    assert all_enablements(root) == ["ST", "TC"]
+    assert main(["enable", "tea-tour", "ST"]) == 0
+    assert "đã bật sẵn cho ST; không đổi gì" in capsys.readouterr().out
+    assert main(["enable", "tea-tour", "ST,LB"]) == 0
+    assert "Đã bật tea-tour cho: LB" in capsys.readouterr().out
+    assert all_enablements(root) == ["LB", "ST", "TC"]
+
+
+def test_enable_when_the_app_is_already_enabled_for_every_cooperative_changes_nothing(root, capsys):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour"]) == 0
+    capsys.readouterr()
+    assert main(["enable", "tea-tour", "ST"]) == 0
+    assert "đã bật cho mọi HTX; không đổi gì" in capsys.readouterr().out
+    assert all_enablements(root) == ["*"]
+
+
+def test_enable_refuses_an_app_that_is_not_installed_and_a_bad_code(root, capsys):
+    assert main(["enable", "tea-tour", "ST"]) == 1
+    assert "chưa được cài" in capsys.readouterr().err
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--no-enable-all"]) == 0
+    capsys.readouterr()
+    assert main(["enable", "tea-tour", "st"]) == 1
+    assert "Mã HTX" in capsys.readouterr().err
+    assert all_enablements(root) == []
+
+
+def make_cooperatives(*codes):
+    with psycopg.connect(root_db_url(), autocommit=True) as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS htx_profiles (htx_code text PRIMARY KEY)")
+        conn.execute("TRUNCATE htx_profiles")
+        for code in codes:
+            conn.execute("INSERT INTO htx_profiles (htx_code) VALUES (%s)", (code,))
+
+
+@pytest.fixture
+def cooperatives():
+    yield make_cooperatives
+    with psycopg.connect(root_db_url(), autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS htx_profiles")
+
+
+def test_commit_enable_for_existing_cooperatives_works(root, cooperatives):
+    cooperatives("ST", "TC")
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--enable-for", "ST,TC"]) == 0
+    assert all_enablements(root) == ["ST", "TC"]
+
+
+def test_commit_enable_for_a_missing_cooperative_among_valid_ones_registers_and_enables_nothing(root, cooperatives, capsys):
+    cooperatives("ST")
+    assert main(["prepare", app_dir(root)]) == 0
+    capsys.readouterr()
+    assert main(["commit", "tea-tour", "--enable-for", "ST,XX"]) == 1
+    assert "Không có HTX XX trong bảng htx_profiles" in capsys.readouterr().err
+    with psycopg.connect(root_db_url()) as conn:
+        assert conn.execute("SELECT count(*) FROM platform.installed_apps").fetchone() == (0,)
+    assert all_enablements(root) == []
+    assert main(["commit", "tea-tour", "--enable-for", "ST"]) == 0  # still prepared
+
+
+def test_enable_a_missing_cooperative_enables_none_of_the_list(root, cooperatives, capsys):
+    cooperatives("ST")
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--no-enable-all"]) == 0
+    capsys.readouterr()
+    assert main(["enable", "tea-tour", "ST,XX"]) == 1
+    assert "Không có HTX XX" in capsys.readouterr().err
+    assert all_enablements(root) == []
+
+
+def test_without_the_htx_profiles_table_the_existence_check_is_skipped_and_says_so(root, capsys):
+    with psycopg.connect(root_db_url(), autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS htx_profiles")
+    assert main(["prepare", app_dir(root)]) == 0
+    capsys.readouterr()
+    assert main(["commit", "tea-tour", "--enable-for", "ZZ"]) == 0
+    assert "Không có bảng htx_profiles: bỏ qua" in capsys.readouterr().err
+    assert all_enablements(root) == ["ZZ"]
