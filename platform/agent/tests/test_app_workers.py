@@ -125,7 +125,6 @@ def test_an_app_with_both_is_called_on_both_paths():
     assert gateway.fetched == [("tea-shop", "/agent/tank-watch"), ("tea-shop", "/agent/suggestions")]
 
 
-
 def test_a_changed_interval_is_picked_up_on_the_next_cycle():
     gateway, schedules = gateway_of([app("tea-shop")], {"tea-shop": []}), {}
     run_app_workers(gateway, NOW, schedules)
@@ -134,3 +133,13 @@ def test_a_changed_interval_is_picked_up_on_the_next_cycle():
     run_app_workers(gateway, NOW + timedelta(minutes=30), schedules)
 
     assert len(gateway.fetched) == 1
+
+
+def test_a_malformed_worker_entry_is_skipped_and_the_rest_still_run(caplog):
+    broken = app("a", ["not a dict", {"name": "no-path", "every_minutes": 30}, WORKER])
+    gateway = gateway_of([broken, app("b")], {"a": [], "b": []})
+
+    run_app_workers(gateway, NOW, {})
+
+    assert gateway.fetched == [("a", "/agent/tank-watch"), ("b", "/agent/tank-watch")]
+    assert "malformed worker" in caplog.text

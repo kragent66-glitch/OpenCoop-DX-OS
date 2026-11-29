@@ -30,14 +30,18 @@ def run_app_workers(
         app_id, agent = app.get("id"), (app.get("manifest") or {}).get("agent")
         workers = agent.get("workers") if isinstance(agent, Mapping) else None
         for worker in workers if isinstance(workers, list) else []:
-            key = (app_id, worker["name"])
+            try:
+                key, path, interval = (app_id, worker["name"]), worker["path"], timedelta(minutes=worker["every_minutes"])
+            except (KeyError, TypeError):
+                log.warning("%s: malformed worker skipped: %r", app_id, worker)
+                continue
             current.add(key)
-            schedule = schedules.setdefault(key, IntervalSchedule(timedelta(minutes=worker["every_minutes"])))
-            schedule.interval = timedelta(minutes=worker["every_minutes"])  # an upgrade may change it
+            schedule = schedules.setdefault(key, IntervalSchedule(interval))
+            schedule.interval = interval  # an upgrade may change it
             if not schedule.is_due(now):
                 continue
             try:
-                proposals = fetch_proposals(gateway, app_id, declared_actions(agent), worker["path"])
+                proposals = fetch_proposals(gateway, app_id, declared_actions(agent), path)
                 run = submit_rule_run(gateway, AGENT_PREFIX + app_id, proposals, skip_statuses=(400,))
             except Exception:
                 log.exception("%s: worker %s failed", app_id, worker["name"])
