@@ -537,3 +537,10 @@ def test_the_public_override_keeps_every_published_port_on_localhost():
     assert "ports: !override" in text
     env = public["keycloak"]["environment"]
     assert env["KC_HOSTNAME_URL"].startswith("${KC_PUBLIC_URL:?") and env["KC_PROXY_HEADERS"] == "xforwarded"
+
+
+def test_every_container_is_named_opentea():
+    # The stack runs beside other projects on shared hosts: its containers carry the product name, never the old one.
+    services = yaml.safe_load((ROOT / "docker" / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    names = {svc["container_name"] for svc in services.values() if "container_name" in svc}
+    assert names and all(n.startswith("opentea-") for n in names), sorted(n for n in names if not n.startswith("opentea-"))

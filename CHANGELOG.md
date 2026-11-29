@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Containers are named `opentea-*`** (`opentea-postgres`, `opentea-web`, ...) instead of `agrimarket-*`. Volumes and networks keep their names, so data stays. On an existing stack, `make platform-up` and `make web-up` recreate the containers under the new names; `docker exec` commands use the new names (`docs/dev-setup.md`).
+
 ## [1.25.0] - 2026-11-29
 
 ### Added

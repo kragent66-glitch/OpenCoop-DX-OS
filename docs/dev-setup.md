@@ -30,7 +30,7 @@ Mini-app chỉ có route trên gateway khi khởi chạy bằng `make platform-u
 ### Cài đặt Ollama Model
 Ollama container khởi chạy trống. Bạn cần tự pull các models theo cấu hình trong `.env`:
 ```bash
-docker exec -it agrimarket-ollama ollama pull phi3:mini
+docker exec -it opentea-ollama ollama pull phi3:mini
 ```
 *Lưu ý: Tên model phải khớp với biến `OLLAMA_MODEL` trong `.env.local`.*
 
@@ -40,13 +40,13 @@ SeaweedFS cung cấp S3 tại `http://localhost:9000` (không có console web). 
 ### Import n8n Workflows
 Để cài đặt các workflow cho n8n, chạy các lệnh sau để copy file JSON vào container và import:
 ```bash
-docker cp workflows/officer-reminder.json agrimarket-n8n:/tmp/
-docker cp workflows/mattermost-push.json agrimarket-n8n:/tmp/
-docker exec -it agrimarket-n8n n8n import:workflow --input=/tmp/officer-reminder.json
-docker exec -it agrimarket-n8n n8n import:workflow --input=/tmp/mattermost-push.json
+docker cp workflows/officer-reminder.json opentea-n8n:/tmp/
+docker cp workflows/mattermost-push.json opentea-n8n:/tmp/
+docker exec -it opentea-n8n n8n import:workflow --input=/tmp/officer-reminder.json
+docker exec -it opentea-n8n n8n import:workflow --input=/tmp/mattermost-push.json
 # Every workflow sends its failures to this one (settings.errorWorkflow), which records them in platform.system_alerts.
-docker cp workflows/system-error-alert.json agrimarket-n8n:/tmp/
-docker exec -it agrimarket-n8n n8n import:workflow --input=/tmp/system-error-alert.json
+docker cp workflows/system-error-alert.json opentea-n8n:/tmp/
+docker exec -it opentea-n8n n8n import:workflow --input=/tmp/system-error-alert.json
 ```
 
 ### Công tắc `DXOS_LABS`
