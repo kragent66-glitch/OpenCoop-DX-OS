@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The manager pesticide catalogue adds an illustrated header and a compact table showing product targets, linked material units and the source of the effective withdrawal period.
+
 - The manager growing-zones page pairs the interactive parcel map with area, status and crop filters, a filtered summary, and CSV export for visible or selected parcels.
 
 - The manager journal approval page pairs four status filters with the review table, CSV export and bulk approval on an illustrated tea landscape.

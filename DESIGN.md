@@ -363,6 +363,10 @@ Trang `/manager/journal-approve` có bốn thẻ lọc trạng thái tương tá
 
 Trang Vùng trồng dùng bản đồ thật và bộ lọc bên phải trên desktop. Trên điện thoại bộ lọc nằm dưới bản đồ, bảng cuộn trong khung. Phần đầu trang ghi tổng của toàn bộ thửa trong phạm vi HTX hoặc nông hộ. Dải số liệu và danh sách bên dưới theo bộ lọc. Giá trị diện tích chưa biết hiển thị bằng dấu gạch ngang. Hình bé gái nâng giỏ chè dùng chung chiều cao và điểm neo với nhân vật ở các trang quản lý khác.
 
+## Manager pesticide catalogue
+
+Trang Danh mục thuốc dùng tiêu đề minh họa lọ thuốc, đồi chè và giỏ chè. Bảng có các hàng xen kẽ, hiện tên thương mại, hoạt chất, nhóm, đơn vị vật tư liên kết, số ngày cách ly hiệu lực, đối tượng và nguồn nhãn của HTX. Khi thiếu đơn vị, ô hiển thị dấu gạch ngang. Nút cập nhật và gỡ nhãn nằm trên hàng của sản phẩm. Bảng cuộn ngang trong khung trên điện thoại, các hành động cảm ứng cao ít nhất 44px.
+
 ## Officer overview
 
 - `/officer/dashboard` follows `design-handoff/officer-web/overview-target.png`: greeting/weather, four linked figures, urgent queue, journal plus disease/harvest lists, schematic plus activity chart, households plus sample shop/tours. Body is 13px, 10–12px gaps, compact panels; two-column groups stack below 1200px. Narrow tables scroll inside their panel, not the page. Existing colour/background tokens are unchanged; all new styles are local to this dashboard.

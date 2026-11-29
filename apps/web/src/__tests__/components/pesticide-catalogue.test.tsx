@@ -56,3 +56,25 @@ test('a 422 from the API shows inline', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Lưu' }))
   expect(await screen.findByText('Ghi chú nhãn là bắt buộc.')).toBeInTheDocument()
 })
+
+test('the manager catalogue shows targets and units from active materials linked to the same product', async () => {
+  const item = { kind: 'PESTICIDE', pesticide_product_id: row.id, active: true, unit: 'chai' }
+  const items = [item, item, { ...item, unit: 'lít' }, { ...item, unit: 'hộp', active: false }, { ...item, pesticide_product_id: 'other', unit: 'kg' }]
+  global.fetch = jest.fn(async url => ({
+    ok: true, json: async () => ({ data: url === '/api/input-items' ? items : [{ ...row, targets: ['Nhện đỏ'] }] }),
+  })) as unknown as typeof fetch
+  render(<PesticideCatalogue managerView />)
+  expect(await screen.findByRole('cell', { name: 'chai, lít' })).toBeInTheDocument()
+  expect(screen.getByText('Nhện đỏ')).toBeInTheDocument()
+  expect(screen.getByText('Mức sàn mặc định — cần đối chiếu nhãn thực tế')).toBeInTheDocument()
+})
+
+test('the label editor is available when the manager cannot load linked units', async () => {
+  global.fetch = jest.fn(async url => ({
+    ok: url !== '/api/input-items', status: url === '/api/input-items' ? 503 : 200, json: async () => ({ data: [row] }),
+  })) as unknown as typeof fetch
+  render(<PesticideCatalogue managerView />)
+  expect(await screen.findByText('Chưa tải được đơn vị tính từ danh mục vật tư.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Cập nhật theo nhãn Abamec' }))
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+})
