@@ -387,5 +387,5 @@ OpenTea-DX-OS/
 ---
 
 <div align="center">
-  <p>Phát triển bởi <strong>OpenTea Developers</strong> 🍃</p>
+  <p>Phát triển bởi <strong>OpenCoop Developers</strong></p>
 </div>
