@@ -39,6 +39,8 @@ export default async function FarmerProfilePage() {
     htxCode ? prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { name: true, enabled_packs: true } }) : null,
   ])
   const name = session.user.name || 'Nông dân'
+  // The parcels and the tea wording belong to the tea pack; a tenant row that cannot be read is treated as before packs existed.
+  const tea = !htx || hasPack(htx.enabled_packs, 'tea-core')
   const parcels = [...(household?.parcels ?? [])].sort((a, b) => String(a.parcel_code).localeCompare(String(b.parcel_code)))
   const hectares = parcels.reduce((sum, p) => sum + p.area_ha, 0)
   const tonnes = parcels.reduce((sum, p) => sum + p.area_ha * (p.estimated_yield_per_ha ?? 0), 0) / 1000
@@ -60,7 +62,7 @@ export default async function FarmerProfilePage() {
     <div className={`${kit.page} ${styles.page}`}>
       <div className={styles.head}>
         <h1>Tài khoản</h1>
-        <p>Thông tin cá nhân, thửa chè và bảo mật tài khoản</p>
+        <p>{tea ? 'Thông tin cá nhân, thửa chè và bảo mật tài khoản' : 'Thông tin cá nhân và bảo mật tài khoản'}</p>
       </div>
 
       <section className={`${kit.pn} ${styles.identity}`} aria-label="Tài khoản cá nhân">
@@ -73,11 +75,13 @@ export default async function FarmerProfilePage() {
           <span className={styles.meta}><span>Nông dân</span>{htx?.name ? ` · ${htx.name}` : ''}</span>
           {household && <span className={`${kit.tag} ${kit.soft}`}>Đã liên kết hộ</span>}
         </span>
-        <dl className={styles.stats}>
-          <div><dd>{parcels.length}</dd><dt>Thửa chè</dt></div>
-          <div><dd>{number(hectares)} ha</dd><dt>Diện tích</dt></div>
-          <div><dd>{number(tonnes)} tấn</dd><dt>Sản lượng dự kiến</dt></div>
-        </dl>
+        {tea && (
+          <dl className={styles.stats}>
+            <div><dd>{parcels.length}</dd><dt>Thửa chè</dt></div>
+            <div><dd>{number(hectares)} ha</dd><dt>Diện tích</dt></div>
+            <div><dd>{number(tonnes)} tấn</dd><dt>Sản lượng dự kiến</dt></div>
+          </dl>
+        )}
       </section>
 
       <section className={kit.pn} aria-label="Thông tin cá nhân">
@@ -100,7 +104,7 @@ export default async function FarmerProfilePage() {
         </div>
       </section>
 
-      <section className={kit.pn} aria-label="Thửa chè của tôi">
+      {tea && <section className={kit.pn} aria-label="Thửa chè của tôi">
         <div className={styles.title}>
           <h2>Thửa chè của tôi <small>{parcels.length} thửa · {number(hectares)} ha</small></h2>
         </div>
@@ -127,7 +131,7 @@ export default async function FarmerProfilePage() {
           </div>
         )}
         <p className={styles.note}>Muốn thêm hoặc sửa thửa, vui lòng liên hệ cán bộ HTX.</p>
-      </section>
+      </section>}
 
       <section className={kit.pn} aria-label="Bảo mật">
         <div className={styles.title}><h2 className={styles.barred}>Bảo mật</h2></div>
