@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-11-29
+
 ### Added
 
 - **`docker/docker-compose.public.yml`** for a public host behind a reverse proxy. It pins every published port to `127.0.0.1`, because Docker's ports bypass the host firewall, and it sets Keycloak's public URL from `KC_PUBLIC_URL` with forwarded headers. A test fails when a new published port is not pinned.
@@ -67,6 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- Run `make platform-up`, then `make web-up`.
+  - `platform-up` applies `12-batch-telemetry.sql`, `13-registered-assets.sql` and the new `audit.events` index.
+  - `web-up` rebuilds the web.
+- Set `DXOS_EVIDENCE_SIGNING_KEY` in `docker/.env.local`: a PKCS#8 PEM from `openssl genpkey -algorithm ed25519`, on one line with `\n` between the PEM lines. Without it, a production web answers 503 on the evidence bundle and 404 on `/api/public/verify-key`.
+- A public host behind a reverse proxy adds `-f docker/docker-compose.public.yml` and sets `AUTH_URL`, `KC_PUBLIC_ISSUER`, `KC_PUBLIC_URL` and `MINIO_PUBLIC_ENDPOINT` (README, "Bản phát hành").
 - After pulling, run `bash download-model.sh` (Windows: `.\download-model.ps1`). Git removes the three model files from your working tree when you pull, because they are no longer tracked; until you run it, `disease-api` and `piper` have no model.
 
 
