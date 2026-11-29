@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The manager input-supplies page groups the catalogue, household advances, daily total and bank details in a responsive illustrated workspace.
+
 - The manager weighing-ticket page groups date, status and household filters above the filtered weight and amount, with daily CSV export and locally scrollable ticket details.
 
 - The manager purchase-price page groups daily price editing by grade and reserves a clearly disabled panel for price history.

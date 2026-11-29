@@ -4,6 +4,7 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
+import { ClipboardList, Coins } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import kit from '@/components/features/farmer-web/kit.module.css'
@@ -17,12 +18,14 @@ const REASON_MIN = 3
 const REASON_MAX = 200
 
 interface Props {
+  managerView: boolean
+  onVoided: () => void
   /** Bumped after each saved advance, so the list reloads. */
   revision: number
 }
 
 /** Advances written today, each with a void that needs a reason. */
-export function TodayAdvances({ revision }: Props) {
+export function TodayAdvances({ revision, managerView, onVoided }: Props) {
   const [page, setPage] = useState<AdvancePage | null>(null)
   const [loadError, setLoadError] = useState('')
   const [voiding, setVoiding] = useState<InputAdvance | null>(null)
@@ -31,14 +34,15 @@ export function TodayAdvances({ revision }: Props) {
   const [voidError, setVoidError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const load = () => {
+  useEffect(() => {
+    let active = true
     const today = localDay(new Date())
-    return fetchJson<AdvancePage>(`/api/input-advances?from=${today}&to=${today}`)
-      .then(body => { setPage(body); setLoadError('') })
-      .catch(() => setLoadError(LOAD_FAILED_MESSAGE))
-  }
-
-  useEffect(() => { void load() }, [revision])
+    setLoadError('')
+    fetchJson<AdvancePage>(`/api/input-advances?from=${today}&to=${today}`)
+      .then(body => { if (active) setPage(body) })
+      .catch(() => { if (active) setLoadError(LOAD_FAILED_MESSAGE) })
+    return () => { active = false }
+  }, [revision])
 
   function openVoid(advance: InputAdvance) {
     setVoiding(advance)
@@ -65,7 +69,7 @@ export function TodayAdvances({ revision }: Props) {
       const json = await res.json().catch(() => ({}))
       if (!res.ok) { setVoidError(json?.error?.message || 'Không huỷ được phiếu ứng.'); return }
       setVoiding(null)
-      void load()
+      onVoided()
     } catch {
       setVoidError('Lỗi kết nối máy chủ.')
     } finally {
@@ -75,12 +79,18 @@ export function TodayAdvances({ revision }: Props) {
 
   return (
     <section className={kit.pn} aria-labelledby="today-advances-title">
-      <div className={kit.ph}><h2 id="today-advances-title">Phiếu ứng hôm nay</h2></div>
+      <div className={kit.ph}><h2 id="today-advances-title">{managerView && <ClipboardList aria-hidden="true" />}Phiếu ứng hôm nay</h2></div>
+      {!page && !loadError && <p role="status" className={`${kit.muted} ${styles.pad}`}>Đang tải phiếu ứng…</p>}
       {loadError && <p role="alert" className={`${styles.error} ${styles.pad}`}>{loadError}</p>}
       {page && (
         <>
-          <p className={`${styles.pad} ${styles.total}`}>Tổng tiền ứng: <strong>{formatVnd(page.totals.amount_vnd)} đ</strong></p>
-          {page.data.length === 0 && <p className={`${kit.muted} ${styles.pad}`}>Chưa có phiếu ứng nào hôm nay.</p>}
+          <p className={`${styles.pad} ${styles.total}`}>{managerView && <Coins aria-hidden="true" />}Tổng tiền ứng: <strong>{formatVnd(page.totals.amount_vnd)} đ</strong></p>
+          {!loadError && page.data.length === 0 && (
+            <p className={managerView ? styles.emptyState : `${kit.muted} ${styles.pad}`}>
+              {managerView && <ClipboardList size={48} className={styles.emptyArt} aria-hidden="true" />}
+              <span>Chưa có phiếu ứng nào hôm nay.</span>
+            </p>
+          )}
           <ul className={kit.list}>
             {page.data.map(a => (
               <li key={a.id} className={styles.row}>

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import React from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { InputsPanel } from '@/components/features/ledger/InputsPanel'
 
@@ -16,6 +16,8 @@ const advance = {
 }
 
 let calls: { url: string; method: string; body: any }[]
+let readItems: () => unknown
+let readAdvances: () => unknown
 let advanceList: unknown[]
 let savedBank: unknown
 
@@ -24,17 +26,19 @@ const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => data }
 beforeEach(() => {
   calls = []
   advanceList = []
+  readItems = () => ok({ data: items })
+  readAdvances = () => ok({ data: advanceList, next_cursor: null, totals: { amount_vnd: '30000' } })
   savedBank = null
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ url, method, body })
-    if (url === '/api/input-items' && method === 'GET') return ok({ data: items })
+    if (url === '/api/input-items' && method === 'GET') return readItems()
     if (url.startsWith('/api/households?q=')) return ok({ data: [household] })
     if (url === '/api/banks') return ok({ data: [{ bin: '970405', name: 'Agribank' }] })
     if (url === '/api/input-items' && method === 'POST') return ok({ data: { ...items[0], id: 'i2' } })
     if (url === '/api/input-advances' && method === 'POST') return ok({ data: advance })
-    if (url.startsWith('/api/input-advances?from=')) return ok({ data: advanceList, next_cursor: null, totals: { amount_vnd: '30000' } })
+    if (url.startsWith('/api/input-advances?from=')) return readAdvances()
     if (url.endsWith('/void')) return ok({ data: { ...advance, status: 'VOIDED' } })
     if (url.startsWith('/api/pesticides')) return ok({ data: [] })
     if (url === '/api/households/h1/bank' && method === 'GET') return ok({ data: savedBank })
@@ -139,4 +143,31 @@ test('a household with no saved bank opens an empty form', async () => {
   expect(screen.getByLabelText('Tên chủ tài khoản')).toHaveValue('')
   expect(screen.queryByText(/Đã lưu:/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Lưu tài khoản' })).toBeEnabled()
+})
+
+test('a pending or failed catalogue load does not announce an empty catalogue', async () => {
+  let finish!: (response: unknown) => void
+  readItems = () => new Promise(resolve => { finish = resolve })
+  render(<InputsPanel managerView />)
+  const catalogue = within(screen.getByRole('region', { name: 'Danh mục vật tư' }))
+  expect(catalogue.getByRole('status')).toHaveTextContent('Đang tải')
+  expect(catalogue.queryByText(/Chưa có vật tư nào/)).toBeNull()
+  await act(async () => finish({ ok: false, status: 503 }))
+  expect(catalogue.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu')
+  expect(catalogue.queryByRole('status')).toBeNull()
+  expect(catalogue.queryByText(/Chưa có vật tư nào/)).toBeNull()
+})
+
+test('late catalogue data and a late advances failure cannot replace the current empty lists', async () => {
+  let finish!: (response: unknown) => void
+  const first = new Promise(resolve => { finish = resolve })
+  readItems = jest.fn().mockReturnValueOnce(first.then(() => ok({ data: items }))).mockReturnValue(ok({ data: [] }))
+  readAdvances = jest.fn().mockReturnValueOnce(first).mockReturnValue(ok({ data: [], totals: { amount_vnd: '0' } }))
+  render(<React.StrictMode><InputsPanel managerView /></React.StrictMode>)
+  expect(await screen.findByText(/Chưa có vật tư nào/)).toBeVisible()
+  expect(await screen.findByText('Chưa có phiếu ứng nào hôm nay.')).toBeVisible()
+  await act(async () => finish({ ok: false, status: 503 }))
+  expect(screen.getByText(/Chưa có vật tư nào/)).toBeVisible()
+  expect(screen.queryByRole('option', { name: /Phân NPK/ })).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
 })

@@ -4,6 +4,8 @@
 'use client'
 
 import React, { useState } from 'react'
+import { Boxes, PackageOpen, Plus, Save } from 'lucide-react'
+import { LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { PesticidePicker } from '@/components/features/pesticide/PesticidePicker'
@@ -33,13 +35,17 @@ function draftError(d: Draft): string | null {
   return null
 }
 
+export type CatalogueStatus = 'loading' | 'ready' | 'error'
+
 interface Props {
+  managerView: boolean
+  status: CatalogueStatus
   items: InputItem[]
   onChanged: () => void
 }
 
 /** Add, edit and deactivate the HTX's input items. */
-export function ItemCatalogue({ items, onChanged }: Props) {
+export function ItemCatalogue({ items, onChanged, managerView, status }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -86,10 +92,19 @@ export function ItemCatalogue({ items, onChanged }: Props) {
   return (
     <section className={kit.pn} aria-labelledby="item-catalogue-title">
       <div className={kit.ph}>
-        <h2 id="item-catalogue-title">Danh mục vật tư</h2>
-        <Button size="sm" variant="secondary" onClick={() => { setDraft(emptyDraft); setError('') }}>Thêm vật tư</Button>
+        <h2 id="item-catalogue-title">{managerView && <Boxes aria-hidden="true" />}Danh mục vật tư</h2>
+        <Button size="sm" variant={managerView ? 'primary' : 'secondary'} onClick={() => { setDraft(emptyDraft); setError('') }}>
+          {managerView && <Plus size={18} aria-hidden="true" />}Thêm vật tư
+        </Button>
       </div>
-      {items.length === 0 && <p className={`${kit.muted} ${styles.pad}`}>Chưa có vật tư nào. Bấm “Thêm vật tư”.</p>}
+      {status === 'loading' && <p role="status" className={`${kit.muted} ${styles.pad}`}>Đang tải danh mục vật tư…</p>}
+      {status === 'error' && <p role="alert" className={`${styles.error} ${styles.pad}`}>{LOAD_FAILED_MESSAGE}</p>}
+      {status === 'ready' && items.length === 0 && (
+        <p className={managerView ? styles.emptyState : `${kit.muted} ${styles.pad}`}>
+          {managerView && <PackageOpen size={48} className={styles.emptyArt} aria-hidden="true" />}
+          <span>Chưa có vật tư nào. Bấm “Thêm vật tư”.</span>
+        </p>
+      )}
       <ul className={kit.list}>
         {items.map(item => (
           <li key={item.id} className={styles.row}>
@@ -137,7 +152,7 @@ export function ItemCatalogue({ items, onChanged }: Props) {
           {error && <p role="alert" className={styles.error}>{error}</p>}
           <div className={styles.actions}>
             <Button variant="secondary" onClick={() => { setDraft(null); setError('') }}>Hủy</Button>
-            <Button isLoading={busy} onClick={save}>Lưu vật tư</Button>
+            <Button isLoading={busy} onClick={save}>{managerView && <Save size={18} aria-hidden="true" />}Lưu vật tư</Button>
           </div>
         </div>
       )}

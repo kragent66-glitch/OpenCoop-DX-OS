@@ -375,6 +375,10 @@ Trang Giá thu mua dùng chung sidebar và tranh đồi chè với các trang qu
 
 Trang Phiếu cân dùng hình cân xách tay ở tiêu đề và cân bàn cạnh giỏ chè ở góc dưới. Bộ lọc ngày, trạng thái và hộ đứng cùng hàng trên desktop, xếp dọc trên điện thoại. Hai thẻ hiển thị tổng kg tịnh và thành tiền do API trả về cho bộ lọc. Bảng phiếu cuộn trong khung riêng. CSV xuất theo ngày đã chọn.
 
+## Manager input supplies
+
+Trang Vật tư đặt danh mục trên cùng, tiếp đến là biểu mẫu cấp ứng cạnh danh sách phiếu trong ngày, rồi đến tài khoản nhận tiền. Trên điện thoại các khối xếp dọc theo cùng thứ tự. Họa tiết bao vật tư, người hái chè và thẻ ngân hàng chỉ để trang trí. Các khối dùng chung sidebar và token sáng/tối của khu vực quản lý.
+
 ## Officer overview
 
 - `/officer/dashboard` follows `design-handoff/officer-web/overview-target.png`: greeting/weather, four linked figures, urgent queue, journal plus disease/harvest lists, schematic plus activity chart, households plus sample shop/tours. Body is 13px, 10–12px gaps, compact panels; two-column groups stack below 1200px. Narrow tables scroll inside their panel, not the page. Existing colour/background tokens are unchanged; all new styles are local to this dashboard.
