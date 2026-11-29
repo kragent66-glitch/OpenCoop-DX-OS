@@ -300,6 +300,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Setup Go 1.27
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: miniapps/shrimp-farm/go.sum
       - name: Scanner Unit Tests
         run: cd platform/scanner && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
       - name: Dataops Unit Tests
@@ -327,6 +332,7 @@ jobs:
           (cd miniapps/hello && python -m unittest -v)
           (cd miniapps/hub-mobile && python -m unittest -v)
           (cd miniapps/hello-node && node --test)
+          (cd miniapps/shrimp-farm && go vet ./... && go test ./...)
           for app in tea-tour leaf-purchase tea-shop farm-supply custom-books htx-dashboard ocop-dossier tea-cupping workshop-hygiene; do
             (cd "miniapps/$app" && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error)
           done
