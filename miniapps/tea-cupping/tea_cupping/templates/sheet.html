@@ -8,6 +8,7 @@
 <h2>Phiếu kết quả</h2>
 {% if not s.locked %}
 {{ kit.empty("Phiếu kết quả có sau khi chốt phiên.") }}
+<p class="note-small">Sau khi chốt phiên, trưởng HTX bấm "Gợi ý bằng AI" ở đây để AI viết nháp đoạn mô tả hương vị từ các thẻ cảm quan.</p>
 {% else %}
 <p class="actions">{{ kit.print_link(href('/sessions/' ~ s.id ~ '/print', theme), "In phiếu A4") }}</p>
 {% if r.grade.warn %}<div class="error" role="alert">{{ warning_note }}</div>{% endif %}

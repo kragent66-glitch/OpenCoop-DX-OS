@@ -310,10 +310,51 @@ def home(request: Request, claims: Claims = Depends(staff), authorization: str =
         used = store.lot_ids_with_session(conn, claims.htx_code)
         rows = store.list_rows(conn, claims.htx_code, f)
         product_options = store.products(conn, claims.htx_code)
+        drops = store.recheck_candidates(conn, claims.htx_code, today() - timedelta(days=RECHECK_DAYS))
+        recent = store.list_rows(conn, claims.htx_code, store.Filter()) if any(filter_params(f).values()) else rows
     waiting = [lot for lot in lots if lot.id not in used][:LOT_LIST_MAX]
-    return page(request, "home.html", tabs_for="sessions", waiting=waiting, core_error=core_error, rows=rows, f=f,
+    tips = assistant_tips(request, claims, drops, waiting, recent)
+    return page(request, "home.html", tabs_for="sessions", waiting=waiting, core_error=core_error, rows=rows, f=f, tips=tips,
                 products=product_options, filtered=any(filter_params(f).values()),
                 trend_href=href("/trend", theme_of(request), product=f.product))
+
+
+def assistant_tips(request: Request, claims: Claims, drops, waiting, rows) -> list[dict]:
+    """What the assistant suggests now, most urgent first: the same rules as /agent/suggestions (rechecks, lots without a
+    session) plus two reminders inside the app. Each tip: text, and a link or (manager only) a POST button."""
+    theme, is_manager = theme_of(request), "manager" in claims.roles
+    tips = []
+    for s, alert in drops:
+        tip = {"text": f"Lô {lot_label(s)}: {alert}", "href": href(f"/sessions/{s.id}/panel", theme), "link": "Xem bảng tổng hợp"}
+        if is_manager:
+            tip.update(post=href(f"/sessions/{s.id}/recheck", theme), button="Tạo phiên chấm lại")
+        tips.append(tip)
+    for r in rows:
+        s = r.session
+        if not s.locked and r.panel and r.panel.flags and (is_manager or not s.blind):
+            names = ", ".join(tcvn.BY_KEY[k].label for k in r.panel.flags)
+            tips.append({"text": f"Phiên {lot_label(s)}: các người chấm lệch nhau hơn 1 điểm ở {names}. Nên thảo luận lại trước khi chốt.",
+                         "href": href(f"/sessions/{s.id}/panel", theme), "link": "Xem bảng tổng hợp"})
+        elif s.locked and not s.flavor_text and is_manager:
+            tips.append({"text": f"Phiếu {lot_label(s)} đã chốt nhưng chưa có mô tả hương vị cho khách mua. AI có thể viết nháp từ thẻ cảm quan.",
+                         "href": href(f"/sessions/{s.id}/sheet", theme), "link": "Gợi ý bằng AI"})
+    if waiting:
+        tips.append({"text": f"{len(waiting)} lô chưa có phiếu thử nếm. Nên chấm mẫu trước khi đóng túi xuất lô.",
+                     "href": href("/sessions/new", theme, lot=waiting[0].id), "link": f"Tạo phiên cho lô {waiting[0].lot_code}"})
+    return tips[:MAX_SUGGESTIONS]
+
+
+@app.post("/sessions/{session_id}/recheck")
+def session_recheck(request: Request, session_id: int, claims: Claims = Depends(manager_only), conn=Depends(db)):
+    """The manager acts on the assistant's tip in the app (the same as approving session.recheck)."""
+    made = store.recheck_session(conn, claims.htx_code, session_id, today(), claims.sub, judge_name(claims))
+    if made == store.NOT_FOUND:
+        raise HTTPException(404)
+    if made == store.NOT_LOCKED:
+        return message(request, 409, "Phiên cũ chưa chốt, chưa cần chấm lại.")
+    if made == store.DUPLICATE:
+        return message(request, 409, "Lô này đã có phiên thử nếm mới hơn.")
+    return redirect(request, f"/sessions/{made}", notice="created")
 
 
 # ---------- New session ----------

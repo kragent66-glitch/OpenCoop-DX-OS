@@ -331,3 +331,37 @@ def test_agent_route_errors_stay_json(client, db, monkeypatch):
     monkeypatch.setattr(store, "create_session_for_new_lot", boom)
     response = client.post(CREATE, headers=acting(), json={"lot_id": "lot-1", "check_type": "dau_me"})
     assert response.status_code == 500 and response.json()["message_vi"]
+
+
+# ---------- Assistant tips on the home page ----------
+
+def test_home_shows_the_assistant_tips_and_the_manager_can_act(client, db, core, agent_lots):
+    sid = drop_history(db)
+    html = client.get("/", headers=MANAGER).text
+    assert "Trợ lý AI gợi ý" in html and "Điểm Mùi thấp hơn trung bình 3 phiên trước" in html
+    assert f'action="/apps/tea-cupping/sessions/{sid}/recheck"' in html and "Tạo phiên chấm lại" in html
+    assert "chưa có mô tả hương vị" in html
+    officer_html = client.get("/", headers=OFFICER).text
+    assert "Điểm Mùi thấp hơn" in officer_html and "Tạo phiên chấm lại" not in officer_html
+    response = client.post(f"/sessions/{sid}/recheck", headers=MANAGER)
+    assert response.status_code == 303
+    assert client.post(f"/sessions/{sid}/recheck", headers=MANAGER).status_code == 409  # already rechecked
+    assert client.post(f"/sessions/{sid}/recheck", headers=OFFICER).status_code == 403
+    assert "Điểm Mùi thấp hơn" not in client.get("/", headers=MANAGER).text
+
+
+def test_tips_flag_a_spread_but_never_leak_a_blind_session(client, db, core):
+    open_sid = add_session(db)
+    add_card(db, open_sid, sub="a", scores=(4, 8, 8, 8))
+    add_card(db, open_sid, sub="b", scores=(8, 8, 8, 8))
+    assert "lệch nhau hơn 1 điểm ở Ngoại hình" in client.get("/", headers=OFFICER).text
+    blind = add_session(db, lot_id="lot-2", blind=True)
+    add_card(db, blind, sub="a", scores=(8, 2, 8, 8))
+    add_card(db, blind, sub="b", scores=(8, 8, 8, 8))
+    assert "lệch nhau hơn 1 điểm ở Màu nước" not in client.get("/", headers=OFFICER).text
+    assert "lệch nhau hơn 1 điểm ở Màu nước" in client.get("/", headers=MANAGER).text
+
+
+def test_tips_point_to_lots_without_a_session(client, db, core):
+    html = client.get("/", headers=OFFICER).text
+    assert "2 lô chưa có phiếu thử nếm" in html and "Tạo phiên cho lô TC-CHE-001" in html

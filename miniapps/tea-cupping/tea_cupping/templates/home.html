@@ -5,6 +5,20 @@
 {% block title %}Thử nếm trà{% endblock %}
 {% block head %}{{ kit.app_header("Sổ thử nếm trà", "Chấm cảm quan trà theo TCVN 3218 cho từng lô") }}{% endblock %}
 {% block main %}
+<h2>Trợ lý AI gợi ý</h2>
+{% if tips %}
+<ul class="tips">
+{% for t in tips %}
+  <li>{{ t.text }}
+    <span class="actions"><a href="{{ t.href }}">{{ t.link }}</a>{% if t.post %}<form method="post" action="{{ t.post }}"><button type="submit">{{ t.button }}</button></form>{% endif %}</span>
+  </li>
+{% endfor %}
+</ul>
+<p class="note-small">Trợ lý chỉ gợi ý, không chấm điểm thay người. Các gợi ý chấm lô mới và chấm lại cũng được gửi sang trợ lý AI của hệ thống để người có quyền duyệt.</p>
+{% else %}
+<p class="note-small">Hiện chưa có gợi ý nào.</p>
+{% endif %}
+
 <h2>Lô chưa có phiếu thử nếm</h2>
 {% if core_error %}
 <p class="error" role="alert">{{ core_error }}</p>
