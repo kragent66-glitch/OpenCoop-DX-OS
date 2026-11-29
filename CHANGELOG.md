@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Managers can select a date range on the illustrated settlement page and review it before creating a draft period.
+
 - The manager input-supplies page groups the catalogue, household advances, daily total and bank details in a responsive illustrated workspace.
 
 - The manager weighing-ticket page groups date, status and household filters above the filtered weight and amount, with daily CSV export and locally scrollable ticket details.

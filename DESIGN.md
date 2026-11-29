@@ -379,6 +379,10 @@ Trang Phiếu cân dùng hình cân xách tay ở tiêu đề và cân bàn cạ
 
 Trang Vật tư đặt danh mục trên cùng, tiếp đến là biểu mẫu cấp ứng cạnh danh sách phiếu trong ngày, rồi đến tài khoản nhận tiền. Trên điện thoại các khối xếp dọc theo cùng thứ tự. Họa tiết bao vật tư, người hái chè và thẻ ngân hàng chỉ để trang trí. Các khối dùng chung sidebar và token sáng/tối của khu vực quản lý.
 
+## Manager settlements
+
+Trang Quyết toán đặt bộ chọn khoảng ngày ngay dưới tiêu đề báo cáo. Người dùng xác nhận ngày trong hộp thoại trước khi tạo kỳ nháp. Các kỳ đã có vẫn dẫn đến trang đối soát tương ứng. Nền đồi chè và sidebar dùng chung với trang Phiếu cân, hình bảng kê và máy tính nằm sau nội dung.
+
 ## Officer overview
 
 - `/officer/dashboard` follows `design-handoff/officer-web/overview-target.png`: greeting/weather, four linked figures, urgent queue, journal plus disease/harvest lists, schematic plus activity chart, households plus sample shop/tours. Body is 13px, 10–12px gaps, compact panels; two-column groups stack below 1200px. Narrow tables scroll inside their panel, not the page. Existing colour/background tokens are unchanged; all new styles are local to this dashboard.

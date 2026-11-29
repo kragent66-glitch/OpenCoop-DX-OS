@@ -232,3 +232,85 @@
 @media (pointer: fine) {
   .inputsPage section[aria-labelledby='item-catalogue-title'] h2 + button { min-height: 36px; padding-block: 6px; }
 }
+
+.settlementPage::after {
+  content: '';
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: min(32vw, 550px);
+  height: min(40vh, 370px);
+  background: url('../../../app/manager/settlements/settlement-calculator.webp') right bottom / contain no-repeat;
+  pointer-events: none;
+  z-index: -1;
+}
+.settlementPage .settlementHero { min-height: 134px; gap: 20px; }
+.settlementPage .settlementHero::before {
+  flex-basis: clamp(68px, 8vw, 138px);
+  background-image: url('../../../app/manager/settlements/settlement-clipboard.webp');
+}
+.settlementPage .settlementHero::after {
+  background-image:
+    linear-gradient(to right, light-dark(var(--color-surface-card), var(--color-surface-page)) 24%, transparent 80%),
+    url('../schedule/harvest-hills.webp');
+}
+.settlementPage > section[aria-labelledby] { padding: 10px; border-radius: 26px; }
+.reportHead { display: flex; align-items: center; }
+.reportHead h2 { margin: 0; font-weight: 750; font-size: clamp(18px, 1.3vw, 22px); line-height: 1.25; color: var(--color-ink-heading); }
+.reportHead p { margin: 6px 0 0; font-size: 14px; font-weight: 400; color: var(--color-ink-primary); }
+.reportHead button { margin-left: auto; min-width: 170px; flex-shrink: 0; }
+.settlementPage > section > .reportHead:first-child:has(h2) { min-height: 92px; padding: 14px 24px; }
+.reportRange {
+  position: relative;
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 20px 24px 10px clamp(156px, 13vw, 215px);
+  border: none;
+  color: var(--color-ink-primary);
+}
+.reportRange legend { position: absolute; left: clamp(14px, 2vw, 36px); top: 50%; transform: translateY(-30%); font-weight: 600; }
+.reportDates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 630px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border-input);
+  border-radius: 14px;
+  background: var(--color-surface-card);
+}
+.reportDates label { gap: 0; padding-inline: 6px; font-size: 12px; }
+.reportDates label + label { border-left: 1px solid var(--color-border-row); }
+.reportDates input {
+  min-width: 0;
+  width: 100%;
+  height: 30px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--color-ink-primary);
+  background: var(--color-surface-card);
+}
+.settlementPage .reportDates input { min-height: 32px; }
+.settlementPage > section > p { margin: 0; padding: 4px clamp(14px, 2vw, 36px) 10px; font-size: 13px; }
+.settlementPage form > [role='alert'] { padding: 0 clamp(14px, 2vw, 36px) 8px; }
+.settlementPage .reportHead h2 svg { box-sizing: content-box; padding: 8px; border-radius: 50%; background: var(--color-success-subtle); color: var(--color-primary); }
+.settlementPage .reportHead p { padding-inline-start: 52px; }
+.reportDates input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
+.settlementPage .row { padding-inline: clamp(14px, 2vw, 36px); }
+@media (min-width: 1024px) { .settlementPage { margin-inline: clamp(0px, 1vw, 16px); } }
+@media (max-width: 700px) {
+  .settlementPage .settlementHero { min-height: 112px; gap: 8px; }
+  .settlementPage .settlementHero::after { opacity: .12; }
+  .settlementPage::after { width: 52vw; height: 24vh; }
+  .settlementPage > section > .reportHead:first-child:has(h2) { flex-wrap: wrap; padding: 12px; }
+  .reportHead button { margin-left: 0; }
+  .reportRange { padding: 12px 6px; }
+  .reportRange legend { position: static; transform: none; padding-top: 12px; }
+  .settlementPage .reportHead p { padding-inline-start: 0; }
+  .settlementPage .reportDates input { min-height: 44px; }
+}
+@media (max-width: 380px) {
+  .reportDates { grid-template-columns: 1fr; }
+  .reportDates label + label { border-left: 0; border-top: 1px solid var(--color-border-row); }
+}
