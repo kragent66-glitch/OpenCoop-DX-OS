@@ -360,17 +360,21 @@ def sessions_missing_lot_info(conn, htx: str) -> bool:
 # ---------- AI: suggestions and approved actions ----------
 
 def recheck_candidates(conn, htx: str, since: date) -> list[tuple[Session, str]]:
-    """Locked sessions cupped since `since` whose aroma or taste fell (tcvn.drop_alert) and whose lot has no newer session."""
+    """Locked sessions cupped since `since` whose aroma or taste fell (tcvn.drop_alert) and whose lot has no newer session.
+
+    Three queries whatever the number of sessions (it runs on every home page).
+    """
+    locked = _rows(conn, htx, _sessions(conn, "htx_code = %s AND locked_at IS NOT NULL", (htx,),
+                                        f"ORDER BY cupped_on DESC, id DESC LIMIT {MAX_ROWS}"))
+    newest_of_lot = dict(conn.execute("SELECT lot_id, max(id) FROM sessions WHERE htx_code = %s GROUP BY lot_id",
+                                      (htx,)).fetchall())
     found = []
-    newest_first = _sessions(conn, "htx_code = %s AND locked_at IS NOT NULL AND cupped_on >= %s", (htx, since),
-                             "ORDER BY cupped_on DESC, id DESC")
-    for row in _rows(conn, htx, newest_first):
+    for index, row in enumerate(locked):
         s = row.session
-        newer = conn.execute("SELECT 1 FROM sessions WHERE htx_code = %s AND lot_id = %s AND id > %s LIMIT 1",
-                             (htx, s.lot_id, s.id)).fetchone()  # a session created after it: the lot is being rechecked
-        if newer or not row.panel:
-            continue
-        alert = tcvn.drop_alert(row.panel.means, previous_means(conn, htx, s))
+        if s.cupped_on < since or newest_of_lot.get(s.lot_id) != s.id or not row.panel:
+            continue  # a session created after it means the lot is being rechecked
+        earlier = [r for r in locked[index + 1:] if r.session.product == s.product][:tcvn.DROP_PREVIOUS]
+        alert = tcvn.drop_alert(row.panel.means, [r.panel.means for r in earlier if r.panel])
         if alert:
             found.append((s, alert))
     return found
@@ -401,6 +405,9 @@ def recheck_session(conn, htx: str, session_id: int, cupped_on: date, created_by
         if old is None:
             return NOT_FOUND
         _lock_lot(conn, htx, old.lot_id)
+        # Read again under a row lock: the manager may have reopened it meanwhile.
+        conn.execute("SELECT 1 FROM sessions WHERE htx_code = %s AND id = %s FOR SHARE", (htx, session_id))
+        old = get_session(conn, htx, session_id)
         if not old.locked:
             return NOT_LOCKED
         if conn.execute("SELECT 1 FROM sessions WHERE htx_code = %s AND lot_id = %s AND id > %s LIMIT 1",

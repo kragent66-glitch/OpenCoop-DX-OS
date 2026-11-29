@@ -57,6 +57,56 @@ FARMER_ADVICE = "Lưu ý hái đúng chuẩn 1 tôm 2 lá và giao búp trong ng
 log = logging.getLogger("tea_cupping")
 # The root path (PREFIX) is set on the server, `uvicorn --root-path /apps/tea-cupping`: FastAPI deprecated its own.
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+UPLOAD_BODY_LIMIT = photos.MAX_UPLOAD_BYTES + 1024 * 1024  # the photo plus the form fields and multipart framing
+
+
+class BodyLimit:
+    """Every POST body is capped at UPLOAD_BODY_LIMIT: refused from its content-length before anything is read, and
+    counted byte by byte while it is read, so a chunked body without a content-length cannot fill the disk either."""
+
+    def __init__(self, app, limit: int):
+        self.app, self.limit = app, limit
+
+    async def refuse(self, scope, receive, send):
+        request = Request(scope)
+        if agent_path(request):
+            return await JSONResponse({"message_vi": photos.TOO_LARGE}, 413)(scope, receive, send)
+        await message(request, 413, photos.TOO_LARGE)(scope, receive, send)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > self.limit:
+            return await self.refuse(scope, receive, send)
+        state = {"read": 0, "over": False, "answered": False}
+
+        async def counted_receive():
+            msg = await receive()
+            if msg["type"] == "http.request":
+                state["read"] += len(msg.get("body", b""))
+                if state["read"] > self.limit:
+                    state["over"] = True
+                    return {"type": "http.disconnect"}  # the form parser stops reading here
+            return msg
+
+        async def guarded_send(msg):
+            if not state["over"]:
+                return await send(msg)
+            if msg["type"] == "http.response.start" and not state["answered"]:
+                state["answered"] = True  # whatever the app answered to the cut body, the user sees the size message
+                await self.refuse(scope, receive, send)
+
+        try:
+            await self.app(scope, counted_receive, guarded_send)
+        except Exception:
+            if state["over"] and not state["answered"]:
+                return await self.refuse(scope, receive, send)
+            raise
+
+
+# Added first, so the gateway guard (added next) is outermost: a request from elsewhere gets 403, whatever its size.
+app.add_middleware(BodyLimit, limit=UPLOAD_BODY_LIMIT)
 appkit.require_gateway(app)  # only requests that came through APISIX; /healthz stays open
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 CSS = (Path(__file__).parent / "static" / "cupping.css").read_bytes()
@@ -162,7 +212,8 @@ async def server_error(request: Request, exc: Exception):
 
 def signed_in(request: Request, authorization: str | None = Header(None)) -> Claims:
     # The headers matter only for the dxos-apps-actor token: they name the approver of an AI proposal.
-    claims = read_claims(authorization, request.headers)
+    # The acting headers count only on the action routes; anywhere else an actor token is nobody.
+    claims = read_claims(authorization, request.headers if "/agent/actions/" in request.url.path else None)
     if claims is None:
         raise HTTPException(401)
     return claims
@@ -200,52 +251,10 @@ def db():
         yield conn
 
 
-UPLOAD_BODY_LIMIT = photos.MAX_UPLOAD_BYTES + 1024 * 1024  # the photo plus the form fields and multipart framing
 
 
-class BodyLimit:
-    """Every POST body is capped at UPLOAD_BODY_LIMIT: refused from its content-length before anything is read, and
-    counted byte by byte while it is read, so a chunked body without a content-length cannot fill the disk either."""
-
-    def __init__(self, app, limit: int):
-        self.app, self.limit = app, limit
-
-    async def refuse(self, scope, receive, send):
-        await message(Request(scope), 413, photos.TOO_LARGE)(scope, receive, send)
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["method"] != "POST":
-            return await self.app(scope, receive, send)
-        length = dict(scope["headers"]).get(b"content-length", b"")
-        if length.isdigit() and int(length) > self.limit:
-            return await self.refuse(scope, receive, send)
-        state = {"read": 0, "over": False, "answered": False}
-
-        async def counted_receive():
-            msg = await receive()
-            if msg["type"] == "http.request":
-                state["read"] += len(msg.get("body", b""))
-                if state["read"] > self.limit:
-                    state["over"] = True
-                    return {"type": "http.disconnect"}  # the form parser stops reading here
-            return msg
-
-        async def guarded_send(msg):
-            if not state["over"]:
-                return await send(msg)
-            if msg["type"] == "http.response.start" and not state["answered"]:
-                state["answered"] = True  # whatever the app answered to the cut body, the user sees the size message
-                await self.refuse(scope, receive, send)
-
-        try:
-            await self.app(scope, counted_receive, guarded_send)
-        except Exception:
-            if state["over"] and not state["answered"]:
-                return await self.refuse(scope, receive, send)
-            raise
 
 
-app.add_middleware(BodyLimit, limit=UPLOAD_BODY_LIMIT)
 
 
 @app.get("/healthz", response_class=PlainTextResponse)

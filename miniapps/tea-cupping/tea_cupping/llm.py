@@ -14,9 +14,11 @@ import urllib.request
 LLM_URL = "http://apisix:9081/api/ai/llm/v1/chat/completions"
 TIMEOUT_S = 7  # the web gives an app 10 s for the whole request
 MIN_CHARS, MAX_CHARS = 40, 800
-# Prices and health claims; "đánh giá" and "đồng đều" are ordinary tasting words and stay allowed.
-FORBIDDEN_RE = re.compile(r"(?<!đánh )\bgiá\b|\bđồng\b(?! đều)|\bnghìn\b|\btriệu\b|\bvnđ\b|\bvnd\b|\bchữa\b|\bbệnh\b|"
-                          r"\bung thư\b|\bthuốc\b", re.I)
+# Money phrases and health claims; common words ("cộng đồng", "giá trị", "đánh giá", "đồng đều", "sao chè") stay allowed.
+FORBIDDEN_RE = re.compile(
+    r"\d[\d.,]*\s*(?:đồng\b|đ\b|vnđ|vnd|nghìn|ngàn|triệu|k\b)|\b(?:nghìn|ngàn|triệu|trăm|chục)\s+đồng\b|\bvnđ\b|\bvnd\b|"
+    r"\bgiá\s+(?:bán|thành|chỉ|rẻ|cả|ưu đãi|từ)\b|\bchữa\b|\bbệnh\b|\bung thư\b|\bthuốc\b|\bsức kho[ẻe]\b|\bsức khỏe\b|"
+    r"\bgiải độc\b|\bthanh lọc\b|\bphòng ngừa\b|\bgiảm cân\b|\btiêu ho[áa]\b|\btiêu hóa\b|\bhuyết áp\b|\btiểu đường\b", re.I)
 THINK_RE = re.compile(r"<think>.*?</think>", re.S | re.I)
 
 SYSTEM_PROMPT = (

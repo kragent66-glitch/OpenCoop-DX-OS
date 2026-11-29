@@ -70,7 +70,7 @@ AI chỉ đề xuất và viết lại; con người duyệt và chấm điểm.
 ## Ảnh mẫu và ảnh scan phiếu
 
 - Bốn loại: cánh trà khô, nước trà, bã trà, ảnh scan phiếu chấm giấy. Tối đa 6 ảnh một phiên; thêm hoặc xoá khi phiên chưa chốt.
-- Nhận JPEG, PNG, WebP (nhận theo nội dung tệp, không theo đuôi), tối đa 8 MB (thân request lớn hơn bị từ chối 413 ngay từ `content-length`) và tối đa khoảng 25 triệu điểm ảnh, kiểm tra từ phần đầu tệp trước khi giải nén, để một tệp nhỏ không bung ra hàng GB bộ nhớ. App mở ảnh bằng Pillow, xoay theo EXIF, thu về cạnh dài tối đa 1600 px và lưu lại dạng JPEG không có metadata, nên thông tin vị trí GPS của điện thoại bị xoá. Ảnh lưu trong bảng `photos` của app (container của app chỉ đọc, không có thư mục ghi).
+- Nhận JPEG, PNG, WebP (nhận theo nội dung tệp, không theo đuôi), tối đa 8 MB (thân request lớn hơn bị từ chối 413 ngay từ `content-length`) và tối đa khoảng 25 triệu điểm ảnh với JPEG (13 triệu với PNG, WebP), kiểm tra từ phần đầu tệp trước khi giải nén, để một tệp nhỏ không bung ra hàng GB bộ nhớ. App mở ảnh bằng Pillow, xoay theo EXIF, thu về cạnh dài tối đa 1600 px và lưu lại dạng JPEG không có metadata, nên thông tin vị trí GPS của điện thoại bị xoá. Ảnh lưu trong bảng `photos` của app (container của app chỉ đọc, không có thư mục ghi).
 - Ảnh scan phiếu giấy chỉ dùng trong HTX (phiếu của tôi, bảng tổng hợp). Phiếu A4 và trang công khai chỉ hiện ảnh mẫu.
 - Chấm mù chưa chốt: ảnh scan phiếu giấy của người khác bị ẩn (cả trang lẫn đường dẫn ảnh trả 404), vì ảnh đó lộ điểm. Chỉ người tải lên và trưởng HTX thấy.
 

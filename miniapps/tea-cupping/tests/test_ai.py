@@ -268,7 +268,8 @@ def test_recheck(client, db):
 # ---------- Review fixes ----------
 
 @pytest.mark.parametrize("text, ok", [
-    (GOOD + " Chè đồng đều, đồng màu.", False),  # "đồng màu" is not "đồng đều": refused, the manager rewrites
+    (GOOD + " Chè đồng đều, đồng màu, được cộng đồng đánh giá giá trị.", True),
+    (GOOD + " Tốt cho sức khỏe, giải độc.", False),
     ("Cánh trà xoăn chặt và đồng đều. Nước xanh ánh vàng, hương cốm non, vị chát dịu hậu ngọt.", True),
     (GOOD + " Chỉ năm mươi nghìn đồng một cân.", False),
 ])

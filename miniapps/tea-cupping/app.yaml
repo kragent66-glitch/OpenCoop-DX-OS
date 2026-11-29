@@ -7,7 +7,7 @@ description: Chấm điểm cảm quan trà theo TCVN 3218 cho từng lô, nhi�
 version: 0.3.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.21.0" }
+requires: { core: ">=1.24.0" }
 runtime:
   build: .
   port: 8080

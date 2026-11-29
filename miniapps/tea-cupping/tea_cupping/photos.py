@@ -18,10 +18,11 @@ MAX_SIDE = 1600
 MAX_PER_SESSION = 6
 OPEN_FORMATS = ("JPEG", "PNG", "WEBP")  # the only Pillow parsers that ever run on an upload
 ACCEPTED_FORMATS = OPEN_FORMATS + ("MPO",)  # the JPEG parser reports MPO for a phone JPEG with a second picture
-PARALLEL = 2  # images decoded at once: a PNG near the pixel cap takes about 250 MB while it is open
+PARALLEL = 1  # images decoded at once: the app's container has 256 MB
 BUSY_WAIT_S = 5
 _SLOTS = threading.BoundedSemaphore(PARALLEL)
-MAX_PIXELS = 25_000_000  # about a 6000 x 4000 phone photo; checked from the header, before any pixel is decoded
+MAX_PIXELS = 25_000_000
+MAX_PIXELS_FULL = 13_000_000  # PNG and WebP decode at full size: above this the 256 MB container runs out of memory  # about a 6000 x 4000 phone photo; checked from the header, before any pixel is decoded
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS  # Pillow only refuses at twice this, so process() checks the size itself
 
 KINDS = {"canh_kho": "Cánh trà khô", "nuoc_tra": "Nước trà", "ba_tra": "Bã trà", "phieu_giay": "Ảnh scan phiếu chấm giấy"}
@@ -30,7 +31,7 @@ SAMPLE_KINDS = ("canh_kho", "nuoc_tra", "ba_tra")  # shown on the print and the 
 TOO_LARGE = "Ảnh quá lớn, tối đa 8 MB."
 NOT_AN_IMAGE = "Tệp không phải ảnh JPEG, PNG hoặc WebP."
 TOO_MANY = f"Tối đa {MAX_PER_SESSION} ảnh cho một phiên."
-TOO_BIG_PICTURE = "Ảnh có kích thước quá lớn (tối đa khoảng 25 triệu điểm ảnh)."
+TOO_BIG_PICTURE = "Ảnh có kích thước quá lớn (ảnh JPEG tối đa khoảng 25 triệu điểm ảnh, PNG và WebP 13 triệu)."
 BUSY = "Hệ thống đang xử lý ảnh khác. Vui lòng thử lại sau ít phút."
 
 
@@ -74,6 +75,8 @@ def _process(raw: bytes) -> Processed:
         with image:
             if image.format not in ACCEPTED_FORMATS:
                 raise PhotoError(NOT_AN_IMAGE)
+            if image.format in ("PNG", "WEBP") and image.width * image.height > MAX_PIXELS_FULL:
+                raise PhotoError(TOO_BIG_PICTURE)
             if image.width * image.height > MAX_PIXELS:  # a small file can unpack to gigabytes: refuse before load()
                 raise PhotoError(TOO_BIG_PICTURE)
             if image.format in ("JPEG", "MPO"):
