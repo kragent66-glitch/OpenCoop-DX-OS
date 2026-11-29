@@ -544,3 +544,50 @@ def test_a_malformed_telemetry_block_is_reported_by_validate_not_by_prepare(root
     assert main(["prepare", app_dir(root)]) == 1
     assert "telemetry" in capsys.readouterr().err
     assert kinds_state() == []
+
+
+def test_a_conflict_on_the_second_kind_leaves_a_fresh_install_untouched(root, capsys):
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, sensors) VALUES ('sample_pump', 'other', 'x', '[]')")
+    declare(root, TANK, PUMP)
+    assert main(["prepare", app_dir(root)]) == 1
+    assert "'other'" in capsys.readouterr().err
+    assert kinds_state() == [("sample_pump", "other", True, [])]  # sample_tank was not left behind
+
+
+def test_a_conflict_on_the_second_kind_leaves_a_reinstall_exactly_as_it_was(root):
+    old = [{"name": "level", "unit": "cm", "min": 0, "max": 100}]
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, sensors, active)"
+                     " VALUES ('sample_tank', 'tea-tour', 'Cũ', %s, false)", (Jsonb(old),))
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, sensors) VALUES ('sample_pump', 'other', 'x', '[]')")
+    before = kinds_state()
+    declare(root, TANK, PUMP)
+    assert main(["prepare", app_dir(root)]) == 1
+    assert kinds_state() == before
+
+
+def test_a_failed_install_restores_updated_at_too(root, monkeypatch):
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, sensors, active, updated_at)"
+                     " VALUES ('sample_tank', 'tea-tour', 'Cũ', '[]', false, '2026-01-02T03:04:05+00:00')")
+        before = conn.execute("SELECT updated_at FROM telemetry.asset_kinds").fetchone()
+    declare(root, TANK)
+
+    def fail(self):
+        raise commands.InstallError("compose hỏng")
+
+    monkeypatch.setattr(commands.ComposeStep, "apply", fail)
+    assert main(["prepare", app_dir(root)]) == 1
+    with psycopg.connect(root_db_url()) as conn:
+        assert conn.execute("SELECT updated_at FROM telemetry.asset_kinds").fetchone() == before
+
+
+def test_a_second_prepare_with_an_added_kind_records_it_for_abort(root):
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 0
+    declare(root, TANK, PUMP)
+    assert main(["prepare", app_dir(root)]) == 0
+    assert journal_of(root)["telemetry_created"] == ["sample_tank", "sample_pump"]
+    assert main(["abort", "tea-tour"]) == 0
+    assert kinds_state() == []

@@ -111,9 +111,14 @@ class TelemetryStep:
 
     def apply(self) -> None:
         types = (self.manifest.get("telemetry") or {}).get("asset_types", [])
-        with _connect(autocommit=True) as conn:
-            telemetry.register_kinds(conn, self.app_id, types)
-            telemetry.deactivate_kinds(conn, self.app_id, frozenset(t["kind"] for t in types))
+        try:
+            with _connect() as conn:  # one transaction: a conflict on a later kind leaves no earlier kind behind
+                telemetry.register_kinds(conn, self.app_id, types)
+                telemetry.deactivate_kinds(conn, self.app_id, frozenset(t["kind"] for t in types))
+        except Exception:
+            # This step is not journaled yet, so clean it here, like DatabaseStep and GatewayStep.
+            self.undo()
+            raise
 
     def undo(self) -> None:
         state = read_journal(journal_path(self.root, self.app_id))
@@ -227,13 +232,13 @@ def _connect(autocommit: bool = False) -> psycopg.Connection:
 
 
 def _journal_telemetry(conn: psycopg.Connection, state: dict, manifest: dict, app_id: str) -> None:
-    """Durable before the telemetry step, like "database": a re-run keeps the first run's answer."""
-    if "telemetry_before" in state:
-        return
-    state["telemetry_before"] = telemetry.snapshot_kinds(conn, app_id)
+    """Durable before the telemetry step, like "database". The snapshot is the first run's (a re-run sees its own
+    writes); the created list grows with every run, so a kind added by an edited manifest is undone too."""
+    state.setdefault("telemetry_before", telemetry.snapshot_kinds(conn, app_id))
     declared = telemetry.declared_kinds(manifest)
     existing = {row[0] for row in conn.execute("SELECT kind FROM telemetry.asset_kinds WHERE kind = ANY(%s)", (declared,))}
-    state["telemetry_created"] = [kind for kind in declared if kind not in existing]
+    created = state.get("telemetry_created", [])
+    state["telemetry_created"] = created + [kind for kind in declared if kind not in existing and kind not in created]
 
 
 def prepare(root: Path, app_dir: Path) -> str:

@@ -47,13 +47,13 @@ def delete_kinds(conn: psycopg.Connection, kinds: list[str], owner: str | None =
 
 def snapshot_kinds(conn: psycopg.Connection, app_id: str) -> list[dict]:
     """The app's kinds as they are now, for the journal: a failed install puts them back exactly."""
-    rows = conn.execute("SELECT kind, label_vi, ngsi_type, sensors, active FROM telemetry.asset_kinds"
+    rows = conn.execute("SELECT kind, label_vi, ngsi_type, sensors, active, updated_at::text FROM telemetry.asset_kinds"
                         " WHERE owner_app = %s ORDER BY kind", (app_id,)).fetchall()
-    return [dict(zip(("kind", "label_vi", "ngsi_type", "sensors", "active"), row)) for row in rows]
+    return [dict(zip(("kind", "label_vi", "ngsi_type", "sensors", "active", "updated_at"), row)) for row in rows]
 
 
 def restore_kinds(conn: psycopg.Connection, app_id: str, snapshot: list[dict]) -> None:
     for row in snapshot:
-        conn.execute("UPDATE telemetry.asset_kinds SET label_vi = %s, ngsi_type = %s, sensors = %s, active = %s, updated_at = now()"
+        conn.execute("UPDATE telemetry.asset_kinds SET label_vi = %s, ngsi_type = %s, sensors = %s, active = %s, updated_at = %s::timestamptz"
                      " WHERE kind = %s AND owner_app = %s",
-                     (row["label_vi"], row["ngsi_type"], Jsonb(row["sensors"]), row["active"], row["kind"], app_id))
+                     (row["label_vi"], row["ngsi_type"], Jsonb(row["sensors"]), row["active"], row["updated_at"], row["kind"], app_id))
