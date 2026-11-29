@@ -17,8 +17,16 @@ export interface AgentActionManifest {
   preview_vi?: string
 }
 
+export interface AgentActionWorker {
+  name: string
+  path: string
+  every_minutes: number
+}
+
+/** The agent calls `suggestions` and each worker; either may be absent, so nothing here may assume `suggestions`. */
 export interface AgentBlock {
-  suggestions: string
+  suggestions?: string
+  workers?: AgentActionWorker[]
   actions: AgentActionManifest[]
 }
 

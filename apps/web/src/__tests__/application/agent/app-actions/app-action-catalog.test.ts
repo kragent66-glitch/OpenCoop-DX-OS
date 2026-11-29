@@ -89,6 +89,21 @@ describe('AppActionCatalog', () => {
     expect(await def.isStale(payload, { rows: [], sha256: '' }, { htxCode: 'TC' })).toBe(false)
   })
 
+  it('lists an app that has workers and no suggestions, and its actions can be proposed', async () => {
+    const { suggestions: _omitted, ...agent } = teaShop.agent
+    const watcher: AgentAppRecord = {
+      ...teaShop,
+      appId: 'tank-watch',
+      agent: { ...agent, workers: [{ name: 'tank-watch', path: '/agent/tank-watch', every_minutes: 30 }] },
+    }
+    const { catalog } = setup([watcher])
+    await catalog.ensure()
+    const def = catalog.find('app.tank-watch.promotion.create', 'TC')!
+    expect(def).toBeDefined()
+    expect(def.payloadSchema.safeParse({ product_id: 'p1', discount_pct: 10, days: 7 }).success).toBe(true)
+    expect(catalog.find('app.tank-watch.note.add', 'TC')).toBeDefined()
+  })
+
   it('takes the subjects from the evidence rows of the app', async () => {
     const { catalog } = setup()
     await catalog.ensure()
