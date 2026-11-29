@@ -80,27 +80,43 @@ async function readCapped(response: Response, max: number): Promise<string> {
 
 export type FeedLoader = (app: InstalledApp, role: 'farmer' | 'officer' | 'accountant' | 'manager', htxCode: string) => Promise<AppFeed>
 
-/** Loads an app's feed for the caller through the gateway; any failure is an empty feed, remembered for 5 s. */
-export function createFeedLoader(deps: { getToken: () => Promise<string>; fetchImpl: typeof fetch; now: () => number }): FeedLoader {
-  const cache = new Map<string, { at: number; ttl: number; feed: AppFeed }>()
-  return async (app, role, htxCode) => {
-    if (!app.feed) return empty()
-    const key = JSON.stringify([app.id, htxCode, role])
+export interface GatewayDeps {
+  getToken: () => Promise<string>
+  fetchImpl: typeof fetch
+  now: () => number
+}
+
+/**
+ * Reads a JSON answer of an installed app through the gateway with the user's token: waits at most 1.5 s, reads at most 64 KB,
+ * remembers a good answer 15 s and a failure 5 s (as `empty()`) per (app, path, cooperative, role). Never throws.
+ * The feed and the dashboard cards share it.
+ */
+export function createGatewayReader<T>(deps: GatewayDeps, options: { parse: (raw: unknown) => T; empty: () => T; failureLabel: string }) {
+  const cache = new Map<string, { at: number; ttl: number; value: T }>()
+  return async (appId: string, path: string, role: string, htxCode: string): Promise<T> => {
+    const key = JSON.stringify([appId, path, htxCode, role])
     const hit = cache.get(key)
-    if (hit && deps.now() - hit.at < hit.ttl) return hit.feed
+    if (hit && deps.now() - hit.at < hit.ttl) return hit.value
     try {
-      const response = await deps.fetchImpl(`${process.env.CORE_GATEWAY_URL}/apps/${app.id}${app.feed}`, {
+      const response = await deps.fetchImpl(`${process.env.CORE_GATEWAY_URL}/apps/${appId}${path}`, {
         headers: { authorization: `Bearer ${await deps.getToken()}`, accept: 'application/json' },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       })
-      if (response.status !== 200) throw new Error(`feed answered ${response.status}`)
-      const feed = parseFeed(JSON.parse(await readCapped(response, MAX_BODY_BYTES)))
-      cache.set(key, { at: deps.now(), ttl: CACHE_MS, feed })
-      return feed
+      if (response.status !== 200) throw new Error(`app answered ${response.status}`)
+      const value = options.parse(JSON.parse(await readCapped(response, MAX_BODY_BYTES)))
+      cache.set(key, { at: deps.now(), ttl: CACHE_MS, value })
+      return value
     } catch (cause) {
-      logger.error('Mini-app feed unavailable', { appId: app.id, cause })
-      cache.set(key, { at: deps.now(), ttl: FAILURE_CACHE_MS, feed: empty() })
-      return empty()
+      logger.error(options.failureLabel, { appId, cause })
+      const value = options.empty()
+      cache.set(key, { at: deps.now(), ttl: FAILURE_CACHE_MS, value })
+      return value
     }
   }
+}
+
+/** Loads an app's feed for the caller through the gateway; any failure is an empty feed, remembered for 5 s. */
+export function createFeedLoader(deps: GatewayDeps): FeedLoader {
+  const read = createGatewayReader(deps, { parse: parseFeed, empty, failureLabel: 'Mini-app feed unavailable' })
+  return async (app, role, htxCode) => (app.feed ? read(app.id, app.feed, role, htxCode) : empty())
 }
