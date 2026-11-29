@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.4] - 2026-11-29
+
 ### Changed
 
 - Updated the manager lot register, members, partner map, cooperative profile, bulletin and notifications to use the illustrated manager layout.
