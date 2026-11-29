@@ -17,8 +17,8 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe('brand', () => {
-  it('is OpenTea DX-OS', () => {
-    expect(BRAND_NAME).toBe('OpenTea DX-OS')
+  it('is OpenCoop DX-OS', () => {
+    expect(BRAND_NAME).toBe('OpenCoop DX-OS')
   })
 
   it('names the PWA manifest after the brand', () => {

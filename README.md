@@ -1,10 +1,12 @@
 <div align="center">
 
-  <h1>🍃 OpenTea DX-OS</h1>
+  <img src="./apps/web/public/icon-192x192.png" alt="OpenCoop DX-OS Logo" width="88" height="88">
 
-  <p><strong>Hệ điều hành số mã nguồn mở cho hợp tác xã chè</strong></p>
+  <h1>OpenCoop DX-OS</h1>
 
-  <p><em>Ghi nhật ký đồng ruộng · cân búp và thanh toán · truy xuất lô bằng QR · một bảng điều hành cho cả HTX</em></p>
+  <p><strong>Hệ điều hành chuyển đổi số mã nguồn mở đa hợp tác xã</strong></p>
+
+  <p><em>Lõi OS dùng chung đa ngành (Chè, Tôm, Vải, Lúa...) · Xưởng AI Agentic · Plugin qua <code>app.yaml</code> · Truy xuất QR ký số</em></p>
 
   <p>🌐 <a href="https://app.ahvlabs.com"><strong>Dùng thử bản demo</strong></a> · <a href="https://opentea.ahvlabs.com/"><strong>Trang giới thiệu</strong></a> · <a href="https://opentea.ahvlabs.com/en/">English</a> · <a href="https://opentea.ahvlabs.com/docs/">Tài liệu trực tuyến</a></p>
 
@@ -35,7 +37,7 @@
 
 ## 🌱 Vì sao mã nguồn mở
 
-OpenTea DX-OS là hệ điều hành số cho hợp tác xã chè tại Việt Nam. Nó nối **ban quản trị HTX**, **kế toán**, **cán bộ kỹ thuật** và **nông hộ** trên cùng một bộ dữ liệu: thửa chè, nhật ký canh tác, phiếu cân, kỳ thanh toán, lô hàng và mã QR truy xuất.
+OpenCoop DX-OS là hệ điều hành chuyển đổi số mã nguồn mở cho các hợp tác xã đa ngành tại Việt Nam (Chè, Tôm, Vải, Lúa, Làng nghề...), phát triển trên định hướng kiến trúc v2.0 ([ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md)), với **OpenTea** là Domain Plugin tham chiếu đầu tiên cho chuỗi giá trị chè. Hệ thống nối **ban quản trị HTX**, **kế toán**, **cán bộ kỹ thuật** và **xã viên** trên một Lõi dùng chung cô lập theo từng HTX (`htx_code`), kết hợp Xưởng AI Agentic hỗ trợ nhập liệu và kiểm toán minh bạch.
 
 Mã nguồn được phát hành theo **MIT**. Các thành phần làm nên lõi của hệ thống đều có giấy phép OSI, nên một HTX hay một đơn vị khác có thể tự chạy, kiểm tra và sửa đổi toàn bộ phần lõi. Phần không phải OSI chỉ là các tích hợp tuỳ chọn, và hệ thống chạy đầy đủ khi không có chúng.
 
