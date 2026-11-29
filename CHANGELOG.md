@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CI skips the stack smokes for light pull requests.** A PR that only touches docs, the site, n8n workflow exports, licence metadata or web unit tests runs lint, type-check, unit tests, build and REUSE in a few minutes. `scripts/ci-change-scope.sh` decides; a push to main and a release still run everything.
 - **Containers are named `opentea-*`** (`opentea-postgres`, `opentea-web`, ...) instead of `agrimarket-*`. Volumes and networks keep their names, so data stays. On an existing stack, `make platform-up` and `make web-up` recreate the containers under the new names; `docker exec` commands use the new names (`docs/dev-setup.md`).
 
 ## [1.25.0] - 2026-11-29
