@@ -297,6 +297,11 @@ class CoreGatewayClient:
         res = self._request_json("POST", f"/api/internal/agent/app-builder/requests/{request_id}/announce", {})
         return dict(res.get("data") or {})
 
+    def get_enabled_packs(self) -> set[str]:
+        """The packs enabled for this cooperative (Hasura filters `htx_profiles` by the token's cooperative); none without a row."""
+        profiles = self.graphql("query { htx_profiles { enabled_packs } }").get("htx_profiles") or []
+        return set(profiles[0].get("enabled_packs") or []) if profiles else set()
+
     def get_enabled_apps(self) -> list[dict[str, Any]]:
         """The mini-apps enabled for this cooperative, each `{id, manifest}` (Hasura filters by the token's cooperative).
 

@@ -147,6 +147,18 @@ def test_client_reads_apps_through_graphql_and_suggestions_through_the_gateway()
     assert calls == [("GET", "http://gateway/apps/tea-shop/agent/suggestions", None)]
 
 
+def test_client_reads_the_enabled_packs_of_the_cooperative():
+    calls: list = []
+    gateway = _gateway_with({"data": {"htx_profiles": [{"enabled_packs": ["tea-core", "shrimp-core"]}]}}, calls=calls)
+    assert gateway.get_enabled_packs() == {"tea-core", "shrimp-core"}
+    assert "htx_profiles" in calls[0][2]["query"] and "enabled_packs" in calls[0][2]["query"]
+
+
+@pytest.mark.parametrize("data", [{"htx_profiles": []}, {}, {"htx_profiles": [{"enabled_packs": None}]}])
+def test_a_missing_profile_or_pack_list_means_no_pack(data):
+    assert _gateway_with({"data": data}).get_enabled_packs() == set()
+
+
 def _enabled_ids(packs):
     """Which of three apps (no pack, tea-core, shrimp-core) the client keeps for a cooperative whose Hasura row says `packs`."""
     rows = [{"id": "plain", "manifest": {}}, {"id": "tea", "manifest": {"pack": "tea-core"}},

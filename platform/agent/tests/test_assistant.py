@@ -100,3 +100,46 @@ def test_empty_claim_makes_no_run_and_no_llm_call():
     assert handled == 0
     assert gateway.runs_started == []
     assert gateway.results == []
+
+
+def test_prompt_version_is_v2_and_the_system_prompt_names_no_sector():
+    from dxos_agent.agents import assistant
+
+    assert assistant.PROMPT_VERSION == "m5-a7-v2"
+    prompt = assistant.SYSTEM_PROMPT.lower()
+    for word in ("chè", "tôm", "trà"):
+        assert word not in prompt
+    # The cooperative comes from the payload, not from the prompt.
+    assert "cooperative" in prompt
+
+
+def test_the_user_message_carries_the_cooperative_name_and_packs_and_the_run_records_the_version():
+    case = json.loads(SCENARIOS.read_text(encoding="utf-8"))[0]
+    request = {**case["request"], "htx_name": "HTX Tôm Sú Cà Mau", "packs": ["shrimp-core"]}
+    gateway = ScenarioGateway([request])
+    seen: list[Any] = []
+
+    class Spy(ReplayProvider):
+        def _generate(self, messages, schema):
+            seen.append(messages)
+            return super()._generate(messages, schema)
+
+    run_assistant_once(gateway, {"ollama": Spy(fixtures={"default": case["replay_response"]})}, lambda: AgentSettings(), NOW)
+
+    payload = json.loads(seen[0][1].content)
+    assert payload["cooperative"] == {"name": "HTX Tôm Sú Cà Mau", "packs": ["shrimp-core"]}
+    assert gateway.runs_started[0]["prompt_version"] == "m5-a7-v2"
+
+
+def test_a_request_without_cooperative_fields_still_gets_an_answer():
+    case = json.loads(SCENARIOS.read_text(encoding="utf-8"))[0]
+    gateway = ScenarioGateway([case["request"]])
+    seen: list[Any] = []
+
+    class Spy(ReplayProvider):
+        def _generate(self, messages, schema):
+            seen.append(messages)
+            return super()._generate(messages, schema)
+
+    assert run_assistant_once(gateway, {"ollama": Spy(fixtures={"default": case["replay_response"]})}, lambda: AgentSettings(), NOW) == 1
+    assert json.loads(seen[0][1].content)["cooperative"] == {"name": "", "packs": []}
