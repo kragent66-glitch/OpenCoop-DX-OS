@@ -45,6 +45,7 @@ type LotsPage struct {
 	Batches    []Batch
 	Lots       []ExportLot
 	Threshold  float64
+	ColdRooms  []ColdRoom // the active cold rooms a lot can be stored in
 	Htx        string
 }
 
@@ -78,6 +79,16 @@ func (s *Server) lotsPage(w http.ResponseWriter, r *http.Request, c Claims, stat
 		return
 	}
 	page.Threshold = settings.ShrinkageThresholdPct
+	rooms, err := s.store.ListColdRooms(ctx, c.Htx)
+	if err != nil {
+		s.serverError(w, "list cold rooms", err)
+		return
+	}
+	for _, room := range rooms {
+		if room.Active {
+			page.ColdRooms = append(page.ColdRooms, room)
+		}
+	}
 	s.renderView(w, r, status, "lots", View{Title: "Đóng gói và lô xuất", Error: errMsg, Blocked: blocked, Data: page})
 }
 
@@ -203,6 +214,17 @@ func (s *Server) createLot(w http.ResponseWriter, r *http.Request, c Claims) {
 	if !uuidPattern.MatchString(batchID) || (coldRoom != "" && !ValidCode(coldRoom)) {
 		s.lotsPage(w, r, c, http.StatusUnprocessableEntity, "Chọn một mẻ đóng gói; mã kho lạnh gồm chữ, số, \"-\" hoặc \"_\".", false)
 		return
+	}
+	if coldRoom != "" {
+		room, found, err := s.store.GetColdRoom(r.Context(), c.Htx, coldRoom)
+		if err != nil {
+			s.serverError(w, "get cold room", err)
+			return
+		}
+		if !found || !room.Active {
+			s.lotsPage(w, r, c, http.StatusUnprocessableEntity, "Chọn một kho lạnh đang dùng của HTX.", false)
+			return
+		}
 	}
 	token, err := newQRToken()
 	if err != nil {
