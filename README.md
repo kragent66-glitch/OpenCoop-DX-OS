@@ -1,10 +1,12 @@
 <div align="center">
 
-  <h1>🍃 OpenTea DX-OS</h1>
+  <img src="./apps/web/public/icon-192x192.png" alt="OpenCoop DX-OS Logo" width="88" height="88">
 
-  <p><strong>Hệ điều hành số mã nguồn mở cho hợp tác xã chè</strong></p>
+  <h1>OpenCoop DX-OS</h1>
 
-  <p><em>Ghi nhật ký đồng ruộng · cân búp và thanh toán · truy xuất lô bằng QR · một bảng điều hành cho cả HTX</em></p>
+  <p><strong>Hệ điều hành chuyển đổi số mã nguồn mở đa hợp tác xã</strong></p>
+
+  <p><em>Lõi OS dùng chung đa ngành (Chè, Tôm, Vải, Lúa...) · Xưởng AI Agentic · Plugin qua <code>app.yaml</code> · Truy xuất QR ký số</em></p>
 
   <p>🌐 <a href="https://app.ahvlabs.com"><strong>Dùng thử bản demo</strong></a> · <a href="https://opentea.ahvlabs.com/"><strong>Trang giới thiệu</strong></a> · <a href="https://opentea.ahvlabs.com/en/">English</a> · <a href="https://opentea.ahvlabs.com/docs/">Tài liệu trực tuyến</a></p>
 
@@ -35,7 +37,7 @@
 
 ## 🌱 Vì sao mã nguồn mở
 
-OpenTea DX-OS là hệ điều hành số cho hợp tác xã chè tại Việt Nam. Nó nối **ban quản trị HTX**, **kế toán**, **cán bộ kỹ thuật** và **nông hộ** trên cùng một bộ dữ liệu: thửa chè, nhật ký canh tác, phiếu cân, kỳ thanh toán, lô hàng và mã QR truy xuất.
+OpenCoop DX-OS là hệ điều hành chuyển đổi số mã nguồn mở cho các hợp tác xã đa ngành tại Việt Nam (Chè, Tôm, Vải, Lúa, Làng nghề...), phát triển trên định hướng kiến trúc v2.0 ([ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md)), với **OpenTea** là Domain Plugin tham chiếu đầu tiên cho chuỗi giá trị chè. Hệ thống nối **ban quản trị HTX**, **kế toán**, **cán bộ kỹ thuật** và **xã viên** trên một Lõi dùng chung cô lập theo từng HTX (`htx_code`), kết hợp Xưởng AI Agentic hỗ trợ nhập liệu và kiểm toán minh bạch.
 
 Mã nguồn được phát hành theo **MIT**. Các thành phần làm nên lõi của hệ thống đều có giấy phép OSI, nên một HTX hay một đơn vị khác có thể tự chạy, kiểm tra và sửa đổi toàn bộ phần lõi. Phần không phải OSI chỉ là các tích hợp tuỳ chọn, và hệ thống chạy đầy đủ khi không có chúng.
 
@@ -154,14 +156,14 @@ Danh sách đầy đủ, kèm phiên bản và giấy phép từng gói, nằm t
 
 1. **Lấy mã nguồn và tạo file cấu hình:**
    ```bash
-   git clone https://github.com/maiychrus25/OpenTea-DX-OS.git
-   cd OpenTea-DX-OS
+   git clone https://github.com/maiychrus25/OpenCoop-DX-OS.git
+   cd OpenCoop-DX-OS
    cp .env.example .env.local
    cp docker/.env.local.example docker/.env.local
    ```
    Thay mọi mật khẩu và secret mặc định trong `docker/.env.local` trước khi dùng cho dữ liệu thật.
 
-   Tải ba tệp model (nhận diện bệnh lá, mô hình chè, giọng đọc tiếng Việt). Chúng không nằm trong Git mà ở bản [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11); script kiểm SHA-256 của từng tệp theo `models.sha256`:
+   Tải ba tệp model (nhận diện bệnh lá, mô hình chè, giọng đọc tiếng Việt). Chúng không nằm trong Git mà ở bản [`models-2026.11`](https://github.com/maiychrus25/OpenCoop-DX-OS/releases/tag/models-2026.11); script kiểm SHA-256 của từng tệp theo `models.sha256`:
    ```bash
    bash download-model.sh          # Windows: .\download-model.ps1
    ```
@@ -269,7 +271,7 @@ Các tính năng thử nghiệm (mini-app factory, autopilot, agent chiến lư�
 ## 📦 Bản phát hành (Releases)
 
 - Phiên bản theo [Semantic Versioning](https://semver.org/), ghi trong [CHANGELOG.md](./CHANGELOG.md) theo [Keep a Changelog](https://keepachangelog.com/).
-- Mỗi bản trên [GitHub Releases](https://github.com/maiychrus25/OpenTea-DX-OS/releases) có ghi chú, gói `opentea-dx-os-X.Y.Z.tar.gz` (kèm `SHA256SUMS`) và các image GHCR cùng tag `X.Y.Z`:
+- Mỗi bản trên [GitHub Releases](https://github.com/maiychrus25/OpenCoop-DX-OS/releases) có ghi chú, gói `opentea-dx-os-X.Y.Z.tar.gz` (kèm `SHA256SUMS`) và các image GHCR cùng tag `X.Y.Z`:
 
   | Image | Ghi chú |
   | --- | --- |
@@ -335,7 +337,7 @@ Mọi Pull Request vào `main` đi qua **CI Quality Gate** trên GitHub Actions:
 ## 📂 Cấu trúc thư mục
 
 ```text
-OpenTea-DX-OS/
+OpenCoop-DX-OS/
 ├── apps/
 │   ├── web/                # Next.js 14: giao diện, API, schema Prisma và migration
 │   ├── disease-api/        # FastAPI: nhận diện bệnh hại cây trồng
@@ -357,7 +359,8 @@ OpenTea-DX-OS/
 
 - 🗂️ **[Mục lục tài liệu](./docs/README.md)** — bản đồ tài liệu theo vai trò.
 - 📖 **[Project context](./docs/project-context.md)** — công nghệ, thuật ngữ ngành chè và các luật cốt lõi.
-- 🧭 **[Lộ trình sản phẩm](./docs/product-roadmap.md)** — giai đoạn GĐ0–GĐ4 và các chỉ số.
+- 🧭 **[Lộ trình sản phẩm v1.x](./docs/product-roadmap.md)** — giai đoạn GĐ0–GĐ4 chuỗi giá trị chè.
+- 🚀 **[Lộ trình sản phẩm v2.0 (OpenCoop DX-OS)](./docs/product-roadmap-v2.md)** & **[ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md)** — định hướng đa HTX, plugin ngành & Xưởng AI Agentic.
 - 🏛️ **[Rules and limits](./docs/rules-and-limits.md)** — ràng buộc nghiệp vụ và giới hạn đã biết.
 - 🔌 **[API contract](./docs/api-contract.md)** — endpoint của web app và gateway.
 - 🗄️ **[Database schema](./docs/database-schema.md)** — cấu trúc PostgreSQL, đối chiếu với `schema.prisma`.
@@ -370,7 +373,7 @@ OpenTea-DX-OS/
 
 ## 🐛 Báo lỗi và đóng góp
 
-- **Báo lỗi và đề xuất:** tạo issue tại [GitHub Issues](https://github.com/maiychrus25/OpenTea-DX-OS/issues).
+- **Báo lỗi và đề xuất:** tạo issue tại [GitHub Issues](https://github.com/maiychrus25/OpenCoop-DX-OS/issues).
 - **Đóng góp:** đọc [CONTRIBUTING.md](./CONTRIBUTING.md) và [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) trước khi gửi Pull Request.
 - **Lỗ hổng bảo mật:** không mở issue công khai; xem [SECURITY.md](./SECURITY.md).
 - **Commit:** [Conventional Commits](https://www.conventionalcommits.org/) bằng tiếng Anh, ví dụ `feat(journal): add withdrawal-day validation`.
@@ -386,5 +389,5 @@ OpenTea-DX-OS/
 ---
 
 <div align="center">
-  <p>Phát triển bởi <strong>OpenTea Developers</strong> 🍃</p>
+  <p>Phát triển bởi <strong>OpenCoop Developers</strong></p>
 </div>

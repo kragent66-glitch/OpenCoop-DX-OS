@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 version: alpha
-name: OpenTea DX-OS
-description: Hệ điều hành số cho hợp tác xã chè. Giao diện sáng và tối dùng chung một bộ token; nguồn sự thật là apps/web/src/styles/globals.css.
+name: OpenCoop DX-OS
+description: Hệ điều hành chuyển đổi số mã nguồn mở đa hợp tác xã (với OpenTea là plugin ngành chè đầu tiên). Giao diện sáng và tối dùng chung một bộ token; nguồn sự thật là apps/web/src/styles/globals.css.
 colors:
   background: "#f5f7f3"
   background-dark: "#0b1712"

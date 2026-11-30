@@ -13,7 +13,7 @@ describe('home page', () => {
 
   it('introduces the product and links to sign-in', () => {
     render(<HomePage />)
-    expect(screen.getByRole('heading', { level: 1, name: 'OpenTea DX-OS' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'OpenCoop DX-OS' })).toBeInTheDocument()
     expect(screen.getByText(/hợp tác xã chè/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/login')
   })

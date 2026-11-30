@@ -342,8 +342,8 @@ for (const screen of SCREENS) {
             }
           })
           expect(crossing).toEqual({ inside: true, crossing: 0 })
-          // The brand stays on one line ("OpenTea DX-OS" used to break after the hyphen).
-          const brandLines = await page.locator('header span', { hasText: 'OpenTea DX-OS' }).first().evaluate((span) => {
+          // The brand stays on one line ("OpenCoop DX-OS" used to break after the hyphen).
+          const brandLines = await page.locator('header span', { hasText: 'OpenCoop DX-OS' }).first().evaluate((span) => {
             const range = document.createRange()
             range.selectNodeContents(span)
             return new Set(Array.from(range.getClientRects()).map(r => Math.round(r.top))).size

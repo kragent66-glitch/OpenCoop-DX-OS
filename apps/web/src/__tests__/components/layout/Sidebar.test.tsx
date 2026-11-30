@@ -23,7 +23,7 @@ describe('Sidebar Component', () => {
 
   it('renders brand block and coop block', () => {
     render(<Sidebar navItems={mockItems} htxName="HTX Tân Cương" htxLocation="Thái Nguyên" onClose={() => {}} />)
-    expect(screen.getByText('DX-OS').parentElement).toHaveTextContent('OpenTea DX-OS')
+    expect(screen.getByText('DX-OS').parentElement).toHaveTextContent('OpenCoop DX-OS')
     expect(screen.getByText('HTX Tân Cương')).toBeInTheDocument()
   })
 

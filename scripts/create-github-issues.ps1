@@ -2,7 +2,7 @@
 # Avoids UTF-8 encoding issues by using ASCII-only body text in CLI args
 # and writing body to temp files with explicit UTF-8 encoding
 
-$REPO = "maiychrus25/OpenTea-DX-OS"
+$REPO = "maiychrus25/OpenCoop-DX-OS"
 $ASSIGNEES = "maiychrus25"
 $env:GITHUB_TOKEN = ''
 

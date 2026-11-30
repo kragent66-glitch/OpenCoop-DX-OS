@@ -30,8 +30,8 @@ Trước khi code, hãy chắc chắn bạn đã đọc qua các tài liệu c�
 1. **Fork repository** về tài khoản cá nhân của bạn.
 2. **Clone** repo đã fork về máy:
    ```bash
-   git clone https://github.com/<your-username>/OpenTea-DX-OS.git
-   cd OpenTea-DX-OS
+   git clone https://github.com/<your-username>/OpenCoop-DX-OS.git
+   cd OpenCoop-DX-OS
    ```
 3. Cài đặt dependencies:
    ```bash
@@ -239,8 +239,8 @@ Tất cả checks phải **PASS** trước khi PR được review.
 
 ## 9. Liên hệ
 
-- **Maintainer**: OpenTea Developers
-- **GitHub Issues**: [OpenTea-DX-OS/issues](https://github.com/maiychrus25/OpenTea-DX-OS/issues)
+- **Maintainer**: OpenCoop Developers
+- **GitHub Issues**: [OpenCoop-DX-OS/issues](https://github.com/maiychrus25/OpenCoop-DX-OS/issues)
 
 ---
 

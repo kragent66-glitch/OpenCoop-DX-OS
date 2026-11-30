@@ -4,7 +4,7 @@
 import { GeocodingPort, GeocodingResult } from '@/domain/shared/ports/GeocodingPort'
 import { DomainError } from '@/domain/errors'
 
-const NOMINATIM_USER_AGENT = 'OpenTea-DX-OS/1.0 (+https://github.com/maiychrus25/OpenTea-DX-OS)'
+const NOMINATIM_USER_AGENT = 'OpenCoop-DX-OS/1.0 (+https://github.com/maiychrus25/OpenCoop-DX-OS)'
 
 export class NominatimGeocodingAdapter implements GeocodingPort {
   async search(query: string): Promise<GeocodingResult[]> {

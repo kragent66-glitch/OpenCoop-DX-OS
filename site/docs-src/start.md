@@ -29,7 +29,7 @@ Bạn muốn biết hệ thống làm được gì và dữ liệu của HTX n�
 1. [Chiến lược kiểm thử](slug:testing) và [Ngữ cảnh dự án và thuật ngữ](slug:project-context).
 2. [Hệ thống thiết kế](slug:design) là nguồn sự thật cho màu, chữ và khoảng cách của giao diện.
 3. [Thư viện và giấy phép](slug:dependencies) liệt kê thư viện, giấy phép và công cụ build.
-4. Quy tắc đóng góp, báo lỗi và báo lỗ hổng bảo mật nằm ở [CONTRIBUTING.md](https://github.com/maiychrus25/OpenTea-DX-OS/blob/main/CONTRIBUTING.md) và [SECURITY.md](https://github.com/maiychrus25/OpenTea-DX-OS/blob/main/SECURITY.md) trên GitHub.
+4. Quy tắc đóng góp, báo lỗi và báo lỗ hổng bảo mật nằm ở [CONTRIBUTING.md](https://github.com/maiychrus25/OpenCoop-DX-OS/blob/main/CONTRIBUTING.md) và [SECURITY.md](https://github.com/maiychrus25/OpenCoop-DX-OS/blob/main/SECURITY.md) trên GitHub.
 
 ## Tài liệu không đưa lên trang này
 

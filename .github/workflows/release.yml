@@ -155,7 +155,7 @@ jobs:
 
       - name: Publish GitHub Release
         run: |
-          flags=(--verify-tag --title "OpenTea DX-OS v${VERSION}" --notes-file dist/notes.md)
+          flags=(--verify-tag --title "OpenCoop DX-OS v${VERSION}" --notes-file dist/notes.md)
           [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
           gh release create "$GITHUB_REF_NAME" \
             "dist/opentea-dx-os-${VERSION}.tar.gz" dist/SHA256SUMS "${flags[@]}"

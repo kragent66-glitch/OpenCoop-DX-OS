@@ -1,7 +1,7 @@
 {
-  "name": "OpenTea DX-OS",
-  "short_name": "OpenTea",
-  "description": "Hệ điều hành số cho hợp tác xã chè",
+  "name": "OpenCoop DX-OS",
+  "short_name": "OpenCoop",
+  "description": "Hệ điều hành số mã nguồn mở đa hợp tác xã",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f5f7f3",

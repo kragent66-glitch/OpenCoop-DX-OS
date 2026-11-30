@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 name: Báo lỗi / Bug report
-description: Báo một lỗi của OpenTea DX-OS / Report a defect in OpenTea DX-OS
+description: Báo một lỗi của OpenCoop DX-OS / Report a defect in OpenCoop DX-OS
 labels: ["bug"]
 body:
   - type: dropdown
