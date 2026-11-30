@@ -320,6 +320,9 @@ jobs:
         run: |
           docker build -q -t opentea-dx-os/postgres:local platform/postgres
           cd platform/cli && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
+      # Needs no stack; it imports pytest and PyYAML (and dxos_cli), which the step above has just installed.
+      - name: Platform Script Tests
+        run: python -m pytest platform/tests -q
       - name: Validate Mini-app Manifests
         # The repo root is the working directory: validate reads the core version from apps/web/package.json.
         run: PYTHONPATH=platform/cli python -m dxos_cli validate miniapps/*
