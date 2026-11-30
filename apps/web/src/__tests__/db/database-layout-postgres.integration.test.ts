@@ -73,6 +73,13 @@ maybe('database layout on a real Postgres', () => {
     expect(dup).toEqual([])
   })
 
+  // After wave 2 schema public keeps only enum types, the two *_refuse_change functions and the migration history.
+  it('leaves no table in public besides _prisma_migrations', async () => {
+    const left = await rows<{ table: string }>(
+      `SELECT tablename AS "table" FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations' ORDER BY 1`)
+    expect(left).toEqual([])
+  })
+
   // The trigger of a table is looked up in the schema its model names, so the check survives a move of the table.
   const triggersOn = async (tgname: string, tables: string[]) => {
     const schemaOf = new Map(modelTables().map((m) => [m.table, m.schema]))
