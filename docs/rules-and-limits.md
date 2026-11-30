@@ -312,7 +312,7 @@ Trợ lý chỉ hoạt động trong chat riêng giữa bot và một tài kho�
   - yêu cầu gửi cho trợ lý quá 60 giây chưa có trả lời thì nhận `assistantTimeout` kèm menu.
 - **Ghi dữ liệu:** chỉ khi chính tài khoản đó bấm Xác nhận trên thẻ của mình. Vai trò, HTX và trạng thái bật của tài khoản được đọc lại khi xử lý tin và khi bấm Xác nhận; bị hạ quyền hay đổi HTX thì không ghi gì (`noPermission`).
 - **Ảnh và vị trí:** ảnh lớn hơn 5 MB hoặc tải lỗi không được ghi; vị trí chỉ dùng để tìm thửa gần nhất (công cụ `nearby`).
-- **LLM (agent A7) chỉ thấy:** câu người dùng nhắn (đã che số điện thoại, e-mail và số giấy tờ khi dùng nhà cung cấp bên ngoài), ngày hôm nay theo giờ Việt Nam, và danh sách tên công cụ và hành động. Không gửi ảnh, vị trí, kết quả công cụ hay dữ liệu trả lời.
+- **LLM (agent A7) chỉ thấy:** câu người dùng nhắn (đã che số điện thoại, e-mail và số giấy tờ khi dùng nhà cung cấp bên ngoài), ngày hôm nay theo giờ Việt Nam, tên HTX và các gói đang bật (prompt `m5-a7-v2` không nêu ngành nào), và danh sách tên công cụ và hành động; công cụ và hành động việc chè chỉ có trong danh sách khi HTX bật `tea-core`. Không gửi ảnh, vị trí, kết quả công cụ hay dữ liệu trả lời.
 - **Lệnh chưa có:** `/tuvanhanh`, `/dung` trả lời `notYet`. `/chiendich` gửi chiến dịch hôm nay của HTX (mục 3.12), hoặc `Hôm nay chưa có chiến dịch.`.
 
 ### 3.12 Chiến dịch ngày (A9, M7)
@@ -409,30 +409,22 @@ Trợ lý chỉ hoạt động trong chat riêng giữa bot và một tài kho�
 
 ### 3.17 Chế độ tự vận hành (M12)
 
-> Đóng băng (ADR 0005): chỉ chạy khi `DXOS_LABS=1`.
+> Chỉ low, ngoài labs (Giai đoạn 3 của v2): chế độ chạy khi `DXOS_LABS` tắt. Chỉ việc rủi ro thấp tự chạy; tiền, an toàn thực phẩm và rủi ro vừa/cao luôn chờ người. A8, A11, A12, MCP và tab xưởng app vẫn đóng băng sau `DXOS_LABS=1`.
 
-Chế độ tắt mặc định. Khi trưởng HTX bật, đề xuất của agent thuộc các loại được phép tự chạy sau một cửa sổ chặn, dưới tên người đã bật, qua đúng `DecideProposalUseCase` như khi người duyệt. Đặc tả: §11 của [docs/specs/2026-11-23-agentic-layer-design.md](./specs/2026-11-23-agentic-layer-design.md).
+Chế độ tắt mặc định cho mỗi HTX. Khi trưởng HTX bật, đề xuất của agent thuộc các loại low được phép tự chạy ở lần tick kế tiếp, dưới tên người đã bật, qua đúng `DecideProposalUseCase` như khi người duyệt. Đặc tả: §11 của [docs/specs/2026-11-23-agentic-layer-design.md](./specs/2026-11-23-agentic-layer-design.md), thu hẹp bởi §4.3 của [docs/specs/2026-12-01-v2-phase3-agentic-workshop-design.md](./specs/2026-12-01-v2-phase3-agentic-workshop-design.md).
 
 **Năm giới hạn cứng (H1–H5), đúng với mọi cài đặt:**
-1. Mọi lần tự chạy đi qua `DecideProposalUseCase`, nên qua cùng các kiểm tra nghiệp vụ như quyết định của người.
+1. Mọi lần tự chạy đi qua `DecideProposalUseCase`, nên qua cùng các kiểm tra nghiệp vụ và chính sách như quyết định của người.
 2. Không loại hành động nào đổi được chế độ này, giới hạn cứng, danh mục loại, vai trò, khoá, ngân sách, chính sách dữ liệu hay sổ audit.
 3. Duyệt báo cáo bệnh không bao giờ tự chạy.
 4. Không có loại hành động xoá nào.
 5. Mỗi lần tự chạy ghi sự kiện audit và gửi một tin Telegram.
 
-**Việc nào tự chạy.** Chỉ đề xuất `origin: 'agent'` mà loại của nó cho phép vai trò `manager` duyệt, và là loại `auto`, hoặc `unlockable` đã được mở lúc bật. Đề xuất từ chat hoặc MCP (`origin: 'user'`) không bao giờ tự chạy. `agent.settings.update` chỉ tự chạy khi mọi thay đổi đều siết; một thay đổi nới, khoá lạ hoặc tắt agent thì luôn chờ người. `journal.approve`, `harvest.approve` và hành động có `money` ở mức `never` từ GĐ0 nên không bao giờ tự chạy (xem §4.2).
+**Việc nào tự chạy** (`eligibility.ts` là nơi duy nhất). Cần đủ: `origin: 'agent'`, `risk` thấp, loại `auto`, không `money`, không `food_safety`, không verdict `require_human` đã lưu, người duyệt của loại gồm `manager`, và đã qua thử việc. Loại `unlockable` và `never` không bao giờ tự chạy; bản nháp `origin: 'user'` (từ chat hoặc MCP) cũng không. Hiện chỉ `notification.internal` và hành động low của app đã bật cho HTX đủ điều kiện; `agent.settings.update`, `notification.households`, `strategy.adopt`, `miniapp.install` và mọi loại vừa hoặc cao đều chờ người. `journal.approve`, `harvest.approve` và hành động có `money` luôn cần người (xem §4.2). Màn hình bật chỉ liệt kê các loại đủ điều kiện, và API bật bỏ qua `unlocked_kinds` gửi lên.
 
-**Cửa sổ chặn theo rủi ro:**
+**Không còn cửa sổ chặn theo rủi ro:** việc đủ điều kiện chạy ở lần tick kế tiếp (cửa sổ 0). Cửa sổ 15 phút, 2 giờ và 48 giờ của medium, high, `money` và `strategy.adopt` đã bỏ. Trước lần tick, bất kỳ người duyệt nào cũng chặn được bằng nút `Chặn` trên Telegram hoặc `POST /api/agent/proposals/{id}/block`; đề xuất bị chặn quay về chờ duyệt như thường. Chặn sau khi đã chạy trả lời `Đã chạy, không chặn được nữa.`
 
-| Rủi ro | Cửa sổ |
-|---|---|
-| thấp | 0 (lần tick kế tiếp) |
-| trung bình | 15 phút |
-| cao | 2 giờ |
-| việc liên quan tiền (chưa có loại nào) | 2 giờ |
-| `strategy.adopt` (M11) | 48 giờ |
-
-Trong cửa sổ, bất kỳ người duyệt nào cũng chặn được bằng nút `Chặn` trên Telegram; đề xuất bị chặn quay về chờ duyệt như thường. Chặn sau khi đã chạy trả lời `Đã chạy, không chặn được nữa.`
+**Tick:** mỗi lần tối đa 20 việc và tổng ngân sách 8 giây. Việc chưa tới được trả lại (`run_claimed_at = NULL`, giữ `run_at`) để tick sau chạy, không việc nào chạy hai lần. Một chính sách chặn trả việc về cho người; một kiểm tra của app không trả lời thì giữ `run_at` và tick sau thử lại.
 
 **Giới hạn ngày:** tối đa 50 lần tự chạy mỗi ngày (HTX đặt thấp hơn được), và tối đa 2 tin tự động tới mỗi nông hộ mỗi ngày; tin gửi nông hộ do tự chạy kết thúc bằng `(Tin do AI của HTX gửi)`.
 
@@ -446,9 +438,9 @@ Trong cửa sổ, bất kỳ người duyệt nào cũng chặn được bằng 
 
 **Dừng:** nút `Dừng ngay` trên web, lệnh `/dung` trên Telegram (quản lý hoặc cán bộ), hoặc một phanh. Mọi cửa sổ đang chờ được xoá, đề xuất ở lại `proposed` cho người duyệt, và mọi quản lý, cán bộ đã liên kết nhận tin. Bật lại chỉ làm được trên web.
 
-**Bật:** chỉ quản lý, và phải đăng nhập lại trong 5 phút gần nhất. Màn hình bật hiện tỉ lệ khớp 30 ngày của từng loại. **Thử việc (chặn cứng):** một loại chỉ được mở và chỉ tự chạy khi có ít nhất 10 quyết định của người trong 30 ngày (không tính đề xuất hết hạn, không tính lần tự chạy) và khớp từ 90%; chưa đủ thì bật báo `VALIDATION_ERROR`, còn đề xuất đã hẹn giờ của loại đó quay về cho người duyệt. Loại `never` vẫn không bao giờ tự chạy. Chế độ này vẫn chỉ có trong labs; nội dung màn hình được lưu trong sự kiện audit `autopilot.enabled`. Ở chế độ thường, mỗi đề xuất vẫn ghi `shadow_auto` (nó có tự chạy nếu chế độ bật hay không) mà không đổi đường đi của đề xuất.
+**Bật:** chỉ quản lý, và phải đăng nhập lại trong 5 phút gần nhất. Màn hình bật hiện tỉ lệ khớp 30 ngày của từng loại low. **Thử việc (chặn cứng):** một loại chỉ tự chạy khi có ít nhất 10 quyết định của người trong 30 ngày (không tính đề xuất hết hạn, không tính lần tự chạy) và khớp từ 90%; chưa đủ thì đề xuất của loại đó quay về cho người duyệt ở lần tick. Nội dung màn hình được lưu trong sự kiện audit `autopilot.enabled`. Ở chế độ thường, mỗi đề xuất vẫn ghi `shadow_auto` (nó có tự chạy nếu chế độ bật hay không) mà không đổi đường đi của đề xuất.
 
-**Giám sát:** tin `Sẽ tự chạy lúc <HH:mm>` kèm nút `Chặn` và `Xem`; `/tuvanhanh` cho trạng thái và số liệu hôm nay; tin chiến dịch 06:00 bắt đầu bằng `Chiến dịch hôm nay sẽ tự chạy`; báo cáo 18:00 có mục `Tự vận hành`.
+**Giám sát:** tin `Sẽ tự chạy lúc <HH:mm>` kèm nút `Chặn` và `Xem`; trang cài đặt AI của quản lý liệt kê từng việc đã tự chạy hôm nay (loại, tóm tắt một dòng, giờ, liên kết `/manager/ai?proposal=<id>`); `/tuvanhanh` cho trạng thái và số liệu hôm nay; tin chiến dịch 06:00 bắt đầu bằng `Chiến dịch hôm nay sẽ tự chạy`; báo cáo 18:00 có mục `Tự vận hành`.
 
 ### 3.18 Tin thoại Telegram (M15)
 
