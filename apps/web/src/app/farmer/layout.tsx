@@ -6,6 +6,8 @@ import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { CoreGatewayClient } from '@/infrastructure/core/core-gateway.client'
+import { GatewayNotificationReader } from '@/infrastructure/core/gateway-notification-reader'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { menuFor } from '@/lib/navigation/role-menus'
@@ -37,7 +39,8 @@ export default async function FarmerLayout({ children }: { children: React.React
       ;[pendingJournals, pendingReports, unread] = await Promise.all([
         prisma.journalEntry.count({ where: { parcel: { household_id: household.id }, status: 'PENDING_APPROVAL' } }),
         prisma.diseaseReport.count({ where: { household_id: household.id, status: 'PENDING' } }),
-        prisma.notification.count({ where: { recipient_id: session.user.id, is_read: false } }),
+        // Its own catch: a Hasura hiccup must not blank the other two badges.
+        new GatewayNotificationReader(new CoreGatewayClient('farmer')).countUnread(session.user.id ?? '').catch(() => 0),
       ])
     }
   } catch {
