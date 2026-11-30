@@ -761,6 +761,18 @@ jobs:
           E2E_SHRIMP_FARM: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/shrimp-farm.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
+      # The third industry: the dragon fruit cooperative BT (made by `npm run seed`; its three users come from the realm import) gets
+      # dragon-fruit and its demo data, and its story checks the menus, the PHI gate (VN taken, EU refused) and the PUC & PHC gate.
+      - name: Seed Dragon Fruit Demo For BT
+        # The demo command itself: it installs dragon-fruit for BT, seeds the orchards and codes, and publishes the cold room readings.
+        run: bash platform/demo/seed-dragon-fruit.sh
+      - name: Dragon Fruit Story Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_DRAGON_FRUIT: installed
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/story/dragon-fruit.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
       - name: Upload Screenshots
         if: always()
         uses: actions/upload-artifact@v4
