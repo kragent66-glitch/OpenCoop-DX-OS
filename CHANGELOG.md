@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **Behaviour narrowed on purpose:** the bell (list and live stream) no longer shows n8n `SYSTEM` alerts to managers, a `filter` with no notification type is a 400, and the mobile app sees the broadcasts of its cooperative; read "Changed: Behaviour narrowed on purpose" above before upgrading.
 - **From 1.29.0:** the whole path (1.30.0, 1.31.0, 1.32.0, 1.33.0) with the manual steps of each version is in `docs/dev-setup.md`, section "Nâng cấp từ 1.29.0 lên 1.33.0"; the commands are in the README ("Nâng cấp một cài đặt đang chạy"). 1.33.0 itself adds no database migration, so the way back to 1.32.x needs no SQL (README, "Lùi về bản trước").
 - **Hasura must load the new metadata:** `make platform-up` and `make demo-up` restart `hasura` after migrate (true since 1.30.0). Pages moved to the gateway need Hasura running; it is a core service, so a normal start already has it. Without a restart Hasura would answer these pages with an error until it is restarted.
 
