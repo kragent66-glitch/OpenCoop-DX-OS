@@ -19,6 +19,11 @@ export interface ChatUser {
   householdId: string | null
   telegramUserId: string
   chatId: number
+  /**
+   * The packs the cooperative has enabled, read with the user. The resolver always sets it; a user built without it
+   * (tests) is not limited. Entries with a `pack` run only when it is listed.
+   */
+  packs?: readonly string[]
 }
 
 /** A read answer. The engine appends `Nguồn: <source>`, so `lines` holds at most 7 lines. */

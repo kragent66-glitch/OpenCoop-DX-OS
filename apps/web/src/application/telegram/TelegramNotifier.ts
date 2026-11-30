@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { ensureAppActions, getAction } from '@/application/agent/action-catalog'
+import { describeRunItem } from '@/application/agent/autopilot/AutopilotService'
 import { OPEN_CAMPAIGN_STATUSES } from '@/application/agent/campaign/ApproveCampaignUseCase'
 import { loadJournalSubjects } from '@/application/agent/journal-subjects'
 import type { JournalSubject } from '@/application/agent/actions/journal-labels'
@@ -31,6 +32,8 @@ import {
 
 const MINUTE_MS = 60_000
 const DAY_MS = 24 * 60 * MINUTE_MS
+/** The 18:00 report lists at most this many auto-runs, then "và N việc khác". */
+const REPORT_AUTORUN_LINES = 10
 const AGENT_STALE_MS = 10 * MINUTE_MS
 const TELEGRAM_STALE_MS = 3 * MINUTE_MS
 const HEALTH_REPEAT_MS = 6 * 60 * MINUTE_MS
@@ -60,7 +63,7 @@ export interface TelegramNotifierDeps {
   /** M11: the Monday report's season lines, from the adopted plan; empty without one. */
   seasonLines?: (htxCode: string, now: Date) => Promise<string[]>
   /** Autonomous mode (M12): the campaign header, the 18:00 section and nothing else. */
-  autopilot?: Pick<AutopilotRepository, 'get' | 'daySummary'>
+  autopilot?: Pick<AutopilotRepository, 'get' | 'daySummary' | 'dayItems'>
   now?: () => Date
 }
 
@@ -368,9 +371,21 @@ export class TelegramNotifier {
     const start = vnMidnight(day)
     const summary = await this.autopilot.daySummary(htxCode, start, new Date(start.getTime() + DAY_MS))
     if (!summary.wasOn) return []
-    return [
+    const lines = [
       `Tự vận hành: ${summary.ran} việc đã tự chạy, ${summary.blocked} bị chặn, ${summary.brakes} lần phanh, chi phí ${summary.costUsd.toFixed(2)} USD`,
     ]
+    // One line per auto-run (spec §4.3): time, title, preview and, when the web's public URL is known, the link to it.
+    const rows = await this.autopilot.dayItems(htxCode, start)
+    await ensureAppActions(rows.map((row) => row.kind))
+    const base = process.env.DXOS_WEB_PUBLIC_URL?.trim().replace(/\/+$/, '')
+    const time = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Ho_Chi_Minh' })
+    for (const row of rows.slice(0, REPORT_AUTORUN_LINES)) {
+      const item = describeRunItem(row, (kind) => getAction(kind, htxCode))
+      const link = base ? ` ${base}/manager/ai?proposal=${item.proposal_id}` : ''
+      lines.push(`${time.format(new Date(item.ran_at))} · ${item.title_vi} — ${item.preview}${item.status === 'failed' ? ' (lỗi)' : ''}${link}`)
+    }
+    if (rows.length > REPORT_AUTORUN_LINES) lines.push(`và ${rows.length - REPORT_AUTORUN_LINES} việc khác`)
+    return lines
   }
 
   /** The weekly report's season lines (M11). A failed read adds nothing: the report still goes out. */

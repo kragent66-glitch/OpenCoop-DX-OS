@@ -286,7 +286,7 @@ describe('messages of the mode (C5)', () => {
     const campaigns = { findById: jest.fn(async () => campaign), items: jest.fn(async () => items) }
 
     test('starts with Chiến dịch hôm nay sẽ tự chạy and lists the time of each windowed item when the mode is on', async () => {
-      const { notifier } = notifierWith({ campaigns, autopilot: { get: async () => ({ ...disabledConfig('TC'), enabled: true }), daySummary: jest.fn() } })
+      const { notifier } = notifierWith({ campaigns, autopilot: { get: async () => ({ ...disabledConfig('TC'), enabled: true }), daySummary: jest.fn(), dayItems: jest.fn(async () => []) } })
       const message = await notifier.campaignMessage('TC', campaign.id)
       const lines = message!.text.split('\n')
       expect(lines[0]).toBe('Chiến dịch hôm nay sẽ tự chạy')
@@ -296,7 +296,7 @@ describe('messages of the mode (C5)', () => {
     })
 
     test('is unchanged when the mode is off', async () => {
-      const { notifier } = notifierWith({ campaigns, autopilot: { get: async () => disabledConfig('TC'), daySummary: jest.fn() } })
+      const { notifier } = notifierWith({ campaigns, autopilot: { get: async () => disabledConfig('TC'), daySummary: jest.fn(), dayItems: jest.fn(async () => []) } })
       const text = (await notifier.campaignMessage('TC', campaign.id))!.text
       expect(text.split('\n')[0]).toBe('Chiến dịch ngày 27/11: 2 việc')
       expect(text).not.toContain('tự chạy')
@@ -309,18 +309,66 @@ describe('messages of the mode (C5)', () => {
 
     test('adds the Tự vận hành section when the mode was on during the day', async () => {
       const daySummary = jest.fn(async () => summary())
-      const { notifier, enqueue } = notifierWith({ autopilot: { get: jest.fn(), daySummary } })
+      const { notifier, enqueue } = notifierWith({ autopilot: { get: jest.fn(), daySummary, dayItems: jest.fn(async () => []) } })
       await notifier.enqueueReport('TC', 'daily', '2026-11-27', '2026-11-27', { journals_new: 1 })
       const text: string = enqueue.mock.calls[0][0][0].text
       expect(text.split('\n')).toContain('Tự vận hành: 7 việc đã tự chạy, 2 bị chặn, 1 lần phanh, chi phí 0.46 USD')
       expect(daySummary).toHaveBeenCalledWith('TC', new Date('2026-11-27T00:00:00+07:00'), new Date('2026-11-28T00:00:00+07:00'))
     })
 
+    describe('one line per auto-run', () => {
+      const payload = { template: 'sensor_silent', slots: { parcel_code: 'P-01', sensor: 'soil_moisture', hours: 12 }, subjects: ['x'] }
+      const item = (n: number, over: Record<string, unknown> = {}) => ({
+        id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+        kind: 'notification.internal',
+        payload,
+        decidedAt: new Date('2026-11-27T04:30:00.000Z'), // 11:30 in Vietnam
+        status: 'executed' as const,
+        ...over,
+      })
+      const report = async (items: unknown[]) => {
+        const dayItems = jest.fn(async () => items)
+        const { notifier, enqueue } = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary()), dayItems } })
+        await notifier.enqueueReport('TC', 'daily', '2026-11-27', '2026-11-27', {})
+        expect(dayItems).toHaveBeenCalledWith('TC', new Date('2026-11-27T00:00:00+07:00'))
+        return (enqueue.mock.calls[0][0][0].text as string).split('\n')
+      }
+      const previousUrl = process.env.DXOS_WEB_PUBLIC_URL
+      afterEach(() => {
+        if (previousUrl === undefined) delete process.env.DXOS_WEB_PUBLIC_URL
+        else process.env.DXOS_WEB_PUBLIC_URL = previousUrl
+      })
+
+      test('lists time, title, preview and the link built from DXOS_WEB_PUBLIC_URL', async () => {
+        process.env.DXOS_WEB_PUBLIC_URL = 'https://opentea.example/'
+        const lines = await report([item(1), item(2, { status: 'failed' })])
+        const first = lines.find((l) => l.startsWith('11:30'))!
+        expect(first).toContain('Thông báo nội bộ')
+        expect(first).toContain('Cảm biến')
+        expect(first.endsWith('https://opentea.example/manager/ai?proposal=00000000-0000-4000-8000-000000000001')).toBe(true)
+        expect(lines.filter((l) => l.startsWith('11:30'))).toHaveLength(2)
+        expect(lines.find((l) => l.includes('000000000002'))).toContain('(lỗi)')
+      })
+
+      test('leaves the link out when the base URL is not set', async () => {
+        delete process.env.DXOS_WEB_PUBLIC_URL
+        const lines = await report([item(1)])
+        expect(lines.find((l) => l.startsWith('11:30'))).not.toContain('http')
+      })
+
+      test('caps the list at 10 lines and says how many more', async () => {
+        delete process.env.DXOS_WEB_PUBLIC_URL
+        const lines = await report(Array.from({ length: 12 }, (_, i) => item(i + 1)))
+        expect(lines.filter((l) => l.startsWith('11:30'))).toHaveLength(10)
+        expect(lines).toContain('và 2 việc khác')
+      })
+    })
+
     test('adds nothing when the mode was off all day, or on the weekly report', async () => {
-      const off = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary({ wasOn: false })) } })
+      const off = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary({ wasOn: false })), dayItems: jest.fn(async () => []) } })
       await off.notifier.enqueueReport('TC', 'daily', '2026-11-27', '2026-11-27', {})
       expect(off.enqueue.mock.calls[0][0][0].text).not.toContain('Tự vận hành')
-      const weekly = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary()) } })
+      const weekly = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary()), dayItems: jest.fn(async () => []) } })
       await weekly.notifier.enqueueReport('TC', 'weekly', '2026-11-23', '2026-11-27', {})
       expect(weekly.enqueue.mock.calls[0][0][0].text).not.toContain('Tự vận hành')
     })

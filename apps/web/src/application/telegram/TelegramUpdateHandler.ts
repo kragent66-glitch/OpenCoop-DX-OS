@@ -111,6 +111,8 @@ export interface TelegramUpdateHandlerDeps {
   notifier: { syncDecision(htxCode: string, proposalId: string): Promise<void> }
   decide: (input: DecideProposalInput) => Promise<DecideProposalOutcome>
   htxProfileId: (htxCode: string) => Promise<string | null>
+  /** The packs of a cooperative, for the chat's tea work; absent means the chat is not limited by packs. */
+  enabledPacks?: (htxCode: string) => Promise<string[]>
   callbackKey: string
   chat: ChatServices
   campaigns: CampaignServices
@@ -174,6 +176,7 @@ export class TelegramUpdateHandler {
       roles: deps.roles,
       htxProfileId: deps.htxProfileId,
       householdId: deps.chat.householdId,
+      enabledPacks: deps.enabledPacks,
     })
     this.chat = new ChatEngine({
       repo: deps.repo,

@@ -68,6 +68,7 @@ export const TELEGRAM_TEXT = {
   notUnderstood: 'Chưa hiểu câu này. Bạn chọn một mục trong menu, hoặc nhắn lại ngắn hơn.',
   noPermission: (title: string) => `Tài khoản của bạn không có quyền: ${title}.`,
   notYet: 'Việc này chưa làm được qua Telegram. Bạn dùng trang web nhé.',
+  packMissing: (title: string) => `HTX của bạn chưa dùng gói có tính năng: ${title}.`,
   flowCancelled: 'Đã huỷ. Không có gì được ghi.',
   nothingToCancel: 'Không có việc nào đang làm dở.',
   flowExpired: 'Phiên nhập đã hết hạn. Gửi /menu để bắt đầu lại.',
@@ -193,7 +194,7 @@ export function autopilotStoppedText(reason: StopReason, returned: number, daily
 }
 
 export function autopilotEnabledText(byName: string, openedTitles: string[], dailyCap: number): string {
-  const lines = [`Tự vận hành đã được bật bởi ${byName}. Các đề xuất rủi ro thấp đủ điều kiện sẽ tự chạy ở lượt kế tiếp; ai cũng có thể chặn trước đó.`]
+  const lines = [`Tự vận hành đã được bật bởi ${byName}. Các đề xuất rủi ro thấp đủ điều kiện sẽ tự chạy ở lượt kế tiếp; ai cũng có thể từ chối hoặc chặn trước đó.`]
   if (openedTitles.length > 0) lines.push(`Đã mở thêm: ${openedTitles.join(', ')}.`)
   lines.push(`Tối đa ${dailyCap} việc tự chạy mỗi ngày. Gửi /dung để dừng ngay.`)
   return lines.join('\n')

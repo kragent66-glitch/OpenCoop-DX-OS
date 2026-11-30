@@ -106,6 +106,7 @@ export function assistantResultUseCase(): AssistantResultUseCase {
     roles,
     htxProfileId: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.id ?? null,
     householdId: services.householdId,
+    enabledPacks: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.enabledPacks ?? [],
   })
   const engine = new ChatEngine({
     repo,
@@ -137,6 +138,7 @@ export function telegramUpdateHandler(): TelegramUpdateHandler {
     notifier: telegramNotifier(),
     decide: (input) => decisionUseCase().execute(input),
     htxProfileId: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.id ?? null,
+    enabledPacks: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.enabledPacks ?? [],
     callbackKey,
     chat: chatServices(),
     campaigns: campaignServices(),
