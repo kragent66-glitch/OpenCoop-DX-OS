@@ -27,9 +27,9 @@ describe('phase 3 S8 schema', () => {
   })
 
   it('declares the enums', () => {
-    expect(schema).toMatch(/enum SalesKind \{\s+WHOLESALE\s+RETAIL\s+\}/)
-    expect(schema).toMatch(/enum SalesSource \{\s+CORE\s+TEA_SHOP\s+\}/)
-    expect(schema).toMatch(/enum SalesStatus \{\s+CONFIRMED\s+CANCELLED\s+\}/)
+    expect(schema).toMatch(/enum SalesKind \{\s+WHOLESALE\s+RETAIL\s+@@schema\("public"\)\s+\}/)
+    expect(schema).toMatch(/enum SalesSource \{\s+CORE\s+TEA_SHOP\s+@@schema\("public"\)\s+\}/)
+    expect(schema).toMatch(/enum SalesStatus \{\s+CONFIRMED\s+CANCELLED\s+@@schema\("public"\)\s+\}/)
   })
 
   it('refuses in the database what the app refuses', () => {
