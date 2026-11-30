@@ -16,6 +16,7 @@
 - "!include app_tea_processing_batches.yaml"
 - "!include app_tea_processing_batch_outputs.yaml"
 - "!include core_notifications.yaml"
+- "!include core_htx_memberships.yaml"
 - "!include core_chat_history.yaml"
 - "!include core_market_data.yaml"
 - "!include core_bulletins.yaml"

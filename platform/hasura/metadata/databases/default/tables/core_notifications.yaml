@@ -5,16 +5,55 @@ table:
   schema: core
 configuration:
   custom_name: notifications
+object_relationships:
+  - name: htx_profile
+    using:
+      foreign_key_constraint_on: htx_profile_id
 select_permissions:
+  # Own rows, or the broadcasts (recipient null) of the cooperative in the token. Plumbing columns (htx_profile_id, pushed_to_mattermost) stay hidden.
   - role: farmer
     permission:
-      columns: '*'
-      filter: {recipient_id: {_eq: X-Hasura-User-Id}}
+      columns:
+        - id
+        - type
+        - title
+        - body
+        - recipient_id
+        - household_id
+        - sender_id
+        - is_read
+        - deep_link_url
+        - tts_text
+        - created_at
+      allow_aggregations: true
+      filter: {_or: [{recipient_id: {_eq: X-Hasura-User-Id}}, {_and: [{recipient_id: {_is_null: true}}, {htx_profile: {htx_code: {_eq: X-Hasura-Htx-Code}}}]}]}
   - role: manager
     permission:
-      columns: '*'
-      filter: {recipient_id: {_eq: X-Hasura-User-Id}}
+      columns:
+        - id
+        - type
+        - title
+        - body
+        - recipient_id
+        - household_id
+        - sender_id
+        - is_read
+        - deep_link_url
+        - tts_text
+        - created_at
+      filter: {_or: [{recipient_id: {_eq: X-Hasura-User-Id}}, {_and: [{recipient_id: {_is_null: true}}, {htx_profile: {htx_code: {_eq: X-Hasura-Htx-Code}}}]}]}
   - role: officer
     permission:
-      columns: '*'
-      filter: {recipient_id: {_eq: X-Hasura-User-Id}}
+      columns:
+        - id
+        - type
+        - title
+        - body
+        - recipient_id
+        - household_id
+        - sender_id
+        - is_read
+        - deep_link_url
+        - tts_text
+        - created_at
+      filter: {_or: [{recipient_id: {_eq: X-Hasura-User-Id}}, {_and: [{recipient_id: {_is_null: true}}, {htx_profile: {htx_code: {_eq: X-Hasura-Htx-Code}}}]}]}
