@@ -1,0 +1,49 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Phiếu cân</h1>
+<p>Trước khi lưu, hệ thống kiểm mọi lần phun thuốc của vườn trong 365 ngày cho đúng thị trường của phiếu: thuốc bị cấm, thuốc chưa khai thời gian cách ly, hoặc chưa đủ ngày cách ly đều bị chặn. Cùng một vườn vẫn có thể cân cho thị trường đã đủ ngày.</p>
+{{with .Data}}<h2>Cân quả</h2>
+<form method="post" action="{{$.Action "/intake/tickets"}}">
+<label>Vườn <select name="orchard_code" required>
+{{range .Orchards}}<option value="{{.Code}}">{{.Code}} – {{.Name}}</option>
+{{end}}</select></label>
+<label>Đợt hoa (không bắt buộc) <select name="cycle_code">
+<option value="">Không ghi đợt</option>
+{{range $code, $cycles := .Cycles}}{{range $cycles}}<option value="{{.CycleCode}}">{{$code}} / {{.CycleCode}} ({{kind .Kind}})</option>
+{{end}}{{end}}</select></label>
+<label>Thị trường <select name="market_code" required>
+{{range .Markets}}<option value="{{.Code}}">{{.Code}} – {{.NameVI}}</option>
+{{end}}</select></label>
+<label>Loại quả <select name="grade_code" required>
+{{range .Grades}}<option value="{{.Code}}">{{.Code}} – {{.NameVI}}</option>
+{{end}}</select></label>
+<label>Ngày thu <input name="harvested_on" type="date" max="{{.Today}}" value="{{.Today}}" required></label>
+<label>Khối lượng (kg) <input name="weight_kg" type="number" min="0.1" max="100000" step="0.1" required></label>
+<button type="submit">Kiểm cách ly và lưu phiếu</button>
+</form>
+<h2>Phiếu ngày {{day .Day}}</h2>
+<form method="get" class="toolbar" action="{{$.Action "/intake/tickets"}}">
+<label>Ngày <input name="day" type="date" value="{{day2 .Day}}"></label>
+<button type="submit" class="secondary">Xem</button>
+</form>
+{{if .Tickets}}<p>Cộng phiếu còn hiệu lực: {{number .TotalKg}} kg, {{vnd .TotalVND}} đồng.</p>
+<table>
+<thead><tr><th>Vườn</th><th>Thị trường</th><th>Loại</th><th>Khối lượng (kg)</th><th>Đơn giá</th><th>Thành tiền</th><th>Trạng thái</th></tr></thead>
+<tbody>
+{{range .Tickets}}<tr>
+<td data-label="Vườn" class="ready">{{.OrchardCode}}{{if .CycleCode}} / {{.CycleCode}}{{end}}</td>
+<td data-label="Thị trường">{{.Market}}</td>
+<td data-label="Loại">{{.Grade}}</td>
+<td data-label="Khối lượng (kg)">{{number .WeightKg}}</td>
+<td data-label="Đơn giá">{{vnd .UnitPriceVND}}</td>
+<td data-label="Thành tiền">{{vnd .AmountVND}}</td>
+<td data-label="Trạng thái">{{if .Voided}}<span class="pill neutral">Đã hủy: {{.VoidReason}}</span>{{else}}<span class="pill">Đã qua kiểm cách ly</span>
+<form method="post" action="{{$.Action (printf "/intake/tickets/%s/void" .ID)}}">
+<label>Lý do hủy <input name="reason" maxlength="200" required></label>
+<button type="submit" class="secondary">Hủy phiếu</button>
+</form>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">Chưa có phiếu nào trong ngày này.</p>
+{{end}}{{end}}{{end}}
