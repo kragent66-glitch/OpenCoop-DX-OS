@@ -33,7 +33,8 @@ type fakeStore struct {
 	cycles     map[string][]Cycle
 	lighting   map[string][]LightingLog
 	nextID     int
-	failOn     string // a method name that fails
+	failOn     string      // a method name that fails
+	in         *fakeIntake // the part of PR 2, made on first use
 }
 
 func newFakeStore() *fakeStore {
