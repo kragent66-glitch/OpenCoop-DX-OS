@@ -289,6 +289,26 @@ def test_sync_back_fills_secret_env_and_recreate_flag_for_an_install_made_before
     assert not (apps / "tea-tour.recreate").exists()
 
 
+def test_sync_back_fills_the_public_address_and_flags_the_container_for_an_install_made_before_it(tmp_path, manifest, monkeypatch):
+    """An app installed before DXOS_PUBLIC_BASE_URL has an env_file but no environment: one sync adds it and flags a recreate."""
+    monkeypatch.delenv("DXOS_RUNTIME_SUBDIR", raising=False)
+    repo = make_repo(tmp_path)
+    apps = repo / "docker" / "runtime" / "apps"
+    apps.mkdir(parents=True)
+    write_fragment(repo, "tea-tour", app_routes(manifest, SECRET))
+    (apps / "tea-tour.env").write_text("DXOS_APP_GATEWAY_SECRET=" + SECRET + "\n")
+    old_compose = {"services": {"app-tea-tour": {"user": "10001:10001", "env_file": ["runtime/docker/apps/tea-tour.env"]}}}
+    (apps / "tea-tour.compose.yml").write_text(yaml.safe_dump(old_compose), encoding="utf-8")
+    sync_gateway(repo)
+    service = yaml.safe_load((apps / "tea-tour.compose.yml").read_text(encoding="utf-8"))["services"]["app-tea-tour"]
+    assert service["environment"] == {"DXOS_PUBLIC_BASE_URL": "${AUTH_URL:-http://localhost:3000}"}
+    assert service["env_file"] == ["runtime/docker/apps/tea-tour.env"] and service["user"] == "10001:10001"
+    assert (apps / "tea-tour.recreate").exists()
+    (apps / "tea-tour.recreate").unlink()
+    sync_gateway(repo)  # handled once, not again
+    assert not (apps / "tea-tour.recreate").exists()
+
+
 def test_sync_keeps_the_database_url_next_to_the_new_secret(tmp_path, manifest):
     repo = make_repo(tmp_path)
     apps = repo / "docker" / "runtime" / "apps"

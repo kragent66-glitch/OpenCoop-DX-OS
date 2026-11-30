@@ -59,7 +59,7 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `version` | có | SemVer, ví dụ `0.1.0` |
 | `license` | có | thuộc danh sách OSI của CLI: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` |
 | `publisher` | có | 1–80 ký tự |
-| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.28.0`) |
+| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.29.0`) |
 | `requires.services` | không | (từ v1.27.0) tập con không trùng của `audit`, `files`, `notify`: dịch vụ lõi app được gọi (xem "Dịch vụ lõi cho app" dưới đây). App khai khoá này phải khai `requires.core: ">=1.27.0"`; app do AI sinh ra (`generated: true`) không được khai |
 | `runtime.build` / `runtime.image` | đúng một trong hai | `build`: thư mục tương đối trong thư mục app (thường là `.`). `image`: phải ghim digest, dạng `<ref>@sha256:<64 ký tự hex>` |
 | `runtime.port` | có | 1–65535, cổng app nghe trong container |
@@ -580,6 +580,7 @@ Lệnh kết thúc bằng mã 0 khi `GET http://127.0.0.1:8080/healthz` trả 2x
 - Route cần đăng nhập (`routes.protected`) có thêm `Authorization: Bearer <access token>`; plugin chỉ giải mã claim (`sub`, `name`, `htx_code`, `realm_access.roles`), không kiểm chữ ký. Route công khai (`routes.public`) không có `Authorization` và không có HTX: dữ liệu vào là không tin cậy.
 - Header tới plugin chỉ gồm `content-type`, `accept`, `content-length`, `authorization`. Không cookie. Header phản hồi về trình duyệt chỉ giữ `content-type`, `location` (chỉ về chính app) và `content-disposition: attachment`. Không script trong trang (CSP `script-src 'none'`); form gửi POST rồi trả 303.
 - Mọi link và form trong trang ghi đủ tiền tố `/apps/<id>`; giữ `?theme=light|dark` nếu có.
+- `DXOS_PUBLIC_BASE_URL` (từ v1.29.0, mọi plugin): địa chỉ công khai của web (gốc `http` hoặc `https`, ví dụ `https://opentea.example.com`), để plugin dựng đường dẫn tuyệt đối, như mã QR của một trang công khai (`shrimp-farm` vẽ QR trang truy xuất lô bằng nó). `./dxos` ghi vào tệp compose của app một dòng `environment` để compose lấy giá trị từ `AUTH_URL` của web (mặc định `http://localhost:3000`): không có bí mật nào được chép và không có tệp env mới. Plugin phải chịu được biến rỗng hoặc sai (bỏ tính năng cần nó, không sập). App đã cài trước v1.29.0 nhận biến ở lần `make gateway-sync` hoặc `make platform-up` kế tiếp: lệnh ghi thêm `environment` vào tệp compose của app và đánh dấu tạo lại container, rồi `make apps-recreate` (có trong `make platform-up`) tạo lại; `./dxos upgrade <app>` cũng ghi lại tệp compose.
 
 **4. Plugin gọi lõi.** `POST/GET/PUT/DELETE ${DXOS_CORE_INTERNAL_URL}/api/internal/apps/core/<đường dẫn>` (mặc định `http://apisix:9081`), JSON hai chiều, chờ tối đa 5 giây, không theo chuyển hướng. Luôn gửi `X-Dxos-App-Gateway: <DXOS_APP_GATEWAY_SECRET>`: khoá này nói cho gateway biết plugin nào đang gọi (gateway viết lại đường dẫn thành `/api/internal/app-core/<id>/...`, plugin không tự khai mình được). Chọn **đúng một** trong hai chế độ:
 

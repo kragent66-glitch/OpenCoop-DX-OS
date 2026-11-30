@@ -8,6 +8,10 @@ from pathlib import Path
 # Non-root, whatever the image's own USER says (same uid as the platform images).
 APP_USER = "10001:10001"
 
+# The web's public address for every app (a plugin draws QR codes of its public pages with it). Compose interpolates it
+# from the web's own AUTH_URL, with the web's own local default, so no secret is copied and no value is stored here.
+PUBLIC_BASE_URL_ENV = {"DXOS_PUBLIC_BASE_URL": "${AUTH_URL:-http://localhost:3000}"}
+
 
 def env_file_ref(app_id: str) -> str:
     """The app's env file as compose names it, relative to docker/ (see render_app_compose)."""
@@ -35,6 +39,7 @@ def render_app_compose(manifest: dict, app_dir: Path) -> dict:
     else:
         service["build"] = {"context": posixpath.normpath(posixpath.join("..", app_dir.as_posix(), runtime["build"]))}
     service["env_file"] = [env_file_ref(app_id)]  # the gateway secret, and the database URL when there is one
+    service["environment"] = dict(PUBLIC_BASE_URL_ENV)
     generated = app_id.startswith("gen-")
     network = f"dxos-gen-{app_id}" if generated else "dxos-apps-net"
     health_url = f"http://127.0.0.1:{runtime['port']}{runtime['health']}"
