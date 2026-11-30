@@ -122,6 +122,20 @@ describe('AssistantRequests: submit and expiry', () => {
     expect(requests.create).not.toHaveBeenCalled()
   })
 
+  test('the timeout menu hides the tea buttons for a cooperative without tea-core, like the main menu', () => {
+    const expired = [
+      { htxCode: 'ST', chatId: '1', role: 'farmer' as const },
+      { htxCode: 'TC', chatId: '2', role: 'farmer' as const },
+    ]
+    const packs = new Map([['ST', ['shrimp-core']], ['TC', ['tea-core']]])
+    const labels = (row: { buttons?: unknown }) => (row.buttons as { text: string }[][]).flat().map((b) => b.text)
+    const [st, tc] = assistantTimeoutInserts(expired, KEY, packs)
+    expect(labels(st)).toEqual(['Hỏi'])
+    expect(labels(tc)).toEqual(['Hôm nay', 'Ghi nhật ký', 'Báo bệnh', 'Hỏi'])
+    // A cooperative whose packs were not read keeps the full menu: the press itself is refused by the engine.
+    expect(labels(assistantTimeoutInserts([expired[0]], KEY)[0])).toContain('Ghi nhật ký')
+  })
+
   test('expiry uses the 60 second window and returns the chats to answer', async () => {
     const requests = requestRepo()
     requests.expireOlderThan.mockResolvedValueOnce([{ htxCode: 'TC', chatId: '42', role: 'farmer' }])

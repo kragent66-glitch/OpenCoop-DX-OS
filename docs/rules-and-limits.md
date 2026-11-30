@@ -440,7 +440,7 @@ Chế độ tắt mặc định cho mỗi HTX. Khi trưởng HTX bật, đề xu
 
 **Bật:** chỉ quản lý, và phải đăng nhập lại trong 5 phút gần nhất. Màn hình bật hiện tỉ lệ khớp 30 ngày của từng loại low. **Thử việc (chặn cứng):** một loại chỉ tự chạy khi có ít nhất 10 quyết định của người trong 30 ngày (không tính đề xuất hết hạn, không tính lần tự chạy) và khớp từ 90%; chưa đủ thì đề xuất của loại đó quay về cho người duyệt ở lần tick. Nội dung màn hình được lưu trong sự kiện audit `autopilot.enabled`. Ở chế độ thường, mỗi đề xuất vẫn ghi `shadow_auto` (nó có tự chạy nếu chế độ bật hay không) mà không đổi đường đi của đề xuất.
 
-**Giám sát:** tin `Sẽ tự chạy lúc <HH:mm>` kèm nút `Chặn` và `Xem` chỉ còn cho đề xuất mang cửa sổ cũ; trang cài đặt AI của quản lý và báo cáo 18:00 trên Telegram liệt kê từng việc đã tự chạy hôm nay (giờ, loại, tóm tắt một dòng; tối đa 10 dòng rồi `và N việc khác`; liên kết `/manager/ai?proposal=<id>` khi có `DXOS_WEB_PUBLIC_URL`); `/tuvanhanh` cho trạng thái và số liệu hôm nay; tin chiến dịch 06:00 bắt đầu bằng `Chiến dịch hôm nay sẽ tự chạy`; báo cáo 18:00 có mục `Tự vận hành`.
+**Giám sát:** tin `Sẽ tự chạy lúc <HH:mm>` kèm nút `Chặn` và `Xem` chỉ còn cho đề xuất mang cửa sổ cũ; trang cài đặt AI của quản lý và báo cáo 18:00 trên Telegram có thêm một khối cuối `Việc đã tự chạy:` (không tính vào giới hạn 8 dòng của báo cáo; tối đa 5 việc: giờ, loại, tóm tắt cắt ở 80 ký tự, rồi `và N việc khác`; liên kết `/manager/ai?proposal=<id>` chỉ gửi cho quản lý trong chat riêng và chỉ khi có `DXOS_WEB_PUBLIC_URL`); `/tuvanhanh` cho trạng thái và số liệu hôm nay; tin chiến dịch 06:00 bắt đầu bằng `Chiến dịch hôm nay sẽ tự chạy`; báo cáo 18:00 có mục `Tự vận hành`.
 
 ### 3.18 Tin thoại Telegram (M15)
 
