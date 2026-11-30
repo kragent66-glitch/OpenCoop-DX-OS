@@ -298,9 +298,15 @@ class CoreGatewayClient:
         return dict(res.get("data") or {})
 
     def get_enabled_apps(self) -> list[dict[str, Any]]:
-        """The mini-apps enabled for this cooperative, each `{id, manifest}` (Hasura filters by the token's cooperative)."""
-        data = self.graphql("query { platform_installed_apps(order_by: {id: asc}) { id manifest } }")
-        return [dict(row) for row in data.get("platform_installed_apps") or []]
+        """The mini-apps enabled for this cooperative, each `{id, manifest}` (Hasura filters by the token's cooperative).
+
+        The web's rule: an app that declares a `pack` is listed only when that pack is in the cooperative's `enabled_packs`;
+        a missing `htx_profiles` row means no pack is enabled."""
+        data = self.graphql("query { platform_installed_apps(order_by: {id: asc}) { id manifest } htx_profiles { enabled_packs } }")
+        profiles = data.get("htx_profiles") or []
+        packs = set(profiles[0].get("enabled_packs") or []) if profiles else set()
+        return [dict(row) for row in data.get("platform_installed_apps") or []
+                if not (row.get("manifest") or {}).get("pack") or row["manifest"]["pack"] in packs]
 
     def get_app_suggestions(self, app_id: str, path: str) -> list[Any]:
         """GET an app's suggestions path through the gateway with this cooperative's agent token (contract C2)."""

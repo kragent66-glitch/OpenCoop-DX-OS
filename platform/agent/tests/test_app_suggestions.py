@@ -140,7 +140,29 @@ def test_client_reads_apps_through_graphql_and_suggestions_through_the_gateway()
     gateway = _gateway_with({"data": {"platform_installed_apps": [{"id": "tea-shop", "manifest": MANIFEST}]}}, calls=calls)
     assert gateway.get_enabled_apps() == [{"id": "tea-shop", "manifest": MANIFEST}]
     assert calls[0][1] == "http://gateway/api/data/graphql" and "platform_installed_apps" in calls[0][2]["query"]
+    assert "enabled_packs" in calls[0][2]["query"]
     calls.clear()
     gateway = _gateway_with({"suggestions": [SUGGESTION]}, calls=calls)
     assert gateway.get_app_suggestions("tea-shop", "/agent/suggestions") == [SUGGESTION]
     assert calls == [("GET", "http://gateway/apps/tea-shop/agent/suggestions", None)]
+
+
+def _enabled_ids(packs):
+    """Which of three apps (no pack, tea-core, shrimp-core) the client keeps for a cooperative whose Hasura row says `packs`."""
+    rows = [{"id": "plain", "manifest": {}}, {"id": "tea", "manifest": {"pack": "tea-core"}},
+            {"id": "shrimp", "manifest": {"pack": "shrimp-core"}}]
+    profiles = [] if packs is None else [{"enabled_packs": packs}]
+    gateway = _gateway_with({"data": {"platform_installed_apps": rows, "htx_profiles": profiles}})
+    return [app["id"] for app in gateway.get_enabled_apps()]
+
+
+def test_an_app_of_a_pack_the_cooperative_lacks_is_dropped():
+    assert _enabled_ids([]) == ["plain"]
+
+
+def test_an_app_of_an_enabled_pack_is_kept():
+    assert _enabled_ids(["tea-core"]) == ["plain", "tea"]
+
+
+def test_a_missing_profile_row_keeps_only_apps_without_a_pack():
+    assert _enabled_ids(None) == ["plain"]
