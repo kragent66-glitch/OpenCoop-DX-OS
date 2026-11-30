@@ -130,12 +130,17 @@ maybe('database layout on a real Postgres', () => {
 
   // Drift check: `prisma migrate diff` needs no shadow database when it compares a live database with the datamodel. The URL
   // reaches it through DATABASE_URL (the datasource), never through argv.
-  // The database and schema.prisma agree exactly today, so nothing is tolerated: any statement fails and the whole output is
-  // shown. A later task that has to tolerate a difference must name it here on purpose.
+  // The database and schema.prisma agree exactly except for the four statements named below, so nothing else is tolerated: any
+  // other statement fails and the whole output is shown. A later task that has to tolerate a difference must name it here on purpose.
+  // Named on purpose: the four tables of platform/postgres/init/15-core-outbox.sql sit in schema core, which schema.prisma covers,
+  // but they are made by SQL and have no model (like audit.* and platform.*, which sit outside the schemas Prisma looks at), so
+  // the diff wants to drop them. Nothing else is tolerated.
+  const OUTBOX_DROPS = ['outbox', 'outbox_cursors', 'outbox_failures', 'outbox_subscriptions'].map((t) => `DROP TABLE "core"."${t}";`)
   it('has no drift between the database and schema.prisma', () => {
     const out = execFileSync('npx', ['prisma', 'migrate', 'diff', '--from-schema-datasource', schemaFile, '--to-schema-datamodel', schemaFile, '--script'],
       { cwd: webRoot, encoding: 'utf8', env: { ...process.env, DATABASE_URL: url } })
-    expect({ statements: driftStatements(out), output: out }).toEqual({ statements: [], output: out })
+    const statements = driftStatements(out).filter((statement) => !OUTBOX_DROPS.includes(statement))
+    expect({ statements, output: out }).toEqual({ statements: [], output: out })
   })
 })
 

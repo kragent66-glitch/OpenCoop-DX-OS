@@ -11,6 +11,9 @@ import { PrismaJournalRepository } from '@/infrastructure/db/journal/PrismaJourn
 import { sseEmitter, SSE_EVENTS } from '@/lib/sse-emitter'
 
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
+// The event of each notification is covered by outbox-producers/notification.test.ts.
+jest.mock('@/infrastructure/db/outbox/emit-event', () => ({ emitEvent: jest.fn() }))
+jest.mock('@/infrastructure/db/outbox/emit-notification-created', () => ({ emitNotificationsCreated: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({
   prisma: {
     htxProfile: { findUnique: jest.fn() },
@@ -153,6 +156,7 @@ describe('which null-recipient rows a user can see', () => {
 describe('writing broadcasts', () => {
   const repo = new PrismaNotificationRepository()
   const written = () => mock(prisma.notification.create).mock.calls[0][0].data
+  beforeEach(() => mock(prisma.$transaction).mockImplementation((run: (tx: typeof prisma) => unknown) => run(prisma)))
 
   test.each([
     ['disease report', () => repo.broadcastDiseaseReport('Hộ A', 'Rỉ sắt', 'P1')],

@@ -61,7 +61,7 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `license` | có | thuộc danh sách OSI của CLI: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` |
 | `publisher` | có | 1–80 ký tự |
 | `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.29.0`) |
-| `requires.services` | không | (từ v1.27.0) tập con không trùng của `audit`, `files`, `notify`: dịch vụ lõi app được gọi (xem "Dịch vụ lõi cho app" dưới đây). App khai khoá này phải khai `requires.core: ">=1.27.0"`; app do AI sinh ra (`generated: true`) không được khai |
+| `requires.services` | không | (từ v1.27.0) tập con không trùng của `audit`, `events`, `files`, `notify`: dịch vụ lõi app được gọi (xem "Dịch vụ lõi cho app" dưới đây). App khai khoá này phải khai `requires.core: ">=1.27.0"` (riêng `events` cần `">=1.32.0"`); app do AI sinh ra (`generated: true`) không được khai |
 | `runtime.build` / `runtime.image` | đúng một trong hai | `build`: thư mục tương đối trong thư mục app (thường là `.`). `image`: phải ghim digest, dạng `<ref>@sha256:<64 ký tự hex>` |
 | `runtime.port` | có | 1–65535, cổng app nghe trong container |
 | `runtime.health` | có | đường dẫn health check (đã cắt tiền tố), ví dụ `/healthz`, phải trả 2xx |
@@ -196,6 +196,45 @@ Tối đa 5 loại mỗi app, hai loại của một app không được có cù
 **Tệp và thông báo** (cần khai `files` hoặc `notify` trong `requires.services`): `POST /files` trả `key` do lõi dựng (`apps/<id>/<htx_code>/<uuid>/<tên đã làm sạch>`) cùng `upload_url` hiệu lực 300 giây vào bucket riêng tư mà `dxos-scanner` quét (tối đa 50 MB; JPEG, PNG, WebP, PDF, CSV, XLSX); `GET /files/status?key=` trả `pending`, `clean` hoặc `quarantined`; `POST /files/download-url` chỉ cấp URL tải khi tệp đã quét sạch, không thì 409 `FILE_NOT_CLEAN`. App không đọc được tệp của app khác hay HTX khác (403). `POST /notifications` báo cho các vai (`roles`) hoặc tối đa 20 người (`users`) của chính HTX trong ngữ cảnh, qua `in_app` và/hoặc `telegram`; `link` chỉ được nằm trong khu vực của app (`/<vai trò>/apps/<id>/...`); tối đa 30 thông báo mỗi giờ cho mỗi app và HTX (vượt: 429). Bảng `platform.app_notifications` (`14-app-core.sql`) giữ mỗi lời gọi để đếm. Chi tiết ở [api-contract.md](./api-contract.md). Cần biết khi viết plugin: (1) `upload_url` không ép dung lượng 50 MB hay loại tệp (URL ký sẵn không ràng buộc hai thứ đó); bộ quét cách ly tệp quá 50 MB và mọi lần tải xuống là tệp đính kèm, nên đừng coi `POST /files` là bằng chứng về dung lượng hay loại của tệp đã tải lên; trạng thái `clean` chỉ đúng cho đúng nội dung (etag và `LastModified`) bộ quét đã quét, tệp ghi đè sau đó quay về `pending`. (2) `link` của thông báo không được có chuỗi truy vấn (`?`) hay đoạn neo (`#`). (3) Thông báo trong ứng dụng của plugin dùng loại sẵn có `SYSTEM` (không thêm giá trị enum, không migration), và vượt giới hạn trả 429 với mã `RATE_LIMITED`. Lời gọi không có người nhận nào (mã không phải thành viên, vai chưa ai giữ) trả 202 với số 0 và không tốn lượt trong giới hạn; Telegram lỗi sau khi đã ghi thông báo trong ứng dụng thì trả 202 với `telegram: 0`.
 
 **Gửi số đo:** thiết bị của HTX đăng nhập broker bằng tài khoản mang mã HTX và xuất bản `htx/<htx_code>/<asset_kind>/<asset_code>/<sensor>` với thân `{"value": <số>, "ts": "<ISO 8601 có múi giờ>"}`. Bộ nhận tra loại trong `telemetry.asset_kinds` (nhớ 30 giây, nên loại mới nhận số đo sau tối đa 30 giây) rồi kiểm theo thứ tự `bad_topic`, `bad_json`, `bad_ts`, `future_ts`, `unknown_kind`, `unknown_sensor`, `out_of_range`, `unknown_asset`; số đo hợp lệ vào `telemetry.asset_readings`, tin sai vào `telemetry.ingest_rejects`. `plot` và `batch` giữ nguyên ngưỡng, lý do từ chối và bảng lưu.
+
+**Sự kiện của plugin (từ v1.32.0, cần khai `events` trong `requires.services` và `requires.core: ">=1.32.0"`).** Plugin báo cho phần còn lại của hệ thống một việc vừa xảy ra bằng `POST /api/internal/apps/core/events`. Lõi ghi sự kiện vào hộp `core.outbox` của HTX trong ngữ cảnh; dịch vụ đẩy (phát hành sau) giao nó cho nơi đã đăng ký nhận chủ đề đó.
+
+```
+POST ${DXOS_CORE_INTERNAL_URL}/api/internal/apps/core/events
+X-Dxos-App-Gateway: <DXOS_APP_GATEWAY_SECRET>
+X-Dxos-Htx: TC                      (chế độ app; chế độ người dùng gửi Authorization: Bearer ... thay cho nó)
+Content-Type: application/json
+
+{ "topic": "pond.drained", "subject": "pond:T1", "payload": { "pond_id": "T1", "level_cm": 12 } }
+```
+
+```
+201 Created
+{ "id": 4812, "topic": "app.shrimp-ponds.pond.drained" }
+```
+
+- `topic`: 1 hoặc 2 đoạn nối bằng dấu chấm, mỗi đoạn `^[a-z][a-z0-9_-]*$`. Lõi luôn thêm tiền tố `app.<id>.` (id do cổng đặt, không do plugin gửi), nên chủ đề lưu có tối đa 4 đoạn và plugin không thể giả chủ đề `core.*` hay `tea.*` hay của app khác.
+- `subject` (tuỳ chọn, 1-200 ký tự): mã đối tượng của sự kiện, ví dụ `pond:T1`. `payload` (tuỳ chọn, một đối tượng JSON): tối đa 4096 byte, tính trên văn bản JSON mà Postgres lưu (dài hơn thân gửi một chút vì có dấu cách sau `:` và `,`). Chỉ để mã định danh và trường phân loại; không tên người, số điện thoại, địa chỉ hay số tiền, vì mọi nơi đăng ký nhận chủ đề đó đều thấy.
+- `htx_code` không bao giờ lấy từ thân: HTX là của ngữ cảnh (token người dùng, hoặc `X-Dxos-Htx` đã được bật cho plugin). Agent của một HTX chỉ đọc sự kiện của chính HTX đó (con trỏ và bộ lọc theo `htx_code` nằm ở máy chủ).
+- Tối đa 300 sự kiện trong 60 phút gần nhất cho mỗi cặp (plugin, HTX), đếm ngay trên `core.outbox` dưới khoá advisory; vượt: 429 `RATE_LIMITED`. HTX khác và plugin khác không bị ảnh hưởng. Lỗi khác: 400 `VALIDATION_ERROR` (nêu trường: `topic`, `subject`, `payload`), 403 `SERVICE_NOT_DECLARED`, `APP_NOT_ENABLED`, `HTX_MISMATCH`.
+- **Plugin phát được, nhưng ở giai đoạn 2 chưa đăng ký nhận được.** Việc giao sự kiện (nhiệm vụ 5 của giai đoạn 2, bản 1.32.0) chỉ tới các đích do người vận hành đăng ký bằng `./dxos events subscribe <tên> <mẫu chủ đề> <url>`: n8n và web, trong một danh sách cho phép; plugin không có API để đăng ký nhận chủ đề nào. Một đích webhook nhận sự kiện của **mọi** HTX mà mẫu chủ đề của nó khớp, mỗi sự kiện mang `htx_code` của nó (đích tự lọc nếu cần); riêng agent của một HTX chỉ đọc sự kiện của HTX mình.
+- Giao ít nhất một lần và đúng thứ tự trong từng nơi nhận; nơi nhận phải chịu được sự kiện lặp (dùng `id`). Hộp chỉ ghi thêm: không sửa hay xoá được sự kiện đã ghi.
+
+**Chủ đề của lõi và gói chè (từ v1.32.0, tên cố định; do web phát, đích nhận do người vận hành đăng ký như trên):**
+
+| Chủ đề | Phát khi | Khoá của `payload` |
+| --- | --- | --- |
+| `core.notification.created` | một thông báo được ghi (một sự kiện cho mỗi người nhận) | `notification_id`, `type` |
+| `core.proposal.created` | đề xuất của agent được tạo | `proposal_id`, `kind`, `agent`, `risk`, `origin` |
+| `core.proposal.decided` | đề xuất được duyệt hoặc từ chối | `proposal_id`, `kind`, `agent`, `risk`, `decision` (`approved` hoặc `rejected`), `channel` |
+| `tea.leaf_ticket.created` | phiếu cân chè tươi được ghi | `ticket_id`, `household_id`, `parcel_id`, `grade_id` |
+| `tea.journal_entry.created` | nhật ký canh tác được ghi | `entry_id`, `parcel_id`, `activity_type`, `status` |
+| `tea.disease_report.created` | báo cáo bệnh được gửi | `report_id`, `parcel_id`, `household_id`, `ai_disease_name` |
+| `tea.batch.closed` | mẻ chế biến đóng | `batch_id`, `batch_code`, `out_of_band` |
+| `tea.lot.created` | lô truy xuất được tạo | `lot_id`, `lot_code`, `status` |
+| `app.<id>.<tên>` | plugin tự phát (trên) | tuỳ plugin |
+
+`subject` của các chủ đề lõi là mã của đối tượng (mã thông báo, đề xuất, phiếu cân, ...). Mọi sự kiện thông báo mang HTX của ngữ cảnh nơi thông báo được ghi (HTX của yêu cầu, của nhật ký, của thửa), không đoán từ người nhận. `htx_code` rỗng chỉ khi nơi ghi thật sự không có HTX (một nông hộ chưa thuộc HTX nào); sự kiện đó không giao cho agent của HTX nào. `tea.journal_entry.created` phát khi nhật ký được ghi, và khi một bản nháp (bản nháp phun thuốc do duyệt báo cáo bệnh tạo) được nông dân gửi đi và thành nhật ký chính thức; tạo bản nháp thì không phát.
 
 #### Workflow n8n của plugin (`workflows`)
 
@@ -599,6 +638,7 @@ Plugin **không bao giờ** đặt `htx_code` trong thân hay tham số: lõi b�
 | Thực thể | `telemetry.asset_types` | `PUT /assets/<kind>/<code>` `{name_vi, attributes}` (201 tạo, 200 cập nhật); `GET /assets?kind=`; `DELETE /assets/<kind>/<code>` (204, chỉ ngừng); `GET /assets/<kind>/<code>/readings`; `GET /ngsi-ld/entities?type=` |
 | Tệp | `requires.services: [files]` | `POST /files`, `GET /files/status?key=`, `POST /files/download-url` |
 | Thông báo | `requires.services: [notify]` | `POST /notifications` |
+| Sự kiện | `requires.services: [events]`, `requires.core: ">=1.32.0"` | `POST /events` `{topic, subject?, payload?}`: 201 `{id, topic}`; chủ đề lưu là `app.<id>.<topic>`. Ví dụ đầy đủ, giới hạn và danh sách chủ đề: "Sự kiện của plugin" ở §2 (Dịch vụ lõi cho app) |
 
 Mã lỗi (thân `{"error": {"code", "message"}}`):
 
@@ -615,7 +655,7 @@ Mã lỗi (thân `{"error": {"code", "message"}}`):
 | 403 | `KEY_NOT_OWNED` | `key` tệp không nằm dưới `apps/<id>/<htx_code>/` |
 | 404 | `NOT_FOUND` | plugin chưa cài, hoặc thực thể không có |
 | 409 | `ASSET_LIMIT`, `FILE_NOT_CLEAN` | đủ 1.000 thực thể đang hoạt động; tệp chưa quét sạch |
-| 429 | `RATE_LIMITED`, hoặc từ gateway | quá 30 thông báo mỗi giờ cho mỗi plugin và HTX; quá 300 lời gọi lõi mỗi phút mỗi plugin |
+| 429 | `RATE_LIMITED`, hoặc từ gateway | quá 30 thông báo hoặc 300 sự kiện mỗi giờ cho mỗi plugin và HTX; quá 300 lời gọi lõi mỗi phút mỗi plugin |
 
 Giới hạn: `details` của kiểm toán 8 KB; `attributes` 4 KB; 1.000 thực thể đang hoạt động mỗi plugin và HTX; tệp tối đa 50 MB (JPEG, PNG, WebP, PDF, CSV, XLSX), `upload_url` hiệu lực 300 giây và không tự ép dung lượng hay loại; `POST /notifications` tối đa 20 người nhận, `link` chỉ trong `/<vai trò>/apps/<id>/...` không có `?` hay `#`.
 

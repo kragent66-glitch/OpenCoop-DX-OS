@@ -3,14 +3,17 @@
 
 import { Notification } from '../entities/notification';
 
+/** The cooperative a notification write belongs to (its event carries it): the code, or the id of the htx_profile; null only without a cooperative context. */
+export type NotificationOwner = { htxCode: string | null } | { htxProfileId: string };
+
 export interface NotificationPort {
   getRecentByUserId(userId: string, htxProfileId: string, limit: number, filter?: string): Promise<Notification[]>;
   markAsRead(userId: string, id?: string): Promise<void>;
-  createNotification(data: Omit<Notification, 'id' | 'created_at' | 'is_read'>): Promise<Notification>;
+  createNotification(data: Omit<Notification, 'id' | 'created_at' | 'is_read'>, owner?: NotificationOwner): Promise<Notification>;
   broadcastDiseaseReport(householdName: string, diseaseName: string, parcelCode: string): Promise<void>;
   broadcastHarvestApproved(parcelCode: string, officerId: string): Promise<void>;
-  sendDirectNotification(recipientId: string, type: string, title: string, body: string, referenceId?: string): Promise<void>;
-  broadcastAnnouncement(title: string, body: string, senderId: string, recipientIds: string[]): Promise<void>;
+  sendDirectNotification(recipientId: string, type: string, title: string, body: string, referenceId: string | undefined, owner: NotificationOwner): Promise<void>;
+  broadcastAnnouncement(title: string, body: string, senderId: string, recipientIds: string[], owner: NotificationOwner): Promise<void>;
   updatePreferences(userId: string, preferences?: Record<string, unknown>): Promise<void>;
   delete(userId: string, id: string): Promise<void>;
 }

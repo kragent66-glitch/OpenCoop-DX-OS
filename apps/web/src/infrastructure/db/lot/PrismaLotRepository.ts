@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { LotPort, LotSummary, CreateLotData, LotFilters, ExportQrResult } from '@/domain/lot/ports/LotPort'
 import { LotTraceData } from '@/domain/entities/lot-trace-data'
 import { Prisma, LotStatus } from '@prisma/client'
@@ -81,26 +82,31 @@ export class PrismaLotRepository implements LotPort {
       data.parcel_ids.map(async (parcelId) => ({ parcel_id: parcelId, cycle_id: await cycleForLotLine(prisma, parcelId, data.harvest_date) }))
     )
 
-    const l = await prisma.$transaction(async (tx) => tx.lot.create({
-      data: {
-        lot_code: await nextLotCode(tx, `${htxCode}-${cropCode}-${dateStr}-`),
-        commodity: data.commodity,
-        harvest_date: data.harvest_date,
-        estimated_weight_kg: data.estimated_weight_kg ?? null,
-        actual_weight_kg: null,
-        packaging_type: data.packaging_type ?? null,
-        destination: data.destination ?? null,
-        buyer_name: data.buyer_name ?? null,
-        certificate_keys: data.certificate_keys ?? [],
-        status: 'READY',
-        created_by_id: data.created_by_id,
-        htx_profile_id: data.htx_profile_id,
-        lot_parcels: {
-          create: lines,
+    const l = await prisma.$transaction(async (tx) => {
+      const created = await tx.lot.create({
+        data: {
+          lot_code: await nextLotCode(tx, `${htxCode}-${cropCode}-${dateStr}-`),
+          commodity: data.commodity,
+          harvest_date: data.harvest_date,
+          estimated_weight_kg: data.estimated_weight_kg ?? null,
+          actual_weight_kg: null,
+          packaging_type: data.packaging_type ?? null,
+          destination: data.destination ?? null,
+          buyer_name: data.buyer_name ?? null,
+          certificate_keys: data.certificate_keys ?? [],
+          status: 'READY',
+          created_by_id: data.created_by_id,
+          htx_profile_id: data.htx_profile_id,
+          lot_parcels: {
+            create: lines,
+          },
         },
-      },
-      include: { lot_parcels: true },
-    }))
+        include: { lot_parcels: true },
+      })
+      // Same transaction as the lot.
+      await emitEvent(tx, { topic: 'tea.lot.created', htxProfileId: data.htx_profile_id, subject: created.id, payload: { lot_id: created.id, lot_code: created.lot_code, status: created.status } })
+      return created
+    })
 
     return {
       id: l.id,

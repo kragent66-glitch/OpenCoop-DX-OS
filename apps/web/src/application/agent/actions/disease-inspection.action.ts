@@ -67,7 +67,7 @@ export const diseaseInspectionAction: ActionDefinition<DiseaseInspectionPayload>
       title,
       body,
       deepLinkUrl: '/officer/diseases',
-    })
+    }, { htxCode: approver.htxCode })
     return { recipients: recipientIds.length }
   },
 }

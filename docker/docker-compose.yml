@@ -30,6 +30,7 @@ services:
       - ../platform/postgres/init/12-batch-telemetry.sql:/docker-entrypoint-initdb.d/12-batch-telemetry.sql
       - ../platform/postgres/init/13-registered-assets.sql:/docker-entrypoint-initdb.d/13-registered-assets.sql
       - ../platform/postgres/init/14-app-core.sql:/docker-entrypoint-initdb.d/14-app-core.sql
+      - ../platform/postgres/init/15-core-outbox.sql:/docker-entrypoint-initdb.d/15-core-outbox.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U agrimarket"]
       interval: 5s

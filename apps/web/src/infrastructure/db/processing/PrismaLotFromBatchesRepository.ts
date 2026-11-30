@@ -3,6 +3,7 @@
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { WITHDRAWAL_EXCLUDED_STATUSES } from '@/domain/journal/withdrawal-status'
 import type { DryStockRow, LockedOutput, LotFromBatchesPort, LotFromBatchesUnit } from '@/domain/processing/ports/LotFromBatchesPort'
 import type { DryTeaGrade } from '@/domain/processing/grades'
@@ -92,6 +93,7 @@ function unitOf(tx: Tx): LotFromBatchesUnit {
         },
         include: { lot_parcels: true },
       })
+      await emitEvent(tx, { topic: 'tea.lot.created', htxProfileId: lot.htxProfileId, subject: row.id, payload: { lot_id: row.id, lot_code: row.lot_code, status: row.status } })
       return {
         id: row.id,
         lot_code: row.lot_code,

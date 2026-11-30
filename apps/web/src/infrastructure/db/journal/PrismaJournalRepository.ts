@@ -14,6 +14,8 @@ import { ValidationError } from '@/domain/errors'
 import { ActivityType, NotificationType, ParcelStatus, Prisma } from '@prisma/client'
 import { cycleForEntryDate, cycleForHarvest, ensureOpenCycle } from '@/infrastructure/db/farm/PrismaCropCycleRepository'
 import { sseEmitter, SSE_EVENTS } from '@/lib/sse-emitter'
+import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
+import { emitNotificationsCreated } from '@/infrastructure/db/outbox/emit-notification-created'
 
 function mapEntry(e: any): JournalEntryData {
   return {
@@ -138,11 +140,28 @@ async function notifyOfficers(tx: any, parcelId: string, performedBy: string, ac
       deep_link_url: '/officer/journal',
     },
   })
+  await emitNotificationsCreated(tx, parcel?.household.htx_profile_id ? { htxProfileId: parcel.household.htx_profile_id } : { htxCode: null }, [notif])
   if (notif.recipient_id) {
     sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: notif.recipient_id })
   } else {
     sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { broadcast: true })
   }
+}
+
+/**
+ * `tea.journal_entry.created`, in the transaction of the entry that was just recorded (written as recorded, or a draft that
+ * became one). The cooperative is the parcel owner's; a parcel that cannot be read, or whose household has no cooperative,
+ * has nobody to tell and emits nothing. No free text in the payload.
+ */
+async function emitEntryRecorded(tx: Prisma.TransactionClient, entry: { id: string; parcel_id: string; activity_type: string; status: string }) {
+  const owner = await tx.parcel.findUnique({ where: { id: entry.parcel_id }, select: { household: { select: { htx_profile_id: true } } } })
+  if (!owner?.household.htx_profile_id) return
+  await emitEvent(tx, {
+    topic: 'tea.journal_entry.created',
+    htxProfileId: owner.household.htx_profile_id,
+    subject: entry.id,
+    payload: { entry_id: entry.id, parcel_id: entry.parcel_id, activity_type: entry.activity_type, status: entry.status },
+  })
 }
 
 const ENTRY_INCLUDE = {
@@ -297,6 +316,8 @@ export class PrismaJournalRepository implements JournalPort {
           include: ENTRY_INCLUDE,
         })
 
+        await emitEntryRecorded(tx, entry)
+
         if (data.submitted_role === 'FARMER') {
           await notifyOfficers(tx, data.parcel_id, data.performed_by, data.activity_type, data.submitted_by_id)
         }
@@ -349,6 +370,7 @@ export class PrismaJournalRepository implements JournalPort {
     const locksParcel = resubmit || !!data.activities || !!data.entry_date
 
     const e = await prisma.$transaction(async (tx) => {
+      let wasDraft = false
       if (locksParcel) await tx.$queryRaw`SELECT id FROM parcels WHERE id = (SELECT parcel_id FROM journal_entries WHERE id = ${id}) FOR UPDATE`
       if (data.activities) {
         const current = await tx.journalEntry.findUnique({ where: { id }, select: { entry_date: true } })
@@ -358,6 +380,7 @@ export class PrismaJournalRepository implements JournalPort {
       // The flush is assigned when the entry is submitted (a draft has none) or its date changes.
       if (resubmit || data.entry_date) {
         const current = await tx.journalEntry.findUnique({ where: { id }, select: { parcel_id: true, entry_date: true, activity_type: true, status: true } })
+        wasDraft = current?.status === 'DRAFT'
         if (current && (resubmit || current.status !== 'DRAFT')) {
           const type = (updateData.activity_type as string | undefined) ?? current.activity_type
           updateData.cycle_id = await assignCycle(tx, current.parcel_id, type, (data.entry_date ?? current.entry_date) as Date)
@@ -373,6 +396,8 @@ export class PrismaJournalRepository implements JournalPort {
           activity.safe_harvest_date = safe
         }
       }
+      // A draft (the one a disease review prescribes) is recorded when it is resubmitted: that is when the event is due.
+      if (resubmit && wasDraft) await emitEntryRecorded(tx, updated)
       if (resubmit && updated.submitted_role === 'FARMER') {
         await notifyOfficers(tx, updated.parcel_id, updated.performed_by, updated.activity_type, updated.submitted_by_id)
       }
@@ -412,6 +437,7 @@ export class PrismaJournalRepository implements JournalPort {
             deep_link_url: '/officer/journal',
           },
         })
+        await emitNotificationsCreated(tx, { htxProfileId: entry.parcel.household.htx_profile_id }, [notif])
         if (notif.recipient_id) {
           sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: notif.recipient_id })
         } else {
@@ -436,7 +462,7 @@ export class PrismaJournalRepository implements JournalPort {
               select: {
                 parcel_code: true,
                 household_id: true,
-                household: { select: { keycloak_user_id: true } },
+                household: { select: { keycloak_user_id: true, htx_profile_id: true } },
               },
             },
           },
@@ -474,6 +500,7 @@ export class PrismaJournalRepository implements JournalPort {
               deep_link_url: '/farmer/journal',
             },
           })
+          await emitNotificationsCreated(tx, entry.parcel.household.htx_profile_id ? { htxProfileId: entry.parcel.household.htx_profile_id } : { htxCode: null }, [notif])
           if (notif.recipient_id) {
             sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: notif.recipient_id })
           } else {
@@ -538,6 +565,7 @@ export class PrismaJournalRepository implements JournalPort {
             deep_link_url: '/farmer/journal',
           },
         })
+        await emitNotificationsCreated(tx, entry.parcel.household.htx_profile_id ? { htxProfileId: entry.parcel.household.htx_profile_id } : { htxCode: null }, [notif])
         if (notif.recipient_id) {
           sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: notif.recipient_id })
         } else {
