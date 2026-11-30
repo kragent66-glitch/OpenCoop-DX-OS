@@ -484,8 +484,10 @@ def test_the_registered_assets_view_is_made_before_and_after_the_tea_tables():
     sql = (ROOT / "platform" / "postgres" / "init" / "13-registered-assets.sql").read_text(encoding="utf-8")
     assert "CREATE TABLE IF NOT EXISTS telemetry.assets" in sql and "PRIMARY KEY (tenant_code, asset_kind, asset_code)" in sql
     head = sql.split("DO $$", 1)[1]
-    # The tea part is added only when both tables exist, so the first platform-init run (before the migrations) works.
-    assert "to_regclass('public.parcels') IS NOT NULL AND to_regclass('public.processing_batches') IS NOT NULL" in head
+    # The tea part is added only when all four tables resolve (in core, app_tea or public, in that order), so the first
+    # platform-init run (before the migrations) works and so does every run after the tables move.
+    assert "ARRAY['core', 'app_tea', 'public']" in head and "to_regclass(format('%I.%I', s, t))" in head
+    assert "found ?& ARRAY['parcels', 'processing_batches', 'households', 'htx_profiles']" in head
     assert "CREATE OR REPLACE VIEW telemetry.registered_assets" in head
     # The view still has the three columns the ingest worker reads, and now hides inactive assets and kinds (spec 4.4).
     assert "SELECT a.tenant_code, a.asset_kind, a.asset_code FROM telemetry.assets a" in head

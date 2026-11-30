@@ -51,16 +51,28 @@ DECLARE
     SELECT a.tenant_code, a.asset_kind, a.asset_code FROM telemetry.assets a
     WHERE a.active AND (a.asset_kind IN (''plot'', ''batch'')
       OR EXISTS (SELECT 1 FROM telemetry.asset_kinds k WHERE k.kind = a.asset_kind AND k.active))';
+  found jsonb := '{}';
+  t text;
+  s text;
 BEGIN
-  IF to_regclass('public.parcels') IS NOT NULL AND to_regclass('public.processing_batches') IS NOT NULL THEN
+  -- Each table is found in the first schema that has it (core, app_tea, public), before and after every wave of moves.
+  FOREACH t IN ARRAY ARRAY['parcels', 'processing_batches', 'households', 'htx_profiles'] LOOP
+    FOREACH s IN ARRAY ARRAY['core', 'app_tea', 'public'] LOOP
+      IF to_regclass(format('%I.%I', s, t)) IS NOT NULL THEN
+        found := found || jsonb_build_object(t, format('%I.%I', s, t));
+        EXIT;
+      END IF;
+    END LOOP;
+  END LOOP;
+  IF found ?& ARRAY['parcels', 'processing_batches', 'households', 'htx_profiles'] THEN
     sql := sql || '
     UNION
-    SELECT x.htx_code::text, ''plot''::text, p.parcel_code::text FROM public.parcels p
-      JOIN public.households h ON h.id = p.household_id
-      JOIN public.htx_profiles x ON x.id = h.htx_profile_id
+    SELECT x.htx_code::text, ''plot''::text, p.parcel_code::text FROM ' || (found->>'parcels') || ' p
+      JOIN ' || (found->>'households') || ' h ON h.id = p.household_id
+      JOIN ' || (found->>'htx_profiles') || ' x ON x.id = h.htx_profile_id
     UNION
-    SELECT x.htx_code::text, ''batch''::text, b.batch_code::text FROM public.processing_batches b
-      JOIN public.htx_profiles x ON x.id = b.htx_profile_id';
+    SELECT x.htx_code::text, ''batch''::text, b.batch_code::text FROM ' || (found->>'processing_batches') || ' b
+      JOIN ' || (found->>'htx_profiles') || ' x ON x.id = b.htx_profile_id';
   END IF;
   EXECUTE sql;
 END $$;
