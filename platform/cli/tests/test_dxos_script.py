@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
+import os
 import subprocess
 from pathlib import Path
 
@@ -433,24 +434,58 @@ def test_demo_accounts_refuses_unknown_options(tmp_path):
     assert run.returncode == 2 and not (tmp_path / "calls").exists()
 
 
-def test_demo_accounts_defaults_to_the_eight_demo_users_and_keeps_the_password_out_of_argv(tmp_path):
+def test_demo_accounts_defaults_to_the_five_demo_users_and_keeps_the_password_out_of_argv(tmp_path):
     run = run_demo_accounts(tmp_path, "--reset-otp", "--password", "s3cret-pw")
     assert run.returncode == 0, run.stderr
     calls = (tmp_path / "calls").read_text().splitlines()
     fields = [c.split("|") for c in calls]  # username, role, htx_code, fixed id, first name, last name, reset flag
-    assert [f[0] for f in fields] == ["platform_admin", "manager_tc", "accountant_tc", "officer_tc", "farmer_tc", "manager_st", "officer_st", "farmer_st"]
-    assert [f[1] for f in fields] == ["platform_admin", "manager", "accountant", "officer", "farmer", "manager", "officer", "farmer"]
-    assert [f[2] for f in fields] == ["", "TC", "TC", "TC", "TC", "ST", "ST", "ST"]
+    assert [f[0] for f in fields] == ["platform_admin", "manager_tc", "accountant_tc", "officer_tc", "farmer_tc"]
+    assert [f[1] for f in fields] == ["platform_admin", "manager", "accountant", "officer", "farmer"]
+    assert [f[2] for f in fields] == ["", "TC", "TC", "TC", "TC"]
     assert all(f[6] == "1" for f in fields)  # --reset-otp reaches the script
     assert "s3cret-pw" not in "".join(calls)
-    assert (tmp_path / "stdin").read_text() == "s3cret-pw\n" * 8
+    assert (tmp_path / "stdin").read_text() == "s3cret-pw\n" * 5
 
 
-def test_demo_accounts_creates_a_shrimp_cooperative_user_with_its_cooperative_and_no_fixed_id(tmp_path):
+def test_demo_accounts_accepts_the_shrimp_names_but_leaves_them_out_of_the_default_list(tmp_path):
     run = run_demo_accounts(tmp_path, "manager_st")
     assert run.returncode == 0, run.stderr
     call = (tmp_path / "calls").read_text().strip().split("|")
     assert call[:6] == ["manager_st", "manager", "ST", "", "Quản lý", "HTX Sóc Trăng"]
+    (tmp_path / "default").mkdir()
+    assert run_demo_accounts(tmp_path / "default").returncode == 0
+    names = [line.split("|")[0] for line in (tmp_path / "default" / "calls").read_text().splitlines()]
+    assert names == ["platform_admin", "manager_tc", "accountant_tc", "officer_tc", "farmer_tc"]
+
+
+def run_web_auth_url(tmp_path, fake_docker):
+    """The real web_auth_url() of ./dxos with a fake `docker` first on PATH."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(fake_docker)
+    (bin_dir / "docker").chmod(0o755)
+    snippet = f"{shell_function('web_auth_url')}\nweb_auth_url\n"
+    return subprocess.run(["bash", "-c", snippet], capture_output=True, text=True, env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+
+
+FAKE_DOCKER = """#!/bin/sh
+case "$*" in
+  *"ps -q web"*) echo WEBID ;;
+  *inspect*) printf 'PATH=/bin\\nAUTH_URL=https://opentea.example.com\\nOTHER=1\\n' ;;
+esac
+"""
+
+
+def test_app_containers_are_created_with_the_web_containers_auth_url(tmp_path):
+    run = run_web_auth_url(tmp_path, FAKE_DOCKER)
+    assert run.stdout.strip() == "https://opentea.example.com" and run.returncode == 0
+    assert 'AUTH_URL="${AUTH_URL:-$(web_auth_url)}" compose -f "$RUNTIME/apps/$id.compose.yml"' in DXOS.read_text()  # app() uses it
+    assert "--env-file" not in DXOS.read_text()  # no env file is read or passed (nothing else compose resolves changes)
+
+
+def test_web_auth_url_is_empty_when_the_web_is_not_running(tmp_path):
+    run = run_web_auth_url(tmp_path, "#!/bin/sh\nexit 0\n")
+    assert run.returncode == 0 and run.stdout.strip() == ""
 
 
 def test_demo_accounts_without_password_sends_an_empty_line_and_without_reset_leaves_otp(tmp_path):

@@ -710,10 +710,11 @@ jobs:
           E2E_HELLO_NODE: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/hello-node.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
-      # The second industry: the shrimp cooperative ST (made by `npm run seed`; its three users come from the realm import) gets shrimp-farm,
-      # and its story checks the menus, the dashboard cards and the pond, feeding and lot loop. The manager of TC is checked there too.
-      - name: Install Shrimp Farm App For ST
-        run: ./dxos install miniapps/shrimp-farm --htx ST
+      # The second industry: the shrimp cooperative ST (made by `npm run seed`; its three users come from the realm import) gets shrimp-farm
+      # and its demo data, and its story checks the menus, the dashboard cards and the pond, feeding and lot loop. The manager of TC is checked there too.
+      - name: Seed Shrimp Farm Demo For ST
+        # The demo command itself: it installs shrimp-farm for ST, seeds the ponds, and publishes the readings (ST has a broker account in the example env).
+        run: bash platform/demo/seed-shrimp.sh
       - name: Shrimp Farm Story Browser Test
         working-directory: apps/web
         env:
@@ -800,7 +801,7 @@ jobs:
           df -h /
       - name: Start Platform
         run: make platform-up
-      # Demo data for the A3 story and the screens; the smoke test passes with or without it.
+      # Demo data for the A3 story and the screens; the smoke test passes with or without it (the shrimp section makes ST itself when the seed has not).
       - name: Seed Demo Data
         working-directory: apps/web
         env:

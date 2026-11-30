@@ -41,10 +41,12 @@ platform-up: gateway-sync
 
 # gateway-sync flags an installed app (<id>.recreate) when it just made the app's gateway secret or added env_file to its
 # compose file; a restart would not re-read the env file, so the container is recreated, then the flag is cleared. The image is built
-# again too: an app installed before v1.24 runs an image whose code ignores the secret.
+# again too: an app installed before v1.24 runs an image whose code ignores the secret. The app's DXOS_PUBLIC_BASE_URL is the AUTH_URL the
+# running web has (as ./dxos does), so a release stack's public address reaches the app although this command has no env file.
 apps-recreate:
 	@for flag in $(RUNTIME)/apps/*.recreate; do \
 		[ -e "$$flag" ] || continue; id="$$(basename "$$flag" .recreate)"; \
+		AUTH_URL="$${AUTH_URL:-$$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$$($(COMPOSE) ps -q web | head -n 1)" 2>/dev/null | sed -n 's/^AUTH_URL=//p' | head -n 1)}" \
 		$(COMPOSE) -f $(RUNTIME)/apps/$$id.compose.yml up -d --build --force-recreate --no-deps --wait app-$$id && rm -f "$$flag" || exit 1; \
 	done
 

@@ -8,6 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source platform/tests/lib.sh
 source platform/tests/tokens.sh
+source platform/tests/lib-zalo.sh  # zalo_web: calls to a user route of the web as a signed-in person (the platform-pack check below)
 
 command -v jq >/dev/null || { echo "jq is required (brew/apt install jq)"; exit 1; }
 
@@ -37,6 +38,7 @@ cleanup_store() {
   fi
   ./dxos remove htx-dashboard >/dev/null 2>&1 || true  # an app without a schema: nothing to purge
   psql_app "delete from telemetry.sensor_readings where parcel_code in ('TC-A1','TC-B1','TC-B2','LB-A1')" >/dev/null 2>&1 || true
+  psql_app "update htx_profiles set enabled_packs = '{tea-core}' where htx_code = 'LB' and cardinality(enabled_packs) = 0" >/dev/null 2>&1 || true  # the pack-switch check
 }
 
 # Whatever fails, leave no app behind (the registry, docker/runtime/<project> and the containers outlive this script).
@@ -951,16 +953,18 @@ wait_hook 404 "the webhook answers 404 after the last remove"
 echo "[shrimp-farm acceptance (spec 2026-11-30 phase 1, section 7)]"
 # The second industry on the same core: the plugin is installed for the shrimp cooperative ST only. The user-mode half (the manager adds a
 # pond, sees it listed, the menus and the dashboard) is the browser story apps/web/tests/e2e/story/shrimp-farm.spec.ts; the agent half
-# (pond-watch proposes, the manager approves, the notification) is covered by the Go tests and by no check on a live stack.
+# (pond-watch proposes, the manager approves, the notification) is the section [app actions: shrimp-farm] of smoke-app-actions.sh.
 SF_ENV="$RUNTIME/apps/shrimp-farm.env"
 SF="$COMPOSE -f $RUNTIME/apps/shrimp-farm.compose.yml"
 SF_AUDIT_SOURCE=app:shrimp-farm
 # The audit history outlives --purge, so a rerun counts only the rows of this run (those after the last event now).
 SF_AUDIT_FLOOR=$(psql_app "select coalesce(max(id), 0) from audit.events")
+sf_outside() { git status --porcelain | grep -v -F ' miniapps/shrimp-farm/' | LC_ALL=C sort || true; }
 sf_audit_rows() { psql_app "select count(*) from audit.events where source = '$SF_AUDIT_SOURCE' and id > $SF_AUDIT_FLOOR$1"; }
 SF_ST_PW=$(printf '%s' "$HN_DEVICES" | tr ',' '\n' | sed -n 's/^ST://p')  # HN_DEVICES: the device accounts read for hello-node above
 [ -n "$SF_ST_PW" ] || fail "DXOS_MQTT_DEVICES of docker/.env.local has no ST device"
-# The password goes to the broker's mosquitto_pub through the environment, not through a command line.
+# The password reaches the container by environment, not by the host's command line; inside the container it is in mosquitto_pub's argv (-P),
+# as in smoke-dataops.sh, visible to a user of that container only.
 sf_pub() { SF_PW="$SF_ST_PW" $COMPOSE exec -T -e SF_PW mosquitto sh -c 'exec mosquitto_pub -h localhost -u ST -P "$SF_PW" -q 1 -t "$1" -m "$2"' sh "$1" "$2"; }
 sf_reading_rows() { psql_app "select count(*) from telemetry.asset_readings where htx_code='ST' and asset_kind='pond' and asset_code='A1' and sensor='dissolved_oxygen' and ts = '$1'"; }
 # sf_publish_until <ts> <value> <msg>: the same wait as hn_publish_until (the ingest worker caches the asset kinds for 30 s).
@@ -977,11 +981,31 @@ sf_publish_until() {
 # sf_page <path>: prints the body and then the HTTP code on the last line, through the gateway, without a token.
 sf_page() { app_curl -s -w $'\n%{http_code}' "$APP_GW$1"; }
 
-# Cooperative ST exists before the install (the base seed of the CI job makes it), has no pack, and the tea cooperatives keep theirs.
+# Cooperative ST exists before the install (the base seed makes it; on a database without the seed the fixture does), has no pack, and the tea cooperatives keep theirs.
+$COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -q < platform/demo/st-htx.sql >/dev/null || fail "platform/demo/st-htx.sql did not load"
 assert_eq "$(psql_app "select count(*) from htx_profiles where htx_code='ST' and cardinality(enabled_packs) = 0")" 1 "cooperative ST exists with no industry pack (item 1)"
 assert_eq "$(psql_app "select count(*) from htx_profiles where htx_code in ('TC','LB') and 'tea-core' = any(enabled_packs)")" 2 "TC and LB keep tea-core (item 5)"
 
+# Item 6: the platform admin switches a cooperative's tea pack off and on; the tea API of that cooperative answers 403 PACK_NOT_ENABLED in
+# between, and its data is untouched. Needs the web (a user route); LB is restored by the EXIT trap whatever happens.
+if [ -n "$($COMPOSE ps -q --status running web)" ]; then
+  ensure_user smoke_platform_admin platform_admin
+  ensure_user smoke_manager_lb manager LB
+  LB_GRADES="select count(*) from leaf_grades where htx_profile_id = (select id from htx_profiles where htx_code = 'LB')"
+  LB_GRADES_BEFORE=$(psql_app "$LB_GRADES")
+  assert_eq "$(zalo_web_status smoke_manager_lb manager LB GET /api/leaf-grades)" 200 "the LB manager reads a tea API while LB has tea-core (item 6)"
+  assert_eq "$(zalo_web_status smoke_platform_admin platform_admin - PUT /api/platform/htx/LB/packs '{"packs":[]}')" 200 "the platform admin switches the packs of LB off (item 6)"
+  assert_eq "$(zalo_web_status smoke_manager_lb manager LB GET /api/leaf-grades)" 403 "the tea API of LB answers 403 without tea-core (item 6)"
+  grep -q PACK_NOT_ENABLED <<<"$(zalo_web_body smoke_manager_lb manager LB GET /api/leaf-grades)" && pass "the answer says PACK_NOT_ENABLED" || fail "the 403 does not say PACK_NOT_ENABLED"
+  assert_eq "$(zalo_web_status smoke_platform_admin platform_admin - PUT /api/platform/htx/LB/packs '{"packs":["tea-core"]}')" 200 "the platform admin switches tea-core of LB on again (item 6)"
+  assert_eq "$(zalo_web_status smoke_manager_lb manager LB GET /api/leaf-grades)" 200 "the tea API of LB answers again (item 6)"
+  assert_eq "$(psql_app "$LB_GRADES")" "$LB_GRADES_BEFORE" "the leaf grades of LB are unchanged by the switch (item 6)"
+else
+  echo "SKIP: the pack switch check needs the web (make web-up)"
+fi
+
 ./dxos remove shrimp-farm --purge >/dev/null 2>&1 || true  # a fresh schema, whatever an earlier run left
+SF_OUTSIDE_BEFORE="$(sf_outside)"
 ./dxos install miniapps/shrimp-farm --htx ST && pass "./dxos install miniapps/shrimp-farm --htx ST exits 0 (item 2)" || fail "./dxos install miniapps/shrimp-farm --htx ST"
 assert_eq "$(enabled_for shrimp-farm)" ST "shrimp-farm is enabled for ST only (item 2)"
 SF_CID=$(docker ps -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-docker}" --filter "label=com.docker.compose.service=app-shrimp-farm")
@@ -989,13 +1013,18 @@ SF_CID=$(docker ps -q --filter "label=com.docker.compose.project=${COMPOSE_PROJE
 assert_eq "$(docker inspect -f '{{.State.Health.Status}}' "$SF_CID")" healthy "app-shrimp-farm is healthy by its own healthcheck (a scratch image: no shell)"
 # The general addition of this release: every app container knows the web's public address (only the name is checked, not the value).
 assert_eq "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SF_CID" | grep -c '^DXOS_PUBLIC_BASE_URL=http')" 1 "app-shrimp-farm has DXOS_PUBLIC_BASE_URL"
+# ... and it is the web's own: the value in the app is the AUTH_URL of the running web (a URL, not a secret).
+if [ -n "$($COMPOSE ps -q --status running web)" ]; then
+  SF_WEB_URL=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$($COMPOSE ps -q web | head -n 1)" | sed -n 's/^AUTH_URL=//p')
+  assert_eq "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SF_CID" | sed -n 's/^DXOS_PUBLIC_BASE_URL=//p')" "$SF_WEB_URL" "DXOS_PUBLIC_BASE_URL of the app equals AUTH_URL of the web"
+fi
 SF_SECRET=$(sed -n 's/^DXOS_APP_GATEWAY_SECRET=//p' "$SF_ENV")  # compared and handed to curl on stdin, never printed
 [ -n "$SF_SECRET" ] || fail "shrimp-farm has no gateway secret in its env file"
 
 # seed-demo runs inside the container as an exec-form argv; a second run adds nothing.
-OUT=$($SF exec -T app-shrimp-farm /shrimp-farm seed-demo ST)
+OUT=$($SF exec -T app-shrimp-farm /shrimp-farm seed-demo ST) || fail "shrimp-farm seed-demo ST failed"
 grep -q 'seed-demo ST: ponds=3 feedings=42 harvests=2' <<<"$OUT" && pass "seed-demo ST registers 3 ponds, 42 feedings and 2 lots (item 2)" || fail "seed-demo ST printed: $OUT"
-OUT=$($SF exec -T app-shrimp-farm /shrimp-farm seed-demo ST)
+OUT=$($SF exec -T app-shrimp-farm /shrimp-farm seed-demo ST) || fail "the second shrimp-farm seed-demo ST failed"
 grep -q 'nothing added' <<<"$OUT" && pass "a second seed-demo ST adds nothing" || fail "second seed-demo ST printed: $OUT"
 assert_eq "$(psql_app "select count(*) from app_shrimp_farm.harvests where htx_code='ST'")" 2 "ST has 2 harvest lots"
 assert_eq "$(psql_app "select count(*) from app_shrimp_farm.ponds where htx_code <> 'ST'")" 0 "the app holds no pond of another cooperative"
@@ -1037,6 +1066,7 @@ assert_eq "$(app_containers shrimp-farm)" 0 "app-shrimp-farm container removed"
 assert_eq "$(psql_app "select count(*) from pg_namespace where nspname='app_shrimp_farm'")" 0 "--purge dropped schema app_shrimp_farm"
 [ "$(hn_all_audit)" -ge "$AUDIT_ALL_BEFORE" ] && pass "--purge deleted no row of audit.events" || fail "--purge lost audit rows"
 chain_ok "audit chain intact after the shrimp-farm purge"
+assert_eq "$(sf_outside)" "$SF_OUTSIDE_BEFORE" "git status shows no change outside miniapps/shrimp-farm/ after the install, the seed and the remove (item 7)"
 
 echo "[store queue]"
 fresh_tokens

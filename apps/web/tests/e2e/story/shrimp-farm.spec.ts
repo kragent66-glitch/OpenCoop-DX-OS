@@ -5,11 +5,11 @@
 // the three ST accounts see no tea anywhere (sidebar, bottom navigation, dashboard), a tea page sends the manager to the dashboard, the manager
 // runs the whole loop of shrimp-farm (pond, feeding log, harvest lot, the public trace page of the lot), and the tea manager of TC sees the
 // menu it always had. After `npm run seed` (it creates ST), `make platform-up` (the realm import has the _st and _tc users), `make web-up`
-// and `./dxos install miniapps/shrimp-farm --htx ST`:
+// and `bash platform/demo/seed-shrimp.sh` (installs shrimp-farm for ST, seeds the ponds, publishes the readings):
 //   E2E_CORE=1 E2E_SHRIMP_FARM=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/shrimp-farm.spec.ts --project=chromium --no-deps
 // The spec never installs or removes the app: CI and the operator run ./dxos around it. It reads nothing another story creates, and each run
 // adds a pond with a code of its own, so a re-run on the same stack still proves a new pond, a new lot and a new audit event.
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { test, expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, Page } from '@playwright/test'
 import { DEMO_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, expectNoOverflow } from '../helpers/app-kit'
 
@@ -30,6 +30,9 @@ const TEA_MANAGER_MENU = [
 
 const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })
 const sidebar = (page: Page) => page.getByTestId('sidebar')
+/** The table row whose cell `label` is exactly `code` (not a substring: a rerun must not match an earlier pond). */
+const rowOf = (app: FrameLocator, label: string, code: string) =>
+  app.locator('tbody tr').filter({ has: app.locator(`td[data-label="${label}"]`, { hasText: new RegExp(`^\\s*${code}\\s*$`) }) })
 
 test.describe('shrimp-farm installed for ST', () => {
   test.describe.configure({ retries: 0, mode: 'serial', timeout: 180_000 })
@@ -49,6 +52,7 @@ test.describe('shrimp-farm installed for ST', () => {
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'manager_st', DEMO_PASSWORD, 'manager')
     await expect(menuLink(manager, 'Ao nuôi').first()).toBeVisible() // the app menu has loaded: the absences below mean something
+    await expect(sidebar(manager)).toContainText('Ao nuôi')
     await expect(sidebar(manager)).not.toContainText(NO_TEA)
     await expect(sidebar(manager)).toContainText('HTX Nuôi Tôm Sóc Trăng')
     // The dashboard is the neutral one: the cards come from the app, and no word of tea is on the page.
@@ -63,37 +67,50 @@ test.describe('shrimp-farm installed for ST', () => {
     await expect(manager.getByTestId('app-cards')).toBeVisible()
   })
 
-  test('the officer and the farmer of ST see no tea; on a phone the bottom navigation names the pond page', async ({ browser }) => {
+  test('the officer and the farmer of ST see Ao nuôi and no tea; the farmer bottom bar has no tea on a phone', async ({ browser }) => {
     const officer = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(officer, 'officer_st', DEMO_PASSWORD, 'officer')
-    await expect(menuLink(officer, 'Ao nuôi').first()).toBeVisible()
+    await expect(sidebar(officer)).toContainText('Ao nuôi')
     await expect(sidebar(officer)).not.toContainText(NO_TEA)
     await expect(officer.locator('main')).not.toContainText(NO_TEA)
 
-    const farmer = await newPage(browser, { viewport: { width: 390, height: 844 } })
+    const farmer = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(farmer, 'farmer_st', DEMO_PASSWORD, 'farmer')
-    const bottom = farmer.getByTestId('bottom-nav')
-    await expect(bottom).toContainText('Ao nuôi')
-    await expect(bottom).not.toContainText(NO_TEA)
+    await expect(sidebar(farmer)).toContainText('Ao nuôi')
     await expect(sidebar(farmer)).not.toContainText(NO_TEA)
     await expect(farmer.locator('main')).not.toContainText(NO_TEA)
-    await expectNoOverflow(farmer)
+
+    // Only the farmer has a bottom bar, and it shows the first four entries (other apps may come before Ao nuôi): so only "no tea" is checked.
+    const phone = await newPage(browser, { viewport: { width: 390, height: 844 } })
+    await keycloakLogin(phone, 'farmer_st', DEMO_PASSWORD, 'farmer')
+    const bottom = phone.getByTestId('bottom-nav')
+    await expect(bottom).toBeVisible()
+    await expect(bottom).not.toContainText(NO_TEA)
+    await expectNoOverflow(phone)
   })
 
   test('the manager runs the loop: a pond, a feeding line, a lot, and the public trace page says the audit chain is whole', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'manager_st', DEMO_PASSWORD, 'manager')
-    const code = `P${Date.now() % 1_000_000}`
+    // Six digits, always: the code is matched whole, so a rerun never matches the pond of an earlier run.
+    const code = `P${String(Date.now() % 1_000_000).padStart(6, '0')}`
 
+    // A seeded pond has readings: its page shows a newest value and a status (seed-shrimp.sh published them just before).
     await menuLink(manager, 'Ao nuôi').first().click()
     await manager.waitForURL(`**${BASE}/ponds`)
     const app = appFrame(manager, APP_NAME)
+    await app.getByRole('link', { name: 'A1', exact: true }).click()
+    await expect(app.getByRole('heading', { name: /^Ao A1/, level: 1 })).toBeVisible()
+    await expect(app.locator('.pill').first()).toHaveText(/Ổn định|Chú ý|Cảnh báo/)
+    await expect(app.locator('td[data-label="Mới nhất"]').first()).toContainText(/\d/)
+
+    await menuLink(manager, 'Ao nuôi').first().click()
     await expect(app.getByRole('heading', { name: 'Ao nuôi', level: 1 })).toBeVisible()
     await app.locator('input[name=code]').fill(code)
     await app.locator('input[name=name]').fill('Ao thử nghiệm')
     await app.locator('input[name=area_m2]').fill('900')
     await app.getByRole('button', { name: 'Lưu ao' }).click()
-    const pond = app.locator('tbody tr', { hasText: code })
+    const pond = rowOf(app, 'Mã ao', code)
     await expect(pond).toHaveCount(1) // the row comes from the plugin's own table after the 303
     await expect(pond).toContainText('Ao thử nghiệm')
     await expect(app.locator('.error')).toHaveCount(0)
@@ -105,7 +122,7 @@ test.describe('shrimp-farm installed for ST', () => {
     await app.locator('input[name=feed]').fill('Cám 3 mm')
     await app.locator('input[name=amount_kg]').fill('12.5')
     await app.getByRole('button', { name: 'Ghi nhật ký' }).click()
-    const feeding = app.locator('tbody tr', { hasText: code })
+    const feeding = rowOf(app, 'Ao', code)
     await expect(feeding).toHaveCount(1)
     await expect(feeding).toContainText('Cám 3 mm')
 
@@ -116,7 +133,7 @@ test.describe('shrimp-farm installed for ST', () => {
     await app.locator('input[name=weight_kg]').fill('120')
     await app.locator('input[name=size_per_kg]').fill('60')
     await app.getByRole('button', { name: 'Tạo lô' }).click()
-    const lot = app.locator('tbody tr', { hasText: code })
+    const lot = rowOf(app, 'Ao', code)
     await expect(lot).toHaveCount(1)
     await expect(lot).toContainText(/ST-\d{8}-\d+/)
     await expect(app.locator('.error')).toHaveCount(0)
@@ -129,7 +146,10 @@ test.describe('shrimp-farm installed for ST', () => {
     await visitor.goto(href as string)
     await expect(visitor.getByRole('heading', { name: `Truy xuất lô ${lotCode}`, level: 1 })).toBeVisible()
     await expect(visitor.getByText('Chuỗi kiểm toán còn nguyên')).toBeVisible()
-    await expect(visitor.locator('body')).not.toContainText('manager_st')
+    // No person: none of the display names of the three seeded accounts is on the page.
+    for (const name of ['Quản lý HTX Sóc Trăng', 'Cán bộ kỹ thuật Sóc Trăng', 'Nông dân Sóc Trăng']) {
+      await expect(visitor.locator('body')).not.toContainText(name)
+    }
   })
 
   test('the manager of TC keeps the tea menu, entry by entry, and the tea pages', async ({ browser }) => {

@@ -179,7 +179,7 @@ Danh sách đầy đủ, kèm phiên bản và giấy phép từng gói, nằm t
    cd ../.. && make demo-seed           # dữ liệu cho buổi trình diễn: giá hôm nay, phiếu cân, mẻ, lô A3, kỳ quyết toán, cảnh báo đối soát
    ./dxos demo accounts                 # đưa năm tài khoản demo về trạng thái dùng được, không yêu cầu hành động lần đầu
    ```
-   `make demo-seed` và `./dxos demo accounts` được thêm trong v1.24.0. Năm tài khoản của TC là `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc` và `farmer_tc`; từ v1.29.0 thêm ba tài khoản `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST (`make demo-seed-shrimp`, xem docs/dev-setup.md). Lệnh không đổi mật khẩu trừ khi có `--password`, và `--reset-otp` xoá mã OTP đã đăng ký. Trước mỗi buổi trình diễn trên sân khấu, chạy lại `./dxos demo accounts`. Các bước bấm theo từng vai trò nằm trong [docs/dev-setup.md](./docs/dev-setup.md).
+   `make demo-seed` và `./dxos demo accounts` được thêm trong v1.24.0. Năm tài khoản của TC là `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc` và `farmer_tc`; từ v1.29.0 có thêm ba tài khoản `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST, do `make demo-seed-shrimp` tạo (xem docs/dev-setup.md). Lệnh không đổi mật khẩu trừ khi có `--password`, và `--reset-otp` xoá mã OTP đã đăng ký. Trước mỗi buổi trình diễn trên sân khấu, chạy lại `./dxos demo accounts`. Các bước bấm theo từng vai trò nằm trong [docs/dev-setup.md](./docs/dev-setup.md).
 
 4. **Mở dịch vụ:**
 
@@ -288,7 +288,7 @@ Các tính năng thử nghiệm (mini-app factory, autopilot, agent chiến lư�
 make demo-up OPENTEA_VERSION=X.Y.Z DEMO_PASSWORD='<mật khẩu demo>'
 ```
 
-Lệnh này tải và kiểm model, kéo image của bản `X.Y.Z`, dựng stack theo đúng thứ tự bên dưới, seed dữ liệu mẫu nếu database còn trống, chuẩn bị năm tài khoản demo và nạp câu chuyện demo của HTX Tân Cương.
+Lệnh này tải và kiểm model, kéo image của bản `X.Y.Z`, dựng stack theo đúng thứ tự bên dưới, seed dữ liệu mẫu nếu database còn trống, chuẩn bị năm tài khoản demo và nạp câu chuyện demo của HTX Tân Cương. Từ v1.29.0 lệnh còn cài `shrimp-farm` cho HTX tôm mẫu ST (`make demo-seed-shrimp`); broker cần một mục `ST:<mật khẩu>` trong `DXOS_MQTT_DEVICES` của `docker/.env.local` (tệp mẫu đã có), nếu thiếu thì bước số đo MQTT bị bỏ qua kèm hướng dẫn (chạy `make up-sensors` sau khi thêm mục) và `make demo-up` vẫn hoàn tất.
 
 **Triển khai một bản phát hành:**
 
