@@ -30,6 +30,51 @@ routes:
     /field: [manager, officer, farmer]
     /intake: [manager, officer]
     /dashboards: [manager, officer]
+    /agent: [manager, officer]
+agent:
+  actions:
+    - name: notify_cold_room
+      title_vi: Báo kho lạnh ngoài ngưỡng nhiệt độ
+      risk: low
+      approver_roles: [manager, officer]
+      money: false
+      path: /agent/actions/notify-cold-room
+      payload:
+        type: object
+        required: [cold_room_code]
+        additionalProperties: false
+        properties:
+          cold_room_code: { type: string, minLength: 1, maxLength: 40 }
+      preview_vi: "Báo quản lý và cán bộ: kho lạnh {cold_room_code} đang {temperature} °C, ngoài ngưỡng"
+    - name: notify_harvest_ready
+      title_vi: Báo vườn sắp thu đã hết cách ly
+      risk: low
+      approver_roles: [manager, officer]
+      money: false
+      path: /agent/actions/notify-harvest-ready
+      payload:
+        type: object
+        required: [market]
+        additionalProperties: false
+        properties:
+          market: { type: string, minLength: 2, maxLength: 2 }
+      preview_vi: "Báo quản lý và cán bộ: vườn {orchards} sắp thu và đã hết cách ly cho thị trường {market}"
+    - name: notify_code_expiry
+      title_vi: Nhắc mã vùng trồng hoặc mã cơ sở đóng gói sắp hết hạn
+      risk: low
+      approver_roles: [manager, officer]
+      money: false
+      path: /agent/actions/notify-code-expiry
+      payload:
+        type: object
+        required: [kind, code]
+        additionalProperties: false
+        properties:
+          kind: { type: string, enum: [puc, phc] }
+          code: { type: string, minLength: 1, maxLength: 40 }
+      preview_vi: "Nhắc quản lý: mã {code} hết hiệu lực ngày {valid_to}"
+  workers:
+    - { name: orchard-and-cold-watch, path: /agent/orchard-and-cold-watch, every_minutes: 30 }
 dashboards:
   - { id: overview, title_vi: Tổng quan vườn thanh long, path: /dashboards/overview, roles: [manager, officer] }
 menu:
@@ -41,6 +86,7 @@ menu:
   - { label: Thuốc và cách ly, path: /manage/pesticides, roles: [manager, officer] }
   - { label: Bảng giá, path: /manage/prices, roles: [manager, officer] }
   - { label: Đóng gói và lô xuất, path: /intake/lots, roles: [manager, officer] }
+  - { label: Kho lạnh, path: /manage/cold-rooms, roles: [manager, officer] }
   - { label: Cài đặt, path: /manage/settings, roles: [manager, officer] }
 store:
   category: production
@@ -53,6 +99,8 @@ store:
     Mỗi loại thuốc có thời gian cách ly riêng cho từng thị trường. Khi cân, ứng dụng kiểm mọi lần phun của vườn trong 365 ngày: thuốc bị cấm ở thị trường đó, thuốc chưa khai thời gian cách ly cho thị trường đó, hoặc chưa đủ ngày cách ly đều bị chặn, kèm tên thuốc và ngày sớm nhất được thu. Cùng vườn đó vẫn cân được cho thị trường đã đủ ngày. Nhật ký canh tác không sửa được, chỉ thêm dòng đính chính. Đơn giá được chép cứng từ bảng giá ngày vào phiếu lúc cân.
 
     Phiếu cân được đóng thành mẻ theo đúng một thị trường; khối lượng thành phẩm không vượt đầu vào, hao hụt quá ngưỡng của HTX (mặc định 8%) phải ghi lý do và báo trưởng HTX. Mỗi mẻ thành một lô xuất DF-<HTX>-<ngày>-<số> khi mọi vườn có mã vùng trồng và cơ sở có mã đóng gói hợp lệ cho thị trường; một vườn không đạt là chặn cả lô. Lô được ghi vào chuỗi kiểm toán SHA-256 của lõi, có tem in kèm mã QR và trang truy xuất công khai không hiện tên hộ hay giá mua.
+
+    Kho lạnh là thực thể cold_room của lõi: cảm biến nhiệt độ, độ ẩm gửi số đo qua MQTT, trang kho hiện số đo mới nhất và trang truy xuất hiện dải nhiệt độ từ ngày đóng gói. Cứ 30 phút, trợ lý (worker orchard-and-cold-watch) đề xuất báo khi kho ra ngoài 5 đến 8 °C, báo vườn sắp thu trong 7 ngày đã hết cách ly cho CN, EU, và nhắc trước 30 ngày khi mã vùng trồng hay mã cơ sở đóng gói sắp hết hạn; mỗi cảnh báo được đề xuất tối đa một lần mỗi ngày, có người duyệt mới gửi.
   data:
     - Thị trường xuất khẩu (mã, tên, yêu cầu PUC và PHC)
     - Mã vùng trồng và cơ sở đóng gói (mã, thị trường được phép, hiệu lực, chứng nhận)
@@ -61,8 +109,10 @@ store:
     - Thuốc và thời gian cách ly theo thị trường, nhật ký canh tác (ngày, vườn, công việc, thuốc, liều, người ghi)
     - Loại quả, bảng giá ngày, phiếu cân (vườn, thị trường, loại, khối lượng, đơn giá, thành tiền)
     - Mẻ đóng gói (thị trường, cơ sở, khối lượng vào và ra, hao hụt, lý do, số thùng) và lô xuất (mã lô, mã vùng trồng, mã cơ sở đóng gói, kho lạnh)
+    - Kho lạnh (mã, tên, ngưỡng nhiệt độ) và các cảnh báo trợ lý đã đề xuất trong ngày
   personal_data: Mã hộ của vườn, người ghi nhật ký canh tác và chong đèn, giá mua trên phiếu cân; chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai hay trong chuỗi kiểm toán.
   core_reads:
     - Danh sách hộ qua Hasura bằng token của người dùng
     - Trạng thái quét và đường dẫn tải của tệp chứng nhận
     - Sự kiện kiểm toán của lô và tình trạng chuỗi kiểm toán
+    - Số đo nhiệt độ và độ ẩm của kho lạnh qua API thực thể và NGSI-LD của lõi
