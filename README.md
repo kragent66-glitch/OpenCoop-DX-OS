@@ -249,7 +249,7 @@ Mini-app là app cài thêm qua `app.yaml` và `./dxos`, không sửa lõi. Bả
 | `custom-books` (Sổ tự tạo) | 0.3.0 | Sổ ghi chép trưởng HTX tự tạo từ mẫu, không cần lập trình |
 | `hello` (Xin chào) | 0.1.0 | App mẫu tối giản để bắt đầu |
 | `hello-node` (Xin chào, Node.js) | 0.2.0 | App mẫu bằng Node.js cho người không dùng Python |
-| `shrimp-farm` (Nuôi tôm) | 0.1.0 | Plugin Go đầu tiên và ngành thứ hai: ao, nhật ký cho ăn, lô thu hoạch có trang truy xuất công khai, worker báo oxy thấp; chỉ bật cho HTX tôm (`ST`) |
+| `shrimp-farm` (Nuôi tôm) | 0.3.0 | Plugin Go đầu tiên và ngành thứ hai: ao, nhật ký cho ăn (cả bằng một câu nhắn Telegram, người duyệt bấm một chạm), lô thu hoạch có trang truy xuất công khai, worker báo oxy thấp; chỉ bật cho HTX tôm (`ST`) |
 
 Các app `leaf-purchase`, `farm-supply`, `htx-dashboard` và `hub-mobile` đã đóng băng: vẫn nằm trong repo, không được quảng bá, và kho app ẩn chúng khi `DXOS_LABS` tắt. Nghiệp vụ của ba app đầu đã chuyển vào lõi; `hub-mobile` là trang tải app điện thoại, cũng đang đóng băng.
 
@@ -323,14 +323,14 @@ Ghi chú nâng cấp từng bản nằm trong mục "Upgrade notes" của CHANGE
 
 ### Nâng cấp một cài đặt đang chạy
 
-Có ba loại cài đặt; chọn khối đúng với cách bạn đã dựng stack. Mọi lệnh chạy từ thư mục ghi ở dòng đầu khối. Ghi chú riêng của từng bản (ví dụ v1.30.0: tám bảng lõi chuyển sang schema `core`; v1.31.0: hai mươi tám bảng chè chuyển sang schema `app_tea`; cả hai: web cũ không được chạy khi migrate; v1.32.0: dịch vụ lõi mới `dxos-outbox` và nhập lại workflow `mattermost-push`; v1.33.0: các trang đọc lõi qua Hasura nên Hasura phải chạy, không có migration; v1.34.0: năm cột và một chỉ mục mới của `platform.agent_proposals` do lượt init của `make platform-up` / `make demo-up` thêm, không có bước thủ công; v1.35.0: bảng `telemetry.alert_state` do cùng lượt init thêm, và app `shrimp-farm` đã cài chỉ lên 0.2.0 khi chạy `./dxos upgrade miniapps/shrimp-farm`) nằm ở mục "Upgrade notes" của bản đó trong [CHANGELOG.md](./CHANGELOG.md). Sao lưu cơ sở dữ liệu trước khi nâng cấp: migration không tự đảo.
+Có ba loại cài đặt; chọn khối đúng với cách bạn đã dựng stack. Mọi lệnh chạy từ thư mục ghi ở dòng đầu khối. Ghi chú riêng của từng bản (ví dụ v1.30.0: tám bảng lõi chuyển sang schema `core`; v1.31.0: hai mươi tám bảng chè chuyển sang schema `app_tea`; cả hai: web cũ không được chạy khi migrate; v1.32.0: dịch vụ lõi mới `dxos-outbox` và nhập lại workflow `mattermost-push`; v1.33.0: các trang đọc lõi qua Hasura nên Hasura phải chạy, không có migration; v1.34.0: năm cột và một chỉ mục mới của `platform.agent_proposals` do lượt init của `make platform-up` / `make demo-up` thêm, không có bước thủ công; v1.35.0: bảng `telemetry.alert_state` do cùng lượt init thêm, và app `shrimp-farm` đã cài chỉ lên 0.2.0 khi chạy `./dxos upgrade miniapps/shrimp-farm`; v1.36.0: hai cột nullable của `platform.assistant_requests` do lượt init của `09-telegram.sql` thêm, nên lượt init phải chạy trước khi web mới khởi động, và `shrimp-farm` 0.3.0 cũng chỉ lên khi chạy `./dxos upgrade miniapps/shrimp-farm`) nằm ở mục "Upgrade notes" của bản đó trong [CHANGELOG.md](./CHANGELOG.md). Sao lưu cơ sở dữ liệu trước khi nâng cấp: migration không tự đảo.
 
 Nhận biết loại cài đặt (chọn sai khối sẽ tạo lại container từ tệp compose khác, ví dụ khối A trên cài đặt B): `docker inspect -f '{{.Config.Image}}' opentea-web`. Kết quả là `docker-web` (image dựng tại máy từ mã nguồn; phần trước `-web` là tên project compose, mặc định `docker`): loại A. Kết quả là `ghcr.io/maiychrus25/opentea-dx-os-web:X.Y.Z` (image dựng sẵn; phần trước `-web` khác nếu bạn đặt `OPENTEA_IMAGE_PREFIX`): loại B nếu stack được dựng từ bản clone mã nguồn (thư mục có `Makefile`), loại C nếu được dựng từ thư mục gói `opentea-dx-os-X.Y.Z` (không có `Makefile`).
 
 **A. Bản clone mã nguồn, image dựng từ mã nguồn** (`make platform-up`, `make web-up`):
 
 ```bash
-# thư mục gốc của bản clone, đã checkout bản mới (ví dụ git checkout v1.35.0)
+# thư mục gốc của bản clone, đã checkout bản mới (ví dụ git checkout v1.36.0)
 make web-stop        # chỉ dừng web; web cũ không được chạy khi migrate
 make platform-up     # init, migrate, init; khởi động lại hasura, apisix và n8n nếu chúng đã chạy từ trước
 make web-up          # dựng image web từ mã nguồn mới, khởi động web và disease-api
@@ -342,7 +342,7 @@ make stop-extras     # chỉ khi bạn giữ các dịch vụ tuỳ chọn ở t
 ```bash
 # thư mục gốc của bản clone, đã checkout bản mới
 make web-stop
-make demo-up OPENTEA_VERSION=1.35.0   # kéo image, migrate, tạo lại dịch vụ có image mới, khởi động lại hasura, apisix và n8n đã chạy từ trước; chạy lại cả phần seed demo
+make demo-up OPENTEA_VERSION=1.36.0   # kéo image, migrate, tạo lại dịch vụ có image mới, khởi động lại hasura, apisix và n8n đã chạy từ trước; chạy lại cả phần seed demo
 make stop-extras                      # chỉ khi bạn giữ các dịch vụ tuỳ chọn ở trạng thái tắt
 ```
 
@@ -350,12 +350,12 @@ make stop-extras                      # chỉ khi bạn giữ các dịch vụ t
 
 ```bash
 # giải nén gói mới cạnh gói cũ rồi vào thư mục của nó
-tar -xzf opentea-dx-os-1.35.0.tar.gz && cd opentea-dx-os-1.35.0
-OLD=../opentea-dx-os-1.34.0            # thư mục của bản đang chạy (1.34.x, 1.33.x, 1.32.x, 1.31.x, 1.30.x hoặc 1.29.x)
+tar -xzf opentea-dx-os-1.36.0.tar.gz && cd opentea-dx-os-1.36.0
+OLD=../opentea-dx-os-1.35.0            # thư mục của bản đang chạy (1.35.x, 1.34.x, 1.33.x, 1.32.x, 1.31.x, 1.30.x hoặc 1.29.x)
 cp "$OLD/docker/.env.local" docker/.env.local   # secret mà compose đọc (--env-file và env_file); giữ nguyên tệp cũ, không bao giờ bắt đầu từ tệp .example khi nâng cấp
 cp "$OLD/.env.local" .env.local                 # không tệp compose nào đọc tệp này; chỉ để giữ bản của gói cũ, bỏ qua nếu gói cũ không có
 bash download-model.sh                 # model không nằm trong gói
-export OPENTEA_VERSION=1.35.0
+export OPENTEA_VERSION=1.36.0
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE stop web n8n                  # web cũ không được chạy khi migrate
 $COMPOSE pull web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo
@@ -371,22 +371,22 @@ Nếu bạn giữ dịch vụ tuỳ chọn ở trạng thái tắt, dừng lại
 
 ### Lùi về bản trước
 
-Từ 1.35.0 về 1.34.0 không cần script: bảng `telemetry.alert_state` mới không ai đọc khi lùi (cứ để nguyên, `13-registered-assets.sql` của 1.34.0 không đụng tới nó), bộ nhận MQTT cũ không phát sự kiện ngưỡng nên `shrimp-farm` 0.2.0 (nếu đã nâng) vẫn chạy bằng lịch 30 phút như trước, và agent cũ gọi worker của nó theo lịch (worker vẫn khai `every_minutes`); đặt `PREV=1.34.0` ở khối dưới, và không đặt `DXOS_LABS` sau khi lùi. Từ 1.34.0 về 1.33.0 không cần script: các cột mới của `platform.agent_proposals` đều nullable và web 1.33.x chỉ đọc, ghi các cột nó biết nên bỏ qua chúng; đặt `PREV=1.33.0` ở khối dưới, và không đặt `DXOS_LABS` sau khi lùi. Từ 1.33.0 về 1.32.0 không cần script: 1.33.0 không thêm migration, chỉ đổi metadata Hasura, nên đặt `PREV=1.32.0` ở khối dưới (khối bỏ qua SQL lùi, khởi động bản cũ và khởi động lại Hasura để nạp metadata của nó). Từ 1.33.0 về 1.31.0 (hoặc từ 1.32.0) không cần script (đặt `PREV=1.31.0`; khối gỡ `opentea-outbox` vì bản cũ không có nó): các bảng `core.outbox*` và ràng buộc `source` của `platform.system_alerts` mà 1.32.0 thêm không làm 1.31.x hỏng; chỉ cần dừng `opentea-outbox` (`docker rm -f opentea-outbox`) rồi khởi động bản cũ. Script lùi chỉ có ở hai bản (v1.31.0: `scripts/schema-move-rollback-tea.sql`; v1.30.0: `scripts/schema-move-rollback-core.sql`; cả hai có trong gói phát hành). Từ 1.31.0 về 1.30.x chạy script chè; về 1.29.x chạy script chè rồi script lõi (script lõi từ chối khi schema `app_tea` còn bảng; chỉ nó mới đặt lại `search_path`). Thứ tự luôn là: dừng những gì ghi vào cơ sở dữ liệu, chạy SQL lùi, rồi khởi động bản trước từ thư mục của chính nó và khởi động lại Hasura (Hasura đọc metadata từ thư mục nó được khởi động và chỉ lúc khởi động; metadata 1.31.0 ghi `schema: app_tea` và metadata 1.30.0 ghi `schema: core` sẽ không khớp với bảng đã về `public`). Mỗi khối dưới đây chạy các script đó qua `docker exec` vào container postgres, sau khi đã dừng web và n8n, nên không cần `psql` trên máy chủ. Chọn khối theo loại cài đặt (cách nhận biết ở mục trên).
+Từ 1.36.0 về 1.35.0 không cần script: hai cột nullable mới của `platform.assistant_requests` (`message_id`, `photo_key`) và điều kiện `role` rộng hơn không làm web 1.35.x hỏng (nó không đọc chúng), và ảnh nằm yên dưới `intake/` trong `agrimarket-private`. Một việc phải làm trước khi lùi: đề xuất `origin = user` đang mở vẫn duyệt được trên bản cũ nhưng không có người ghi (bản 1.35.x không gửi bốn header `Requested-By-*` cho app), nên gỡ `shrimp-farm` 0.3.0 về 0.2.0 trước khi lùi, từ thư mục của bản 1.35.0 (`./dxos upgrade miniapps/shrimp-farm`, khi web vẫn là 1.36.0), và duyệt hoặc từ chối các đề xuất `record_feeding` đang mở trước đó (sau khi gỡ, app không còn hành động đó để chạy chúng). Việc này chỉ làm được trên cài đặt có `./dxos` (loại A và B). Đặt `PREV=1.35.0` ở khối dưới. Từ 1.35.0 về 1.34.0 không cần script: bảng `telemetry.alert_state` mới không ai đọc khi lùi (cứ để nguyên, `13-registered-assets.sql` của 1.34.0 không đụng tới nó), bộ nhận MQTT cũ không phát sự kiện ngưỡng nên `shrimp-farm` 0.2.0 (nếu đã nâng) vẫn chạy bằng lịch 30 phút như trước, và agent cũ gọi worker của nó theo lịch (worker vẫn khai `every_minutes`); đặt `PREV=1.34.0` ở khối dưới, và không đặt `DXOS_LABS` sau khi lùi. Từ 1.34.0 về 1.33.0 không cần script: các cột mới của `platform.agent_proposals` đều nullable và web 1.33.x chỉ đọc, ghi các cột nó biết nên bỏ qua chúng; đặt `PREV=1.33.0` ở khối dưới, và không đặt `DXOS_LABS` sau khi lùi. Từ 1.33.0 về 1.32.0 không cần script: 1.33.0 không thêm migration, chỉ đổi metadata Hasura, nên đặt `PREV=1.32.0` ở khối dưới (khối bỏ qua SQL lùi, khởi động bản cũ và khởi động lại Hasura để nạp metadata của nó). Từ 1.33.0 về 1.31.0 (hoặc từ 1.32.0) không cần script (đặt `PREV=1.31.0`; khối gỡ `opentea-outbox` vì bản cũ không có nó): các bảng `core.outbox*` và ràng buộc `source` của `platform.system_alerts` mà 1.32.0 thêm không làm 1.31.x hỏng; chỉ cần dừng `opentea-outbox` (`docker rm -f opentea-outbox`) rồi khởi động bản cũ. Script lùi chỉ có ở hai bản (v1.31.0: `scripts/schema-move-rollback-tea.sql`; v1.30.0: `scripts/schema-move-rollback-core.sql`; cả hai có trong gói phát hành). Từ 1.31.0 về 1.30.x chạy script chè; về 1.29.x chạy script chè rồi script lõi (script lõi từ chối khi schema `app_tea` còn bảng; chỉ nó mới đặt lại `search_path`). Thứ tự luôn là: dừng những gì ghi vào cơ sở dữ liệu, chạy SQL lùi, rồi khởi động bản trước từ thư mục của chính nó và khởi động lại Hasura (Hasura đọc metadata từ thư mục nó được khởi động và chỉ lúc khởi động; metadata 1.31.0 ghi `schema: app_tea` và metadata 1.30.0 ghi `schema: core` sẽ không khớp với bảng đã về `public`). Mỗi khối dưới đây chạy các script đó qua `docker exec` vào container postgres, sau khi đã dừng web và n8n, nên không cần `psql` trên máy chủ. Chọn khối theo loại cài đặt (cách nhận biết ở mục trên).
 
-Mỗi khối dưới đây đặt `PREV` ở dòng đầu rồi suy mọi lệnh sau từ nó, và chạy trong một subshell `( set -e; ... )`: lệnh nào lỗi thì các lệnh sau không chạy và terminal của bạn không bị đóng. `PREV` là 1.34.0 để lùi về 1.34.x (không script), 1.33.0 để lùi về 1.33.x (không script), 1.32.0 để lùi về 1.32.x (không script), 1.31.0 để lùi về 1.31.x (không script, gỡ `opentea-outbox`), 1.30.0 để lùi về 1.30.x (chỉ script chè), hoặc một bản 1.29.x (script chè rồi script lõi; khối tự quyết từ `PREV`).
+Mỗi khối dưới đây đặt `PREV` ở dòng đầu rồi suy mọi lệnh sau từ nó, và chạy trong một subshell `( set -e; ... )`: lệnh nào lỗi thì các lệnh sau không chạy và terminal của bạn không bị đóng. `PREV` là 1.35.0 để lùi về 1.35.x (không script, gỡ `shrimp-farm` 0.3.0 trước), 1.34.0 để lùi về 1.34.x (không script), 1.33.0 để lùi về 1.33.x (không script), 1.32.0 để lùi về 1.32.x (không script), 1.31.0 để lùi về 1.31.x (không script, gỡ `opentea-outbox`), 1.30.0 để lùi về 1.30.x (chỉ script chè), hoặc một bản 1.29.x (script chè rồi script lõi; khối tự quyết từ `PREV`).
 
 **A. Bản clone mã nguồn, image dựng từ mã nguồn:**
 
 ```bash
-# thư mục gốc của bản clone (bản 1.35.0)
-PREV=1.30.0   # hoặc 1.34.0, 1.33.0, 1.32.0, 1.31.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
+# thư mục gốc của bản clone (bản 1.36.0)
+PREV=1.30.0   # hoặc 1.35.0, 1.34.0, 1.33.0, 1.32.0, 1.31.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
 (
 set -e
 git rev-parse -q --verify "refs/tags/v$PREV" >/dev/null || { echo "Không có tag v$PREV: đặt PREV đúng phiên bản, ví dụ 1.29.0" >&2; false; }
 make web-stop
 make stop-extras          # dừng cả n8n; web-stop chỉ dừng web
 case "$PREV" in
-  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.34.x, 1.33.x, 1.32.x và 1.31.x giữ nguyên bố cục schema: không SQL
+  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.35.x, 1.34.x, 1.33.x, 1.32.x và 1.31.x giữ nguyên bố cục schema: không SQL
 esac
 case "$PREV" in
   1.29.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql ;;   # chỉ khi lùi về 1.29.x, và luôn sau script chè
@@ -402,15 +402,15 @@ make web-up
 **B. Bản clone mã nguồn, image dựng sẵn:**
 
 ```bash
-# thư mục gốc của bản clone (bản 1.35.0)
-PREV=1.30.0   # hoặc 1.34.0, 1.33.0, 1.32.0, 1.31.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
+# thư mục gốc của bản clone (bản 1.36.0)
+PREV=1.30.0   # hoặc 1.35.0, 1.34.0, 1.33.0, 1.32.0, 1.31.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
 (
 set -e
 git rev-parse -q --verify "refs/tags/v$PREV" >/dev/null || { echo "Không có tag v$PREV: đặt PREV đúng phiên bản, ví dụ 1.29.0" >&2; false; }
 make web-stop
 make stop-extras
 case "$PREV" in
-  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.34.x, 1.33.x, 1.32.x và 1.31.x giữ nguyên bố cục schema: không SQL
+  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.35.x, 1.34.x, 1.33.x, 1.32.x và 1.31.x giữ nguyên bố cục schema: không SQL
 esac
 case "$PREV" in
   1.29.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql ;;   # chỉ khi lùi về 1.29.x, và luôn sau script chè
@@ -422,19 +422,19 @@ docker restart opentea-hasura opentea-apisix   # demo-up của 1.29.0 không kh�
 )
 ```
 
-**C. Gói phát hành:** gói của bản `PREV` phải đã được giải nén cạnh gói hiện tại (`../opentea-dx-os-$PREV`, giữ nguyên `docker/.env.local` của nó). Một cài đặt đi thẳng từ 1.29.x lên 1.35.0 không có thư mục của các bản giữa (1.30.0 đến 1.34.0), nên chỉ lùi được về 1.29.x (đặt `PREV` là bản 1.29.x đó); khối dừng ngay, trước khi dừng dịch vụ nào, nếu thiếu thư mục.
+**C. Gói phát hành:** gói của bản `PREV` phải đã được giải nén cạnh gói hiện tại (`../opentea-dx-os-$PREV`, giữ nguyên `docker/.env.local` của nó). Một cài đặt đi thẳng từ 1.29.x lên 1.36.0 không có thư mục của các bản giữa (1.30.0 đến 1.35.0), nên chỉ lùi được về 1.29.x (đặt `PREV` là bản 1.29.x đó); khối dừng ngay, trước khi dừng dịch vụ nào, nếu thiếu thư mục.
 
 ```bash
-# thư mục của gói 1.35.0
-PREV=1.30.0   # hoặc 1.34.0, 1.33.0, 1.32.0, 1.31.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
+# thư mục của gói 1.36.0
+PREV=1.30.0   # hoặc 1.35.0, 1.34.0, 1.33.0, 1.32.0, 1.31.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
 (
 set -e
 [ -d "../opentea-dx-os-$PREV" ] || { echo "Không thấy ../opentea-dx-os-$PREV: giải nén gói $PREV cạnh gói này trước" >&2; false; }
-export OPENTEA_VERSION=1.35.0          # tệp release bắt buộc biến này, kể cả khi chỉ dừng dịch vụ
+export OPENTEA_VERSION=1.36.0          # tệp release bắt buộc biến này, kể cả khi chỉ dừng dịch vụ
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE stop web n8n
 case "$PREV" in
-  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.34.x, 1.33.x, 1.32.x và 1.31.x giữ nguyên bố cục schema: không SQL
+  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.35.x, 1.34.x, 1.33.x, 1.32.x và 1.31.x giữ nguyên bố cục schema: không SQL
 esac
 case "$PREV" in
   1.29.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql ;;   # chỉ khi lùi về 1.29.x, và luôn sau script chè
@@ -448,11 +448,11 @@ $COMPOSE restart hasura apisix         # nạp metadata của bản cũ
 )
 ```
 
-Lùi về 1.34.x, 1.33.x hoặc 1.32.x trên loại A hoặc B: `make stop-extras` đã bỏ đăng ký n8n (`n8n-notifications`) và `make platform-up` / `make demo-up` của 1.32.0 trở lên không đăng ký lại, nên Mattermost chỉ đẩy theo lịch 15 phút; chạy `make up-workflow` (sau khi nó kiểm n8n) để n8n nhận lại `core.notification.created`. Một lùi xuống dưới 1.32.0 (1.31.x, 1.30.x, 1.29.x) còn để n8n giữ bản `mattermost-push` của 1.32.0 (webhook và lịch 15 phút); muốn đẩy mỗi phút như cũ, nhập lại `workflows/mattermost-push.json` của bản cũ. Loại C (gói phát hành, không có `make` và `./dxos`) chưa từng có đăng ký nào, và `make up-workflow` không có ở đó: sau khi đã nhập `mattermost-push` mới, bật nó bằng CLI của n8n và khởi động lại n8n, chạy từ thư mục gói (cùng tên, mẫu và đích với `make up-workflow`; `dxos-cli` không có image phát hành nên compose dựng nó từ `platform/cli` của gói):
+Lùi về 1.35.x, 1.34.x, 1.33.x hoặc 1.32.x trên loại A hoặc B: `make stop-extras` đã bỏ đăng ký n8n (`n8n-notifications`) và `make platform-up` / `make demo-up` của 1.32.0 trở lên không đăng ký lại, nên Mattermost chỉ đẩy theo lịch 15 phút; chạy `make up-workflow` (sau khi nó kiểm n8n) để n8n nhận lại `core.notification.created`. Một lùi xuống dưới 1.32.0 (1.31.x, 1.30.x, 1.29.x) còn để n8n giữ bản `mattermost-push` của 1.32.0 (webhook và lịch 15 phút); muốn đẩy mỗi phút như cũ, nhập lại `workflows/mattermost-push.json` của bản cũ. Loại C (gói phát hành, không có `make` và `./dxos`) chưa từng có đăng ký nào, và `make up-workflow` không có ở đó: sau khi đã nhập `mattermost-push` mới, bật nó bằng CLI của n8n và khởi động lại n8n, chạy từ thư mục gói (cùng tên, mẫu và đích với `make up-workflow`; `dxos-cli` không có image phát hành nên compose dựng nó từ `platform/cli` của gói):
 
 ```bash
-# thư mục của gói đang chạy (ví dụ opentea-dx-os-1.35.0)
-export OPENTEA_VERSION=1.35.0          # số phiên bản của gói này; tệp release bắt buộc biến này
+# thư mục của gói đang chạy (ví dụ opentea-dx-os-1.36.0)
+export OPENTEA_VERSION=1.36.0          # số phiên bản của gói này; tệp release bắt buộc biến này
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE --profile tools build --quiet dxos-cli && $COMPOSE --profile tools run --rm -T dxos-cli events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification
 ```

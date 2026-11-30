@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.36.0] - 2026-12-01
+
 ### Added
 
 - **Intake on Telegram: plugin actions by sentence, user drafts, replies to the sender (v2.0 phase 3, task 5a):**
