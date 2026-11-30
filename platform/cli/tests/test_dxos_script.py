@@ -433,17 +433,24 @@ def test_demo_accounts_refuses_unknown_options(tmp_path):
     assert run.returncode == 2 and not (tmp_path / "calls").exists()
 
 
-def test_demo_accounts_defaults_to_the_five_demo_users_and_keeps_the_password_out_of_argv(tmp_path):
+def test_demo_accounts_defaults_to_the_eight_demo_users_and_keeps_the_password_out_of_argv(tmp_path):
     run = run_demo_accounts(tmp_path, "--reset-otp", "--password", "s3cret-pw")
     assert run.returncode == 0, run.stderr
     calls = (tmp_path / "calls").read_text().splitlines()
     fields = [c.split("|") for c in calls]  # username, role, htx_code, fixed id, first name, last name, reset flag
-    assert [f[0] for f in fields] == ["platform_admin", "manager_tc", "accountant_tc", "officer_tc", "farmer_tc"]
-    assert [f[1] for f in fields] == ["platform_admin", "manager", "accountant", "officer", "farmer"]
-    assert [f[2] for f in fields] == ["", "TC", "TC", "TC", "TC"]
+    assert [f[0] for f in fields] == ["platform_admin", "manager_tc", "accountant_tc", "officer_tc", "farmer_tc", "manager_st", "officer_st", "farmer_st"]
+    assert [f[1] for f in fields] == ["platform_admin", "manager", "accountant", "officer", "farmer", "manager", "officer", "farmer"]
+    assert [f[2] for f in fields] == ["", "TC", "TC", "TC", "TC", "ST", "ST", "ST"]
     assert all(f[6] == "1" for f in fields)  # --reset-otp reaches the script
     assert "s3cret-pw" not in "".join(calls)
-    assert (tmp_path / "stdin").read_text() == "s3cret-pw\n" * 5
+    assert (tmp_path / "stdin").read_text() == "s3cret-pw\n" * 8
+
+
+def test_demo_accounts_creates_a_shrimp_cooperative_user_with_its_cooperative_and_no_fixed_id(tmp_path):
+    run = run_demo_accounts(tmp_path, "manager_st")
+    assert run.returncode == 0, run.stderr
+    call = (tmp_path / "calls").read_text().strip().split("|")
+    assert call[:6] == ["manager_st", "manager", "ST", "", "Quản lý", "HTX Sóc Trăng"]
 
 
 def test_demo_accounts_without_password_sends_an_empty_line_and_without_reset_leaves_otp(tmp_path):

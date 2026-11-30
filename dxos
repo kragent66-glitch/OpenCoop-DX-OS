@@ -746,9 +746,10 @@ print(f"Kế hoạch: {len(plan)} tệp" if dry else f"Xong: chép {sent}, bỏ 
 PY
 }
 
-# The five stage-demo accounts of cooperative TC (docker/keycloak/realm-agrimarket.json). `demo accounts` touches only these names, so it
-# can never edit a real person's account. The ids of officer_tc and farmer_tc are fixed in the realm because the seed links the farmer's household to them.
-DEMO_USERS="platform_admin manager_tc accountant_tc officer_tc farmer_tc"
+# The eight stage-demo accounts: the five of cooperative TC and the three of the shrimp cooperative ST (docker/keycloak/realm-agrimarket.json).
+# `demo accounts` touches only these names, so it can never edit a real person's account. The ids of officer_tc and farmer_tc are fixed in
+# the realm because the seed links the farmer's household to them.
+DEMO_USERS="platform_admin manager_tc accountant_tc officer_tc farmer_tc manager_st officer_st farmer_st"
 demo_spec() {  # <username>: role|htx_code|fixed id|first name|last name
   case "$1" in
     platform_admin) echo "platform_admin|||Quản trị|Nền tảng" ;;
@@ -756,6 +757,9 @@ demo_spec() {  # <username>: role|htx_code|fixed id|first name|last name
     accountant_tc) echo "accountant|TC||Kế toán|Tân Cương" ;;
     officer_tc) echo "officer|TC|6f2c9a10-1b3d-4e5f-8a01-0000000000a2|Cán bộ kỹ thuật|Tân Cương" ;;
     farmer_tc) echo "farmer|TC|6f2c9a10-1b3d-4e5f-8a01-0000000000a1|Hoàng Văn|Tâm" ;;
+    manager_st) echo "manager|ST||Quản lý|HTX Sóc Trăng" ;;
+    officer_st) echo "officer|ST||Cán bộ kỹ thuật|Sóc Trăng" ;;
+    farmer_st) echo "farmer|ST||Nông dân|Sóc Trăng" ;;
   esac
 }
 
@@ -776,7 +780,7 @@ demo_accounts() {  # [--reset-otp] [--password <password>] [<username>...]
   [ ${#users[@]} -gt 0 ] || users=($DEMO_USERS)
   # Checked before Keycloak is touched, so a wrong name changes nothing at all.
   for u in "${users[@]}"; do
-    [[ " $DEMO_USERS " == *" $u "* ]] || { echo "Tên '$u' không thuộc năm tài khoản demo ($DEMO_USERS); lệnh này không sửa tài khoản khác" >&2; exit 1; }
+    [[ " $DEMO_USERS " == *" $u "* ]] || { echo "Tên '$u' không thuộc tám tài khoản demo ($DEMO_USERS); lệnh này không sửa tài khoản khác" >&2; exit 1; }
   done
   for u in "${users[@]}"; do
     IFS='|' read -r role htx fixed_id first last <<<"$(demo_spec "$u")"

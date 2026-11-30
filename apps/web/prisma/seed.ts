@@ -1,11 +1,12 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
-// Demo data for the Tân Cương (TC) and La Bằng (LB) tea cooperatives. Re-runnable: it changes only TC and LB rows
-// (and the shared partner rows below), and every date is relative to the run.
+// Demo data for the Tân Cương (TC) and La Bằng (LB) tea cooperatives and the profile of the shrimp cooperative ST (its data comes
+// from `make demo-seed-shrimp`). Re-runnable: it changes only TC, LB and ST rows (and the shared partner rows below), and every date is relative to the run.
 // Names, phones and coordinates are made up; coordinates fall inside the two tea areas but are not real plots.
 import { PrismaClient, ParcelStatus, Prisma } from '@prisma/client'
 import QRCode from 'qrcode'
+import { DEMO_COOPERATIVES } from './demo-cooperatives'
 
 const prisma = new PrismaClient()
 
@@ -38,68 +39,48 @@ interface HouseholdSeed {
   parcels: ParcelSeed[]
 }
 
-interface HtxSeed {
-  id: string
-  code: string
-  name: string
-  address: string
-  phone: string
-  households: HouseholdSeed[]
+// Households and parcels by cooperative code; profile and packs come from demo-cooperatives.ts. ST has none: its data is the shrimp-farm demo.
+const HOUSEHOLDS: Record<string, HouseholdSeed[]> = {
+  TC: [
+    {
+      phone: '0900100001', name: 'Hoàng Văn Tâm', address: 'Xóm 1, xã Tân Cương', keycloakUserId: FARMER_TC,
+      parcels: [
+        { code: 'TC-A1', crop: 'Chè Trung du', area: 0.45, lat: 21.5612, lng: 105.7698, status: ParcelStatus.TENDING },
+        { code: 'TC-A3', crop: 'Chè Kim Tuyên', area: 0.32, lat: 21.5638, lng: 105.7731, status: ParcelStatus.TENDING },
+      ],
+    },
+    {
+      phone: '0900100002', name: 'Đỗ Thị Hạnh', address: 'Xóm 3, xã Tân Cương',
+      parcels: [
+        { code: 'TC-A2', crop: 'Chè LDP1', area: 0.6, lat: 21.5587, lng: 105.7752, status: ParcelStatus.HARVESTED },
+        { code: 'TC-B1', crop: 'Chè Trung du', area: 0.38, lat: 21.5551, lng: 105.7664, status: ParcelStatus.HARVEST_APPROVED },
+      ],
+    },
+    {
+      phone: '0900100003', name: 'Lương Văn Khải', address: 'Xóm 5, xã Tân Cương',
+      parcels: [
+        { code: 'TC-B2', crop: 'Chè Kim Tuyên', area: 0.27, lat: 21.5669, lng: 105.762, status: ParcelStatus.TENDING },
+      ],
+    },
+  ],
+  LB: [
+    {
+      phone: '0900200001', name: 'Ma Văn Thắng', address: 'Xóm 2, xã La Bằng', keycloakUserId: FARMER_LB,
+      parcels: [
+        { code: 'LB-A1', crop: 'Chè Trung du', area: 0.52, lat: 21.7124, lng: 105.6215, status: ParcelStatus.TENDING },
+        { code: 'LB-A2', crop: 'Chè LDP1', area: 0.41, lat: 21.7088, lng: 105.625, status: ParcelStatus.HARVESTED },
+      ],
+    },
+    {
+      phone: '0900200002', name: 'Hà Thị Mai', address: 'Xóm 4, xã La Bằng',
+      parcels: [
+        { code: 'LB-B1', crop: 'Chè Kim Tuyên', area: 0.35, lat: 21.7151, lng: 105.6182, status: ParcelStatus.TENDING },
+      ],
+    },
+  ],
 }
 
-const HTXS: HtxSeed[] = [
-  {
-    id: 'htx_tc',
-    code: 'TC',
-    name: 'HTX Chè Tân Cương',
-    address: 'Xã Tân Cương, TP. Thái Nguyên, Tỉnh Thái Nguyên',
-    phone: '0900100000',
-    households: [
-      {
-        phone: '0900100001', name: 'Hoàng Văn Tâm', address: 'Xóm 1, xã Tân Cương', keycloakUserId: FARMER_TC,
-        parcels: [
-          { code: 'TC-A1', crop: 'Chè Trung du', area: 0.45, lat: 21.5612, lng: 105.7698, status: ParcelStatus.TENDING },
-          { code: 'TC-A3', crop: 'Chè Kim Tuyên', area: 0.32, lat: 21.5638, lng: 105.7731, status: ParcelStatus.TENDING },
-        ],
-      },
-      {
-        phone: '0900100002', name: 'Đỗ Thị Hạnh', address: 'Xóm 3, xã Tân Cương',
-        parcels: [
-          { code: 'TC-A2', crop: 'Chè LDP1', area: 0.6, lat: 21.5587, lng: 105.7752, status: ParcelStatus.HARVESTED },
-          { code: 'TC-B1', crop: 'Chè Trung du', area: 0.38, lat: 21.5551, lng: 105.7664, status: ParcelStatus.HARVEST_APPROVED },
-        ],
-      },
-      {
-        phone: '0900100003', name: 'Lương Văn Khải', address: 'Xóm 5, xã Tân Cương',
-        parcels: [
-          { code: 'TC-B2', crop: 'Chè Kim Tuyên', area: 0.27, lat: 21.5669, lng: 105.762, status: ParcelStatus.TENDING },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'htx_lb',
-    code: 'LB',
-    name: 'HTX Chè La Bằng',
-    address: 'Xã La Bằng, Huyện Đại Từ, Tỉnh Thái Nguyên',
-    phone: '0900200000',
-    households: [
-      {
-        phone: '0900200001', name: 'Ma Văn Thắng', address: 'Xóm 2, xã La Bằng', keycloakUserId: FARMER_LB,
-        parcels: [
-          { code: 'LB-A1', crop: 'Chè Trung du', area: 0.52, lat: 21.7124, lng: 105.6215, status: ParcelStatus.TENDING },
-          { code: 'LB-A2', crop: 'Chè LDP1', area: 0.41, lat: 21.7088, lng: 105.625, status: ParcelStatus.HARVESTED },
-        ],
-      },
-      {
-        phone: '0900200002', name: 'Hà Thị Mai', address: 'Xóm 4, xã La Bằng',
-        parcels: [
-          { code: 'LB-B1', crop: 'Chè Kim Tuyên', area: 0.35, lat: 21.7151, lng: 105.6182, status: ParcelStatus.TENDING },
-        ],
-      },
-    ],
-  },
-]
+const HTXS = DEMO_COOPERATIVES.map((c) => ({ ...c, households: HOUSEHOLDS[c.code] ?? [] }))
 
 const vietnamYear = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric' })
 
@@ -307,9 +288,9 @@ async function seedCooperatives() {
         name: h.name,
         address: h.address,
         contact_phone: h.phone,
-        crop_types: ['Chè Trung du', 'Chè LDP1', 'Chè Kim Tuyên'],
-        enabled_packs: ['tea-core'],
-        season_label: A3_CURRENT_ROUND,
+        crop_types: h.cropTypes,
+        enabled_packs: h.enabledPacks,
+        season_label: h.enabledPacks.includes('tea-core') ? A3_CURRENT_ROUND : null,
         total_area_ha: Math.round(h.households.flatMap((hh) => hh.parcels).reduce((sum, p) => sum + p.area, 0) * 100) / 100,
       }
       const htx = await tx.htxProfile.upsert({ where: { htx_code: h.code }, update: data, create: { id: h.id, htx_code: h.code, ...data } })
