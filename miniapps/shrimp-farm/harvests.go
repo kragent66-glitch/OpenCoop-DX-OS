@@ -110,7 +110,7 @@ func (s *Server) addHarvest(w http.ResponseWriter, r *http.Request, c Claims) {
 		s.harvestsPage(w, r, c, http.StatusUnprocessableEntity, problem, "")
 		return
 	}
-	lot, err := recordHarvest(ctx, s.store, s.core, userCaller(r), c.Htx,
+	_, err := recordHarvest(ctx, s.store, s.core, userCaller(r), c.Htx,
 		Harvest{PondCode: pondCode, HarvestedOn: harvestedOn, WeightKg: weight, SizePerKg: size})
 	var failure *auditFailure
 	if errors.As(err, &failure) {
@@ -122,5 +122,5 @@ func (s *Server) addHarvest(w http.ResponseWriter, r *http.Request, c Claims) {
 		s.serverError(w, "create harvest", err)
 		return
 	}
-	s.redirect(w, r, "/public/"+c.Htx+"/lot/"+lot.LotCode) // the page of the new lot; a refresh does not post again
+	s.redirect(w, r, "/harvests") // back to the list, where the new lot has its public link; a refresh does not post again
 }

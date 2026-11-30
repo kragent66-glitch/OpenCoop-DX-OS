@@ -105,13 +105,13 @@ func TestHarvestIsNotSavedWhenTheAuditCallFails(t *testing.T) {
 	}
 }
 
-func TestHarvestRedirectsToTheLotPage(t *testing.T) {
+func TestHarvestRedirectsToTheHarvestList(t *testing.T) {
 	server, store, _ := newTestServer(t)
 	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
 	form := url.Values{"pond_code": {"A1"}, "harvested_on": {"2026-11-30"}, "weight_kg": {"480"}, "size_per_kg": {"55"}, "theme": {"dark"}}
 	rec := do(server, "POST", "/harvests?theme=dark", managerST, form)
 	mustStatus(t, rec, 303)
-	if got := rec.Header().Get("Location"); got != "/apps/shrimp-farm/public/ST/lot/ST-20261130-1?theme=dark" {
+	if got := rec.Header().Get("Location"); got != "/apps/shrimp-farm/harvests?theme=dark" {
 		t.Errorf("Location = %q", got)
 	}
 }
