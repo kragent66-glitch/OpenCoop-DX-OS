@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 import copy
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from dxos_cli.manifest import load_manifest, read_core_version, schema_name, validate_manifest
+from dxos_cli.manifest import RESERVED_SCHEMAS, load_manifest, read_core_version, schema_name, validate_manifest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 CLI_DIR = Path(__file__).resolve().parents[1]
@@ -129,6 +130,27 @@ def test_rejects_ports_field(valid):
 
 def test_schema_name_replaces_dashes():
     assert schema_name("tea-tour") == "app_tea_tour"
+
+
+def test_a_reserved_schema_is_refused(valid):
+    errs = errors(mutated(valid, id="tea"), core="1.8.0")
+    assert len(errs) == 1 and "app_tea" in errs[0] and "dành riêng" in errs[0]
+    assert RESERVED_SCHEMAS == {"core", "app_tea"}
+
+
+@pytest.mark.parametrize("app_id", ["tea-shop", "tea-tour", "tea-cupping", "core"])
+def test_ids_next_to_the_reserved_schemas_stay_valid(valid, app_id):
+    # "core" maps to app_core: the reserved schema is core, not app_core.
+    assert schema_name(app_id) not in RESERVED_SCHEMAS
+    assert errors(mutated(valid, id=app_id), core="1.8.0") == []
+
+
+def test_cli_validate_refuses_the_reserved_id(tmp_path):
+    shutil.copytree(FIXTURES / "valid", tmp_path / "tea")
+    manifest = tmp_path / "tea" / "app.yaml"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace("id: tea-tour", "id: tea"), encoding="utf-8")
+    bad = run_cli("validate", str(tmp_path / "tea"))
+    assert bad.returncode == 1 and "app_tea" in bad.stderr
 
 
 def test_read_core_version(tmp_path):

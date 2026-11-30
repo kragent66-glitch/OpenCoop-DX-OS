@@ -74,6 +74,15 @@ def test_prepare_refuses_installed_app(root, capsys):
     assert "đã được cài" in capsys.readouterr().err
 
 
+def test_prepare_refuses_a_reserved_schema_before_anything_is_prepared(root, capsys):
+    shutil.copytree(root / "miniapps" / "tea-tour", root / "miniapps" / "tea")
+    manifest = root / "miniapps" / "tea" / "app.yaml"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace("id: tea-tour", "id: tea"), encoding="utf-8")
+    assert main(["prepare", str(root / "miniapps" / "tea")]) == 1
+    assert "app_tea" in capsys.readouterr().err
+    assert runtime_files(root) == {}
+
+
 def test_failed_gateway_step_leaves_no_trace(root, capsys):
     # A foreign fragment makes sync_gateway refuse, so the gateway step fails after writing its own fragment.
     other = root / "docker" / "runtime" / "gateway" / "apps" / "other.yaml"

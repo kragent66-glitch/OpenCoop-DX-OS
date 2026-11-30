@@ -236,6 +236,14 @@ def test_sync_skips_directory_named_differently_from_its_id(root, conn, capsys):
     assert "other-name" in capsys.readouterr().err
 
 
+def test_sync_never_lists_an_app_with_a_reserved_schema(root, conn, capsys):
+    shutil.copytree(root / "miniapps" / "tea-tour", root / "miniapps" / "tea")
+    manifest = root / "miniapps" / "tea" / "app.yaml"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace("id: tea-tour", "id: tea"), encoding="utf-8")
+    assert store.sync_catalog(conn, root / "miniapps", "1.9.0") == ["tea-tour"]
+    assert "app_tea" in capsys.readouterr().err
+
+
 def test_store_sql_is_idempotent_and_adds_columns(root, conn):
     apply_store_sql(conn)
     apply_store_sql(conn)
