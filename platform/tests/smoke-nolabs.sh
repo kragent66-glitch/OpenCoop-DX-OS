@@ -17,14 +17,24 @@ source platform/tests/tokens.sh
 source platform/tests/lib-telegram.sh  # web_status_as: a call to the web as a signed-in manager (a session cookie, as a browser)
 set -a; source docker/.env.local; set +a
 
+# The web has no healthcheck, so `--wait` returns when the container runs: poll the health route the other smokes use, up to 60 s.
+wait_web() {
+  local i
+  for i in $(seq 1 30); do
+    curl -sf -o /dev/null "${WEB:-http://localhost:3000}/api/health" && return 0
+    sleep 2
+  done
+  return 1
+}
 restart_web() {  # <DXOS_LABS value>; compose reads the value from the environment of this command only
   DXOS_LABS="$1" $COMPOSE up -d --no-deps --force-recreate --wait web
+  wait_web
 }
 # Restored on any exit, so the steps after this one see the web as they left it; a failed restore is reported, not hidden.
 restore_web() {
   local status=$?
   set +e
-  restart_web "$LABS_BEFORE" >/dev/null 2>&1 || echo "WARN: the web could not be restarted with DXOS_LABS='$LABS_BEFORE'" >&2
+  restart_web "$LABS_BEFORE" >/dev/null 2>&1 || echo "WARN: the web could not be restarted and reached with DXOS_LABS='$LABS_BEFORE'" >&2
   exit $status
 }
 trap restore_web EXIT
@@ -48,7 +58,7 @@ case "$(web_status_as smoke_manager_tc TC /api/mcp/tools GET body)" in
   *) pass "control: the MCP tool route is not the frozen 404 while labs is on" ;;
 esac
 
-restart_web ""
+restart_web "" || fail "the web did not answer /api/health within 60 s after the restart"
 assert_eq "$($COMPOSE exec -T web printenv DXOS_LABS || true)" "" "the web runs with DXOS_LABS empty"
 
 assert_eq "$(web_status_as smoke_manager_tc TC /api/agent/autopilot)" "200" "GET /api/agent/autopilot answers 200 for the manager without labs"

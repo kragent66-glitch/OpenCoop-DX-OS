@@ -674,6 +674,9 @@ def test_nolabs_smoke_is_the_last_step_of_the_platform_smoke_job_and_restores_th
     # The user API is asked of the web with a session cookie: the gateway has no route for it and a bearer token is not read.
     assert "$GATEWAY" not in text and "Authorization: Bearer" not in text
     assert text.index('LABS_BEFORE="${DXOS_LABS-}"') < text.index("source docker/.env.local")  # read before the env file can change it
+    # The web has no healthcheck: both restarts wait for /api/health (up to 60 s) before anything asks it.
+    assert text.index("wait_web() {") < text.index("restart_web() {") and 'curl -sf -o /dev/null "${WEB:-http://localhost:3000}/api/health"' in text
+    assert "seq 1 30" in text and "  wait_web\n}" in text and 'restart_web "" || fail' in text
     assert "smoke-nolabs.sh" not in (TESTS / "smoke-agentic.sh").read_text(encoding="utf-8")
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     job = ci.split("\n  platform-smoke:", 1)[1].split("\n  browser-core:", 1)[0]
