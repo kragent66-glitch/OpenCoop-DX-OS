@@ -9,3 +9,6 @@ const client = new AppsActorClient()
 
 /** The process-wide catalogue of installed mini-app actions. */
 export const appActionCatalog = new AppActionCatalog(new PrismaAppActionRepository(), (call) => client.call(call))
+
+/** The plugin check as the policy layer calls it (3 s, fails closed). */
+export const appActorCheck: AppsActorClient['check'] = (call) => client.check(call)

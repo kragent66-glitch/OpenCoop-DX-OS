@@ -22,6 +22,7 @@ export const journalApproveAction: ActionDefinition<JournalApprovePayload> = {
   approverRoles: ['officer', 'manager'],
   origins: ['agent', 'user'],
   autonomy: 'never',
+  foodSafety: true,
   channels: ['web', 'telegram'],
   payloadSchema: journalApprovePayloadSchema,
   editableFields: [],

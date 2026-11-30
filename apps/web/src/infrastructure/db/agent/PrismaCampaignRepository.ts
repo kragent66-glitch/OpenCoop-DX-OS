@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client'
 import type { CampaignRepository, CampaignOutcome, CreateCampaignRecord, CampaignDecider } from '@/domain/agent/ports/CampaignRepository'
 import type { Campaign, CampaignGoal, CampaignItem, CampaignStatus } from '@/domain/agent/campaign'
 import type { ProposalStatus, Risk } from '@/domain/agent/proposal'
+import type { StoredPolicy } from '@/application/agent/policy/types'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 type CampaignRow = {
@@ -102,10 +103,10 @@ export class PrismaCampaignRepository implements CampaignRepository {
 
   async items(htxCode: string, campaignId: string): Promise<CampaignItem[]> {
     const rows = await prisma.$queryRaw<
-      { campaign_id: string; proposal_id: string; position: number; goal_key: string; target: number; kind: string; risk: Risk; proposal_status: ProposalStatus; run_at: Date | null }[]
+      { campaign_id: string; proposal_id: string; position: number; goal_key: string; target: number; kind: string; risk: Risk; proposal_status: ProposalStatus; run_at: Date | null; policy: StoredPolicy | null }[]
     >`
       SELECT ci.campaign_id::text AS campaign_id, ci.proposal_id::text AS proposal_id, ci.position, ci.goal_key, ci.target,
-             p.kind, p.risk, p.status AS proposal_status, p.run_at
+             p.kind, p.risk, p.status AS proposal_status, p.run_at, p.policy
       FROM platform.campaign_items ci
       JOIN platform.campaigns c ON c.id = ci.campaign_id
       JOIN platform.agent_proposals p ON p.id = ci.proposal_id
@@ -122,6 +123,7 @@ export class PrismaCampaignRepository implements CampaignRepository {
       risk: r.risk,
       proposalStatus: r.proposal_status,
       runAt: r.run_at,
+      policy: r.policy,
     }))
   }
 

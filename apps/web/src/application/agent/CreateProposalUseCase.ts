@@ -5,8 +5,11 @@ import { canonicalJson, evidenceDigest, sha256Hex } from '@/domain/agent/evidenc
 import type { AutopilotRepository } from '@/domain/agent/ports/AutopilotRepository'
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import type { Evidence, Origin } from '@/domain/agent/proposal'
-import { ValidationError } from '@/domain/errors'
-import { ensureAppActions, ensureAppActionsFresh, getAction } from './action-catalog'
+import { PolicyBlockedError, PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
+import type { Tenant } from '@/lib/api/tenant'
+import { ensureAppActions, ensureAppActionsFresh, getAction, type StarterRole } from './action-catalog'
+import { appActorCheck } from './app-actions/default-app-actions'
+import { evaluateProposalPolicy, policyDigest, type PolicyDeps, type StoredPolicy } from './policy'
 import { EVIDENCE_LOADERS, type EvidenceLoaders } from './actions/journal-evidence'
 import { autoEligibility, shadowEligibility, windowFor } from './autopilot/eligibility'
 
@@ -25,6 +28,12 @@ export interface CreateProposalInput {
   requestedBy?: string | null
   /** Where a user proposal came from (the MCP route), recorded in the audit event; agents leave it out. */
   channel?: string | null
+  /** The sender's live role of a user draft; policy `rbac` reads it. */
+  requesterRole?: StarterRole | null
+  requestedByName?: string | null
+  /** The message a draft came from; one draft per (cooperative, source). */
+  sourceRef?: string | null
+  replyChannel?: 'telegram' | 'zalo' | null
   now?: Date
 }
 
@@ -33,7 +42,8 @@ export class CreateProposalUseCase {
     private readonly repo: Pick<ProposalRepository, 'create' | 'createdSince'>,
     private readonly loaders: EvidenceLoaders = EVIDENCE_LOADERS,
     /** M12: when given, a proposal of an eligible kind gets its blocking window while the mode is on. */
-    private readonly autopilot?: Pick<AutopilotRepository, 'get'>
+    private readonly autopilot?: Pick<AutopilotRepository, 'get'>,
+    private readonly check: PolicyDeps['check'] = appActorCheck
   ) {}
 
   async execute(input: CreateProposalInput): Promise<{ id: string } | null> {
@@ -112,6 +122,8 @@ export class CreateProposalUseCase {
       return null
     }
 
+    const policy = await this.evaluatePolicy(input, definition, parsedPayload.data as Record<string, unknown>, now)
+
     const candidate = { origin: input.origin, payload: parsedPayload.data as Record<string, unknown>, evidence: input.evidence }
     const runAt = await this.windowEnd(input.htxCode, candidate, definition, now)
 
@@ -133,7 +145,39 @@ export class CreateProposalUseCase {
       expiresAt,
       shadowAuto: shadowEligibility(candidate, definition),
       runAt,
+      policy,
+      requestedByName: input.requestedByName ?? null,
+      requestedByRole: input.requesterRole ?? null,
+      sourceRef: input.sourceRef ?? null,
+      replyChannel: input.replyChannel ?? null,
     })
+  }
+
+  /** A block refuses the creation (400); a check that gave no answer refuses it too (503). Nothing is stored in either case. */
+  private async evaluatePolicy(
+    input: CreateProposalInput,
+    definition: NonNullable<ReturnType<typeof getAction>>,
+    payload: Record<string, unknown>,
+    now: Date
+  ): Promise<StoredPolicy> {
+    const result = await evaluateProposalPolicy(
+      {
+        stage: 'create',
+        definition,
+        payload,
+        origin: input.origin,
+        risk: definition.risk,
+        requesterRole: input.requesterRole ?? null,
+        requestedBy: input.requestedBy ?? null,
+        deciderId: null,
+        actor: { userId: input.requestedBy ?? '', role: (input.requesterRole ?? 'farmer') as Tenant['role'], htxCode: input.htxCode },
+      },
+      { check: this.check }
+    )
+    const blocks = result.verdicts.filter((v) => v.outcome === 'block')
+    if (blocks.length > 0) throw new PolicyBlockedError(blocks.map(({ rule, reason_vi }) => ({ rule, reason_vi })))
+    if (result.checkUnavailable) throw new PolicyCheckUnavailableError()
+    return { verdicts: result.verdicts, evaluated_at: now.toISOString(), digest: policyDigest(result.verdicts) }
   }
 
   /** When the tick may run this proposal: only while the mode is on and the proposal is eligible. A failed read means no window. */

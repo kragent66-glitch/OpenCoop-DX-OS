@@ -363,6 +363,16 @@ describe('RunAutopilotTickUseCase', () => {
       expect(await tick.execute(HTX)).toEqual({ ran: 0, failed: 2, returned: 1, stopped: null })
     })
 
+    test('a policy block goes back to a person; a check that did not answer is neither a run nor a failure', async () => {
+      const { fake, tick, decide } = setup()
+      fake.add()
+      fake.add()
+      decide
+        .mockResolvedValueOnce({ outcome: 'policy_blocked', reasons: [{ rule: 'bounds', reason_vi: 'x' }] })
+        .mockResolvedValueOnce({ outcome: 'check_unavailable' })
+      expect(await tick.execute(HTX)).toEqual({ ran: 0, failed: 0, returned: 1, stopped: null })
+    })
+
     test('a proposal someone else decided first is neither a run nor a failure', async () => {
       const { fake, tick, decide, notifier } = setup()
       fake.add()

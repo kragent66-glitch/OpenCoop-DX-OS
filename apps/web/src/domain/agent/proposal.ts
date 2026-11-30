@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import type { StoredPolicy } from '@/application/agent/policy/types'
+
 export type ProposalStatus =
   | 'proposed'
   | 'approved'
@@ -63,4 +65,10 @@ export interface Proposal {
   runAt?: Date | null
   blockedBy?: string | null
   blockedAt?: Date | null
+  /** v2 phase 3: the verdicts stored at creation; NULL on rows from before 1.34.0, read as no verdicts. */
+  policy?: StoredPolicy | null
+  requestedByName?: string | null
+  requestedByRole?: 'farmer' | 'officer' | 'manager' | 'accountant' | null
+  replyChannel?: 'telegram' | 'zalo' | null
+  sourceRef?: string | null
 }

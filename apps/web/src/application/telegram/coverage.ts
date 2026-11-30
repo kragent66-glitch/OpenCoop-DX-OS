@@ -164,6 +164,8 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'GET /api/agent/settings/cross-check',
     'PUT /api/agent/settings/cross-check',
     'POST /api/agent/proposals/[id]/decision',
+    'GET /api/agent/proposals/[id]',
+    'POST /api/agent/proposals/batch-decision',
     'GET /api/weather/live',
     'GET /api/agent/campaigns/today',
     'POST /api/agent/campaigns/[id]/decision',

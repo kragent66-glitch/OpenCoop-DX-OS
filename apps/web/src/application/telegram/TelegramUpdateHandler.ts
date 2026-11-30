@@ -644,6 +644,12 @@ export class TelegramUpdateHandler {
         return { text: TELEGRAM_TEXT.stale, showAlert: true }
       case 'expired':
         return { text: TELEGRAM_TEXT.expired, showAlert: true }
+      case 'policy_blocked':
+        return { text: TELEGRAM_TEXT.policyBlocked(outcome.reasons.map((r) => r.reason_vi)), showAlert: true }
+      case 'self_approval':
+        return { text: TELEGRAM_TEXT.selfApproval, showAlert: true }
+      case 'check_unavailable':
+        return { text: TELEGRAM_TEXT.checkUnavailable, showAlert: true }
       default:
         return { text: TELEGRAM_TEXT.approved, showAlert: false }
     }

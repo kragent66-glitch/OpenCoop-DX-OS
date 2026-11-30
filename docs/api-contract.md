@@ -788,6 +788,18 @@ List agent proposals for the caller's HTX (`manager` or `officer` only; `farmer`
 - **Query:** `?view=open|history&kind=<optional>` (default `open`, limit 100).
 - **open** lists only `proposed` rows that have not passed `expires_at`. Each request first fails `approved` rows with no `executed_at` that were decided more than 10 minutes ago, with error `interrupted` and an audit event.
 - **200** `{ "data": ProposalInboxItem[] }` — each item carries `payload`, `titleVi`, `preview` lines, `canDecide` (`role ∈ approverRoles`), `editableFields` (the fields "Sửa rồi duyệt" may change), and `subjects` (`[{ id, label }]`, loaded in one query scoped to the caller's HTX for `journal.*` entries).
+- **Policy fields (1.34.0):** each item also carries `policy` (`{ verdicts: [{ rule, outcome, reason_vi }], evaluated_at, digest } | null`: the verdicts stored at creation, never re-evaluated here; `null` for a proposal made before 1.34.0), `batchEligible` (the `isBatchEligible` answer, the same rule as `POST /batch-decision` and "Duyệt cả chiến dịch"), `foodSafety`, `money`, `requestedByName`, `requestedByRole` (`farmer|officer|manager|accountant|null`), `replyChannel` (`telegram|zalo|null`) and `runAt` (ISO or `null`).
+
+### `GET /api/agent/proposals/[id]` (1.34.0)
+One proposal in the same item shape: `{ "data": ProposalInboxItem }` (`manager` or `officer`). `400 VALIDATION_ERROR` for an id that is not a UUID; `404 NOT_FOUND` for an id of another cooperative (the read is scoped by `htx_code`); `403` for other roles.
+
+### `POST /api/agent/proposals/batch-decision` (1.34.0)
+Decide several proposals of one kind in a row (`manager` or `officer`; channel `web`).
+
+- **Request:** `{ "ids": uuid[] (1–50, unique), "decision": "approve" | "reject", "note"?: string (1–500, required for reject, one note for the whole batch) }`.
+- **200** `{ "data": { "results": [{ "id": string, "outcome": BatchOutcome, "message_vi"?: string }] } }`, one result per id in request order. `BatchOutcome` is one of `executed`, `failed`, `rejected`, `stale`, `expired`, `already_decided`, `not_found` (an id of another cooperative or none), `not_eligible` (`high`, `money`, `food_safety` or a stored `require_human` verdict, or an approver role the action does not allow), `policy_blocked`, `self_approval`, `check_unavailable`, `not_processed` (the 25 s budget was spent; send those ids again). `message_vi` carries the Vietnamese reason of `failed`, `stale`, `policy_blocked` and `not_eligible`.
+- Items are decided one after another through `DecideProposalUseCase`; no new item is started once 25 s have passed since the request began. The server re-checks every item; a client's own eligibility flag is not trusted.
+- **400** `VALIDATION_ERROR` (empty, over 50, duplicate or non-UUID ids, reject without a note) | `BATCH_MIXED_KINDS` (the found rows differ in kind; nothing is decided) · **401** · **403**.
 
 ### `POST /api/agent/proposals/[id]/decision`
 Approve or reject an open proposal (`manager` or `officer` with matching `approverRoles`).
@@ -796,7 +808,12 @@ Approve or reject an open proposal (`manager` or `officer` with matching `approv
 - **200** `{ "data": { "outcome": "executed" | "rejected" | "failed" | "stale" | "expired" | "already_decided", ... } }`. `failed` carries `error`: the domain message when the action raised one, otherwise a generic Vietnamese message (the detail is logged). `executed` is answered even when recording the execution fails afterwards (logged).
 - **403** `FORBIDDEN` — caller role cannot approve this action kind.
 - **404** `NOT_FOUND` — proposal not found in caller's HTX.
-- **409** `PROPOSAL_STALE` | `PROPOSAL_EXPIRED` | `ALREADY_DECIDED` — source rows changed, expired, or concurrently decided. A stale or expired mark that changes no row answers `ALREADY_DECIDED` with who decided and when.
+- **409** `PROPOSAL_STALE` | `PROPOSAL_EXPIRED` | `ALREADY_DECIDED` — source rows changed, expired, or concurrently decided. A stale or expired mark that changes no row answers `ALREADY_DECIDED` with who decided and when. `PROPOSAL_STALE` carries the plugin's own `message` and is stored as `result.reason_vi` when a plugin check answered a clean `ok: false`.
+- **Policy (1.34.0), judged after the stale check and before the claim; a rejection is never judged.**
+  - **409** `POLICY_BLOCKED` `{ error: { code, message, reasons: [{ rule, reason_vi }] } }`: `rbac`, `bounds` (also on an edited payload) or `self_approval` refused it; the proposal stays `proposed`. When the only block is `self_approval` the code is **409** `SELF_APPROVAL`.
+  - **503** `POLICY_CHECK_UNAVAILABLE`: a plugin check gave no clean `{ok: boolean}` within 3 s (timeout, network error, non-2xx, redirect, other body). The proposal stays `proposed` and is never marked stale for it.
+  - Order: a block, then a clean `ok: false` (stale), then an unavailable check.
+- **Creation (1.34.0):** `POST /api/internal/agent/proposals` answers **400** `POLICY_BLOCKED` with `reasons` (nothing is created) when the policy blocks the payload (`bounds`, or `plugin_checks`/`rbac` for a user draft), and **503** `POLICY_CHECK_UNAVAILABLE` when a check of a user draft gave no answer.
 - **Journal actions** return `422 DOMAIN_ERROR` when the journal refuses the change. A batch that approves nothing is a domain error that names the failed entry ids.
 
 #### Evidence canonical JSON format
@@ -845,7 +862,7 @@ Mỗi sáng agent A9 (`daily-campaign`, 06:00 giờ Việt Nam) gom các đề x
 
 - **`GET /api/agent/campaigns/today`**: `{ campaign: null }` hoặc `{ campaign: { id, day, status, summaryVi, decidedByName, items: [{ position, proposalId, kind, titleVi, status, risk, goalLine }] } }`. `status` là `draft`, `approved`, `partial`, `done` hoặc `dropped`.
 - **`POST /api/agent/campaigns/[id]/decision`** với `{ "decision": "approve_all" | "drop" }`:
-  - `approve_all` chạy từng việc qua `DecideProposalUseCase` mà người duyệt có quyền; việc `high` chờ xác nhận riêng; việc của vai trò khác được chuyển cho người có quyền. Trả về `{ data: { executed, waitingHigh, forwarded, failed, alreadyDecided } }`.
+  - `approve_all` chạy từng việc qua `DecideProposalUseCase` mà người duyệt có quyền; việc `high` chờ xác nhận riêng; việc của vai trò khác được chuyển cho người có quyền. Từ 1.34.0, việc không đủ điều kiện duyệt lô (`isBatchEligible`: `money`, `food_safety`, hoặc có verdict `require_human`) cũng ở lại `proposed` để duyệt từng cái, kể cả khi chính quyết định bị chính sách từ chối (`POLICY_BLOCKED`, `SELF_APPROVAL`, `POLICY_CHECK_UNAVAILABLE`); chúng được đếm vào `waitingSingle`. Trả về `{ data: { executed, waitingHigh, waitingSingle, forwarded, failed, alreadyDecided } }`; trạng thái chiến dịch là `partial` khi `waitingHigh + forwarded + waitingSingle > 0`.
   - `drop` bỏ chiến dịch; các việc trở lại thành đề xuất thường. Trả về `{ data: { dropped: true } }`.
   - `409 CAMPAIGN_CLOSED` khi chiến dịch không còn `draft` hoặc `partial`.
   - Một việc được duyệt riêng từ hộp thư khi chiến dịch còn `draft` sẽ chuyển chiến dịch sang `partial`.
