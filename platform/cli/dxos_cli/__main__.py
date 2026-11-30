@@ -9,7 +9,7 @@ from pathlib import Path
 import psycopg
 import yaml
 
-from dxos_cli import builder, commands, store, workflows
+from dxos_cli import builder, commands, outbox, store, workflows
 from dxos_cli.gateway import GatewayError, sync_gateway
 from dxos_cli.manifest import ManifestError, load_manifest, read_core_version, repo_root, validate_manifest
 from dxos_cli.steps import InstallError
@@ -137,6 +137,25 @@ def cmd_builder(args) -> int:
     return 0
 
 
+def cmd_events(args) -> int:
+    """events subscribe|unsubscribe|list: the targets of the event box (core.outbox_subscriptions)."""
+    try:
+        with psycopg.connect(os.environ["DXOS_DB_URL"], autocommit=True) as conn:
+            if args.events_command == "subscribe":
+                outbox.subscribe(conn, args.name, args.pattern, args.url)
+                print(f"Đã đăng ký {args.name}: {args.pattern} -> {args.url}")
+            elif args.events_command == "unsubscribe":
+                outbox.unsubscribe(conn, args.name)
+                print(f"Đã bỏ đăng ký {args.name}")
+            else:
+                for line in outbox.list_lines(conn):
+                    print(line)
+    except (outbox.OutboxError, psycopg.Error, KeyError) as exc:
+        print(f"events {args.events_command}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dxos")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -180,6 +199,13 @@ def main(argv: list[str] | None = None) -> int:
     remove.add_argument("id")
     remove.add_argument("--purge", action="store_true", help="Xoá cả schema, role và tệp env của app")
     sub.add_parser("list", help="Liệt kê app đã cài")
+    events = sub.add_parser("events", help="Nơi nhận sự kiện của hộp sự kiện (n8n, web)").add_subparsers(dest="events_command", required=True)
+    subscribe = events.add_parser("subscribe", help="Đăng ký (hoặc cập nhật) một nơi nhận")
+    subscribe.add_argument("name")
+    subscribe.add_argument("pattern")
+    subscribe.add_argument("url")
+    events.add_parser("unsubscribe", help="Bỏ đăng ký và xoá con trỏ").add_argument("name")
+    events.add_parser("list", help="Liệt kê nơi nhận, vị trí, số lần thử và số sự kiện bị bỏ qua")
     args = parser.parse_args(argv)
     if args.command in ("prepare", "commit", "enable", "abort", "remove", "list", "upgrade-prepare", "upgrade-commit", "workflows-archive", "workflows-rollback"):
         return cmd_install(args)
@@ -187,6 +213,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_store(args)
     if args.command in ("builder-start", "builder-claim", "builder-finish"):
         return cmd_builder(args)
+    if args.command == "events":
+        return cmd_events(args)
     if args.command == "manifest-id":
         return cmd_manifest_id(args.dir)
     if args.command == "gateway-sync":
