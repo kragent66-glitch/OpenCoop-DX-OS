@@ -4,7 +4,7 @@
 import { deliveryTime } from '@/domain/zalo/quiet-hours'
 import { normalizePhone } from '@/domain/zalo/phone'
 import { priceEventId } from '@/domain/zalo/price-hash'
-import { errorLabelVi, skipReasonLabelVi, TEMPLATE_PARAM_KEYS, templateKeyOf } from '@/domain/zalo/zalo-events'
+import { errorLabelVi, ZALO_EVENT_KINDS, skipReasonLabelVi, TEMPLATE_PARAM_KEYS, templateKeyOf } from '@/domain/zalo/zalo-events'
 
 const quiet = { quietStartHour: 21, quietEndHour: 6 }
 // Vietnam is UTC+7: 21:30 VN is 14:30Z.
@@ -37,6 +37,28 @@ describe('deliveryTime (quiet hours 21:00-06:00 Vietnam time)', () => {
     expect(deliveryTime(vn('2026-11-28T22:00:00'), 'WITHDRAWAL_ENDED', quiet)).toEqual(vn('2026-11-29T05:00:00'))
     const five = vn('2026-11-28T05:30:00')
     expect(deliveryTime(five, 'WITHDRAWAL_ENDED', quiet)).toEqual(five)
+  })
+})
+
+// Mirrors the window rule in platform/tests/smoke-zalo.sh: start two hours ahead of Vietnam time (23 becomes 0), end = start + 1.
+describe('smoke-zalo quiet window', () => {
+  const smokeWindow = (hour: number) => {
+    const start = (hour + 2) % 24 === 23 ? 0 : (hour + 2) % 24
+    return { quietStartHour: start, quietEndHour: start + 1 }
+  }
+  it.each(Array.from({ length: 24 }, (_, hour) => hour))('never delays any kind at Vietnam hour %i', (hour) => {
+    const window = smokeWindow(hour)
+    expect(window.quietStartHour).toBeGreaterThanOrEqual(0)
+    expect(window.quietEndHour).toBeLessThanOrEqual(23)
+    expect(window.quietEndHour).toBeGreaterThanOrEqual(1)
+    for (const minute of ['00', '59']) {
+      const now = vn(`2026-12-01T${String(hour).padStart(2, '0')}:${minute}:00`)
+      for (const kind of ZALO_EVENT_KINDS) expect(deliveryTime(now, kind, window)).toEqual(now)
+    }
+  })
+  it('the old 0-1 window delays three kinds at 00:30, which is why the smoke failed', () => {
+    const now = vn('2026-12-01T00:30:00')
+    expect(deliveryTime(now, 'TICKET_RECEIPT', { quietStartHour: 0, quietEndHour: 1 })).not.toEqual(now)
   })
 })
 
