@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour narrowed on purpose (owner's rules):** a notification of the n8n kind (`SYSTEM`, no recipient, no cooperative) no longer shows in the notification list of the roles read through Hasura (it did before), nor in the live stream of the bell (`/api/notifications/stream`, still Prisma, now with the same rule; the accountant keeps both as before). A `filter` of `GET /api/notifications` that names no notification type is now a 400 instead of an error; the mobile app now also sees the broadcasts of its cooperative. The `accountant` has no Hasura permission, so its notification list stays on Prisma, unchanged.
 - **Existing tests** that pinned a Prisma call for a read that moved now pin the gateway request; the others only gained the mock of `@/lib/auth/core-token` that the gateway client imports (list in the task report).
 
+### Fixed
+
+- **Notification limit:** `GET /api/notifications` ignored `limit` when no `filter` was given (a missing `filter` reached the schema as `null`), so the inbox's "all" view and "load more" stayed at 5 rows and the 4-row dashboard lists got 5; a missing query value is now read as absent.
+
 ### Upgrade notes
 
 - **Hasura must load the new metadata:** `make platform-up` and `make demo-up` restart `hasura` after migrate (true since 1.30.0). Pages moved to the gateway need Hasura running; it is a core service, so a normal start already has it. Without a restart Hasura would answer these pages with an error until it is restarted.
