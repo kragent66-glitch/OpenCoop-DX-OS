@@ -36,7 +36,7 @@ describe('phase 1 S4 schema', () => {
   })
 
   it('has no carry entry types', () => {
-    expect(schema).toMatch(/enum LedgerEntryType \{\s+LEAF_CREDIT\s+INPUT_DEBIT\s+PAYOUT\s+ADJUSTMENT\s+\}/)
+    expect(schema).toMatch(/enum LedgerEntryType \{\s+LEAF_CREDIT\s+INPUT_DEBIT\s+PAYOUT\s+ADJUSTMENT\s+@@schema\("public"\)\s+\}/)
   })
 
   it('links tickets, advances and ledger rows to a settlement line and never lets it be deleted', () => {

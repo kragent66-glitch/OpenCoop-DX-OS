@@ -65,6 +65,14 @@ maybe('database layout on a real Postgres', () => {
     expect(models.filter((m) => !have.has(`${m.schema}.${m.table}`)).map((m) => `${m.schema}.${m.table}`)).toEqual([])
   })
 
+  // The role's search_path lists public before core, so a stray public.<table> would shadow the real one for unqualified SQL.
+  it('has no table name in more than one of public, core and app_tea', async () => {
+    const dup = await rows<{ table: string; schemas: string }>(
+      `SELECT table_name AS "table", string_agg(table_schema, ',' ORDER BY table_schema) AS schemas FROM information_schema.tables
+        WHERE table_type = 'BASE TABLE' AND table_schema IN ('public', 'core', 'app_tea') GROUP BY table_name HAVING count(*) > 1`)
+    expect(dup).toEqual([])
+  })
+
   // The trigger of a table is looked up in the schema its model names, so the check survives a move of the table.
   const triggersOn = async (tgname: string, tables: string[]) => {
     const schemaOf = new Map(modelTables().map((m) => [m.table, m.schema]))

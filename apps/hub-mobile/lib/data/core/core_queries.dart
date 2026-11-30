@@ -4,7 +4,7 @@
 // GraphQL documents for the core ("Lõi") read model of the staff screens.
 //
 // Every root field and column below exists in `platform/hasura/metadata/databases/default/tables/*.yaml`
-// (public_<table>.yaml) and in `apps/web/prisma/schema.prisma`, and is selectable by the roles
+// (core_<table>.yaml for core tables, public_<table>.yaml otherwise) and in `apps/web/prisma/schema.prisma`, and is selectable by the roles
 // farmer, manager and officer (`select_permissions`, columns '*'). The web app reads the same fields
 // in `apps/web/src/infrastructure/core/gateway-*-reader.ts`.
 //

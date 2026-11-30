@@ -8,9 +8,12 @@
 # Without a path pattern it runs every suite of src/__tests__/db (jest ORs patterns, so the directory is passed only then).
 # A skipped or pending test fails the run (a suite skips itself when its URL variable is missing or misspelled), except with
 # -t/--testNamePattern, which skips on purpose.
+# A full run (no path pattern) first proves the schema move reversible: it snapshots the eight core tables, applies
+# scripts/schema-move-rollback-core.sql, compares, migrates again, compares, and fails on any difference.
 # The container binds 127.0.0.1 on a free port and is removed on every exit path. Needs docker and apps/web/node_modules.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+ROOT=$(pwd)
 
 NAME="dxos-db-integration-$$"
 HOST=127.0.0.1
@@ -72,6 +75,86 @@ for arg in "$@"; do
   esac
 done
 default_dir=src/__tests__/db; [ "$patterns" = 1 ] && default_dir=
+
+CORE_TABLES="htx_profiles htx_memberships households notifications bulletins chat_history fx_rates market_data"
+psql_db() { docker exec -i "$NAME" psql -U "$USER_NAME" -d "$DB_NAME" -v ON_ERROR_STOP=1 -qtA "$@"; }
+# One line per moved table: name, row count, md5 of its rows in a fixed order; $1 is the schema the tables sit in.
+snapshot() {
+  for t in $CORE_TABLES; do
+    psql_db -F ' ' -c "select '$t', count(*), coalesce(md5(string_agg(x::text, ',' order by x::text)), 'no-rows') from $1.$t x"
+  done
+}
+expect_same() { # $1 label, $2 file of the snapshot before
+  if ! diff -u "$TMP_DIR/before.txt" "$TMP_DIR/$2.txt" >"$TMP_DIR/diff.txt"; then
+    echo "FAIL: $1: these core tables differ from before the rollback (table, rows, md5):" >&2
+    cat "$TMP_DIR/diff.txt" >&2
+    exit 1
+  fi
+}
+# The bridge of the migration, exactly: `ALTER ROLE ... SET search_path = "$user", public, core, app_tea`.
+# shellcheck disable=SC2016  # the $user is literal
+BRIDGE='search_path="$user", public, core, app_tea'
+expect_in() { # $1 schema: every moved table sits there, $2 the role's search_path setting: t = exactly the bridge, f = none
+  [ "$(psql_db -c "select count(*) from pg_tables where schemaname = '$1' and tablename = any(string_to_array('$CORE_TABLES', ' '))")" = 8 ] \
+    || { echo "FAIL: the eight core tables are not all in schema $1" >&2; exit 1; }
+  want=$BRIDGE; [ "$2" = f ] && want=
+  got=$(psql_db -c "select coalesce(string_agg(c, ';'), '') from pg_db_role_setting s join pg_roles r on r.oid = s.setrole join pg_database d on d.oid = s.setdatabase cross join unnest(s.setconfig) c where r.rolname = current_user and d.datname = current_database() and c like 'search_path=%'")
+  [ "$got" = "$want" ] || { echo "FAIL: search_path setting of $USER_NAME is [$got], wanted [$want]" >&2; exit 1; }
+}
+
+# The seed leaves most moved tables empty, so the round trip adds one row to each of them and removes them at the end.
+add_round_trip_rows() {
+  psql_db <<'SQL'
+insert into core.htx_memberships (id, keycloak_user_id, htx_profile_id, roles, updated_at)
+  select 'rt-membership', 'rt-user', id, '{farmer}', now() from core.htx_profiles order by htx_code limit 1;
+insert into core.notifications (id, type, title, body) values ('rt-notification', 'SYSTEM', 'rt', 'rt body');
+insert into core.bulletins (id, commodity, bulletin_vi, sources_json, model_used) values ('00000000-0000-0000-0000-0000000000b1', 'rt', 'rt', '[]', 'rt');
+insert into core.chat_history (id, session_id, user_id, role, content, chat_type) values ('rt-chat', 'rt', 'rt-user', 'USER', 'rt', 'market');
+insert into core.fx_rates (id, rates) values ('00000000-0000-0000-0000-0000000000f1', '{"USD": 1}');
+insert into core.market_data (id, source, commodity, metric, value, unit, period) values ('00000000-0000-0000-0000-0000000000a1', 'RT', 'rt', 'rt', 1, 'u', 'rt');
+SQL
+}
+remove_round_trip_rows() {
+  psql_db <<'SQL'
+delete from core.htx_memberships where id = 'rt-membership';
+delete from core.notifications where id = 'rt-notification';
+delete from core.bulletins where id = '00000000-0000-0000-0000-0000000000b1';
+delete from core.chat_history where id = 'rt-chat';
+delete from core.fx_rates where id = '00000000-0000-0000-0000-0000000000f1';
+delete from core.market_data where id = '00000000-0000-0000-0000-0000000000a1';
+SQL
+}
+
+# Reversibility of the schema move (migration 20261130110000_core_schema): tables, rows and bridge go back and forth.
+round_trip() {
+  cd "$ROOT"
+  expect_in core t
+  add_round_trip_rows
+  snapshot core >"$TMP_DIR/before.txt"
+  [ "$(awk '$2 == 0' "$TMP_DIR/before.txt" | wc -l | tr -d ' ')" = 0 ] || { echo "FAIL: a core table is empty, the round trip would prove nothing for it" >&2; exit 1; }
+  echo "round trip: core tables before the rollback"; cat "$TMP_DIR/before.txt"
+  # The rollback refuses while app_tea holds tables (wave 2 must go first), and leaves everything as it was.
+  psql_db -c "create schema app_tea; create table app_tea.rt_guard (id int)"
+  if psql_db -f - <scripts/schema-move-rollback-core.sql >/dev/null 2>&1; then echo "FAIL: the rollback ran while app_tea held a table" >&2; exit 1; fi
+  expect_in core t
+  psql_db -c "drop schema app_tea cascade"
+  psql_db -f - <scripts/schema-move-rollback-core.sql
+  init_scripts   # platform-init runs again on the old layout
+  expect_in public f
+  snapshot public >"$TMP_DIR/after-rollback.txt"
+  expect_same "after scripts/schema-move-rollback-core.sql" after-rollback
+  [ "$(psql_db -c "select count(*) from public._prisma_migrations where migration_name = '20261130110000_core_schema'")" = 0 ] \
+    || { echo "FAIL: the rollback left the migration row" >&2; exit 1; }
+  (cd apps/web && DATABASE_URL="$URL" npx prisma migrate deploy)
+  init_scripts
+  expect_in core t
+  snapshot core >"$TMP_DIR/after-migrate.txt"
+  expect_same "after prisma migrate deploy again" after-migrate
+  echo "round trip: rows and md5 identical in core, public and core again"
+  remove_round_trip_rows
+  cd "$ROOT/apps/web"
+}
+[ "$patterns" = 1 ] || round_trip
 
 # Not exec: the trap must still remove the container.
 set +e

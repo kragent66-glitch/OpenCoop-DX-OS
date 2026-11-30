@@ -6,6 +6,8 @@
 Compares table names (@@map) and column names (field name or @map) of every Prisma
 model with the table sections of the doc: a heading `### `table`` (or `####`) followed
 by a table whose first cell lists the columns. Relation-only fields are not columns.
+A section states its Postgres schema with a line `**Schema:** `core``; without one it is `public`, and the
+doc must agree with the model's @@schema (public when the model has none).
 The raw-SQL `platform` sections of the doc are bullet lists and are not checked.
 
 Usage: check-schema-doc.py [schema.prisma] [database-schema.md]
@@ -46,6 +48,37 @@ def parse_schema(text):
     return tables
 
 
+def parse_schema_names(text):
+    """Return {table: schema} for every model: @@schema, or public when the model has none."""
+    names = {}
+    for name, body in re.findall(r"^model\s+(\w+)\s*\{(.*?)^\}", text, re.M | re.S):
+        table = re.search(r'@@map\("([^"]+)"\)', body)
+        schema = re.search(r'@@schema\("([^"]+)"\)', body)
+        names[table.group(1) if table else name] = schema.group(1) if schema else "public"
+    return names
+
+
+def parse_doc_schemas(text):
+    """Return {table: schema} for the table sections of the doc (public unless the section says otherwise)."""
+    names, current, in_code = {}, None, False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+        if in_code:
+            continue
+        head = re.match(r"^#{2,4}\s+(.*)$", line)
+        if head:
+            m = re.match(r"`(\w+)`", head.group(1))
+            current = m.group(1) if m else None
+            if current:
+                names[current] = "public"
+            continue
+        m = re.match(r"^\*\*Schema:\*\*\s+`(\w+)`", line)
+        if current and m:
+            names[current] = m.group(1)
+    return names
+
+
 def parse_doc(text):
     """Return {table: set(columns)} from the table sections of the doc."""
     tables, current, in_code = {}, None, False
@@ -72,8 +105,12 @@ def parse_doc(text):
     return tables
 
 
-def compare(schema_tables, doc_tables):
+def compare(schema_tables, doc_tables, schema_names=None, doc_schemas=None):
     errors = []
+    for table, schema in sorted((schema_names or {}).items()):
+        stated = (doc_schemas or {}).get(table)
+        if stated is not None and stated != schema:
+            errors.append(f"schema differs: {table} is in {schema} (schema.prisma) but the doc says {stated}")
     for table, cols in sorted(schema_tables.items()):
         if table not in doc_tables:
             errors.append(f"table in schema, missing from doc: {table}")
@@ -93,7 +130,8 @@ def compare(schema_tables, doc_tables):
 def main(argv):
     schema = Path(argv[1]) if len(argv) > 1 else SCHEMA
     doc = Path(argv[2]) if len(argv) > 2 else DOC
-    errors = compare(parse_schema(schema.read_text(encoding="utf-8")), parse_doc(doc.read_text(encoding="utf-8")))
+    schema_text, doc_text = schema.read_text(encoding="utf-8"), doc.read_text(encoding="utf-8")
+    errors = compare(parse_schema(schema_text), parse_doc(doc_text), parse_schema_names(schema_text), parse_doc_schemas(doc_text))
     for e in errors:
         print(e)
     if errors:

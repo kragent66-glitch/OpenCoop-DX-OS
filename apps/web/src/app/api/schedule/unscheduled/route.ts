@@ -3,12 +3,11 @@
 
 import { NextResponse } from 'next/server'
 import { requireTenant } from '@/lib/api/tenant'
-import { PrismaClient } from '@prisma/client'
+import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaCropCycleRepository } from '@/infrastructure/db/farm/PrismaCropCycleRepository'
 import { GetUnscheduledCyclesUseCase } from '@/application/farm/get-unscheduled-cycles-use-case'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
-const prisma = new PrismaClient()
 const cropCycleRepo = new PrismaCropCycleRepository(prisma)
 const getUnscheduledCyclesUseCase = new GetUnscheduledCyclesUseCase(cropCycleRepo)
 

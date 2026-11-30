@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: households
-  schema: public
+  schema: core
+configuration:
+  custom_name: households
 object_relationships:
   - name: htx_profile
     using:

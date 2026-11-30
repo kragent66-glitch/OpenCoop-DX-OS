@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: chat_history
-  schema: public
+  schema: core
+configuration:
+  custom_name: chat_history
 select_permissions:
   - role: farmer
     permission:

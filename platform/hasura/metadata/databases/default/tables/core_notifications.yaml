@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: notifications
-  schema: public
+  schema: core
+configuration:
+  custom_name: notifications
 select_permissions:
   - role: farmer
     permission:

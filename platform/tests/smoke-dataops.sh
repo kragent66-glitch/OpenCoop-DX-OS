@@ -104,7 +104,7 @@ echo "[lifecycle]"
 # Deleting the hot table is fine here: the section owns it from now on, a demo simulator only adds rows at "now".
 psql_app "delete from telemetry.sensor_readings" >/dev/null
 DEVICE_HTXS=$(printf '%s' "$DXOS_MQTT_DEVICES" | tr ',' '\n' | cut -d: -f1 | sed "s/.*/'&'/" | paste -sd, -)
-PARCELS=$(psql_app "select count(*) from public.parcels p join public.households h on h.id=p.household_id join public.htx_profiles x on x.id=h.htx_profile_id where x.htx_code in ($DEVICE_HTXS)")
+PARCELS=$(psql_app "select count(*) from public.parcels p join core.households h on h.id=p.household_id join core.htx_profiles x on x.id=h.htx_profile_id where x.htx_code in ($DEVICE_HTXS)")
 $COMPOSE run --rm -T dxos-simulator python -m dxos_dataops simulate --backfill-days 45 --step-minutes 720 >/dev/null 2>&1 || fail "backfill simulate failed"
 # now-45d .. now-1d in 12-hour steps is 89 ticks of 5 sensors per parcel.
 wait_count "select count(*) from telemetry.sensor_readings where ts < now() - interval '12 hours'" "$((89 * 5 * PARCELS))" "backfill rows arrived"
@@ -176,12 +176,14 @@ done
 kc_guard "a-Strong-Pass-1" && pass "release keycloak starts with a strong admin password" || fail "release keycloak refused a strong admin password"
 
 echo "[migrations]"
-# The migration history must produce the schema the app uses: replaying it into a shadow database must match schema.prisma.
-$COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -tAc "select 1 from pg_database where datname='prisma_shadow'" | grep -q 1 \
-  || $COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -c "create database prisma_shadow" >/dev/null || fail "cannot create prisma_shadow"
+# The migration history must produce the schema the app uses: replaying it into a fresh shadow database must match schema.prisma.
+# `migrate diff --from-migrations` does not understand multiSchema (it reports every table as added and removed), so the
+# history is replayed with `migrate deploy` and the shadow database itself is compared with schema.prisma.
+$COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -c "drop database if exists prisma_shadow" -c "create database prisma_shadow" >/dev/null || fail "cannot create prisma_shadow"
 SHADOW_URL=$(PGU=agrimarket PGP="$POSTGRES_PASSWORD" node -e 'process.stdout.write("postgresql://"+encodeURIComponent(process.env.PGU)+":"+encodeURIComponent(process.env.PGP)+"@localhost:5432/prisma_shadow")')
 DIFF_RC=0
-DIFF_OUT=$(cd apps/web && npx prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma --shadow-database-url "$SHADOW_URL" --exit-code 2>&1) || DIFF_RC=$?
+DIFF_OUT=$(cd apps/web && export DATABASE_URL="$SHADOW_URL" && npx prisma migrate deploy 2>&1 && npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code 2>&1) || DIFF_RC=$?
+$COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -c "drop database if exists prisma_shadow" >/dev/null 2>&1 || true
 [ "$DIFF_RC" = 0 ] && pass "migrations match schema.prisma (migrate diff is empty)" || fail "migrate diff exit $DIFF_RC: $DIFF_OUT"
 
 echo "[internal gateway port]"

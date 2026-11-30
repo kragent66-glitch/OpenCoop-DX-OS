@@ -484,8 +484,10 @@ def test_the_registered_assets_view_is_made_before_and_after_the_tea_tables():
     sql = (ROOT / "platform" / "postgres" / "init" / "13-registered-assets.sql").read_text(encoding="utf-8")
     assert "CREATE TABLE IF NOT EXISTS telemetry.assets" in sql and "PRIMARY KEY (tenant_code, asset_kind, asset_code)" in sql
     head = sql.split("DO $$", 1)[1]
-    # The tea part is added only when both tables exist, so the first platform-init run (before the migrations) works.
-    assert "to_regclass('public.parcels') IS NOT NULL AND to_regclass('public.processing_batches') IS NOT NULL" in head
+    # The tea part is added only when all four tables resolve (in core, app_tea or public, in that order), so the first
+    # platform-init run (before the migrations) works and so does every run after the tables move.
+    assert "ARRAY['core', 'app_tea', 'public']" in head and "to_regclass(format('%I.%I', s, t))" in head
+    assert "resolved ?& ARRAY['parcels', 'processing_batches', 'households', 'htx_profiles']" in head
     assert "CREATE OR REPLACE VIEW telemetry.registered_assets" in head
     # The view still has the three columns the ingest worker reads, and now hides inactive assets and kinds (spec 4.4).
     assert "SELECT a.tenant_code, a.asset_kind, a.asset_code FROM telemetry.assets a" in head
@@ -560,3 +562,29 @@ def test_web_keeps_idle_connections_longer_than_a_browser_does():
     web = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["web"]
     assert int(web["environment"]["KEEP_ALIVE_TIMEOUT"]) > 300_000
 
+
+
+def test_platform_up_and_demo_up_restart_what_was_running_and_web_stop_exists():
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    # One shared block per step: the state is read before anything is touched, and only a running n8n, hasura or apisix
+    # is restarted afterwards (a stopped n8n is never started by it).
+    snapshot = makefile.split("define snapshot_running\n", 1)[1].split("endef", 1)[0]
+    assert "--status running hasura apisix" in snapshot and "--status running n8n" in snapshot
+    restart = makefile.split("define restart_running\n", 1)[1].split("endef", 1)[0]
+    assert 'targets="hasura apisix"' in restart and 'targets="$$targets n8n"' in restart and "restart $$targets" in restart
+    assert "http://localhost:8080/healthz" in restart and "did not come back" in restart
+    for target, compose, last_up in (
+        ("platform-up", "$(COMPOSE)", "dxos-agent dxos-telegram dxos-zalo\n"),
+        ("demo-up", "$(RELEASE_COMPOSE)", "up -d --no-build\n"),
+    ):
+        recipe = makefile.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
+        first_step = "up -d --build --wait postgres\n" if target == "platform-up" else "up -d --wait postgres\n"
+        assert recipe.index(f"$(call snapshot_running,{compose})") < recipe.index(first_step), target
+        assert recipe.index(last_up) < recipe.index(f"$(call restart_running,{compose})"), target
+    assert "web-stop" in makefile.split("\n.PHONY:", 1)[1].split("\n", 1)[0]
+    assert "\nweb-stop:\n\t$(COMPOSE) stop web\n" in makefile
+
+
+def test_release_bundle_ships_the_core_schema_rollback_script():
+    script = (ROOT / "scripts" / "package-release.sh").read_text(encoding="utf-8")
+    assert "  scripts/schema-move-rollback-core.sql\n" in script.split("BUNDLE_PATHS=(", 1)[1].split(")", 1)[0]

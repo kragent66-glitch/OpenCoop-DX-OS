@@ -5,6 +5,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 # Đặc tả thiết kế — OpenCoop DX-OS v2.0, Giai đoạn 2: Tách dữ liệu lõi khỏi dữ liệu ngành, đọc lõi qua cổng, và hộp sự kiện
 
 > **Trạng thái:** Đã duyệt, 2026-11-30. Chủ dự án duyệt cả 10 điểm ở §9 và thứ tự 7 việc ở §8, kèm ba điểm sửa bắt buộc đã đưa vào bản này: `search_path` đặt trên role chủ (§4.2), quyền của vai `farmer` trên Hasura (§4.5), và phân biệt lỗi tạm thời với lỗi cố định ở dịch vụ đẩy sự kiện (§4.4).
+> **Ghi chú sau phát hành (đợt 1, v1.30.0):** tám bảng lõi đã ở schema `core`. Khác với bản đặc tả: cả tám bảng đều là model Prisma (§3 ghi bốn); `datasource.schemas` hiện là `["public", "core"]` (`app_tea` thêm ở đợt 2); đường lùi của đợt 1 là `scripts/schema-move-rollback-core.sql` (đợt 2 có script riêng); `DATABASE_URL` mang `?schema=` bị web bỏ qua kèm cảnh báo; `htx_memberships` vẫn chưa được Hasura theo dõi.
 > **Căn cứ:** [ADR 0006](../adr/0006-opencoop-multi-coop-agentic-dxos.md) (quyết định 2, 4, 6), [product-roadmap-v2.md](../product-roadmap-v2.md) (Phase 2: Epic 2.1, 2.2 và nghiệm thu), [đặc tả giai đoạn 1](./2026-11-30-v2-phase1-core-shell-design.md).
 
 ## 1. Mục đích

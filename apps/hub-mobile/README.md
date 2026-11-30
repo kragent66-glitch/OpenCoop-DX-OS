@@ -153,7 +153,7 @@ token. Không có token thì màn hình lõi hiện "Phiên đăng nhập đã h
 
 `HttpHubRepository` (`lib/data/http_hub_repository.dart`) đọc lõi theo cách `apps/web` đọc
 (`apps/web/src/infrastructure/core/gateway-*-reader.ts`): GraphQL tới Hasura qua cổng, tiêu đề `Authorization: Bearer`, `x-hasura-role`.
-Tên bảng và cột lấy từ `platform/hasura/metadata/databases/default/tables/public_*.yaml` và `apps/web/prisma/schema.prisma`;
+Tên bảng và cột lấy từ `platform/hasura/metadata/databases/default/tables/{core,public}_*.yaml` và `apps/web/prisma/schema.prisma`;
 `test/data/core/core_contract_test.dart` đối chiếu từng cột, quan hệ, `order_by` và quyền `select` của ba vai với hai nguồn đó.
 
 | Màn hình | Gốc truy vấn (Hasura) | Cột/quan hệ dùng |
