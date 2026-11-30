@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-HEAVY = {"smoke-test-docker", "platform-smoke", "browser-core", "browser-store", "apps-smoke", "builder-smoke"}
+HEAVY = {"smoke-test-docker", "platform-smoke", "browser-core", "browser-store", "apps-smoke", "builder-smoke", "db-integration"}
 
 
 def scope(*paths):
@@ -32,6 +32,8 @@ def test_light_changes_skip_the_stack(paths):
     ("apps/web/tests/e2e/story/tea-a3.spec.ts",),
     ("docs/templates/para-tea-cooperative/3-resources/x.md",),
     (".github/workflows/ci.yml",),
+    ("apps/web/src/__tests__/db/database-layout-postgres.integration.test.ts",),  # the db-integration job runs it
+    ("scripts/db-integration.sh",),
     (),
 ])
 def test_anything_else_runs_the_stack(paths):
