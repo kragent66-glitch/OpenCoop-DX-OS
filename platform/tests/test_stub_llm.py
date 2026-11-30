@@ -176,6 +176,17 @@ def test_a_feeding_sentence_picks_the_plugin_action_the_web_listed(stub):
     assert json.loads(answer["content"][1]["text"]) == {"type": "action", "name": "app.shrimp-farm.record_feeding", "args": {"pond_code": "A1", "amount_kg": 12}}
 
 
+def test_the_demo_feeding_sentence_gives_pond_amount_and_feed_type(stub):
+    system = 'Trả JSON với "type", "name", "args".'
+    payload = {
+        "sentence": {"trust": "untrusted", "text": "ao A1 cho ăn 12 kg thức ăn số 2"},
+        "actions": [{"name": "app.shrimp-farm.record_feeding", "args": [], "intake": {"trust": "plugin", "examples_vi": []}}],
+    }
+    answer = post(stub + "/v1/messages", {"model": "m", "system": system, "messages": [{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]})
+    assert json.loads(answer["content"][1]["text"]) == {
+        "type": "action", "name": "app.shrimp-farm.record_feeding", "args": {"pond_code": "A1", "feed_type": "thức ăn số 2", "amount_kg": 12}}
+
+
 def test_a_feeding_sentence_without_a_plugin_action_is_unknown(stub):
     system = 'Trả JSON với "type", "name", "args".'
     payload = {"sentence": {"trust": "untrusted", "text": "cho ăn ao A1 12 kg"}, "actions": [{"name": "journal.create", "args": []}]}
