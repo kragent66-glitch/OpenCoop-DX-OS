@@ -7,7 +7,7 @@ import type {
   ExpiredAssistantRequest,
 } from '@/domain/telegram/ports/AssistantRequestRepository'
 import type { AssistantSubmitter } from '../chat/ChatEngine'
-import type { ChatAction, ChatTool, ChatUser } from '../chat/types'
+import type { ChatAction, ChatPack, ChatTool, ChatUser } from '../chat/types'
 
 export const ASSISTANT_TEXT_MAX = 1000
 /** An agent heartbeat this recent means the cooperative's agent can take requests (contract C9). */
@@ -64,16 +64,21 @@ export function claimPayload(
   rows: AssistantRequestRow[],
   tools: readonly ChatTool[],
   actions: readonly ChatAction[],
-  today: string
+  today: string,
+  cooperative: { name: string; packs: string[] }
 ) {
-  const toolList = tools.map((tool) => ({ name: tool.name, title_vi: tool.titleVi, args: tool.args }))
-  const actionList = actions.map((action) => ({ name: action.name, title_vi: action.titleVi, args: action.args }))
+  // Tea work is offered only to a cooperative with the pack, so the assistant cannot pick what the cooperative does not have.
+  const listed = <T extends { pack?: ChatPack }>(entries: readonly T[]) => entries.filter((entry) => !entry.pack || cooperative.packs.includes(entry.pack))
+  const toolList = listed(tools).map((tool) => ({ name: tool.name, title_vi: tool.titleVi, args: tool.args }))
+  const actionList = listed(actions).map((action) => ({ name: action.name, title_vi: action.titleVi, args: action.args }))
   return {
     requests: rows.map((row) => ({
       id: row.id,
       text: row.text,
       role: row.role,
       today,
+      htx_name: cooperative.name,
+      packs: cooperative.packs,
       tools: toolList,
       actions: actionList,
     })),

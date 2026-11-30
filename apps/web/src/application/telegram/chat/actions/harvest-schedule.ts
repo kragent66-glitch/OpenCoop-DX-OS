@@ -32,6 +32,7 @@ async function cycleChoices(user: ChatUser): Promise<Choice[]> {
 /** Routes: `PATCH /api/schedule/harvest/[cycle_id]`, which admits managers only. */
 export const harvestScheduleAction: ChatAction<HarvestSchedulePayload> = {
   name: 'harvest.schedule',
+  pack: 'tea-core',
   titleVi: 'Đặt ngày thu hoạch',
   risk: 'medium',
   roles: ['manager'],

@@ -28,6 +28,7 @@ export async function latestBulletin(htxCode: string): Promise<Bulletin | null> 
 /** Routes: `GET /api/bulletin`, with the cooperative's primary crop as the commodity, as the route does. */
 export const bulletinTool: ChatTool = {
   name: 'bulletin',
+  pack: 'tea-core',
   titleVi: 'Bản tin',
   roles: ['officer', 'manager'],
   routes: ['GET /api/bulletin'],

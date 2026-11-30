@@ -19,6 +19,7 @@ const payloadSchema = z.object({ entry_ids: z.array(z.string().min(1)).min(1).ma
 /** Routes: `POST /api/journal/batch-approve`, for officers and managers. */
 export const journalBatchApproveAction: ChatAction<BatchApprovePayload> = {
   name: 'journal.batch_approve',
+  pack: 'tea-core',
   titleVi: 'Duyệt nhật ký đang chờ',
   risk: 'medium',
   roles: ['officer', 'manager'],

@@ -7,6 +7,7 @@ import { CHAT_ACTIONS } from '@/application/telegram/chat/actions'
 import { CHAT_TOOLS } from '@/application/telegram/chat/tools'
 import { assistantRequests } from '@/application/telegram/telegram-services'
 import { claimPayload, vietnamDate } from '@/application/telegram/assistant/AssistantRequests'
+import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
 import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
@@ -19,7 +20,9 @@ async function postAssistantClaim(request: Request) {
   const { limit } = claimSchema.parse(raw ?? {})
   const now = new Date()
   const rows = await assistantRequests().claim(caller.htxCode, limit, now)
-  return NextResponse.json(claimPayload(rows, CHAT_TOOLS, CHAT_ACTIONS, vietnamDate(now)))
+  const profile = await new PrismaHtxProfileRepository().findByCode(caller.htxCode)
+  const cooperative = { name: profile?.name ?? '', packs: profile?.enabledPacks ?? [] }
+  return NextResponse.json(claimPayload(rows, CHAT_TOOLS, CHAT_ACTIONS, vietnamDate(now), cooperative))
 }
 
 export const POST = withErrorHandler(postAssistantClaim)

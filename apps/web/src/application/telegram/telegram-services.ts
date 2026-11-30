@@ -32,6 +32,7 @@ import { ChatUserResolver } from './chat/ChatUserResolver'
 import { CHAT_ACTIONS } from './chat/actions'
 import { piperBulletinSpeech } from './chat/speech'
 import { CHAT_TOOLS } from './chat/tools'
+import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
 import { autopilotEnabledText } from './messages'
 import { AppRequestIntake } from '@/application/appbuilder/AppRequestIntake'
 import { PrismaAppBuildRepository } from '@/infrastructure/db/appbuilder/PrismaAppBuildRepository'
@@ -234,6 +235,7 @@ export function autopilotService(): AutopilotService {
   const notifier = telegramNotifier()
   return new AutopilotService({
     autopilot: new PrismaAutopilotRepository(),
+    apps: appActionCatalog,
     notifier: {
       enabled: (htxCode, byName, unlocked, dailyCap) =>
         notifier.enqueueAutopilotNotice(

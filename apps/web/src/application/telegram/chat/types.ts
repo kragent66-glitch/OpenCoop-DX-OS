@@ -65,8 +65,12 @@ export const TOOL_NAMES = [
 ] as const
 export type ToolName = (typeof TOOL_NAMES)[number]
 
+/** A tool or action of tea work is listed (to the assistant) only for a cooperative with this pack; no `pack` means every cooperative. */
+export type ChatPack = 'tea-core'
+
 export interface ChatTool {
   name: ToolName
+  pack?: ChatPack
   titleVi: string
   roles: readonly ChatRole[]
   /** `METHOD /api/...` rows of the chat-read group of the coverage table that this tool answers from. */
@@ -152,6 +156,7 @@ export interface ChatActionDeps {
 
 export interface ChatAction<P extends Record<string, unknown> = Record<string, unknown>> {
   name: ActionName
+  pack?: ChatPack
   titleVi: string
   risk: Risk
   roles: readonly ChatRole[]

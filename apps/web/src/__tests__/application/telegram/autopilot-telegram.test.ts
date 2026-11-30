@@ -90,10 +90,10 @@ function say(text: string, from = TG_MANAGER): TelegramUpdateInput {
   return { update_id: ++updateId, message: { chat: { id: from, type: 'private' }, from: { id: from }, text } }
 }
 
-// The frozen feature under test runs only with the labs switch on (ADR 0005).
+// Phase 3: the autopilot is out of labs, so it must answer with the switch off.
 const previousLabs = process.env.DXOS_LABS
 beforeEach(() => {
-  process.env.DXOS_LABS = '1'
+  delete process.env.DXOS_LABS
 })
 afterEach(() => {
   if (previousLabs === undefined) delete process.env.DXOS_LABS
@@ -172,11 +172,10 @@ describe('/dung and /tuvanhanh (C5)', () => {
     expect(autopilot.touchManagerActivity).toHaveBeenCalled()
   })
 
-  test('/tuvanhanh says the feature is not open when labs is off, while /dung still stops the mode', async () => {
-    delete process.env.DXOS_LABS
+  test('/tuvanhanh answers with the status when labs is off, and /dung stops the mode', async () => {
     const { handler, autopilot } = build()
-    expect((await handler.handle(say('/tuvanhanh'))).replies[0]).toMatchObject({ text: 'Tính năng này chưa mở.' })
-    expect(autopilot.status).not.toHaveBeenCalled()
+    expect((await handler.handle(say('/tuvanhanh'))).replies[0].text).not.toBe('Tính năng này chưa mở.')
+    expect(autopilot.status).toHaveBeenCalledWith('TC')
     expect((await handler.handle(say('/dung'))).replies[0]).toMatchObject({ text: TELEGRAM_TEXT.autopilotStopped })
     expect(autopilot.stop).toHaveBeenCalledTimes(1)
   })

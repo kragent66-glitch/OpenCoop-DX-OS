@@ -139,10 +139,26 @@ describe('claim payload (contract C7)', () => {
     const rows: AssistantRequestRow[] = [
       { id: 'r1', htxCode: 'TC', telegramUserId: '42', chatId: '42', userId: 'u-farmer', role: 'farmer', text: 'mai', status: 'claimed', createdAt: NOW, runId: null },
     ]
-    const payload = claimPayload(rows, [weather], [spraying, manager], '2026-11-26')
-    expect(payload.requests[0]).toMatchObject({ id: 'r1', text: 'mai', role: 'farmer', today: '2026-11-26' })
+    const payload = claimPayload(rows, [weather], [spraying, manager], '2026-11-26', { name: 'HTX Chè', packs: ['tea-core'] })
+    expect(payload.requests[0]).toMatchObject({ id: 'r1', text: 'mai', role: 'farmer', today: '2026-11-26', htx_name: 'HTX Chè', packs: ['tea-core'] })
     expect(payload.requests[0].tools).toEqual([{ name: 'weather', title_vi: 'Thời tiết', args: weather.args }])
     expect(payload.requests[0].actions.map((a) => a.name)).toEqual(['journal.create', 'journal.batch_approve'])
+  })
+
+  test('tools and actions of the tea-core pack are listed only for a cooperative that has the pack', () => {
+    const rows: AssistantRequestRow[] = [
+      { id: 'r1', htxCode: 'ST', telegramUserId: '42', chatId: '42', userId: 'u', role: 'manager', text: 'x', status: 'claimed', createdAt: NOW, runId: null },
+    ]
+    const teaTool = { ...weather, name: 'journal', pack: 'tea-core' } as unknown as ChatTool
+    const teaAction = { ...spraying, pack: 'tea-core' } as unknown as ChatAction
+    const lists = (packs: string[]) => {
+      const [request] = claimPayload(rows, [weather, teaTool], [teaAction, manager], '2026-11-26', { name: 'HTX Tôm', packs }).requests
+      return { tools: request.tools.map((t) => t.name), actions: request.actions.map((a) => a.name) }
+    }
+    expect(lists([])).toEqual({ tools: ['weather'], actions: ['journal.batch_approve'] })
+    expect(lists(['shrimp-core'])).toEqual({ tools: ['weather'], actions: ['journal.batch_approve'] })
+    expect(lists(['tea-core'])).toEqual({ tools: ['weather', 'journal'], actions: ['journal.create', 'journal.batch_approve'] })
+    expect(lists(['shrimp-core', 'tea-core']).tools).toEqual(['weather', 'journal'])
   })
 })
 

@@ -12,6 +12,7 @@ type JournalDeletePayload = { entry_id: string }
 /** Routes: `DELETE /api/journal/[id]`; the use case lets only draft and pending entries go. */
 export const journalDeleteAction: ChatAction<JournalDeletePayload> = {
   name: 'journal.delete',
+  pack: 'tea-core',
   titleVi: 'Rút nhật ký',
   risk: 'high',
   roles: ['farmer'],
