@@ -124,7 +124,7 @@ describe.each(cases)('$role dashboard', ({ role, page, tenantPacks, teaText }) =
     const { container } = render(await page())
     expect(screen.queryByRole('region', { name: 'Số liệu từ ứng dụng' })).not.toBeInTheDocument()
     if (role === 'manager') expect(screen.getByRole('link', { name: /Kho ứng dụng/ })).toHaveAttribute('href', '/manager/app-store')
-    else expect(screen.getByText('Hợp tác xã chưa có ứng dụng nào.')).toBeInTheDocument()
+    else expect(screen.getByText('Chưa có số liệu nào từ ứng dụng.')).toBeInTheDocument()
     expect(container.textContent?.toLowerCase()).not.toContain('chè')
   })
 
@@ -133,7 +133,7 @@ describe.each(cases)('$role dashboard', ({ role, page, tenantPacks, teaText }) =
     render(await page())
     expect(screen.getAllByText(teaText).length).toBeGreaterThan(0)
     expect(screen.queryByRole('region', { name: 'Số liệu từ ứng dụng' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Hợp tác xã chưa có ứng dụng nào.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Chưa có số liệu nào từ ứng dụng.')).not.toBeInTheDocument()
   })
 
   test('a cooperative with tea-core gets the card block after its blocks when an app has a card', async () => {

@@ -72,14 +72,20 @@ describe('CoreDashboard', () => {
 
   test.each(['officer', 'farmer', 'accountant'] as const)('without a card the %s is told the cooperative has no application yet', role => {
     render(<CoreDashboard role={role} {...props} />)
-    expect(screen.getByText('Hợp tác xã chưa có ứng dụng nào.')).toBeInTheDocument()
+    expect(screen.getByText('Chưa có số liệu nào từ ứng dụng.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Kho ứng dụng/ })).not.toBeInTheDocument()
+  })
+
+  test('a farmer without a card is not told the cooperative has no app (the app may be in the menu without a card for the role)', () => {
+    render(<CoreDashboard role="farmer" {...props} />)
+    expect(screen.queryByText(/chưa có ứng dụng nào/i)).not.toBeInTheDocument()
+    expect(screen.getByText('Chưa có số liệu nào từ ứng dụng.')).toBeInTheDocument()
   })
 
   test('with cards it shows them and no empty state', () => {
     render(<CoreDashboard role="manager" {...props} cards={[card()]} />)
     expect(screen.getByRole('region', { name: 'Số liệu từ ứng dụng' })).toBeInTheDocument()
-    expect(screen.queryByText('Hợp tác xã chưa có ứng dụng nào.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Chưa có số liệu nào từ ứng dụng.')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Kho ứng dụng/ })).not.toBeInTheDocument()
   })
 

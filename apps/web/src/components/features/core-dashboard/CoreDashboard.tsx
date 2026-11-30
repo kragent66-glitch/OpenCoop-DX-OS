@@ -34,7 +34,7 @@ export function CoreDashboard({ role, userName, htxName, cards }: { role: Role; 
         <section className={styles.empty} aria-label="Ứng dụng">
           <EmptyState
             icon={<LayoutGrid size={32} />}
-            title={role === 'manager' ? 'Chưa có ứng dụng nào đưa số liệu lên đây.' : 'Hợp tác xã chưa có ứng dụng nào.'}
+            title={role === 'manager' ? 'Chưa có ứng dụng nào đưa số liệu lên đây.' : 'Chưa có số liệu nào từ ứng dụng.'}
             description={role === 'manager' ? 'Mở Kho ứng dụng để cài và bật ứng dụng cho hợp tác xã.' : undefined}
             action={role === 'manager' ? <Link href="/manager/app-store" className={styles.storeLink}>Kho ứng dụng</Link> : undefined}
           />
