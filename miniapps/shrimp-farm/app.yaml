@@ -3,8 +3,8 @@
 apiVersion: dxos/v1
 id: shrimp-farm
 name: Nuôi tôm
-description: Quản lý ao nuôi tôm của HTX, gồm số đo nước, nhật ký cho ăn, thu hoạch và truy xuất lô.
-version: 0.1.0
+description: Quản lý ao nuôi tôm của HTX, gồm tuyến kênh, lịch thả giống, số đo nước, nhật ký cho ăn, thu hoạch và truy xuất lô.
+version: 0.2.0
 license: MIT
 publisher: OpenTea Developers
 requires: { core: ">=1.29.0", services: [audit, notify] }
@@ -31,6 +31,8 @@ routes:
     /ponds: [manager, officer, farmer]
     /feedings: [manager, officer, farmer]
     /harvests: [manager, officer]
+    /canals: [manager, officer]
+    /plans: [manager, officer, farmer]
     /dashboards: [manager, officer]
     /agent: [manager, officer]
 agent:
@@ -56,18 +58,25 @@ menu:
   - { label: Ao nuôi, path: /ponds, roles: [manager, officer, farmer] }
   - { label: Nhật ký cho ăn, path: /feedings, roles: [manager, officer, farmer] }
   - { label: Thu hoạch, path: /harvests, roles: [manager, officer] }
+  - { label: Tuyến kênh, path: /canals, roles: [manager, officer] }
+  - { label: Lịch thả giống, path: /plans, roles: [manager, officer, farmer] }
 store:
   category: production
   icon: clipboard-list
   about: |
     Ứng dụng cho HTX nuôi tôm. Mỗi ao nuôi được đăng ký thành một thực thể của lõi, nên cảm biến nước (oxy hòa tan, pH, độ mặn, nhiệt độ) gửi số đo qua MQTT đến đúng ao và trang ao hiện số đo mới nhất cùng số liệu 24 giờ qua. Số đo ngoài ngưỡng an toàn (oxy dưới 4 mg/L, pH ngoài 7,5 đến 8,5) được đánh dấu cảnh báo.
 
+    Mỗi ao gắn với tuyến kênh cấp nước, hình thức nuôi (thâm canh hoặc quảng canh cải tiến), hộ nuôi, mã đăng ký nuôi trồng thủy sản và VietGAP. Trưởng HTX và cán bộ xếp lịch thả giống cho từng ao; các ao cùng một tuyến kênh không được lấy nước trùng ngày, và tổng số giống của mỗi vụ là nhu cầu để HTX mua chung.
+
     Nông hộ xem ao và ghi nhật ký cho ăn; nhật ký chỉ sửa được trong ngày ghi, sang ngày khác chỉ thêm dòng đính chính. Trưởng HTX và cán bộ quản lý ao và tạo lô thu hoạch. Mỗi lô có mã dạng ST-20261130-1, được ghi vào chuỗi kiểm toán của lõi và có một trang truy xuất công khai, không hiện tên người, kèm mã QR của chính địa chỉ đó. Cứ 30 phút, ứng dụng xem số đo oxy một giờ gần nhất của từng ao và đề xuất báo cho quản lý khi trung bình dưới 4 mg/L; ứng dụng chỉ đề xuất, người duyệt rồi mới có thông báo.
   data:
-    - Ao nuôi (mã, tên, diện tích)
+    - Tuyến kênh (mã, tên, vùng triều, tình trạng lấy nước)
+    - Ao nuôi (mã, tên, diện tích, tuyến kênh, hình thức nuôi, hộ nuôi, mã đăng ký nuôi, VietGAP)
+    - Lịch thả giống (ao, mã vụ, ngày lấy nước, ngày thả, số lượng giống, người xếp lịch)
     - Nhật ký cho ăn (ngày, ao, thức ăn, khối lượng, người ghi)
     - Lô thu hoạch (mã lô, ao, ngày, khối lượng, cỡ tôm)
-  personal_data: Tên người ghi nhật ký cho ăn, chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai.
+  personal_data: Tên người ghi nhật ký cho ăn và người xếp lịch thả giống, cùng hộ nuôi của mỗi ao (app chỉ lưu mã hộ, tên hộ đọc từ lõi khi hiện trang); chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai.
   core_reads:
+    - Danh sách nông hộ của HTX qua Hasura, bằng token của người dùng, để chọn hộ nuôi của ao
     - Số đo nước của ao qua API thực thể của lõi
     - Sự kiện kiểm toán của lô và tình trạng chuỗi kiểm toán

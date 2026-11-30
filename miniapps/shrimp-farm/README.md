@@ -15,8 +15,10 @@ miniapps/shrimp-farm/
 ├── core.go                  # client gọi lõi (chế độ người dùng và chế độ app)
 ├── store.go                 # giao diện Store và bản pgx (mọi câu SQL ở đây)
 ├── ponds.go feedings.go harvests.go trace.go worker.go qr.go
+├── canals.go plans.go       # tuyến kênh và lịch thả giống (0.2.0)
 ├── templates/*.html         # html/template, tiếng Việt
 ├── migrations/001_init.sql  # ponds, feedings, harvests (mọi bảng có htx_code)
+├── migrations/002_canals_and_plans.sql  # canal_routes, cột mới của ponds, crop_plans (0.2.0)
 └── *_test.go                # go test ./...
 ```
 
@@ -25,6 +27,8 @@ miniapps/shrimp-farm/
 | Route (sau `/apps/shrimp-farm`) | Vai | Việc |
 | --- | --- | --- |
 | `/ponds`, `/ponds/<mã>` | trưởng HTX, cán bộ, nông hộ xem; trưởng HTX và cán bộ thêm, sửa, ngừng | Ao đăng ký làm thực thể `pond` của lõi. Trang ao hiện số đo mới nhất và 24 giờ qua; DO dưới 4 mg/L là cảnh báo, pH ngoài 7,5 đến 8,5 là chú ý |
+| `/canals` | trưởng HTX, cán bộ | Tuyến kênh cấp nước: mã, tên, vùng triều, tình trạng lấy nước (Mở, Khuyến cáo, Chặn do dịch) và các ao đang gắn với tuyến. Thêm hoặc sửa theo mã |
+| `/plans` | cả ba vai xem; trưởng HTX và cán bộ xếp và huỷ | Lịch thả giống: mỗi lịch là một vụ (ao thâm canh) hoặc một đợt thả bổ sung (ao quảng canh cải tiến), gồm mã vụ, ngày bắt đầu và kết thúc lấy nước (tối đa 30 ngày), ngày thả, số giống. **Hai lịch còn hiệu lực trên cùng tuyến kênh không được có ngày lấy nước chung** (tính cả hai đầu); ao chưa gắn tuyến kênh không xếp lịch được. Bảng "Nhu cầu giống theo vụ" cộng số giống của các lịch đã xếp theo mã vụ |
 | `/feedings` | cả ba vai | Nhật ký cho ăn. Sửa tại chỗ chỉ trong ngày ghi (giờ Việt Nam); sau đó chỉ thêm dòng đính chính. Nông hộ chỉ sửa hoặc đính chính dòng của mình |
 | `/harvests` | trưởng HTX, cán bộ | Tạo lô `<HTX>-<YYYYMMDD>-<n>` (n đếm từ 1 theo HTX và ngày thu). Mỗi lô ghi `HARVEST_RECORDED` vào chuỗi kiểm toán, chủ thể `lot:<mã lô>`. Lưu xong quay về danh sách, nơi lô mới có đường dẫn "Trang công khai" |
 | `/public/<HTX>/lot/<mã lô>` | công khai | Trang truy xuất: ao, ngày thu, khối lượng, cho ăn 30 ngày trước, mã băm sự kiện, "Chuỗi kiểm toán còn nguyên" hoặc "có vấn đề", mã QR. Không hiện tên người, không hiện tên ao |
@@ -42,6 +46,16 @@ miniapps/shrimp-farm/
 
 **Worker không tự làm gì.** `pond-watch` lấy HTX từ claim `htx_code` của token agent, gọi lõi ở chế độ app (`X-Dxos-Htx`) để đọc số đo, và chỉ trả `suggestions`. Hành động `notify_low_oxygen` (tên hành động của manifest không nhận dấu `-`) do web gọi sau khi người duyệt, bằng token của `dxos-apps-actor`. Danh tính người duyệt nằm ở ba header `X-Dxos-Acting-Sub`, `-Role`, `-Htx`; app chỉ đọc chúng khi `azp` của token là `dxos-apps-actor` và vai là `manager` hoặc `officer` (như `read_claims` của app kit). Gọi trực tiếp hành động bằng token người dùng bị từ chối (403). Hành động gửi một thông báo cho cả quản lý và cán bộ (một lời gọi, không kèm đường dẫn).
 
+## Thông tin ao từ 0.2.0 (spec 2026-11-30, Q0 và Q1)
+
+Trang ao có thêm: hình thức nuôi (`THAM_CANH` hoặc `QCCT`), tuyến kênh, hộ nuôi, mã đăng ký nuôi trồng thủy sản và VietGAP. Ao của 0.1.0 được coi là thâm canh, chưa gắn tuyến và hộ.
+
+- **Hộ nuôi** là `core.households.id`. App đọc danh sách nông hộ qua `http://apisix:9081/api/data/graphql` bằng token của người dùng (và vai cao nhất của họ trong header `X-Hasura-Role`), không gửi khoá của app; Hasura chỉ trả hộ của HTX trong token. Hộ được chọn phải có trong danh sách đó. Khi lõi không trả lời, form không hiện ô hộ nuôi và ao giữ hộ đang có.
+- **Đổi tuyến kênh** bị từ chối (409) khi ao còn lịch thả đã xếp mà chưa lấy nước xong: lịch đó sẽ sang tuyến mới mà không được kiểm tra trùng ngày.
+- **Form cũ** (không có trường ẩn `facts`) chỉ đổi tên và diện tích; ao giữ mọi thông tin khác.
+- `disease_lock` và `withdrawal_until` có cột và hiện trên trang ao nhưng không form nào ghi; các chốt chặn dùng chúng (khoá xả nước, khoá đỏ 3 điểm) đến ở bản sau cùng báo bệnh và nhật ký thuốc.
+- **Kiểm tra trùng lịch an toàn khi lưu cùng lúc:** lưu một lịch khoá hàng của tuyến kênh trong giao dịch (`SELECT ... FOR UPDATE`), nên hai lịch cùng tuyến lưu cùng lúc được kiểm lần lượt.
+
 ## Cấu hình
 
 | Biến | Ý nghĩa |
@@ -57,7 +71,7 @@ miniapps/shrimp-farm/
 
 ## Dữ liệu mẫu
 
-`shrimp-farm seed-demo <HTX>` (chạy trong container của app qua `exec` dạng mảng, vì image không có shell; `make demo-seed-shrimp` gọi nó) đăng ký ba ao `A1`, `A2`, `B1` qua lõi ở chế độ app, thêm nhật ký cho ăn 14 ngày và hai lô thu hoạch (mỗi lô có sự kiện kiểm toán), rồi in một dòng tóm tắt. Chạy lại không thêm gì khi HTX đã có nhật ký hoặc lô. Nó không gửi số đo MQTT.
+`shrimp-farm seed-demo <HTX>` (chạy trong container của app qua `exec` dạng mảng, vì image không có shell; `make demo-seed-shrimp` gọi nó) lưu hai tuyến kênh `K1` (ao `A1`, `A2`) và `K2` (ao `B1`), đăng ký ba ao `A1`, `A2`, `B1` qua lõi ở chế độ app, thêm nhật ký cho ăn 14 ngày và hai lô thu hoạch (mỗi lô có sự kiện kiểm toán), rồi in một dòng tóm tắt. Chạy lại không thêm gì khi HTX đã có nhật ký hoặc lô. Nó không gửi số đo MQTT.
 
 ## Kiểm thử
 
