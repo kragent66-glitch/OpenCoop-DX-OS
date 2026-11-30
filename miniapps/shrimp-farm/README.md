@@ -16,9 +16,11 @@ miniapps/shrimp-farm/
 ├── store.go                 # giao diện Store và bản pgx (mọi câu SQL ở đây)
 ├── ponds.go feedings.go harvests.go trace.go worker.go qr.go
 ├── canals.go plans.go       # tuyến kênh và lịch thả giống (0.2.0)
+├── seed.go                  # trại giống, giấy kiểm dịch, lô giống và chốt Seed Gate (0.3.0)
 ├── templates/*.html         # html/template, tiếng Việt
 ├── migrations/001_init.sql  # ponds, feedings, harvests (mọi bảng có htx_code)
 ├── migrations/002_canals_and_plans.sql  # canal_routes, cột mới của ponds, crop_plans (0.2.0)
+├── migrations/003_seed_batches.sql      # hatcheries, quarantine_certs, seed_batches (0.3.0)
 └── *_test.go                # go test ./...
 ```
 
@@ -29,6 +31,9 @@ miniapps/shrimp-farm/
 | `/ponds`, `/ponds/<mã>` | trưởng HTX, cán bộ, nông hộ xem; trưởng HTX và cán bộ thêm, sửa, ngừng | Ao đăng ký làm thực thể `pond` của lõi. Trang ao hiện số đo mới nhất và 24 giờ qua; DO dưới 4 mg/L là cảnh báo, pH ngoài 7,5 đến 8,5 là chú ý |
 | `/canals` | trưởng HTX, cán bộ | Tuyến kênh cấp nước: mã, tên, vùng triều, tình trạng lấy nước (Mở, Khuyến cáo, Chặn do dịch) và các ao đang gắn với tuyến. Thêm hoặc sửa theo mã |
 | `/plans` | cả ba vai xem; trưởng HTX và cán bộ xếp và huỷ | Lịch thả giống: mỗi lịch là một vụ (ao thâm canh) hoặc một đợt thả bổ sung (ao quảng canh cải tiến), gồm mã vụ, ngày bắt đầu và kết thúc lấy nước (tối đa 30 ngày), ngày thả, số giống. **Hai lịch còn hiệu lực trên cùng tuyến kênh không được có ngày lấy nước chung** (tính cả hai đầu); ao chưa gắn tuyến kênh không xếp lịch được. Bảng "Nhu cầu giống theo vụ" cộng số giống của các lịch đã xếp theo mã vụ |
+| `/hatcheries` | trưởng HTX, cán bộ | Trại giống: mã, tên, địa chỉ, số giấy phép, đã duyệt chưa, số lô và tỉ lệ sống trung bình của các lô đã ghi kết quả. **Chỉ trưởng HTX duyệt được trại**; cán bộ sửa thì giữ nguyên trạng thái duyệt, trại mới bắt đầu ở "chưa duyệt" |
+| `/certificates` | trưởng HTX, cán bộ | Giấy kiểm dịch: chọn trại đã duyệt, số giấy, ngày cấp (trong vòng một năm), ảnh JPEG/PNG/WebP hoặc PDF tối đa 10 MB (loại tệp xét theo byte, không theo tên). App gửi tệp lên kho tệp của lõi (`POST /files` rồi `PUT /files/content`), lõi quét virus. Danh sách hỏi lõi kết quả quét của từng giấy (Đang quét, Sạch, Bị cách ly); giấy đã sạch có nút "Mở tệp" (lõi cấp địa chỉ tải tạm thời) |
+| `/seed-batches` | cả ba vai xem; trưởng HTX và cán bộ nhập và ghi tỉ lệ sống | Lô giống: ao đang nuôi, lịch thả đang xếp của chính ao đó (tuỳ chọn), trại đã duyệt, giấy kiểm dịch của đúng trại đó, ngày thả (từ 60 ngày trước tới hôm nay), số giống, cỡ, SPF. **Seed Gate:** khi lưu, app hỏi lõi kết quả quét của giấy ngay lúc đó; chỉ `clean` mới lưu, `pending` và `quarantined` là 422, lõi không trả lời là 502. Cuối vụ ghi tỉ lệ sống (0 đến 100, nhận dấu phẩy) để chấm điểm trại |
 | `/feedings` | cả ba vai | Nhật ký cho ăn. Sửa tại chỗ chỉ trong ngày ghi (giờ Việt Nam); sau đó chỉ thêm dòng đính chính. Nông hộ chỉ sửa hoặc đính chính dòng của mình |
 | `/harvests` | trưởng HTX, cán bộ | Tạo lô `<HTX>-<YYYYMMDD>-<n>` (n đếm từ 1 theo HTX và ngày thu). Mỗi lô ghi `HARVEST_RECORDED` vào chuỗi kiểm toán, chủ thể `lot:<mã lô>`. Lưu xong quay về danh sách, nơi lô mới có đường dẫn "Trang công khai" |
 | `/public/<HTX>/lot/<mã lô>` | công khai | Trang truy xuất: ao, ngày thu, khối lượng, cho ăn 30 ngày trước, mã băm sự kiện, "Chuỗi kiểm toán còn nguyên" hoặc "có vấn đề", mã QR. Không hiện tên người, không hiện tên ao |
@@ -56,6 +61,13 @@ Trang ao có thêm: hình thức nuôi (`THAM_CANH` hoặc `QCCT`), tuyến kên
 - `disease_lock` và `withdrawal_until` có cột và hiện trên trang ao nhưng không form nào ghi; các chốt chặn dùng chúng (khoá xả nước, khoá đỏ 3 điểm) đến ở bản sau cùng báo bệnh và nhật ký thuốc.
 - **Kiểm tra trùng lịch an toàn khi lưu cùng lúc:** lưu một lịch khoá hàng của tuyến kênh trong giao dịch (`SELECT ... FOR UPDATE`), nên hai lịch cùng tuyến lưu cùng lúc được kiểm lần lượt.
 
+## Giống và giấy kiểm dịch từ 0.3.0 (spec 2026-11-30, Q2)
+
+- **Cần lõi có `PUT /files/content`** (PR lõi `feat/app-files-content`). App trong `dxos-apps-net` không tới được `upload_url` của `POST /files`, nên gửi nội dung tệp qua cổng. Manifest khai `requires.core: ">=1.30.0"` vì trình kiểm manifest không nhận phiên bản lõi chưa phát hành; nâng lên `>=1.31.0` khi lõi đó phát hành. Trên lõi chưa có API này, tải giấy kiểm dịch báo "Lõi chưa nhận tệp" (502).
+- Kết quả quét không lưu trong app: mỗi lần hiện danh sách giấy và mỗi lần lưu lô giống, app hỏi lõi, vì bộ quét có thể cách ly tệp muộn.
+- Khoá ngoại của `seed_batches` tới giấy kiểm dịch, lịch thả, trại và ao đều mang `htx_code`, nên một lô không thể trỏ sang dữ liệu của HTX khác dù app có lỗi.
+- Form tải giấy là form duy nhất nhận tệp: chỉ `POST /certificates` được thân tới 10 MB + 64 KB, mọi route khác vẫn 16 KB.
+
 ## Cấu hình
 
 | Biến | Ý nghĩa |
@@ -71,7 +83,7 @@ Trang ao có thêm: hình thức nuôi (`THAM_CANH` hoặc `QCCT`), tuyến kên
 
 ## Dữ liệu mẫu
 
-`shrimp-farm seed-demo <HTX>` (chạy trong container của app qua `exec` dạng mảng, vì image không có shell; `make demo-seed-shrimp` gọi nó) lưu hai tuyến kênh `K1` (ao `A1`, `A2`) và `K2` (ao `B1`), đăng ký ba ao `A1`, `A2`, `B1` qua lõi ở chế độ app, thêm nhật ký cho ăn 14 ngày và hai lô thu hoạch (mỗi lô có sự kiện kiểm toán), rồi in một dòng tóm tắt. Chạy lại không thêm gì khi HTX đã có nhật ký hoặc lô. Nó không gửi số đo MQTT.
+`shrimp-farm seed-demo <HTX>` (chạy trong container của app qua `exec` dạng mảng, vì image không có shell; `make demo-seed-shrimp` gọi nó) lưu hai trại giống `BL01` (đã duyệt) và `CM02` (chưa duyệt), hai tuyến kênh `K1` (ao `A1`, `A2`) và `K2` (ao `B1`), đăng ký ba ao `A1`, `A2`, `B1` qua lõi ở chế độ app, thêm nhật ký cho ăn 14 ngày và hai lô thu hoạch (mỗi lô có sự kiện kiểm toán), rồi in một dòng tóm tắt. Chạy lại không thêm gì khi HTX đã có nhật ký hoặc lô. Nó không gửi số đo MQTT.
 
 ## Kiểm thử
 

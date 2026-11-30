@@ -115,6 +115,13 @@ var demoCanals = []CanalRoute{
 	{Code: "K2", Name: "Kênh Cây Dừa", TideZone: "Triều cường giữa tháng", IntakeStatus: IntakeAdvisory},
 }
 
+// demoHatcheries: one approved, one waiting for the manager. No certificate is seeded: its file would have to go
+// through the core's scanner, which is the point of the Seed Gate.
+var demoHatcheries = []Hatchery{
+	{Code: "BL01", Name: "Trại giống Bạc Liêu", Address: "Phường 8, TP Bạc Liêu", LicenseNo: "SXG-BL-2026-014", Approved: true},
+	{Code: "CM02", Name: "Trại giống Cà Mau", Address: "Xã Tân Thành, TP Cà Mau"},
+}
+
 var demoPonds = []Pond{
 	{Code: "A1", Name: "Ao nuôi 1", AreaM2: 1200, CanalCode: "K1", FarmingMode: ModeIntensive},
 	{Code: "A2", Name: "Ao nuôi 2", AreaM2: 1500, CanalCode: "K1", FarmingMode: ModeIntensive},
@@ -134,6 +141,11 @@ func seedDemo(ctx context.Context, store Store, core Core, htx string, now time.
 	for _, canal := range demoCanals {
 		if err := store.SaveCanal(ctx, htx, canal); err != nil {
 			return "", fmt.Errorf("save canal %s: %w", canal.Code, err)
+		}
+	}
+	for _, h := range demoHatcheries {
+		if err := store.SaveHatchery(ctx, htx, h); err != nil {
+			return "", fmt.Errorf("save hatchery %s: %w", h.Code, err)
 		}
 	}
 	for _, pond := range demoPonds {

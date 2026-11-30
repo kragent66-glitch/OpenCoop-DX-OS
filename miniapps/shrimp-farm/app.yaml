@@ -3,11 +3,11 @@
 apiVersion: dxos/v1
 id: shrimp-farm
 name: Nuôi tôm
-description: Quản lý ao nuôi tôm của HTX, gồm tuyến kênh, lịch thả giống, số đo nước, nhật ký cho ăn, thu hoạch và truy xuất lô.
-version: 0.2.0
+description: Quản lý ao nuôi tôm của HTX, gồm tuyến kênh, lịch thả giống, trại và lô giống có giấy kiểm dịch, số đo nước, nhật ký cho ăn, thu hoạch và truy xuất lô.
+version: 0.3.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.29.0", services: [audit, notify] }
+requires: { core: ">=1.30.0", services: [audit, files, notify] }
 runtime:
   build: .
   port: 8080
@@ -33,6 +33,9 @@ routes:
     /harvests: [manager, officer]
     /canals: [manager, officer]
     /plans: [manager, officer, farmer]
+    /hatcheries: [manager, officer]
+    /certificates: [manager, officer]
+    /seed-batches: [manager, officer, farmer]
     /dashboards: [manager, officer]
     /agent: [manager, officer]
 agent:
@@ -60,6 +63,9 @@ menu:
   - { label: Thu hoạch, path: /harvests, roles: [manager, officer] }
   - { label: Tuyến kênh, path: /canals, roles: [manager, officer] }
   - { label: Lịch thả giống, path: /plans, roles: [manager, officer, farmer] }
+  - { label: Lô giống, path: /seed-batches, roles: [manager, officer, farmer] }
+  - { label: Trại giống, path: /hatcheries, roles: [manager, officer] }
+  - { label: Giấy kiểm dịch, path: /certificates, roles: [manager, officer] }
 store:
   category: production
   icon: clipboard-list
@@ -68,15 +74,21 @@ store:
 
     Mỗi ao gắn với tuyến kênh cấp nước, hình thức nuôi (thâm canh hoặc quảng canh cải tiến), hộ nuôi, mã đăng ký nuôi trồng thủy sản và VietGAP. Trưởng HTX và cán bộ xếp lịch thả giống cho từng ao; các ao cùng một tuyến kênh không được lấy nước trùng ngày, và tổng số giống của mỗi vụ là nhu cầu để HTX mua chung.
 
+    Giống chỉ lấy từ trại đã được trưởng HTX duyệt. Ảnh hoặc PDF giấy kiểm dịch được tải lên kho tệp của lõi và quét virus; một lô giống chỉ được lưu khi giấy kiểm dịch của nó đã được quét sạch. Cuối vụ, tỉ lệ sống của từng lô chấm điểm trại giống.
+
     Nông hộ xem ao và ghi nhật ký cho ăn; nhật ký chỉ sửa được trong ngày ghi, sang ngày khác chỉ thêm dòng đính chính. Trưởng HTX và cán bộ quản lý ao và tạo lô thu hoạch. Mỗi lô có mã dạng ST-20261130-1, được ghi vào chuỗi kiểm toán của lõi và có một trang truy xuất công khai, không hiện tên người, kèm mã QR của chính địa chỉ đó. Cứ 30 phút, ứng dụng xem số đo oxy một giờ gần nhất của từng ao và đề xuất báo cho quản lý khi trung bình dưới 4 mg/L; ứng dụng chỉ đề xuất, người duyệt rồi mới có thông báo.
   data:
     - Tuyến kênh (mã, tên, vùng triều, tình trạng lấy nước)
     - Ao nuôi (mã, tên, diện tích, tuyến kênh, hình thức nuôi, hộ nuôi, mã đăng ký nuôi, VietGAP)
     - Lịch thả giống (ao, mã vụ, ngày lấy nước, ngày thả, số lượng giống, người xếp lịch)
+    - Trại giống (mã, tên, địa chỉ, giấy phép, đã duyệt chưa)
+    - Giấy kiểm dịch (trại, số giấy, ngày cấp, khoá tệp trong kho tệp của lõi, người tải lên)
+    - Lô giống (ao, lịch thả, trại, giấy kiểm dịch, ngày thả, số lượng, cỡ, SPF, tỉ lệ sống, người nhập)
     - Nhật ký cho ăn (ngày, ao, thức ăn, khối lượng, người ghi)
     - Lô thu hoạch (mã lô, ao, ngày, khối lượng, cỡ tôm)
-  personal_data: Tên người ghi nhật ký cho ăn và người xếp lịch thả giống, cùng hộ nuôi của mỗi ao (app chỉ lưu mã hộ, tên hộ đọc từ lõi khi hiện trang); chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai.
+  personal_data: Tên người ghi nhật ký cho ăn, người xếp lịch thả giống, người tải giấy kiểm dịch và người nhập lô giống, cùng hộ nuôi của mỗi ao (app chỉ lưu mã hộ, tên hộ đọc từ lõi khi hiện trang); chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai.
   core_reads:
+    - Kết quả quét virus của tệp giấy kiểm dịch, và địa chỉ tải tạm thời khi tệp đã sạch
     - Danh sách nông hộ của HTX qua Hasura, bằng token của người dùng, để chọn hộ nuôi của ao
     - Số đo nước của ao qua API thực thể của lõi
     - Sự kiện kiểm toán của lô và tình trạng chuỗi kiểm toán

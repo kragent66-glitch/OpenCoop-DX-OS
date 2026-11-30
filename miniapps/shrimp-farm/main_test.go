@@ -28,6 +28,9 @@ func TestSeedDemoFillsOneCooperativeAndIsIdempotent(t *testing.T) {
 			t.Errorf("pond %s missing or without a canal: %+v", code, p)
 		}
 	}
+	if len(store.hatch["ST"]) != 2 || !store.hatch["ST"]["BL01"].Approved || store.hatch["ST"]["CM02"].Approved {
+		t.Errorf("hatcheries = %v", store.hatch["ST"])
+	}
 	if len(store.canals["ST"]) != 2 || store.ponds["ST"]["A1"].CanalCode != store.ponds["ST"]["A2"].CanalCode {
 		t.Errorf("canals = %v; A1 and A2 should share one", store.canals["ST"])
 	}
