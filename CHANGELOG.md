@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Trang "Bán hàng" của quản lý không còn sập khi tải công nợ phải thu (lỗi có từ 1.21.0): panel đọc nhầm phản hồi `/api/sales/receivables`, vốn nằm dưới khoá `data`.
+
 ## [1.31.0] - 2026-11-30
 
 ### Added
