@@ -8,7 +8,8 @@
 //     E2E_CORE=1 E2E_APP_KIT=business E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/app-kit.spec.ts --project=chromium --no-deps
 //   tea-tour (installed):
 //     the same with E2E_APP_KIT=tea-tour
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, downloadCsv, expectFilteredRows, expectFrameUrl, expectNoOverflow, optionValues, postForm, printAndGoBack } from '../helpers/app-kit'
 

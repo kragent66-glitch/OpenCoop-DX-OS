@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **CI stability (browser stories):** a mini-app frame whose document request Chromium aborts with `net::ERR_NETWORK_CHANGED` (a host interface changed while Docker started or stopped a container) is loaded again once; no Playwright retry is enabled and no assertion or timeout is loosened. The helper `apps/web/tests/e2e/helpers/network-changed.ts` is attached through the shared `test` that the frame-opening specs import.
 - **The manager's "Bán hàng" page no longer crashes** when it loads the receivables (since 1.21.0): `SalesListPanel` stored the whole answer of `/api/sales/receivables` instead of its `data` key.
 
 ### Upgrade notes

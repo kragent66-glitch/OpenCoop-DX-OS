@@ -9,7 +9,8 @@
 //   E2E_CORE=1 E2E_SHRIMP_FARM=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/shrimp-farm.spec.ts --project=chromium --no-deps
 // The spec never installs or removes the app: CI and the operator run ./dxos around it. It reads nothing another story creates, and each run
 // adds a pond with a code of its own, so a re-run on the same stack still proves a new pond, a new lot and a new audit event.
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { DEMO_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, expectNoOverflow } from '../helpers/app-kit'
 

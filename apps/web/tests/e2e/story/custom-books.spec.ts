@@ -9,7 +9,8 @@
 //   E2E_CORE=1 E2E_CUSTOM_BOOKS=1 E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/custom-books.spec.ts --project=chromium --no-deps
 // With E2E_CUSTOM_BOOKS=down (the app's container stopped, `docker stop` on the clean project only) the second test checks that the web
 // app still renders every page with its static menu and is not slowed by more than the feed's timeout once per five seconds.
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, downloadCsv, expectNoOverflow, printAndGoBack } from '../helpers/app-kit'
 

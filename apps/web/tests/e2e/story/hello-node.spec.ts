@@ -8,7 +8,8 @@
 // and `./dxos install miniapps/hello-node`:
 //   E2E_CORE=1 E2E_HELLO_NODE=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/hello-node.spec.ts --project=chromium --no-deps
 // The spec never installs or removes the app: CI and the operator run ./dxos around it. Each run registers a tank code of its own, so a re-run on the same stack still proves a new registration.
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, expectNoOverflow } from '../helpers/app-kit'
 

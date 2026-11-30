@@ -214,6 +214,13 @@ jobs:
         working-directory: apps/web
         run: npx playwright install --with-deps chromium
 
+      # Needs no stack (E2E_BASE_URL skips the dev server): CI runs the spec files one by one, so this one would never run otherwise.
+      - name: Test the frame reload helper (ERR_NETWORK_CHANGED)
+        working-directory: apps/web
+        run: npx playwright test tests/e2e/helpers/network-changed.spec.ts --project=chromium --no-deps --reporter=list
+        env:
+          E2E_BASE_URL: http://localhost:1
+
       - name: Run Story 0.1 smoke
         working-directory: apps/web
         run: npm run test:e2e:story-0-1
