@@ -22,7 +22,7 @@ const ALLOWED = [
 
 function coreModels(): string[] {
   const schema = fs.readFileSync(path.join(WEB, 'prisma/schema.prisma'), 'utf8')
-  const names = [...schema.matchAll(/^model (\w+) \{\n([\s\S]*?)^\}/gm)]
+  const names = Array.from(schema.matchAll(/^model (\w+) \{\n([\s\S]*?)^\}/gm))
     .filter((match) => match[2].includes('@@schema("core")'))
     .map((match) => match[1])
   return names.map((name) => name[0].toLowerCase() + name.slice(1))
