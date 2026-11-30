@@ -654,3 +654,102 @@ def test_shrimp_seed_says_how_to_turn_the_agent_on_only_when_it_is_off_and_never
     (tmp_path / "on").mkdir()
     run, _ = run_seed_shrimp(tmp_path / "on", "DXOS_MQTT_DEVICES=TC:aaa\n", agent_on=True)
     assert "agent enable" not in run.stdout
+
+
+# --- the dragon fruit cooperative BT: demo seed (spec docs/specs/2026-11-30-dragon-fruit-plugin-design.md, section 5) ----------------
+
+SEED_DRAGON = ROOT / "platform" / "demo" / "seed-dragon-fruit.sh"
+
+
+def test_dragon_seed_parses_is_executable_and_runs_seed_demo_as_an_exec_argv():
+    assert subprocess.run(["bash", "-n", str(SEED_DRAGON)], capture_output=True, text=True).returncode == 0
+    assert SEED_DRAGON.stat().st_mode & 0o111
+    text = code_of(SEED_DRAGON)
+    assert '"app-$APP" "/$APP" seed-demo "$HTX"' in text  # the image has no shell: never through sh -c
+    assert '"$DXOS" install "miniapps/$APP" --htx "$HTX"' in text and "APP=dragon-fruit" in text and "HTX=BT" in text
+    order = [text.index(step) for step in ("platform/demo/bt-htx.sql", '"$DXOS" install', "seed-demo", "mosquitto_pub")]
+    assert order == sorted(order)
+    assert "htx/$HTX/cold_room/$ROOM/$sensor" in text
+
+
+def test_dragon_seed_never_prints_the_broker_password_and_passes_it_to_the_container_by_environment():
+    text = SEED_DRAGON.read_text(encoding="utf-8")
+    assert "set -x" not in text
+    assert 'echo "$MQTT_PW' not in text and "echo $MQTT_PW" not in text
+    assert "-e MQTT_PW" in text and '-P "$MQTT_PW"' in text and "-P $MQTT" not in text
+    assert "$(seq 1 12)" in text and "$(seq 1 6)" in text  # the waits are bounded
+
+
+def test_the_bt_profile_sql_equals_the_row_of_the_seed():
+    """seed-dragon-fruit.sh loads platform/demo/bt-htx.sql; the base seed reads demo-cooperatives.ts: they must describe the same BT."""
+    import re
+
+    sql = (ROOT / "platform" / "demo" / "bt-htx.sql").read_text(encoding="utf-8")
+    ts = (ROOT / "apps" / "web" / "prisma" / "demo-cooperatives.ts").read_text(encoding="utf-8")
+    bt = ts[ts.index("id: 'htx_bt'"):]
+    sql_values = re.search(r"values \('(\w+)', '(\w+)', '([^']+)', '([^']+)', '(\d+)', ARRAY\['([^']+)'\], '(\{\})'", sql)
+    assert sql_values, sql
+    id_, code, name, address, phone, crop, packs = sql_values.groups()
+    field = lambda key: re.search(rf"{key}: '([^']+)'", bt).group(1)  # noqa: E731
+    assert (id_, code, name, address, phone) == (field("id"), field("code"), field("name"), field("address"), field("phone"))
+    assert f"cropTypes: ['{crop}']" in bt
+    assert packs == "{}" and "enabledPacks: []" in bt
+
+
+def run_seed_dragon(tmp_path, env_text, docker_refuses=True, password="s3cret-demo", web_up=True):
+    """Runs the real seed-dragon-fruit.sh with a fake docker and a fake ./dxos; returns (process, recorded dxos argv)."""
+    import os
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    refuse = "exit 1" if docker_refuses else "exit 0"
+    (bin_dir / "docker").write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        + ('' if web_up else '  *"ps -q --status running web"*) ;;\n')
+        + '  *"ps -q --status running"*) echo cid ;;\n'
+        f'  *"-e MQTT_PW"*) cat >/dev/null; {refuse} ;;\n'
+        '  *seed-demo*) echo "seed-demo BT: orchards=4" ;;\n'
+        "  *psql*) cat >/dev/null ;;\n"
+        "esac\n"
+    )
+    (tmp_path / "dxos").write_text(f'#!/bin/sh\necho "$@" >>{tmp_path}/dxos.calls\n')
+    env_file = tmp_path / "env.local"
+    env_file.write_text(env_text)
+    for exe in (bin_dir / "docker", tmp_path / "dxos"):
+        exe.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "SEED_DRAGON_DXOS": str(tmp_path / "dxos"),
+           "SEED_DRAGON_ENV_FILE": str(env_file), "DEMO_PASSWORD": password}
+    run = subprocess.run(["bash", str(SEED_DRAGON)], capture_output=True, text=True, env=env)
+    calls = tmp_path / "dxos.calls"
+    return run, calls.read_text().splitlines() if calls.exists() else []
+
+
+def test_dragon_seed_skips_the_readings_and_exits_zero_without_a_bt_device(tmp_path):
+    run, calls = run_seed_dragon(tmp_path, "DXOS_MQTT_DEVICES=TC:aaa,ST:bbb\n")
+    assert run.returncode == 0, run.stderr
+    assert "Bỏ qua số đo MQTT của BT" in run.stdout and "BT:<mật khẩu>" in run.stdout
+    assert calls[0] == "demo accounts --password s3cret-demo manager_bt officer_bt farmer_bt"
+    assert any(c.startswith("install miniapps/dragon-fruit --htx BT") for c in calls)
+    assert "s3cret-demo" not in run.stdout + run.stderr
+
+
+def test_dragon_seed_skips_the_readings_when_the_broker_refuses_and_never_prints_the_password(tmp_path):
+    run, _ = run_seed_dragon(tmp_path, "DXOS_MQTT_DEVICES=TC:aaa,BT:topsecret-broker\n")
+    assert run.returncode == 0, run.stderr
+    assert "broker từ chối" in run.stdout
+    assert "topsecret-broker" not in run.stdout + run.stderr
+
+
+def test_dragon_seed_stops_when_the_web_is_down(tmp_path):
+    run, calls = run_seed_dragon(tmp_path, "DXOS_MQTT_DEVICES=BT:pw\n", web_up=False)
+    assert run.returncode == 1 and "web chưa chạy" in run.stderr
+    assert calls == []
+
+
+def test_makefile_runs_the_dragon_seed_after_the_shrimp_seed_in_demo_up():
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "demo-seed-dragon-fruit" in makefile.split("\n.PHONY:", 1)[1].split("\n", 1)[0]
+    assert "\ndemo-seed-dragon-fruit: gateway-sync\n\tbash platform/demo/seed-dragon-fruit.sh\n" in makefile
+    recipe = makefile.split("\ndemo-up:", 1)[1].split("\n\n", 1)[0]
+    assert recipe.index("$(MAKE) demo-seed-shrimp") < recipe.index("$(MAKE) demo-seed-dragon-fruit")
