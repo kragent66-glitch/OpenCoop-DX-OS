@@ -76,9 +76,33 @@ def test_an_unreadable_pack_list_fails_closed_and_the_other_agents_still_run(coo
 
     monkeypatch.setattr(gateway, "get_enabled_packs", broken, raising=False)
     gateway.entries = [_clean_entry("je_1")]
+    gateway.events = [{"id": 7, "topic": "tea.leaf_ticket.created"}]
     agent_main.run_once(cfg, {}, now=NOW)
     assert not (set(calls) & TEA_AGENTS)
     assert ALL_AGENTS <= set(calls)
+    # Not handled, so not consumed: the page stays for the next cycle, as after an events API failure.
+    assert getattr(gateway, "acked", []) == []
+    assert getattr(gateway, "event_reads", 0) == 0
+
+
+def test_after_an_unreadable_pack_list_the_next_cycle_handles_the_same_event(cooperative, calls, monkeypatch):  # noqa: F811
+    cfg, gateway = cooperative
+    gateway.events = [{"id": 7, "topic": "tea.leaf_ticket.created"}]
+    real = gateway.get_enabled_packs
+    state = {"fail": True}
+
+    def flaky():
+        if state["fail"]:
+            raise RuntimeError("hasura down")
+        return real()
+
+    monkeypatch.setattr(gateway, "get_enabled_packs", flaky, raising=False)
+    runtimes: dict = {}
+    agent_main.run_once(cfg, runtimes, now=NOW)
+    assert getattr(gateway, "acked", []) == []
+    state["fail"] = False
+    agent_main.run_once(cfg, runtimes, now=NOW)
+    assert gateway.acked == [7] and "A13" in calls
 
 
 def test_the_autopilot_tick_is_called_without_labs(cooperative, calls, monkeypatch):  # noqa: F811

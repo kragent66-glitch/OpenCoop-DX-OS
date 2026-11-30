@@ -257,17 +257,17 @@ def _guarded(label: str, htx_code: str, run) -> None:
         log.exception("%s failed for htx=%s", label, htx_code)
 
 
-def _tea_enabled(runtime: _CooperativeRuntime) -> bool:
-    """Whether the cooperative has the `tea-core` pack. An unreadable list counts as no: the cycle only waits for the next."""
+def _tea_enabled(runtime: _CooperativeRuntime) -> bool | None:
+    """Whether the cooperative has the `tea-core` pack; None when the list could not be read (nothing is handled or acked)."""
     try:
         return TEA_AGENTS_PACK in runtime.gateway.get_enabled_packs()
     except Exception:
-        log.exception("Could not read the enabled packs for htx=%s; the tea agents skip this cycle", runtime.creds.htx_code)
-        return False
+        log.exception("Could not read the enabled packs for htx=%s; the tea agents and the events wait for the next cycle", runtime.creds.htx_code)
+        return None
 
 
-def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentSettings, tea: bool = True) -> None:
-    """A2 to A5, A8 to A13 (rules, plus LLM steps). `tea` is false without `tea-core`: A2, A3, A4, A5 and A13 skip."""
+def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentSettings, tea: bool | None = True) -> None:
+    """A2 to A5, A8 to A13 (rules, plus LLM steps). `tea` is false without `tea-core`: A2, A3, A4, A5 and A13 skip; None (pack list unreadable) also leaves the events unread."""
     htx = runtime.creds.htx_code
     gateway = runtime.gateway
 
@@ -393,7 +393,9 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
         _guarded("A4 harvest-ready", htx, harvest_cycle)
         _guarded("A3 disease-watch", htx, disease_cycle)
     # Events are read for every cooperative so the outbox never backs up; only a tea cooperative acts on a leaf ticket.
-    _guarded("events", htx, events_cycle)  # before the daily A13: when it ran A13, the daily run waits for the next cycle
+    # With the pack list unreadable nothing is known about what to do with them, so the page is not read or acked.
+    if tea is not None:
+        _guarded("events", htx, events_cycle)  # before the daily A13: when it ran A13, the daily run waits for the next cycle
     if tea:
         _guarded("A13 cross-check", htx, cross_check_cycle)
     labs = labs_enabled()  # frozen agents are not scheduled at all, so no call reaches a 404 route
