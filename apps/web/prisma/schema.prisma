@@ -3,13 +3,15 @@
 
 // apps/web/prisma/schema.prisma
 generator client {
-  provider      = "prisma-client-js"
-  binaryTargets = ["native", "windows", "linux-musl-openssl-3.0.x"]
+  provider        = "prisma-client-js"
+  binaryTargets   = ["native", "windows", "linux-musl-openssl-3.0.x"]
+  previewFeatures = ["multiSchema"]
 }
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  schemas  = ["public", "core"]
 }
 
 // â”€â”€â”€ Enums â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -20,6 +22,8 @@ enum ParcelStatus {
   HARVEST_APPROVED
   HARVESTED
   DRAFT
+
+  @@schema("public")
 }
 
 enum ActivityType {
@@ -30,6 +34,8 @@ enum ActivityType {
   HARVEST
   PRUNING
   OTHER
+
+  @@schema("public")
 }
 
 enum PesticideGroup {
@@ -38,12 +44,16 @@ enum PesticideGroup {
   BIOLOGICAL
   CHEMICAL
   ANTIBIOTIC
+
+  @@schema("public")
 }
 
 enum LotStatus {
   DRAFT
   READY
   QR_EXPORTED
+
+  @@schema("public")
 }
 
 enum NotificationType {
@@ -55,29 +65,39 @@ enum NotificationType {
   MARKET_ALERT
   SYSTEM
   BROADCAST
+
+  @@schema("public")
 }
 
 enum PartnerType {
   BUYER
   MIDDLEMAN
   WAREHOUSE
+
+  @@schema("public")
 }
 
 enum ChatRole {
   USER
   ASSISTANT
+
+  @@schema("public")
 }
 
 enum UserRole {
   MANAGER
   OFFICER
   FARMER
+
+  @@schema("public")
 }
 
 enum DiseaseReportStatus {
   PENDING
   CONFIRMED
   REJECTED
+
+  @@schema("public")
 }
 
 // â”€â”€â”€ HTX Profile (singleton) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -121,6 +141,8 @@ model HtxProfile {
   enabled_packs               String[]  @default([])
 
   @@map("htx_profiles")
+
+  @@schema("core")
 }
 
 // â”€â”€â”€ Households â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -151,6 +173,8 @@ model Household {
 
   @@index([htx_profile_id])
   @@map("households")
+
+  @@schema("core")
 }
 
 // â”€â”€â”€ Farm Zone â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -180,6 +204,8 @@ model Parcel {
   leaf_tickets    FreshLeafTicket[]
 
   @@map("parcels")
+
+  @@schema("public")
 }
 
 model ParcelCropCycle {
@@ -197,6 +223,8 @@ model ParcelCropCycle {
   leaf_tickets    FreshLeafTicket[]
 
   @@map("parcel_crop_cycles")
+
+  @@schema("public")
 }
 
 // â”€â”€â”€ Journal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -238,6 +266,8 @@ model JournalEntry {
   @@unique([submitted_by_id, client_id])
   @@index([cycle_id])
   @@map("journal_entries")
+
+  @@schema("public")
 }
 
 model JournalActivity {
@@ -255,6 +285,8 @@ model JournalActivity {
   created_at           DateTime          @default(now())
 
   @@map("journal_activities")
+
+  @@schema("public")
 }
 
 // Shared pesticide catalogue; default_phi_days is the floor, an HTX label can replace it.
@@ -276,6 +308,8 @@ model PesticideProduct {
   input_items InputItem[]
 
   @@map("pesticide_products")
+
+  @@schema("public")
 }
 
 model HtxPesticideLabel {
@@ -293,6 +327,8 @@ model HtxPesticideLabel {
 
   @@unique([htx_profile_id, pesticide_product_id])
   @@map("htx_pesticide_labels")
+
+  @@schema("public")
 }
 
 // â”€â”€â”€ Lots & QR â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -330,6 +366,8 @@ model Lot {
 
   @@index([htx_profile_id, status])
   @@map("lots")
+
+  @@schema("public")
 }
 
 model LotParcel {
@@ -343,6 +381,8 @@ model LotParcel {
 
   @@unique([lot_id, parcel_id])
   @@map("lot_parcels")
+
+  @@schema("public")
 }
 
 // â”€â”€â”€ Notifications â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -369,6 +409,8 @@ model Notification {
   @@index([created_at])
   @@index([pushed_to_mattermost, type]) // n8n poll: unpushed high-priority notifications
   @@map("notifications")
+
+  @@schema("core")
 }
 
 // â”€â”€â”€ Disease Detection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -401,6 +443,8 @@ model DiseaseReport {
 
   @@index([confirmed_label_code])
   @@map("disease_reports")
+
+  @@schema("public")
 }
 
 enum DiseaseLabelGroup {
@@ -408,6 +452,8 @@ enum DiseaseLabelGroup {
   DISEASE
   HEALTHY
   OTHER
+
+  @@schema("public")
 }
 
 /// The one list of class codes and Vietnamese names: officers pick from it, the tea model is trained on it.
@@ -422,6 +468,8 @@ model DiseaseLabel {
   reports DiseaseReport[]
 
   @@map("disease_labels")
+
+  @@schema("public")
 }
 
 // â”€â”€â”€ Market & Economic Data (n8n writes, Next.js reads) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -439,6 +487,8 @@ model MarketData {
   @@unique([source, commodity, metric, period])
   @@index([commodity, fetched_at])
   @@map("market_data")
+
+  @@schema("core")
 }
 
 model Bulletin {
@@ -455,6 +505,8 @@ model Bulletin {
   @@index([commodity, is_latest])
   @@index([htx_code, commodity, is_latest])
   @@map("bulletins")
+
+  @@schema("core")
 }
 
 model FxRate {
@@ -463,6 +515,8 @@ model FxRate {
   fetched_at DateTime @default(now()) @db.Timestamptz(6)
 
   @@map("fx_rates")
+
+  @@schema("core")
 }
 
 model WeatherCache {
@@ -479,6 +533,8 @@ model WeatherCache {
 
   @@unique([parcel_id, recorded_at])
   @@map("weather_cache")
+
+  @@schema("public")
 }
 
 // â”€â”€â”€ Partner Map â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -501,6 +557,8 @@ model Partner {
 
   @@index([htx_profile_id])
   @@map("partners")
+
+  @@schema("public")
 }
 
 // â”€â”€â”€ Chat History â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -518,6 +576,8 @@ model ChatHistory {
   @@index([session_id, created_at])
   @@index([user_id, created_at])
   @@map("chat_history")
+
+  @@schema("core")
 }
 
 // ─── Memberships (S2) ───
@@ -535,6 +595,8 @@ model HtxMembership {
   @@unique([keycloak_user_id, htx_profile_id])
   @@index([htx_profile_id])
   @@map("htx_memberships")
+
+  @@schema("core")
 }
 
 // ─── Weighing station ───────────────────────────────────────────────────────
@@ -554,6 +616,8 @@ model LeafGrade {
 
   @@unique([htx_profile_id, name])
   @@map("leaf_grades")
+
+  @@schema("public")
 }
 
 // One price per grade and Vietnam calendar day; a ticket copies the price when it is written.
@@ -572,11 +636,15 @@ model DailyLeafPrice {
   @@unique([grade_id, price_date])
   @@index([htx_profile_id, price_date])
   @@map("daily_leaf_prices")
+
+  @@schema("public")
 }
 
 enum LeafTicketStatus {
   VALID
   VOIDED
+
+  @@schema("public")
 }
 
 // Immutable once written: a wrong ticket is voided and weighed again.
@@ -618,6 +686,8 @@ model FreshLeafTicket {
   @@index([parcel_id])
   @@index([cycle_id])
   @@map("fresh_leaf_tickets")
+
+  @@schema("public")
 }
 
 // ─── Input advances, member ledger and settlement (S4) ──────────────────────
@@ -626,11 +696,15 @@ enum InputKind {
   FERTILIZER
   PESTICIDE
   OTHER
+
+  @@schema("public")
 }
 
 enum SettlementStatus {
   DRAFT
   CLOSED
+
+  @@schema("public")
 }
 
 enum LedgerEntryType {
@@ -638,11 +712,15 @@ enum LedgerEntryType {
   INPUT_DEBIT
   PAYOUT
   ADJUSTMENT
+
+  @@schema("public")
 }
 
 enum PaymentMethod {
   TRANSFER
   CASH
+
+  @@schema("public")
 }
 
 model InputItem {
@@ -663,6 +741,8 @@ model InputItem {
 
   @@unique([htx_profile_id, name])
   @@map("input_items")
+
+  @@schema("public")
 }
 
 // Immutable once written: a wrong advance is voided and entered again. The price is copied from the item.
@@ -693,6 +773,8 @@ model InputAdvance {
   @@index([htx_profile_id, advanced_on])
   @@index([household_id])
   @@map("input_advances")
+
+  @@schema("public")
 }
 
 model SettlementPeriod {
@@ -714,6 +796,8 @@ model SettlementPeriod {
 
   @@index([htx_profile_id, date_from])
   @@map("settlement_periods")
+
+  @@schema("public")
 }
 
 // One line per household with activity in the period; written only when the period is closed.
@@ -741,6 +825,8 @@ model MemberSettlement {
   @@unique([period_id, household_id])
   @@index([household_id])
   @@map("member_settlements")
+
+  @@schema("public")
 }
 
 // Append-only (a database trigger refuses UPDATE and DELETE). Positive: the HTX owes the household. Negative: the household owes the HTX.
@@ -762,12 +848,16 @@ model MemberLedgerEntry {
 
   @@index([household_id, created_at])
   @@map("member_ledger_entries")
+
+  @@schema("public")
 }
 
 enum ProcessingBatchStatus {
   OPEN
   FINISHED
   CANCELLED
+
+  @@schema("public")
 }
 
 enum DryTeaGrade {
@@ -776,6 +866,8 @@ enum DryTeaGrade {
   MOC_CAU
   BOM
   CAM
+
+  @@schema("public")
 }
 
 model ProcessingBatch {
@@ -806,6 +898,8 @@ model ProcessingBatch {
 
   @@index([htx_profile_id, processed_on])
   @@map("processing_batches")
+
+  @@schema("public")
 }
 
 model ProcessingBatchOutput {
@@ -819,6 +913,8 @@ model ProcessingBatchOutput {
 
   @@unique([batch_id, grade])
   @@map("processing_batch_outputs")
+
+  @@schema("public")
 }
 
 model LotBatchSource {
@@ -832,6 +928,8 @@ model LotBatchSource {
   @@unique([lot_id, output_id])
   @@index([output_id])
   @@map("lot_batch_sources")
+
+  @@schema("public")
 }
 
 // Phase 2 track B: certificates with a stored file. Never deleted; revoked instead.
@@ -840,6 +938,8 @@ enum CertificateKind {
   OCOP
   ORGANIC
   OTHER
+
+  @@schema("public")
 }
 
 model HtxCertificate {
@@ -866,6 +966,8 @@ model HtxCertificate {
 
   @@index([htx_profile_id, expires_on])
   @@map("htx_certificates")
+
+  @@schema("public")
 }
 
 model LotCertificate {
@@ -877,6 +979,8 @@ model LotCertificate {
 
   @@unique([lot_id, certificate_id])
   @@map("lot_certificates")
+
+  @@schema("public")
 }
 
 // ─── Phase 3 S8: sales drawn from lot stock ───
@@ -884,16 +988,22 @@ model LotCertificate {
 enum SalesKind {
   WHOLESALE
   RETAIL
+
+  @@schema("public")
 }
 
 enum SalesSource {
   CORE
   TEA_SHOP
+
+  @@schema("public")
 }
 
 enum SalesStatus {
   CONFIRMED
   CANCELLED
+
+  @@schema("public")
 }
 
 model SalesOrder {
@@ -926,6 +1036,8 @@ model SalesOrder {
   @@index([htx_profile_id, kind, status, due_on])
   @@index([partner_id])
   @@map("sales_orders")
+
+  @@schema("public")
 }
 
 model SalesOrderLine {
@@ -943,6 +1055,8 @@ model SalesOrderLine {
   @@index([order_id])
   @@index([lot_id])
   @@map("sales_order_lines")
+
+  @@schema("public")
 }
 
 // Append-only: a wrong payment is not edited, the order is not cancellable once one exists.
@@ -959,4 +1073,6 @@ model SalesPayment {
 
   @@index([order_id])
   @@map("sales_payments")
+
+  @@schema("public")
 }
