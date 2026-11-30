@@ -49,7 +49,7 @@ miniapps/shrimp-farm/
 | `DXOS_APP_GATEWAY_SECRET` | khoá của app (`./dxos` ghi vào tệp env); thiếu thì từ chối mọi request trừ `GET /healthz` |
 | `DXOS_APP_DB_URL` | URL PostgreSQL của role `app_shrimp_farm`; app đặt `search_path` về schema của mình |
 | `DXOS_CORE_INTERNAL_URL` | địa chỉ lõi, mặc định `http://apisix:9081` |
-| `DXOS_PUBLIC_BASE_URL` | tuỳ chọn, gốc địa chỉ công khai của hệ thống: `http` hoặc `https`, có máy chủ, không đường dẫn, không `?` hay `#` (ví dụ `https://opentea.example.com`); giá trị sai bị bỏ qua và ghi một dòng log. Có thì trang truy xuất vẽ mã QR của chính địa chỉ đó; không có thì trang không hiện mã QR, vì app không biết địa chỉ ngoài của mình (header tới app không mang `Host`) |
+| `DXOS_PUBLIC_BASE_URL` | từ lõi v1.29.0 `./dxos` đặt biến này cho mọi app (lấy từ `AUTH_URL` của web); tuỳ chọn, gốc địa chỉ công khai của hệ thống: `http` hoặc `https`, có máy chủ, không đường dẫn, không `?` hay `#` (ví dụ `https://opentea.example.com`); giá trị sai bị bỏ qua và ghi một dòng log. Có thì trang truy xuất vẽ mã QR của chính địa chỉ đó; không có thì trang không hiện mã QR, vì app không biết địa chỉ ngoài của mình (header tới app không mang `Host`) |
 
 ## Container
 
@@ -57,7 +57,7 @@ miniapps/shrimp-farm/
 
 ## Dữ liệu mẫu
 
-`shrimp-farm seed-demo <HTX>` (chạy trong container của app, Task 6 gọi qua `make demo-seed-shrimp`) đăng ký ba ao `A1`, `A2`, `B1` qua lõi ở chế độ app, thêm nhật ký cho ăn 14 ngày và hai lô thu hoạch (mỗi lô có sự kiện kiểm toán), rồi in một dòng tóm tắt. Chạy lại không thêm gì khi HTX đã có nhật ký hoặc lô. Nó không gửi số đo MQTT.
+`shrimp-farm seed-demo <HTX>` (chạy trong container của app qua `exec` dạng mảng, vì image không có shell; `make demo-seed-shrimp` gọi nó) đăng ký ba ao `A1`, `A2`, `B1` qua lõi ở chế độ app, thêm nhật ký cho ăn 14 ngày và hai lô thu hoạch (mỗi lô có sự kiện kiểm toán), rồi in một dòng tóm tắt. Chạy lại không thêm gì khi HTX đã có nhật ký hoặc lô. Nó không gửi số đo MQTT.
 
 ## Kiểm thử
 
