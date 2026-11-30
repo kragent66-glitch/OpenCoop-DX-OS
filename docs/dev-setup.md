@@ -110,10 +110,10 @@ Các bộ `apps/web/src/__tests__/db/*-postgres.integration.test.ts` chỉ chạ
 
 ```bash
 bash scripts/db-integration.sh                      # tất cả
-bash scripts/db-integration.sh ledger-postgres      # một bộ (đối số sau là đối số của jest)
+bash scripts/db-integration.sh ledger-postgres      # chỉ một tệp (đối số có đường dẫn thì thay cho thư mục `db`; các đối số khác là của jest)
 ```
 
-Cần docker và `apps/web/node_modules` (đã `npm install` và `npx prisma generate`). Lần đầu build image `platform/postgres` (có PostGIS và pgvector), các lần sau dùng bộ nhớ đệm. Container nghe ở `127.0.0.1` trên một cổng trống, mật khẩu chỉ là chuỗi tạm của lần chạy, và bị xoá ở mọi đường thoát. Không đụng tới stack đang chạy. Bộ `database-layout` kiểm bảng nằm đúng schema, trigger kiểm toán, view `telemetry.registered_assets` và việc `schema.prisma` không lệch so với cơ sở dữ liệu. CI chạy lệnh này ở job "Database Integration Tests" (cùng điều kiện với các smoke của stack).
+Cần docker và `apps/web/node_modules` (đã `npm install` và `npx prisma generate`). Lần đầu build image `platform/postgres` (có PostGIS và pgvector), các lần sau dùng bộ nhớ đệm. Container nghe ở `127.0.0.1` trên một cổng trống, mật khẩu là chuỗi ngẫu nhiên sinh riêng cho mỗi lần chạy, và bị xoá ở mọi đường thoát. Không đụng tới stack đang chạy. Bộ nào bị bỏ qua (thiếu hoặc sai tên biến `*_TEST_DATABASE_URL`) làm lần chạy thất bại, trừ khi dùng `-t`. Bộ `database-layout` kiểm bảng nằm đúng schema, trigger kiểm toán, view `telemetry.registered_assets` và việc `schema.prisma` không lệch so với cơ sở dữ liệu. CI chạy lệnh này ở job "Database Integration Tests" (cùng điều kiện với các smoke của stack).
 
 ## Demo sân khấu 10 phút
 
