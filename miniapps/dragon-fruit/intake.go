@@ -203,12 +203,21 @@ func (s *Server) voidTicket(w http.ResponseWriter, r *http.Request, c Claims) {
 		http.NotFound(w, r)
 		return
 	}
+	const msgPacked = "Phiếu đã vào mẻ đóng gói nên không sửa hay hủy được nữa."
+	if ticket.InBatch {
+		s.intakePage(w, r, c, ticket.HarvestedOn, http.StatusConflict, msgPacked, true)
+		return
+	}
 	reason := strings.TrimSpace(r.Form.Get("reason"))
 	if reason == "" || utf8.RuneCountInString(reason) > maxVoidReasonLen {
 		s.intakePage(w, r, c, ticket.HarvestedOn, http.StatusUnprocessableEntity, "Hủy phiếu cần lý do, tối đa 200 ký tự.", false)
 		return
 	}
 	voided, err := s.store.VoidTicket(r.Context(), c.Htx, id, reason)
+	if errors.Is(err, errTicketPacked) { // it went into a batch between the read and the void
+		s.intakePage(w, r, c, ticket.HarvestedOn, http.StatusConflict, msgPacked, true)
+		return
+	}
 	if err != nil {
 		s.serverError(w, "void ticket", err)
 		return
