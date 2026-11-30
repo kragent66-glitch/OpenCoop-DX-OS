@@ -105,6 +105,12 @@ func (s *Server) addHarvest(w http.ResponseWriter, r *http.Request, c Claims) {
 		if !found || !pond.Active {
 			problem = "Chọn một ao đang nuôi của HTX."
 		}
+		// Triple Red-Lock, the point of closing a lot: while today is inside the drug withdrawal, the shrimp may not be sold.
+		if today := vietnamDay(s.cfg.Now()); problem == "" && pond.WithdrawalUntil != nil && !today.After(*pond.WithdrawalUntil) {
+			s.harvestsPage(w, r, c, http.StatusConflict, "Khoá đỏ: ao "+pond.Code+" còn trong thời gian ngưng thuốc tới hết ngày "+
+				pond.WithdrawalUntil.Format("02/01/2006")+". Chưa được đóng lô bán.", "")
+			return
+		}
 	}
 	if problem != "" {
 		s.harvestsPage(w, r, c, http.StatusUnprocessableEntity, problem, "")

@@ -31,8 +31,15 @@ type CanalRow struct {
 
 // CanalsPage is the data of the canal list.
 type CanalsPage struct {
-	Rows   []CanalRow
-	States []Option
+	Rows       []CanalRow
+	States     []Option
+	Advisories []AdvisoryRow
+}
+
+// AdvisoryRow is one recent advisory.
+type AdvisoryRow struct {
+	Advisory    Advisory
+	IntakeLabel string
 }
 
 func (s *Server) canalsPage(w http.ResponseWriter, r *http.Request, c Claims, status int, errMsg string) {
@@ -47,6 +54,14 @@ func (s *Server) canalsPage(w http.ResponseWriter, r *http.Request, c Claims, st
 		return
 	}
 	page := CanalsPage{States: intakeStates}
+	advisories, err := s.store.ListAdvisories(r.Context(), c.Htx, advisoriesShown)
+	if err != nil {
+		s.serverError(w, "list advisories", err)
+		return
+	}
+	for _, a := range advisories {
+		page.Advisories = append(page.Advisories, AdvisoryRow{Advisory: a, IntakeLabel: intakeLabels[a.IntakeStatus]})
+	}
 	for _, canal := range canals {
 		row := CanalRow{Canal: canal, IntakeLabel: intakeLabels[canal.IntakeStatus]}
 		for _, p := range ponds {

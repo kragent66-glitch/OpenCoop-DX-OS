@@ -190,6 +190,15 @@ func (s *Server) households(r *http.Request, c Claims) ([]Household, bool) {
 	return list, true
 }
 
+func findHousehold(list []Household, id string) (Household, bool) {
+	for _, h := range list {
+		if h.ID == id {
+			return h, true
+		}
+	}
+	return Household{}, false
+}
+
 func householdName(list []Household, id string) string {
 	for _, h := range list {
 		if h.ID == id {
@@ -304,8 +313,8 @@ func (s *Server) readPondFacts(r *http.Request, c Claims, pond Pond) (Pond, stri
 	}
 	pond.FarmingMode = ModeIntensive
 	if existed {
-		pond.HouseholdID, pond.CanalCode, pond.FarmingMode, pond.RegNo, pond.VietGAP =
-			before.HouseholdID, before.CanalCode, before.FarmingMode, before.RegNo, before.VietGAP
+		pond.HouseholdID, pond.HouseholdUserID, pond.CanalCode, pond.FarmingMode, pond.RegNo, pond.VietGAP =
+			before.HouseholdID, before.HouseholdUserID, before.CanalCode, before.FarmingMode, before.RegNo, before.VietGAP
 	}
 	if r.Form.Get("facts") != "1" {
 		return pond, "", 0
@@ -348,14 +357,18 @@ func (s *Server) readPondFacts(r *http.Request, c Claims, pond Pond) (Pond, stri
 		}
 	}
 	// The household must be one the caller can read in the core, so a household of another cooperative never gets in.
-	if pond.HouseholdID != "" && !(existed && before.HouseholdID == pond.HouseholdID) {
+	if pond.HouseholdID == "" {
+		pond.HouseholdUserID = ""
+	} else if !(existed && before.HouseholdID == pond.HouseholdID) {
 		list, known := s.households(r, c)
 		if !known {
 			return pond, "Chưa đọc được danh sách nông hộ từ lõi, nên chưa đổi được hộ nuôi. Thử lại sau.", http.StatusBadGateway
 		}
-		if householdName(list, pond.HouseholdID) == "" {
+		chosen, ok := findHousehold(list, pond.HouseholdID)
+		if !ok {
 			return pond, "Hộ nuôi không có trong danh sách nông hộ của HTX.", http.StatusUnprocessableEntity
 		}
+		pond.HouseholdUserID = chosen.KeycloakUserID // the account that will hear the canal's warnings
 	}
 	return pond, "", 0
 }

@@ -10,8 +10,8 @@
 <tr><th scope="row">Hộ nuôi</th><td>{{if .Household}}{{.Household}}{{else if .Pond.HouseholdID}}Chưa đọc được từ lõi{{else}}Chưa gắn{{end}}</td></tr>
 <tr><th scope="row">Mã đăng ký nuôi</th><td>{{if .Pond.RegNo}}{{.Pond.RegNo}}{{else}}Chưa có{{end}}</td></tr>
 <tr><th scope="row">VietGAP</th><td>{{if .Pond.VietGAP}}Đạt{{else}}Chưa{{end}}</td></tr>
-<tr><th scope="row">Khoá dịch</th><td>{{if .Pond.DiseaseLock}}Đang khoá, không xả nước{{else}}Không{{end}}</td></tr>
-<tr><th scope="row">Ngưng thuốc đến</th><td>{{if .Pond.WithdrawalUntil}}{{dayp .Pond.WithdrawalUntil}}{{else}}Không{{end}}</td></tr>
+<tr><th scope="row">Khoá dịch</th><td>{{if .Pond.DiseaseLock}}Đang khoá, không xả nước (có báo bệnh chưa đóng){{else}}Không{{end}}</td></tr>
+<tr><th scope="row">Ngưng thuốc đến</th><td>{{if .Pond.WithdrawalUntil}}Hết ngày {{dayp .Pond.WithdrawalUntil}} (khoá đỏ: chưa được đóng lô bán trước ngày đó){{else}}Không{{end}}</td></tr>
 </tbody>
 </table><h2>Số đo gần đây</h2>
 <p>Tối đa 100 số đo mới nhất của mỗi cảm biến trong 24 giờ qua; các con số dưới đây tính trên những số đo đó.</p>
@@ -30,7 +30,7 @@
 {{end}}</tr>
 {{end}}</tbody>
 </table>
-<p><a href="{{$.Href (printf "/feedings?pond=%s" .Pond.Code)}}">Nhật ký cho ăn của ao này</a> · <a href="{{$.Href "/plans"}}">Lịch thả giống</a> · <a href="{{$.Href "/ponds"}}">Về danh sách ao</a></p>
+<p><a href="{{$.Href (printf "/feedings?pond=%s" .Pond.Code)}}">Nhật ký cho ăn của ao này</a> · <a href="{{$.Href (printf "/pond-log?pond=%s" .Pond.Code)}}">Nhật ký ao</a> · <a href="{{$.Href "/incidents"}}">Báo bệnh</a> · <a href="{{$.Href "/plans"}}">Lịch thả giống</a> · <a href="{{$.Href "/ponds"}}">Về danh sách ao</a></p>
 {{if .CanEdit}}<h2>Sửa ao</h2>
 <form method="post" action="{{$.Action "/ponds"}}">
 <input type="hidden" name="code" value="{{.Pond.Code}}">

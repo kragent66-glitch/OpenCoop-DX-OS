@@ -32,7 +32,7 @@ var templateFiles embed.FS
 var (
 	htxPattern  = regexp.MustCompile(`^[A-Z0-9_-]{1,20}$`) // the core's rule for X-Dxos-Htx
 	knownRoles  = []string{"farmer", "officer", "accountant", "manager", "agent"}
-	pageNames   = []string{"ponds", "pond", "feedings", "feeding", "harvests", "trace", "canals", "plans", "hatcheries", "certificates", "batches"}
+	pageNames   = []string{"ponds", "pond", "feedings", "feeding", "harvests", "trace", "canals", "plans", "hatcheries", "certificates", "batches", "drugs", "pondlog", "incidents"}
 	actorClient = "dxos-apps-actor" // the web's executor of an approved proposal
 )
 
@@ -105,6 +105,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /seed-batches", s.protected(userRoute, farm, s.listBatches))
 	mux.HandleFunc("POST /seed-batches", s.protected(userRoute, office, s.addBatch))
 	mux.HandleFunc("POST /seed-batches/{id}/survival", s.protected(userRoute, office, s.setSurvival))
+	mux.HandleFunc("GET /drugs", s.protected(userRoute, office, s.listDrugs))
+	mux.HandleFunc("POST /drugs", s.protected(userRoute, office, s.saveDrug))
+	mux.HandleFunc("GET /pond-log", s.protected(userRoute, farm, s.listPondLog))
+	mux.HandleFunc("POST /pond-log", s.protected(userRoute, farm, s.addPondEvent))
+	mux.HandleFunc("GET /incidents", s.protected(userRoute, farm, s.listIncidents))
+	mux.HandleFunc("POST /incidents", s.protected(userRoute, farm, s.addIncident))
+	mux.HandleFunc("POST /incidents/{id}/close", s.protected(userRoute, office, s.closeIncident))
+	mux.HandleFunc("GET /incidents/{id}/photos/{n}", s.protected(userRoute, farm, s.incidentPhoto))
+	mux.HandleFunc("POST /advisories", s.protected(userRoute, office, s.addAdvisory))
 	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
 	mux.HandleFunc("GET /agent/pond-watch", s.protected(agentRoute, []string{"agent"}, s.pondWatch))
 	mux.HandleFunc("POST /agent/actions/notify-low-oxygen", s.protected(actorRoute, office, s.notifyLowOxygen))
@@ -130,7 +139,9 @@ func (s *Server) Handler() http.Handler {
 		r = r.WithContext(ctx)
 		limit := int64(maxFormBody)
 		if r.Method == http.MethodPost && r.URL.Path == "/certificates" {
-			limit = maxUploadBody // the one form that carries a file; it is read by ParseMultipartForm in its handler
+			limit = maxUploadBody // the forms that carry files; each is read by ParseMultipartForm in its handler
+		} else if r.Method == http.MethodPost && r.URL.Path == "/incidents" {
+			limit = maxIncidentBody
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if err := r.ParseForm(); err != nil {
