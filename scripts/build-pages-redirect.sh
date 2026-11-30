@@ -16,7 +16,7 @@ page() {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenTea DX-OS đã chuyển nhà</title>
+<title>OpenCoop DX-OS đã chuyển nhà</title>
 <link rel="canonical" href="$TARGET/">
 <meta name="robots" content="noindex">
 <meta http-equiv="refresh" content="0; url=$TARGET/">
@@ -26,7 +26,7 @@ page() {
 </script>
 </head>
 <body>
-<p>Trang giới thiệu OpenTea DX-OS đã chuyển sang <a href="$TARGET/">$TARGET</a>. / The OpenTea DX-OS site moved to <a href="$TARGET/">$TARGET</a>.</p>
+<p>Trang giới thiệu OpenCoop DX-OS đã chuyển sang <a href="$TARGET/">$TARGET</a>. / The OpenCoop DX-OS site moved to <a href="$TARGET/">$TARGET</a>.</p>
 </body>
 </html>
 HTML

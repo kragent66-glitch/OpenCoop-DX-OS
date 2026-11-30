@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 # Nhiệm vụ
 
-Bạn viết một mini-app cho nền tảng OpenTea DX-OS, theo đặc tả đã được trưởng HTX duyệt trong `/work/SPEC.md`. Làm việc trong `/work` và chỉ trong đó. Không có mạng ngoài API của bạn; đừng cố truy cập nơi khác.
+Bạn viết một mini-app cho nền tảng OpenCoop DX-OS, theo đặc tả đã được trưởng HTX duyệt trong `/work/SPEC.md`. Làm việc trong `/work` và chỉ trong đó. Không có mạng ngoài API của bạn; đừng cố truy cập nơi khác.
 
 Điểm xuất phát đã nằm sẵn trong `/work`: app mẫu `hello` (`app.py`, `app.yaml`, `Dockerfile`, `test_app.py`) và bộ kit dùng chung trong `/work/_kit/` (`appkit.py`, `kit.html`). `app.yaml` đã có `id`, `version` và `generated: true`: đừng đổi ba dòng này, bên chạy sẽ đặt lại.
 

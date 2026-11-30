@@ -292,7 +292,7 @@ def header_html(root, lang):
     vi = lang == "vi"
     labels = dict(
         skip="Bỏ qua và đi tới nội dung" if vi else "Skip to content",
-        home="OpenTea DX-OS, trang chủ" if vi else "OpenTea DX-OS, home",
+        home="OpenCoop DX-OS, trang chủ" if vi else "OpenCoop DX-OS, home",
         navlabel="Điều hướng chính" if vi else "Main",
         opentoggle="Mở mục điều hướng" if vi else "Open the navigation menu",
         menu="Mục" if vi else "Menu",
@@ -311,7 +311,7 @@ def header_html(root, lang):
     return ('<a class="skip-link" href="#main">%(skip)s</a>\n'
             '<header class="site-header" data-header>\n'
             '  <div class="wrap bar">\n'
-            '    <a class="brand" href="%(root)s" aria-label="%(home)s"><img src="%(root)smedia/icon-192.png" width="28" height="28" alt=""><span>OpenTea DX-OS</span></a>\n'
+            '    <a class="brand" href="%(root)s" aria-label="%(home)s"><img src="%(root)smedia/icon-192.png" width="28" height="28" alt=""><span>OpenCoop DX-OS</span></a>\n'
             '    <input class="nav-toggle" type="checkbox" id="nav-toggle" aria-label="%(opentoggle)s">\n'
             '    <label class="nav-btn" for="nav-toggle">%(menu)s</label>\n'
             '    <nav class="nav-links" aria-label="%(navlabel)s">\n'
@@ -329,7 +329,7 @@ def header_html(root, lang):
 def footer_html(root, lang):
     text = "Phát triển bởi OpenTea Developers. Giấy phép MIT." if lang == "vi" else "Developed by OpenTea Developers. MIT licence."
     return """<footer class="site-footer"><div class="wrap">
-  <div><a class="brand" href="%(root)s"><img src="%(root)smedia/icon-192.png" width="30" height="30" alt=""><span>OpenTea DX-OS</span></a>
+  <div><a class="brand" href="%(root)s"><img src="%(root)smedia/icon-192.png" width="30" height="30" alt=""><span>OpenCoop DX-OS</span></a>
   <p style="margin-top:8px">%(text)s</p></div>
   <nav aria-label="Liên kết chân trang">
     <a href="%(github)s">GitHub</a><a href="%(github)s/releases">Releases</a><a href="%(github)s/issues">Issues</a><a href="%(github)s/blob/main/LICENSE">LICENSE</a>
@@ -351,10 +351,10 @@ def page_html(lang, slug, title, desc, body, toc, edit_url, prev_next, sidebar_h
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>%(title)s · OpenTea DX-OS</title>
+<title>%(title)s · OpenCoop DX-OS</title>
 <meta name="description" content="%(desc)s">
 <link rel="canonical" href="https://opentea.ahvlabs.com/%(canon)s">
-<meta property="og:title" content="%(title)s · OpenTea DX-OS">
+<meta property="og:title" content="%(title)s · OpenCoop DX-OS">
 <meta property="og:description" content="%(desc)s">
 <meta property="og:image" content="https://opentea.ahvlabs.com/og-image.png">
 <link rel="icon" type="image/png" sizes="512x512" href="%(root)smedia/icon-512.png">
