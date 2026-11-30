@@ -1,0 +1,68 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<h1>{{.RFQ.Title}}</h1>
+<p><span class="pill">{{.State}}</span> Ngày thu {{day .RFQ.HarvestOn}}.{{if .RFQ.AwardedBuyer}} Thương lái: {{.RFQ.AwardedBuyer}}.{{end}} <a href="{{$.Href "/lots"}}">Về danh sách lô</a></p>
+<h2>Ao trong lô</h2>
+<table>
+<thead><tr><th>Ao</th><th>Ngày thu dự kiến</th><th>Sản lượng dự kiến</th><th>Cỡ dự kiến</th></tr></thead>
+<tbody>
+{{range .Items}}<tr><td data-label="Ao">{{.PondCode}}</td><td data-label="Ngày thu dự kiến">{{day .PlannedOn}}</td><td data-label="Sản lượng dự kiến">{{kg .ExpectedG}}</td><td data-label="Cỡ dự kiến">{{.ExpectedSize}} con/kg</td></tr>
+{{end}}</tbody>
+</table>
+<h2>Báo giá của thương lái</h2>
+<p>Giá công khai cho mọi xã viên có ao trong lô.</p>
+{{if .Offers}}<table>
+<thead><tr><th>Thương lái</th><th>Khoảng cỡ</th><th>Giá</th>{{if and .CanEdit (eq .RFQ.Status "OPEN")}}<th></th>{{end}}</tr></thead>
+<tbody>
+{{range .Offers}}{{$buyer := .Buyer}}{{range $i, $q := .Quotes}}<tr>
+<td data-label="Thương lái">{{if not $i}}{{$buyer}}{{end}}</td>
+<td data-label="Khoảng cỡ">{{$q.SizeFrom}} đến {{$q.SizeTo}} con/kg</td>
+<td data-label="Giá">{{money $q.PriceVNDPerKg}}/kg</td>
+{{if and $.Data.CanEdit (eq $.Data.RFQ.Status "OPEN")}}<td data-label="">{{if not $i}}<div class="actions"><form method="post" action="{{$.Action (printf "/lots/%s/award" $.Data.RFQ.ID)}}"><input type="hidden" name="buyer_name" value="{{$buyer}}"><button type="submit" class="secondary">Chọn thương lái này</button></form></div>{{end}}</td>
+{{end}}</tr>
+{{end}}{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có báo giá nào.</p>
+{{end}}{{if and .CanEdit (eq .RFQ.Status "OPEN")}}<h3>Ghi báo giá</h3>
+<form method="post" action="{{$.Action (printf "/lots/%s/quotes" .RFQ.ID)}}">
+<label>Thương lái <input name="buyer_name" maxlength="80" required></label>
+<label>Số điện thoại <input name="buyer_phone" maxlength="20" inputmode="tel"></label>
+<label>Cỡ từ (con/kg) <input name="size_from" type="number" min="1" max="1000" step="1" required></label>
+<label>Cỡ đến (con/kg) <input name="size_to" type="number" min="1" max="1000" step="1" required></label>
+<label>Giá (đồng/kg) <input name="price" inputmode="numeric" required placeholder="185.000"></label>
+<button type="submit">Ghi giá</button>
+</form>
+{{end}}{{if ne .RFQ.Status "OPEN"}}<h2>Phiếu cân tại bờ</h2>
+{{if .Tickets}}<table>
+<thead><tr><th>Ao</th><th>Cân tổng</th><th>Trừ băng đá</th><th>Cân tịnh</th><th>Cỡ</th><th>Giá</th><th>Thành tiền</th><th>Xã viên</th><th>Thương lái</th><th></th></tr></thead>
+<tbody>
+{{range .Tickets}}<tr>
+<td data-label="Ao">{{.Ticket.PondCode}}</td>
+<td data-label="Cân tổng">{{kg .Ticket.GrossG}}</td>
+<td data-label="Trừ băng đá">{{pct .Ticket.IcePctX10}}</td>
+<td data-label="Cân tịnh">{{kg .Ticket.NetG}}</td>
+<td data-label="Cỡ">{{.Ticket.SizePerKg}} con/kg</td>
+<td data-label="Giá">{{money .Ticket.PriceVNDPerKg}}/kg</td>
+<td data-label="Thành tiền">{{money .Ticket.AmountVND}}</td>
+{{if eq .Ticket.Status "VOID"}}<td data-label="Xã viên" colspan="3">Đã huỷ</td>
+{{else}}<td data-label="Xã viên">{{if .Ticket.MemberConfirmedAt}}Đã xác nhận{{if .Ticket.MemberOnBehalf}} (cán bộ xác nhận hộ){{end}}{{else if .CanConfirm}}<div class="actions"><form method="post" action="{{$.Action (printf "/lots/%s/tickets/%s/confirm" $.Data.RFQ.ID .Ticket.ID)}}"><button type="submit">Xác nhận</button></form></div>{{else}}Chưa{{end}}</td>
+<td data-label="Thương lái">{{if .Ticket.BuyerConfirmedAt}}Đã xác nhận{{else}}Chưa{{if .BuyerLink}}<br><a href="{{$.Href (printf "/lots/%s/tickets/%s/qr" $.Data.RFQ.ID .Ticket.ID)}}">Mã QR cho thương lái</a>{{end}}{{end}}</td>
+<td data-label="">{{if and $.Data.CanEdit (not .BothConfirmed)}}<div class="actions"><form method="post" action="{{$.Action (printf "/lots/%s/tickets/%s/void" $.Data.RFQ.ID .Ticket.ID)}}"><button type="submit" class="secondary">Huỷ phiếu</button></form></div>{{end}}</td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+<p>Tổng cân tịnh {{kg .TotalNetG}}, tổng tiền {{money .TotalVND}} (không tính phiếu đã huỷ).</p>
+{{else}}<p class="notice">Chưa có phiếu cân nào.</p>
+{{end}}{{if and .CanEdit (eq .RFQ.Status "AWARDED")}}<h3>Lập phiếu cân</h3>
+<p>Giá lấy theo báo giá của {{.RFQ.AwardedBuyer}} cho cỡ đếm được. Sau khi lưu, xã viên bấm xác nhận, thương lái quét mã QR hoặc mở link để xác nhận.</p>
+<form method="post" action="{{$.Action (printf "/lots/%s/tickets" .RFQ.ID)}}">
+<label>Ao <select name="pond_code" required>{{range .Items}}<option value="{{.PondCode}}">{{.PondCode}}</option>{{end}}</select></label>
+<label>Cân tổng (kg) <input name="gross_kg" inputmode="decimal" required placeholder="250,5"></label>
+<label>Trừ băng đá (%) <input name="ice_pct" inputmode="decimal" placeholder="5"></label>
+<label>Cỡ đếm được (con/kg) <input name="size_per_kg" type="number" min="1" max="1000" step="1" required></label>
+<button type="submit">Lưu phiếu cân</button>
+</form>
+{{if .ReadyToClose}}<h3>Đóng lô</h3>
+<p>Đóng lô khi đã cân xong mọi ao. Mọi phiếu chưa huỷ phải được cả hai bên xác nhận; mỗi ao có một lô truy xuất công khai và được ghi vào chuỗi kiểm toán.</p>
+<form method="post" action="{{$.Action (printf "/lots/%s/close" .RFQ.ID)}}"><button type="submit">Đóng lô bán chung</button></form>
+{{end}}{{end}}{{end}}{{end}}{{end}}

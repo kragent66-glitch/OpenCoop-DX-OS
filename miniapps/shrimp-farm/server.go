@@ -32,7 +32,7 @@ var templateFiles embed.FS
 var (
 	htxPattern  = regexp.MustCompile(`^[A-Z0-9_-]{1,20}$`) // the core's rule for X-Dxos-Htx
 	knownRoles  = []string{"farmer", "officer", "accountant", "manager", "agent"}
-	pageNames   = []string{"ponds", "pond", "feedings", "feeding", "harvests", "trace", "canals", "plans", "hatcheries", "certificates", "batches", "drugs", "pondlog", "incidents"}
+	pageNames   = []string{"ponds", "pond", "feedings", "feeding", "harvests", "trace", "canals", "plans", "hatcheries", "certificates", "batches", "drugs", "pondlog", "incidents", "schedules", "lots", "lot", "buyer_ticket", "ticket_qr"}
 	actorClient = "dxos-apps-actor" // the web's executor of an approved proposal
 )
 
@@ -114,6 +114,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /incidents/{id}/close", s.protected(userRoute, office, s.closeIncident))
 	mux.HandleFunc("GET /incidents/{id}/photos/{n}", s.protected(userRoute, farm, s.incidentPhoto))
 	mux.HandleFunc("POST /advisories", s.protected(userRoute, office, s.addAdvisory))
+	mux.HandleFunc("GET /harvest-schedules", s.protected(userRoute, farm, s.listSchedules))
+	mux.HandleFunc("POST /harvest-schedules", s.protected(userRoute, office, s.addSchedule))
+	mux.HandleFunc("POST /harvest-schedules/{id}/cancel", s.protected(userRoute, office, s.cancelSchedule))
+	mux.HandleFunc("GET /lots", s.protected(userRoute, farm, s.listLots))
+	mux.HandleFunc("POST /lots", s.protected(userRoute, office, s.addLot))
+	mux.HandleFunc("GET /lots/{id}", s.protected(userRoute, farm, s.showLot))
+	mux.HandleFunc("POST /lots/{id}/quotes", s.protected(userRoute, office, s.addQuote))
+	mux.HandleFunc("POST /lots/{id}/award", s.protected(userRoute, []string{"manager"}, s.awardLot))
+	mux.HandleFunc("POST /lots/{id}/tickets", s.protected(userRoute, office, s.addTicket))
+	mux.HandleFunc("POST /lots/{id}/tickets/{tid}/confirm", s.protected(userRoute, farm, s.confirmTicket))
+	mux.HandleFunc("GET /lots/{id}/tickets/{tid}/qr", s.protected(userRoute, office, s.ticketQR))
+	mux.HandleFunc("POST /lots/{id}/tickets/{tid}/void", s.protected(userRoute, office, s.voidTicket))
+	mux.HandleFunc("POST /lots/{id}/close", s.protected(userRoute, office, s.closeLot))
+	mux.HandleFunc("GET /public/{htx}/ticket/{token}", s.buyerTicket) // the buyer: no account, the address is the key
+	mux.HandleFunc("POST /public/{htx}/ticket/{token}", s.buyerTicket)
 	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
 	mux.HandleFunc("GET /agent/pond-watch", s.protected(agentRoute, []string{"agent"}, s.pondWatch))
 	mux.HandleFunc("POST /agent/actions/notify-low-oxygen", s.protected(actorRoute, office, s.notifyLowOxygen))
@@ -319,6 +334,9 @@ var templateFuncs = template.FuncMap{
 	"number":  number,
 	"day":     func(t time.Time) string { return t.Format("02/01/2006") },
 	"grouped": grouped,
+	"kg":      kgText,
+	"money":   moneyText,
+	"pct":     pctText,
 	"dayp":    func(t *time.Time) string { return t.Format("02/01/2006") }, // a nullable date; the template checks nil first
 	"day2":    func(t time.Time) string { return t.Format(dateLayout) },    // the value of a date input
 	// groups splits a long hash into words of 8, so it wraps on a phone instead of widening the page.
