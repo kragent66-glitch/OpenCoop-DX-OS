@@ -84,7 +84,7 @@ func TestOrchardsOfAnotherCooperativeAreNotFound(t *testing.T) {
 
 func newOrchard(t *testing.T, store *fakeStore, code string, pillars int) Orchard {
 	t.Helper()
-	_ = store.SaveOrchard(bg, "BT", Orchard{Code: code, Name: "Vườn " + code, PillarCount: pillars, Variety: "white", PlantedYear: 2020})
+	_ = store.SaveOrchard(bg, "BT", Orchard{Code: code, Name: "Vườn " + code, HouseholdID: "hh-f1", PillarCount: pillars, Variety: "white", PlantedYear: 2020})
 	return store.orchards["BT"][code]
 }
 

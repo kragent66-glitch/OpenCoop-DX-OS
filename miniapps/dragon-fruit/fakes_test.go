@@ -347,7 +347,7 @@ func day(raw string) time.Time {
 
 func newTestServer(t *testing.T) (*Server, *fakeStore, *fakeCore) {
 	t.Helper()
-	store, core := newFakeStore(), &fakeCore{}
+	store, core := newFakeStore(), &fakeCore{households: []Household{{ID: "hh-f1", Name: "Hộ của farmer f1"}}} // what Hasura answers the farmer f1
 	server := NewServer(store, core, Config{Secret: testSecret, PublicBaseURL: "https://demo.example.org", Now: func() time.Time { return testNow }})
 	return server, store, core
 }
