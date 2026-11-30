@@ -293,8 +293,6 @@ make demo-up OPENTEA_VERSION=X.Y.Z DEMO_PASSWORD='<mật khẩu demo>'
 
 Lệnh này tải và kiểm model, kéo image của bản `X.Y.Z`, dựng stack theo đúng thứ tự bên dưới, seed dữ liệu mẫu nếu database còn trống, chuẩn bị năm tài khoản demo và nạp câu chuyện demo của HTX Tân Cương. Từ v1.29.0 lệnh còn cài `shrimp-farm` cho HTX tôm mẫu ST (`make demo-seed-shrimp`); broker cần một mục `ST:<mật khẩu>` trong `DXOS_MQTT_DEVICES` của `docker/.env.local` (tệp mẫu đã có), nếu thiếu thì bước số đo MQTT bị bỏ qua kèm hướng dẫn (sau khi thêm mục, chạy lại `make demo-up OPENTEA_VERSION=<cùng phiên bản>`; không dùng `make up-sensors` trên bản phát hành vì nó dùng tệp compose phát triển) và `make demo-up` vẫn hoàn tất.
 
-**Nâng cấp một cài đặt đang chạy lên v1.30.0:** tám bảng lõi chuyển sang schema `core`; web cũ gọi `"public"."<bảng>"` nên phải dừng trước khi migrate. **Bản clone mã nguồn:** `make web-stop`, `make platform-up` (migrate; khởi động các dịch vụ nền tảng như mọi lần, n8n gồm cả; khởi động lại `hasura`, `apisix` và `n8n` nếu chúng đã chạy từ trước), rồi `make web-up` (dựng image web từ mã nguồn và khởi động `web`, `disease-api`); `make up-core` không phải bước nâng cấp vì nó chạy lại image web đã có. Chạy `make stop-extras` nếu bạn giữ các dịch vụ tuỳ chọn ở trạng thái tắt. Bản clone dùng image dựng sẵn: `make web-stop` rồi `make demo-up OPENTEA_VERSION=1.30.0` (cũng tự khởi động lại `hasura`, `apisix` và `n8n` đã chạy từ trước). **Gói phát hành** (không có Makefile): trong thư mục của gói mới, dùng `COMPOSE` của mục dưới, `$COMPOSE stop web n8n`, rồi đúng các bước `pull`, `up -d --wait postgres`, `platform-init`, `migrate`, `platform-init`, `up -d --no-build` của mục "Triển khai một bản phát hành", rồi `$COMPOSE restart hasura apisix`. Bỏ `?schema=` khỏi `DATABASE_URL`; tài khoản Postgres của n8n phải là `POSTGRES_USER`. **Đường lùi:** dừng `web` và `n8n` (bản clone: `make web-stop`; gói: `$COMPOSE stop web n8n`); chạy `docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql` (tệp có trong gói, không cần `psql` trên máy chủ); chuyển sang thư mục 1.29.x (Hasura đọc metadata từ thư mục nó được khởi động) và khởi động bản đó (clone: `make platform-up`, `make web-up`; gói: `export OPENTEA_VERSION=<1.29.x>`, `$COMPOSE up -d --no-build`, `$COMPOSE restart hasura apisix`). Từng bước ở mục Upgrade notes của bản 1.30.0 trong [CHANGELOG.md](./CHANGELOG.md).
-
 **Triển khai một bản phát hành:**
 
 ```bash
@@ -321,6 +319,98 @@ $COMPOSE --profile tools run --rm ollama-init   # kéo mô hình, cần mạng r
 > Thứ tự khởi động là bắt buộc: postgres, platform-init, migrate, platform-init lần hai, các dịch vụ còn lại. Hasura chỉ nạp metadata lúc khởi động, nên sau khi nâng cấp hãy `restart hasura apisix`. Production chỉ chạy image dựng sẵn (`--no-build`). Để quay lại, đặt `OPENTEA_VERSION` về bản cũ và chạy lại `up -d --no-build`. Migration không tự đảo: sao lưu database trước khi nâng cấp.
 
 Ghi chú nâng cấp từng bản nằm trong mục "Upgrade notes" của CHANGELOG.
+
+### Nâng cấp một cài đặt đang chạy
+
+Có ba loại cài đặt; chọn khối đúng với cách bạn đã dựng stack. Mọi lệnh chạy từ thư mục ghi ở dòng đầu khối. Ghi chú riêng của từng bản (ví dụ v1.30.0: tám bảng lõi chuyển sang schema `core`, web cũ không được chạy khi migrate) nằm ở mục "Upgrade notes" của bản đó trong [CHANGELOG.md](./CHANGELOG.md). Sao lưu cơ sở dữ liệu trước khi nâng cấp: migration không tự đảo.
+
+**A. Bản clone mã nguồn, image dựng từ mã nguồn** (`make platform-up`, `make web-up`):
+
+```bash
+# thư mục gốc của bản clone, đã checkout bản mới (ví dụ git checkout v1.30.0)
+make web-stop        # chỉ dừng web; web cũ không được chạy khi migrate
+make platform-up     # init, migrate, init; khởi động lại hasura, apisix và n8n nếu chúng đã chạy từ trước
+make web-up          # dựng image web từ mã nguồn mới, khởi động web và disease-api
+make stop-extras     # chỉ khi bạn giữ các dịch vụ tuỳ chọn ở trạng thái tắt (platform-up đã bật chúng)
+```
+
+**B. Bản clone mã nguồn, image dựng sẵn** (`make demo-up OPENTEA_VERSION=...`, dùng `docker/.env.local` và tệp `docker-compose.release.yml`):
+
+```bash
+# thư mục gốc của bản clone, đã checkout bản mới
+make web-stop
+make demo-up OPENTEA_VERSION=1.30.0   # kéo image, migrate, tạo lại dịch vụ có image mới, khởi động lại hasura, apisix và n8n đã chạy từ trước; chạy lại cả phần seed demo
+make stop-extras                      # chỉ khi bạn giữ các dịch vụ tuỳ chọn ở trạng thái tắt
+```
+
+**C. Gói phát hành** (`opentea-dx-os-X.Y.Z.tar.gz`: không có Makefile; mỗi bản giải nén vào thư mục riêng, cùng một project compose `docker` nên volume dùng chung):
+
+```bash
+# giải nén gói mới cạnh gói cũ rồi vào thư mục của nó
+tar -xzf opentea-dx-os-1.30.0.tar.gz && cd opentea-dx-os-1.30.0
+OLD=../opentea-dx-os-1.29.0            # thư mục của bản đang chạy
+cp "$OLD/.env.local" .env.local && cp "$OLD/docker/.env.local" docker/.env.local   # giữ nguyên secret cũ, không bao giờ bắt đầu từ tệp .example khi nâng cấp
+bash download-model.sh                 # model không nằm trong gói
+export OPENTEA_VERSION=1.30.0
+COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
+$COMPOSE stop web n8n                  # web cũ không được chạy khi migrate
+$COMPOSE pull web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-agent dxos-telegram dxos-zalo
+$COMPOSE up -d --wait postgres
+$COMPOSE run --rm platform-init
+$COMPOSE --profile tools run --rm migrate
+$COMPOSE run --rm platform-init
+$COMPOSE up -d --no-build              # khởi động mọi dịch vụ không có profile, kể cả n8n và các dịch vụ tuỳ chọn
+$COMPOSE restart hasura apisix         # Hasura chỉ nạp metadata lúc khởi động; nếu container không bị tạo lại, nó còn giữ metadata cũ
+```
+
+Nếu bạn giữ dịch vụ tuỳ chọn ở trạng thái tắt, dừng lại bằng `$COMPOSE stop <tên dịch vụ>` sau bước `up -d`.
+
+### Lùi về bản trước
+
+Chỉ dùng khi một bản có script lùi (v1.30.0: `scripts/schema-move-rollback-core.sql`, có trong gói phát hành). Thứ tự luôn là: dừng những gì ghi vào cơ sở dữ liệu, chạy SQL lùi, rồi khởi động bản trước từ thư mục của chính nó (Hasura đọc metadata từ thư mục nó được khởi động; metadata 1.30.0 ghi `schema: core` sẽ không khớp với bảng đã về `public`). Lệnh SQL không cần `psql` trên máy chủ:
+
+```bash
+docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql
+```
+
+**A. Bản clone mã nguồn, image dựng từ mã nguồn:**
+
+```bash
+# thư mục gốc của bản clone (bản 1.30.0)
+make web-stop
+make stop-extras          # dừng cả n8n; web-stop chỉ dừng web
+docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql
+git checkout v1.29.0
+make platform-up
+make web-up
+```
+
+**B. Bản clone mã nguồn, image dựng sẵn:**
+
+```bash
+# thư mục gốc của bản clone (bản 1.30.0)
+make web-stop
+make stop-extras
+docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql
+git checkout v1.29.0
+make demo-up OPENTEA_VERSION=1.29.0   # không dùng make platform-up / make web-up ở đây: chúng tạo lại postgres và các dịch vụ từ tệp compose dev, không có tệp release và không có --env-file
+```
+
+**C. Gói phát hành:**
+
+```bash
+# thư mục của gói 1.30.0
+export OPENTEA_VERSION=1.30.0          # tệp release bắt buộc biến này, kể cả khi chỉ dừng dịch vụ
+COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
+$COMPOSE stop web n8n
+docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql
+# thư mục của gói 1.29.x (giữ nguyên docker/.env.local của nó)
+cd ../opentea-dx-os-1.29.0
+export OPENTEA_VERSION=1.29.0
+COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
+$COMPOSE up -d --no-build              # cũng bật lại n8n và các dịch vụ tuỳ chọn; dừng lại nếu bạn giữ chúng tắt
+$COMPOSE restart hasura apisix         # nạp metadata của bản cũ
+```
 
 ## 🧪 Kiểm thử và chất lượng
 
