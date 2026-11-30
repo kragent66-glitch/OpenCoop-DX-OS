@@ -193,6 +193,7 @@
       }
     },
     "generated": { "type": "boolean" },
+    "pack": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
     "agent": {
       "type": "object",
       "additionalProperties": false,
