@@ -4,10 +4,10 @@ apiVersion: dxos/v1
 id: shrimp-farm
 name: Nuôi tôm
 description: Quản lý ao nuôi tôm của HTX, gồm số đo nước, nhật ký cho ăn, thu hoạch và truy xuất lô.
-version: 0.2.0
+version: 0.3.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.35.0", services: [audit, notify] }
+requires: { core: ">=1.36.0", services: [audit, notify] }
 runtime:
   build: .
   port: 8080
@@ -34,6 +34,7 @@ routes:
     /dashboards: [manager, officer]
     /agent: [manager, officer]
 agent:
+  checks_path: /agent/checks
   actions:
     - name: notify_low_oxygen
       title_vi: Báo thiếu oxy ở ao nuôi
@@ -48,6 +49,35 @@ agent:
         properties:
           pond_code: { type: string, minLength: 1, maxLength: 40 }
       preview_vi: "Báo quản lý và cán bộ: ao {pond_code} thiếu oxy ({avg_do} mg/L)"
+    - name: record_feeding
+      title_vi: Ghi nhật ký cho ăn
+      risk: low
+      approver_roles: [officer, manager]
+      money: false
+      path: /agent/actions/record-feeding
+      origins: [user]
+      starters: [farmer, officer, manager]
+      editable: [amount_kg]
+      photo: optional
+      payload:
+        type: object
+        required: [pond_code, feed_type, amount_kg]
+        additionalProperties: false
+        properties:
+          pond_code: { type: string, minLength: 1, maxLength: 40 }
+          feed_type: { type: string, minLength: 1, maxLength: 60 }
+          amount_kg: { type: integer, minimum: 1 }
+      preview_vi: "Ao {pond_code}: {amount_kg} kg {feed_type}"
+      guardrails:
+        bounds:
+          amount_kg: { max: 200, reason_vi: "Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg." }
+        checks: [pond_active]
+      intake:
+        examples_vi: ["ao A1 cho ăn 12 kg thức ăn số 2"]
+        fields:
+          pond_code: { description_vi: "Mã ao nuôi, ví dụ A1" }
+          feed_type: { description_vi: "Loại thức ăn hoặc chế phẩm, chữ tự do" }
+          amount_kg: { description_vi: "Số kg cho ăn, số nguyên" }
   workers:
     - { name: pond-watch, path: /agent/pond-watch, every_minutes: 30, on: [telemetry.reading.threshold_crossed] }
 dashboards:
@@ -62,7 +92,7 @@ store:
   about: |
     Ứng dụng cho HTX nuôi tôm. Mỗi ao nuôi được đăng ký thành một thực thể của lõi, nên cảm biến nước (oxy hòa tan, pH, độ mặn, nhiệt độ) gửi số đo qua MQTT đến đúng ao và trang ao hiện số đo mới nhất cùng số liệu 24 giờ qua. Số đo ngoài ngưỡng an toàn (oxy dưới 4 mg/L, pH ngoài 7,5 đến 8,5) được đánh dấu cảnh báo.
 
-    Nông hộ xem ao và ghi nhật ký cho ăn; nhật ký chỉ sửa được trong ngày ghi, sang ngày khác chỉ thêm dòng đính chính. Trưởng HTX và cán bộ quản lý ao và tạo lô thu hoạch. Mỗi lô có mã dạng ST-20261130-1, được ghi vào chuỗi kiểm toán của lõi và có một trang truy xuất công khai, không hiện tên người, kèm mã QR của chính địa chỉ đó. Cứ 30 phút, ứng dụng xem số đo oxy một giờ gần nhất của từng ao và đề xuất báo cho quản lý khi trung bình dưới 4 mg/L. Khi một số đo oxy tụt xuống dưới 4 mg/L, lõi báo ngay cho ứng dụng và ứng dụng đề xuất theo số đo mới nhất của ao đó, không chờ 30 phút. Ứng dụng chỉ đề xuất, người duyệt rồi mới có thông báo.
+    Nông hộ xem ao và ghi nhật ký cho ăn; nhật ký chỉ sửa được trong ngày ghi, sang ngày khác chỉ thêm dòng đính chính. Trưởng HTX và cán bộ quản lý ao và tạo lô thu hoạch. Mỗi lô có mã dạng ST-20261130-1, được ghi vào chuỗi kiểm toán của lõi và có một trang truy xuất công khai, không hiện tên người, kèm mã QR của chính địa chỉ đó. Xã viên có thể nhắn cho bot Telegram một câu như "ao A1 cho ăn 12 kg thức ăn số 2"; trưởng HTX hoặc cán bộ duyệt một chạm thì dòng nhật ký được ghi dưới tên người nhắn. Cứ 30 phút, ứng dụng xem số đo oxy một giờ gần nhất của từng ao và đề xuất báo cho quản lý khi trung bình dưới 4 mg/L. Khi một số đo oxy tụt xuống dưới 4 mg/L, lõi báo ngay cho ứng dụng và ứng dụng đề xuất theo số đo mới nhất của ao đó, không chờ 30 phút. Ứng dụng chỉ đề xuất, người duyệt rồi mới có thông báo.
   data:
     - Ao nuôi (mã, tên, diện tích)
     - Nhật ký cho ăn (ngày, ao, thức ăn, khối lượng, người ghi)
