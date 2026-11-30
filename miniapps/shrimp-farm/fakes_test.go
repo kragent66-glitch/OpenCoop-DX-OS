@@ -773,7 +773,8 @@ type fakeCore struct {
 	fileStates       map[string]string // key -> pending, clean, quarantined
 	failUpload       error
 	failFileStatus   error
-	downloadURL      string
+	fileContent      []byte
+	fileType         string
 	failDownload     error
 	eventsCalls      []fakeAudit
 	limits           []int           // the limit of each readings call
@@ -911,8 +912,11 @@ func (c *fakeCore) FileStatus(_ context.Context, _ Caller, key string) (string, 
 	return "pending", nil
 }
 
-func (c *fakeCore) FileDownloadURL(_ context.Context, _ Caller, key string) (string, error) {
-	return c.downloadURL, c.failDownload
+func (c *fakeCore) FileContent(_ context.Context, _ Caller, key string) ([]byte, string, error) {
+	if c.failDownload != nil {
+		return nil, "", c.failDownload
+	}
+	return c.fileContent, c.fileType, nil
 }
 
 func modeOf(who Caller) string {

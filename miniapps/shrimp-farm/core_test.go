@@ -316,18 +316,19 @@ func TestUploadFileStopsWhenTheCoreRefusesTheKeyOrTheBytes(t *testing.T) {
 	}
 }
 
-func TestFileStatusAndDownloadURL(t *testing.T) {
-	core, last, _ := recordingCore(t, 200, `{"status":"clean","download_url":"https://s3.example.org/x?sig=1"}`)
+func TestFileStatusAndContent(t *testing.T) {
+	core, last, _ := recordingCore(t, 200, `{"status":"clean"}`)
 	state, err := core.FileStatus(context.Background(), Caller{Authorization: "Bearer u"}, "apps/shrimp-farm/ST/u/a.jpg")
 	if err != nil || state != "clean" || last.URL.Path != "/api/internal/apps/core/files/status" || last.URL.Query().Get("key") != "apps/shrimp-farm/ST/u/a.jpg" {
 		t.Errorf("status = %q, %v, %s", state, err, last.URL)
 	}
-	link, err := core.FileDownloadURL(context.Background(), Caller{Authorization: "Bearer u"}, "apps/shrimp-farm/ST/u/a.jpg")
-	if err != nil || link != "https://s3.example.org/x?sig=1" || last.Method != "POST" || last.URL.Path != "/api/internal/apps/core/files/download-url" {
-		t.Errorf("download = %q, %v", link, err)
+	content, contentType, err := core.FileContent(context.Background(), Caller{Authorization: "Bearer u"}, "apps/shrimp-farm/ST/u/a.jpg")
+	if err != nil || string(content) != `{"status":"clean"}` || contentType == "" || last.Method != "GET" ||
+		last.URL.Path != "/api/internal/apps/core/files/content" || last.URL.Query().Get("key") != "apps/shrimp-farm/ST/u/a.jpg" {
+		t.Errorf("content = %q %q, %v, %s %s", content, contentType, err, last.Method, last.URL)
 	}
 	refused, _, _ := recordingCore(t, 409, `{"error":{"code":"FILE_NOT_CLEAN"}}`)
-	_, err = refused.FileDownloadURL(context.Background(), Caller{Authorization: "Bearer u"}, "k")
+	_, _, err = refused.FileContent(context.Background(), Caller{Authorization: "Bearer u"}, "k")
 	var failure *CoreError
 	if !errors.As(err, &failure) || failure.Status != 409 || failure.Code != "FILE_NOT_CLEAN" {
 		t.Errorf("err = %v", err)

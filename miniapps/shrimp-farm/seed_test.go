@@ -112,11 +112,14 @@ func TestCertificateIsNotKeptWhenTheCoreRefusesTheFile(t *testing.T) {
 func TestOnlyACleanCertificateFileCanBeOpened(t *testing.T) {
 	server, store, core := seedFixture(t)
 	id, _ := store.AddCert(context.Background(), "ST", QuarantineCert{HatcheryCode: "H1", CertNo: "KD1", FileKey: "apps/shrimp-farm/ST/x/a.jpg"})
-	core.downloadURL = "https://s3.example.org/agrimarket-private/a.jpg?sig=1"
+	core.fileContent, core.fileType = jpegBytes, "image/jpeg"
 	rec := do(server, "GET", "/certificates/"+id+"/file", managerST, nil)
-	mustStatus(t, rec, 303)
-	if rec.Header().Get("Location") != core.downloadURL {
-		t.Errorf("Location = %q", rec.Header().Get("Location"))
+	mustStatus(t, rec, 200) // streamed by the app: the web refuses a redirect out of /apps/shrimp-farm/
+	if rec.Header().Get("Location") != "" || !bytes.Equal(rec.Body.Bytes(), jpegBytes) ||
+		rec.Header().Get("Content-Type") != "image/jpeg" ||
+		rec.Header().Get("Content-Disposition") != `attachment; filename="a.jpg"` ||
+		rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("headers = %v", rec.Header())
 	}
 	core.failDownload = &CoreError{Status: 409, Code: "FILE_NOT_CLEAN"}
 	mustStatus(t, do(server, "GET", "/certificates/"+id+"/file", managerST, nil), 409)

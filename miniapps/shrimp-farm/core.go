@@ -24,6 +24,8 @@ const (
 	coreTimeout = 5 * time.Second
 	pondKind    = "pond"
 	maxCoreBody = 1 << 20
+	// maxFileContent is the cap of GET /files/content in the core (the 10 MB of PUT /files/content).
+	maxFileContent = 10 << 20
 )
 
 var errInvalidPondCode = errors.New("invalid pond code")
@@ -107,8 +109,9 @@ type Core interface {
 	// then waits for the scanner: FileStatus says "pending", "clean" or "quarantined".
 	UploadFile(ctx context.Context, who Caller, filename, contentType string, content []byte) (key string, err error)
 	FileStatus(ctx context.Context, who Caller, key string) (string, error)
-	// FileDownloadURL is a short-lived address the browser can fetch the file from; the core gives one only for a clean file.
-	FileDownloadURL(ctx context.Context, who Caller, key string) (string, error)
+	// FileContent is the bytes and type of a clean file (409 FILE_NOT_CLEAN otherwise). The app streams them back itself:
+	// the web refuses a redirect out of /apps/<id>/, so the presigned URL of POST /files/download-url is no use to a page.
+	FileContent(ctx context.Context, who Caller, key string) ([]byte, string, error)
 }
 
 // Household is one household of the cooperative, as the core keeps it (core.households).
@@ -162,11 +165,24 @@ func (c *CoreClient) do(ctx context.Context, who Caller, method, path string, bo
 
 // send sends one request with the given body and content type ("" with a nil body for none).
 func (c *CoreClient) send(ctx context.Context, who Caller, method, path, contentType string, body []byte, out any) error {
+	data, _, err := c.exchange(ctx, who, method, path, contentType, body, maxCoreBody)
+	if err != nil {
+		return err
+	}
+	if out == nil || len(data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+// exchange sends one request and returns a 2xx answer's body (at most limit bytes) and headers; any other status is a
+// *CoreError.
+func (c *CoreClient) exchange(ctx context.Context, who Caller, method, path, contentType string, body []byte, limit int64) ([]byte, http.Header, error) {
 	if (who.Authorization == "") == (who.Htx == "") {
-		return errors.New("a core call needs exactly one of Authorization (user mode) or Htx (app mode)")
+		return nil, nil, errors.New("a core call needs exactly one of Authorization (user mode) or Htx (app mode)")
 	}
 	if c.Secret == "" {
-		return errors.New("DXOS_APP_GATEWAY_SECRET is not set")
+		return nil, nil, errors.New("DXOS_APP_GATEWAY_SECRET is not set")
 	}
 	var reader io.Reader
 	if body != nil {
@@ -174,7 +190,7 @@ func (c *CoreClient) send(ctx context.Context, who Caller, method, path, content
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+corePath+path, reader)
 	if err != nil {
-		return errors.New("could not build the core request") // the URL error would repeat the path, which can hold a code
+		return nil, nil, errors.New("could not build the core request") // the URL error would repeat the path, which can hold a code
 	}
 	req.Header.Set("X-Dxos-App-Gateway", c.Secret) // tells the gateway which app this is
 	if who.Authorization != "" {
@@ -187,24 +203,21 @@ func (c *CoreClient) send(ctx context.Context, who Caller, method, path, content
 	}
 	res, err := c.HTTP.Do(req)
 	if err != nil {
-		return errors.New("the core did not answer") // never wrap err: it can carry the request URL
+		return nil, nil, errors.New("the core did not answer") // never wrap err: it can carry the request URL
 	}
 	defer res.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxCoreBody))
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit))
 	if err != nil {
-		return errors.New("the core answer could not be read")
+		return nil, nil, errors.New("the core answer could not be read")
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		var failure struct {
 			Error struct{ Code, Message string } `json:"error"`
 		}
 		_ = json.Unmarshal(data, &failure) // a body that is not the error shape leaves the fields empty
-		return &CoreError{Status: res.StatusCode, Code: failure.Error.Code, Message: failure.Error.Message}
+		return nil, nil, &CoreError{Status: res.StatusCode, Code: failure.Error.Code, Message: failure.Error.Message}
 	}
-	if out == nil || len(data) == 0 {
-		return nil
-	}
-	return json.Unmarshal(data, out)
+	return data, res.Header, nil
 }
 
 func pondPath(code string) (string, error) {
@@ -374,14 +387,15 @@ func (c *CoreClient) FileStatus(ctx context.Context, who Caller, key string) (st
 	return answer.Status, nil
 }
 
-func (c *CoreClient) FileDownloadURL(ctx context.Context, who Caller, key string) (string, error) {
-	var answer struct {
-		URL string `json:"download_url"`
+func (c *CoreClient) FileContent(ctx context.Context, who Caller, key string) ([]byte, string, error) {
+	data, header, err := c.exchange(ctx, who, http.MethodGet, "/files/content?"+url.Values{"key": {key}}.Encode(), "", nil, maxFileContent+1)
+	if err != nil {
+		return nil, "", err
 	}
-	if err := c.do(ctx, who, http.MethodPost, "/files/download-url", map[string]string{"key": key}, &answer); err != nil {
-		return "", err
+	if len(data) > maxFileContent {
+		return nil, "", errors.New("the file is over the size the core serves")
 	}
-	return answer.URL, nil
+	return data, header.Get("Content-Type"), nil
 }
 
 // Notify sends an in-app notification to the roles of the cooperative.

@@ -191,6 +191,39 @@ func TestFarmerSeesOnlyTheReportsOfTheirOwnPonds(t *testing.T) {
 	mustStatus(t, do(server, "GET", "/incidents/"+id+"/photos/1", farmerST, nil), 403)
 }
 
+func TestIncidentPhotoIsStreamedAsAnAttachment(t *testing.T) {
+	server, store, core := healthFixture(t)
+	mustStatus(t, reportIncident(server, officerST, "A1", "Tôm nổi đầu", nil), 303)
+	id := store.incid["ST"][0].ID
+	store.incid["ST"][0].PhotoKeys = []string{"apps/shrimp-farm/ST/x/ao-a1.jpg"}
+	core.fileContent, core.fileType = jpegBytes, "image/jpeg"
+	rec := do(server, "GET", "/incidents/"+id+"/photos/1", officerST, nil)
+	mustStatus(t, rec, 200)
+	if rec.Header().Get("Location") != "" || rec.Header().Get("Content-Disposition") != `attachment; filename="ao-a1.jpg"` ||
+		!bytes.Equal(rec.Body.Bytes(), jpegBytes) {
+		t.Errorf("headers = %v", rec.Header())
+	}
+	core.failDownload = &CoreError{Status: 409, Code: "FILE_NOT_CLEAN"}
+	mustStatus(t, do(server, "GET", "/incidents/"+id+"/photos/1", officerST, nil), 409)
+	core.failDownload = errNoCore
+	mustStatus(t, do(server, "GET", "/incidents/"+id+"/photos/1", officerST, nil), 502)
+	mustStatus(t, do(server, "GET", "/incidents/"+id+"/photos/2", officerST, nil), 404)
+}
+
+func TestAttachmentNameKeepsOnlyPlainCharacters(t *testing.T) {
+	for in, want := range map[string]string{
+		"giay-kiem-dich.pdf": "giay-kiem-dich.pdf",
+		"a\"b\r\nc.jpg":      "a_b__c.jpg",
+		"ảnh ao.jpg":         "_nh_ao.jpg",
+		"..":                 "tep",
+		"":                   "tep",
+	} {
+		if got := attachmentName(in); got != want {
+			t.Errorf("attachmentName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestIncidentRefusesBadPhotosBeforeAnyUpload(t *testing.T) {
 	server, store, core := healthFixture(t)
 	mustStatus(t, reportIncident(server, officerST, "A1", "x", [][]byte{[]byte("%PDF-1.7 not a photo")}), 422)

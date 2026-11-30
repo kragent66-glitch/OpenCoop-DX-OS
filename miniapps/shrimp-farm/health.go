@@ -605,18 +605,19 @@ func (s *Server) incidentPhoto(w http.ResponseWriter, r *http.Request, c Claims)
 		s.forbidden(w)
 		return
 	}
-	link, err := s.core.FileDownloadURL(r.Context(), userCaller(r), inc.PhotoKeys[n-1])
+	key := inc.PhotoKeys[n-1]
+	content, contentType, err := s.core.FileContent(r.Context(), userCaller(r), key)
 	var failure *CoreError
 	if errors.As(err, &failure) && failure.Status == http.StatusConflict {
 		s.incidentsPage(w, r, c, http.StatusConflict, "Ảnh này chưa được quét sạch, nên chưa mở được.", "")
 		return
 	}
-	if err != nil || !(strings.HasPrefix(link, "https://") || strings.HasPrefix(link, "http://")) {
-		s.logf("incident photo url: %v", err)
+	if err != nil {
+		s.logf("incident photo: %v", err)
 		s.incidentsPage(w, r, c, http.StatusBadGateway, "Lõi chưa cho mở ảnh này, thử lại sau.", "")
 		return
 	}
-	http.Redirect(w, r, link, http.StatusSeeOther)
+	serveAttachment(w, key, contentType, content)
 }
 
 // ---- canal advisories ----

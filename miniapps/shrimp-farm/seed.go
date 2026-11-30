@@ -296,18 +296,18 @@ func (s *Server) certFile(w http.ResponseWriter, r *http.Request, c Claims) {
 		http.NotFound(w, r)
 		return
 	}
-	link, err := s.core.FileDownloadURL(r.Context(), userCaller(r), cert.FileKey)
+	content, contentType, err := s.core.FileContent(r.Context(), userCaller(r), cert.FileKey)
 	var failure *CoreError
 	if errors.As(err, &failure) && failure.Status == http.StatusConflict {
 		s.certsPage(w, r, c, http.StatusConflict, "Tệp này chưa được quét sạch, nên chưa mở được.")
 		return
 	}
-	if err != nil || !(strings.HasPrefix(link, "https://") || strings.HasPrefix(link, "http://")) {
-		s.logf("certificate download url: %v", err)
+	if err != nil {
+		s.logf("certificate file: %v", err)
 		s.certsPage(w, r, c, http.StatusBadGateway, "Lõi chưa cho mở tệp này, thử lại sau.")
 		return
 	}
-	http.Redirect(w, r, link, http.StatusSeeOther)
+	serveAttachment(w, cert.FileKey, contentType, content)
 }
 
 // ---- seed batches ----
