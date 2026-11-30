@@ -12,7 +12,7 @@ export DXOS_GATEWAY_FILE := ../$(RUNTIME)/gateway/apisix.yaml
 # keycloak on every platform-up. Without the attestation the same inputs give the same ID, so nothing is recreated.
 export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 
-.PHONY: demo-seed demo-base-seed demo-up builder-image gateway-sync web-up gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
+.PHONY: demo-seed demo-base-seed demo-seed-shrimp demo-up builder-image gateway-sync web-up gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
 
 # APISIX mounts $(RUNTIME)/gateway/apisix.yaml; create it before any container starts, or Docker makes it a directory.
 gateway-sync:
@@ -62,8 +62,15 @@ demo-seed:
 demo-base-seed:
 	$(COMPOSE) --profile tools run --rm --build -v "$(CURDIR)/apps/web:/web:ro" --entrypoint sh migrate -c '$(subst npm run demo-seed,npm run seed,$(DEMO_SEED_SCRIPT))'
 
+# The shrimp cooperative ST: installs shrimp-farm for ST only, seeds ponds, feedings and two lots, and publishes 24 hours of readings over
+# MQTT (platform/demo/seed-shrimp.sh). Creates ST when the database has none (the base seed makes it too), needs mosquitto and dxos-ingest up, and an ST device
+# in DXOS_MQTT_DEVICES. Safe to repeat.
+demo-seed-shrimp: gateway-sync
+	bash platform/demo/seed-shrimp.sh
+
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
-# README order ("Bản phát hành"), the five demo accounts and the TC demo story. Prebuilt images only.
+# README order ("Bản phát hành"), the eight demo accounts, the TC demo story and the ST shrimp demo. Prebuilt images only (the shrimp-farm app is built from
+# its source on this machine, like every app ./dxos installs).
 #   make demo-up OPENTEA_VERSION=1.25.0 [DEMO_PASSWORD=...]
 # docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.
 RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml
@@ -82,6 +89,7 @@ demo-up: gateway-sync
 	@if [ "$$($(RELEASE_COMPOSE) exec -T postgres psql -U agrimarket -d agrimarket -tAc "select count(*) from htx_profiles where htx_code='TC'")" = 0 ]; then $(MAKE) demo-base-seed; fi
 	./dxos demo accounts $(if $(DEMO_PASSWORD),--password '$(DEMO_PASSWORD)')
 	$(MAKE) demo-seed
+	$(MAKE) demo-seed-shrimp
 
 # Rebuild or start web (and the disease service) on the generated route file, so apisix is not recreated on the base one.
 web-up: gateway-sync

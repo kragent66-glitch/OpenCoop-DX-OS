@@ -478,3 +478,51 @@ def test_no_smoke_ends_on_a_watchdog_that_already_exited():
         for line in script.read_text(encoding="utf-8").splitlines():
             for call in re.findall(r'(?:pkill -P|kill) "\$WD"[^;|]*(?:\|\| true)?', line):
                 assert call.endswith("|| true"), f"{script.name}: {line.strip()}"
+
+
+# --- the shrimp cooperative ST: demo seed and acceptance section (spec 2026-11-30 phase 1) ---------------------------------------------
+
+SEED_SHRIMP = ROOT / "platform" / "demo" / "seed-shrimp.sh"
+
+
+def code_of(path):
+    """The script without its comment lines, so a word in a comment is never taken for a command."""
+    return "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+
+
+def test_shrimp_seed_parses_is_executable_and_runs_seed_demo_as_an_exec_argv():
+    assert subprocess.run(["bash", "-n", str(SEED_SHRIMP)], capture_output=True, text=True).returncode == 0
+    assert SEED_SHRIMP.stat().st_mode & 0o111
+    text = code_of(SEED_SHRIMP)
+    assert '"app-$APP" "/$APP" seed-demo "$HTX"' in text  # the image has no shell: never through sh -c
+    assert "./dxos install \"miniapps/$APP\" --htx \"$HTX\"" in text
+    # cooperative ST first (insert or seed), the install second, the seed third, the readings last
+    order = [text.index(step) for step in ("insert into htx_profiles", "./dxos install", "seed-demo", "mosquitto_pub")]
+    assert order == sorted(order)
+
+
+def test_shrimp_seed_keeps_the_broker_password_out_of_output_and_argv():
+    text = SEED_SHRIMP.read_text(encoding="utf-8")
+    assert "set -x" not in text
+    assert 'echo "$MQTT_PW' not in text and "echo $MQTT_PW" not in text
+    assert "-e MQTT_PW" in text and '-P "$MQTT_PW"' in text and "-P $MQTT" not in text
+    assert "$(seq 1 12)" in text  # the wait for the ingest worker is bounded
+
+
+def test_makefile_runs_the_shrimp_seed_after_the_tea_demo_in_demo_up():
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "demo-seed-shrimp" in makefile.split("\n.PHONY:", 1)[1].split("\n", 1)[0]
+    assert "\ndemo-seed-shrimp: gateway-sync\n\tbash platform/demo/seed-shrimp.sh\n" in makefile
+    recipe = makefile.split("\ndemo-up:", 1)[1].split("\n\n", 1)[0]
+    assert recipe.index("$(MAKE) demo-seed\n") < recipe.index("$(MAKE) demo-seed-shrimp")
+
+
+def test_apps_smoke_defines_each_shrimp_helper_above_its_first_use_and_cleans_up_on_exit():
+    text = code_of(TESTS / "smoke-apps.sh")
+    for helper in ("sf_pub", "sf_reading_rows", "sf_publish_until", "sf_page", "sf_audit_rows"):
+        definition = text.index(f"{helper}() ")
+        assert all(i >= definition for i in [m for m in range(len(text)) if text.startswith(helper, m)]), helper
+    trap = next(line for line in text.splitlines() if line.startswith("trap 'rc=$?"))
+    assert "./dxos remove shrimp-farm --purge" in trap
+    assert "./dxos install miniapps/shrimp-farm --htx ST" in text
+    assert text.count("./dxos remove shrimp-farm --purge") >= 3  # the trap, the start of the section, its end
