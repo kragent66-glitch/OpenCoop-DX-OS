@@ -3,6 +3,8 @@
 
 import { GET } from '@/app/api/notifications/route'
 
+jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
+
 jest.mock('@/auth', () => ({
   auth: jest.fn().mockResolvedValue(null)
 }))

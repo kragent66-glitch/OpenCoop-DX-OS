@@ -54,18 +54,18 @@ describe('ApproveCampaignUseCase (C7, test 14)', () => {
     const decide = jest.fn(async (_input: { proposalId: string }) => ({ outcome: 'executed', result: {} }))
     const result = await useCase(campaigns, decide).execute(CAMPAIGN_ID, manager, 'Quản lý', 'web')
 
-    expect(result).toEqual({ executed: 2, waitingHigh: 1, forwarded: 0, failed: 0, alreadyDecided: 0 })
-    expect(decide.mock.calls.map((c) => (c[0] as { proposalId: string }).proposalId)).toEqual([pid(1), pid(3)])
+    expect(result).toEqual({ executed: 1, waitingHigh: 1, waitingSingle: 1, forwarded: 0, failed: 0, alreadyDecided: 0 })
+    expect(decide.mock.calls.map((c) => (c[0] as { proposalId: string }).proposalId)).toEqual([pid(1)])
     expect(campaigns.setStatus).toHaveBeenCalledWith('TC', CAMPAIGN_ID, expect.objectContaining({ to: 'partial', from: ['draft', 'partial'] }))
   })
 
   it('an officer sends the items only a manager may decide to the linked managers', async () => {
-    const campaigns = fakeCampaigns('draft', [item(1, 'journal.approve', 'medium'), item(2, 'staff.task.create', 'low')])
+    const campaigns = fakeCampaigns('draft', [item(1, 'notification.internal', 'low'), item(2, 'staff.task.create', 'low')])
     const decide = jest.fn(async () => ({ outcome: 'executed', result: {} }))
     const uc = useCase(campaigns, decide)
     const result = await uc.execute(CAMPAIGN_ID, officer, 'Cán bộ', 'telegram')
 
-    expect(result).toEqual({ executed: 1, waitingHigh: 0, forwarded: 1, failed: 0, alreadyDecided: 0 })
+    expect(result).toEqual({ executed: 1, waitingHigh: 0, waitingSingle: 0, forwarded: 1, failed: 0, alreadyDecided: 0 })
     expect(decide).toHaveBeenCalledTimes(1)
     expect(campaigns.setStatus).toHaveBeenCalledWith('TC', CAMPAIGN_ID, expect.objectContaining({ to: 'partial' }))
   })
@@ -83,7 +83,7 @@ describe('ApproveCampaignUseCase (C7, test 14)', () => {
       .mockResolvedValueOnce({ outcome: 'executed', result: {} })
     const result = await useCase(campaigns, decide).execute(CAMPAIGN_ID, manager, 'Quản lý', 'web')
 
-    expect(result).toEqual({ executed: 1, waitingHigh: 0, forwarded: 0, failed: 1, alreadyDecided: 2 })
+    expect(result).toEqual({ executed: 1, waitingHigh: 0, waitingSingle: 0, forwarded: 0, failed: 1, alreadyDecided: 2 })
     expect(decide).toHaveBeenCalledTimes(3)
     expect(campaigns.setStatus).toHaveBeenCalledWith('TC', CAMPAIGN_ID, expect.objectContaining({ to: 'approved' }))
   })
@@ -92,7 +92,7 @@ describe('ApproveCampaignUseCase (C7, test 14)', () => {
     const campaigns = fakeCampaigns('partial', [item(1, 'notification.internal', 'low'), item(2, 'notification.internal', 'low')])
     const decide = jest.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ outcome: 'executed', result: {} })
     const result = await useCase(campaigns, decide).execute(CAMPAIGN_ID, manager, 'Quản lý', 'web')
-    expect(result).toEqual({ executed: 1, waitingHigh: 0, forwarded: 0, failed: 1, alreadyDecided: 0 })
+    expect(result).toEqual({ executed: 1, waitingHigh: 0, waitingSingle: 0, forwarded: 0, failed: 1, alreadyDecided: 0 })
   })
 
   it('refuses a campaign that is no longer draft or partial', async () => {

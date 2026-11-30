@@ -45,7 +45,8 @@ export const notificationInternalAction: ActionDefinition<TemplatePayload> = {
       title,
       body,
       approver.userId,
-      recipientIds
+      recipientIds,
+      { htxCode: approver.htxCode }
     )
     return { recipients: recipientIds.length }
   },

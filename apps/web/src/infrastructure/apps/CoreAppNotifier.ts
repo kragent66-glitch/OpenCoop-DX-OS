@@ -41,7 +41,7 @@ export class CoreAppNotifier implements AppNotifier {
     let inApp = 0
     if (n.channels.includes('in_app')) {
       // type SYSTEM: the NotificationType enum has no app value, and a migration is outside this task.
-      await this.inApp.notifyRecipients(memberIds, { type: 'SYSTEM', title: n.title, body: n.body, deepLinkUrl: n.link })
+      await this.inApp.notifyRecipients(memberIds, { type: 'SYSTEM', title: n.title, body: n.body, deepLinkUrl: n.link }, { htxCode: ctx.htxCode })
       inApp = memberIds.length
     }
 

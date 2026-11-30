@@ -121,6 +121,12 @@ KHÔNG trust client-side role claims — luôn verify từ Keycloak token server
 | TTS generation | < 8s | Piper local (bulletin text ~500 chars) |
 | n8n pipeline (weather sync) | < 5 min per run | All parcels batch |
 
+### 2.x Hộp sự kiện (`dxos-outbox`, từ v1.32.0)
+- Lỗi tạm thời (lỗi mạng, hết giờ, `5xx`, `408`, `429`): thử lại sau 5 giây gấp đôi tới 5 phút, tối đa 12 lần. Lỗi vĩnh viễn (mọi `4xx` khác, kể cả 3xx vì không theo chuyển hướng): hai lần thử lại cách nhau 2 giây. Hết lượt: ghi `core.outbox_failures`, `platform.system_alerts` và đẩy con trỏ, trong một giao dịch.
+- Giới hạn của một sự kiện: chủ đề 2 đến 4 đoạn `^[a-z][a-z0-9_-]*$` (plugin phát 1 hoặc 2 đoạn, lõi thêm `app.<id>.`), `subject` 1 đến 200 ký tự, `payload` một đối tượng JSON tối đa 4096 byte (quá thì `core.emit_event` từ chối, mã `22023`); một plugin tối đa 300 sự kiện trong 60 phút cho mỗi HTX (vượt: 429 `RATE_LIMITED`).
+- Đích chỉ là `http://n8n/...` hoặc `http://web/...` trong mạng nội bộ (danh sách cho phép `DXOS_OUTBOX_ALLOWED_HOSTS`, chỉ người vận hành đổi); kiểm khi ghi đăng ký (CLI) và trước mỗi lần gửi. Thời hạn 10 giây mỗi yêu cầu. Giao ít nhất một lần, theo thứ tự `(txid, id)` cho mỗi đăng ký (chỉ đọc dòng của giao dịch đã kết thúc: `txid` nhỏ hơn giao dịch cũ nhất còn chạy).
+- `core.outbox` chưa có đường xoá hay giữ hạn (giới hạn đã biết); `NOTIFY` tuần tự hoá việc commit của các giao dịch có phát thông báo, không đáng kể ở khối lượng của một HTX.
+
 ---
 
 ## 3. Business Rules (Domain Constraints)
@@ -327,6 +333,7 @@ Trợ lý chỉ hoạt động trong chat riêng giữa bot và một tài kho�
 - **Duyệt cả chiến dịch (C7):**
   - chạy mọi việc mà người duyệt được quyết định, qua cùng luồng `DecideProposalUseCase` của đề xuất;
   - việc mức `high` (duyệt thu hoạch) không bao giờ chạy từ "duyệt cả": nó chờ xác nhận riêng và chiến dịch chuyển sang `partial`;
+  - từ 1.34.0 cùng quy tắc áp cho việc `money`, `food_safety` (gồm `journal.approve` và `harvest.approve`) và việc có verdict `require_human` đã lưu: chúng ở lại `proposed`, được đếm vào `waitingSingle` và chiến dịch chuyển sang `partial`;
   - việc mà vai trò của người duyệt không được quyết định được gửi lại cho cán bộ có quyền qua Telegram;
   - một việc lỗi hoặc đã được quyết định không dừng các việc còn lại; kết quả ghi số việc đã chạy, chờ xác nhận riêng, chuyển người đủ quyền và lỗi;
   - bỏ chiến dịch chỉ khi còn nháp hoặc một phần; sau khi bỏ, các việc trở lại là đề xuất thông thường.
@@ -541,7 +548,9 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 | `payload` | chỉ các từ khoá `type`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `required`, `additionalProperties: false`; tối đa 20 thuộc tính |
 
 - Hành động của app chỉ chạy sau một quyết định, như mọi loại đề xuất khác; không đường nào bỏ qua quyết định ngoài chế độ tự vận hành (mục 3.15).
-- Web chạy hành động bằng token của client `dxos-apps-actor` (không có vai trò nào) kèm ba header `X-DXOS-Acting-*` về người duyệt. Gateway xoá ba header này ở mọi route app, trừ route hành động chỉ nhận client đó; app chỉ tin header khi `azp` của token là `dxos-apps-actor`.
+- Web chạy hành động bằng token của client `dxos-apps-actor` (không có vai trò nào) kèm ba header `X-DXOS-Acting-*` về người duyệt. Với bản nháp của người dùng, web thêm bốn header `X-DXOS-Requested-By-Sub/-Name/-Role` và `X-DXOS-Requested-At` (người gửi; tên mã hoá phần trăm, ≤ 200 ký tự). Gateway xoá cả bảy header này ở mọi route app, trừ route hành động và route kiểm chỉ nhận client đó; app chỉ tin header khi `azp` của token là `dxos-apps-actor`.
+- Khoá manifest v2 (từ 1.34.0): tối đa 3 tên kiểm mỗi hành động (`^[a-z][a-z0-9_]{1,30}$`), `guardrails.bounds.<trường>.reason_vi` ≤ 200 ký tự, `intake` tối đa 5 câu ví dụ ≤ 120 ký tự và mô tả trường ≤ 120 ký tự, `checks_path` không kết thúc bằng `/`. Route kiểm trả `{ok: boolean}` trong 3 giây; câu trả lời khác hoặc quá hạn là "chưa kiểm được", không bao giờ cho qua.
+- Lớp chính sách (từ 1.34.0): `rbac`, `food_safety`, `money`, `bounds`, `plugin_checks` và `self_approval` chạy lúc tạo và lúc quyết, không dùng LLM. Kiểm của plugin chờ tối đa 3 giây; không có câu trả lời `{ok: boolean}` sạch thì tạo hoặc quyết trả 503 `POLICY_CHECK_UNAVAILABLE`, đề xuất giữ nguyên và không bao giờ thành `stale` vì lỗi. Duyệt lô: tối đa 50 mã, cùng một loại, tuần tự, ngân sách 25 giây (mục chưa kịp xử lý trả `not_processed`); `high`, `money`, `food_safety` và verdict `require_human` luôn duyệt từng cái. Đề xuất tạo trước 1.34.0 (`policy` NULL) được xử lý như không có verdict.
 - Lỗi 4xx của app ghi `failed` kèm câu tiếng Việt của app và không tự thử lại. Gỡ app, hoặc tắt app cho HTX, làm các đề xuất đang mở của app chuyển `expired`.
 - App do AI sinh ra (`generated: true`) không được khai hành động; `./dxos validate` từ chối.
 
@@ -837,6 +846,7 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
 - **Vai đang dùng chỉ là ngữ cảnh giao diện, không phải ranh giới bảo mật.** Quyền thật đến từ token Keycloak: middleware, `requireTenant()` và từng route đều xét lại vai đang dùng, và cookie phiên không thêm được vai mà token không có. Đổi vai bằng `POST /api/session/role`: route kiểm vai đó có nằm trong vai người này giữ (403 nếu không), rồi callback `jwt` kiểm lần nữa trước khi đổi `role`. Vai không giữ không bao giờ đặt được, kể cả khi client tự gọi cập nhật phiên. Đổi vai ghi một dòng log `role.switch` (chưa có bản ghi kiểm toán trong web).
 - **Vai của mini-app (v1.26.0).** Manifest cho `farmer`, `officer`, `accountant` và `manager` ở `routes.protected` và `menu`. Kế toán có nhóm "Ứng dụng" và trang `/accountant/apps/<id>/...` đi qua cùng proxy và kiểm tra như vai khác: app phải bật cho HTX và có mục menu cho vai `accountant`, không thì 404. Lệnh health check của Docker lấy từ `runtime.healthcheck` khi có, mặc định vẫn là lệnh Python.
 - **Giới hạn đã chấp nhận.** Mini-app, Hasura, Telegram và app di động xét theo mọi vai trong token, không theo vai đang dùng; chỉ các route web xét vai đang dùng, nên chặt hơn. Vì vậy một người giữ nhiều vai có quyền của tất cả các vai đó ở các kênh này, bất kể đang chọn vai nào.
+- **Dữ liệu lõi đọc qua cổng Hasura (từ v1.33.0).** Thông báo, bản tin và hồ sơ HTX được web đọc bằng token của người dùng qua `CoreGatewayClient`, nên quyền Hasura quyết định mỗi vai thấy gì: `farmer` chỉ thấy dòng thành viên của chính mình, thông báo gửi cho mình hoặc thông báo chung của HTX mình; bản tin chỉ gồm dòng đã đăng của HTX hoặc dùng chung. Khi cổng lỗi, trang báo lỗi như các trang đã chuyển trước đó và không quay về Prisma. Danh sách thông báo của `accountant` và luồng SSE của chuông vẫn đọc bằng Prisma. Một test kiến trúc (`core-model-access.test.ts`) đếm các chỗ gọi `prisma.<bảng lõi>` ngoài `src/infrastructure` và danh sách cho phép, và không cho số đó tăng.
 - **Truy cập khu vực.** Middleware chỉ cho `/manager`, `/officer`, `/farmer`, `/accountant` và `/platform` khi vai đang dùng khớp. Người giữ vai đó nhưng chưa chọn thì được dẫn tới `/unauthorized?switch=<vai>` có nút đổi vai; vai không giữ thì `/unauthorized`. `platform_admin` không qua được `requireTenant()` (không có HTX); các route của vai này dùng `requirePlatformAdmin()`.
 - **`htx_memberships`.** Bảng `(keycloak_user_id, htx_profile_id, roles[])` ghi lại các vai của một người trong một HTX. Keycloak vẫn là nguồn sự thật: `requireTenant()` đồng bộ dòng này từ token ở mỗi lần gọi (bộ vai đã ghi trong tiến trình thì bỏ qua; thêm và bớt, bỏ qua `platform_admin`, không bao giờ chặn request khi ghi lỗi); mời thành viên, sửa vai và tạo HTX cũng đồng bộ.
 - **TOTP là tuỳ chọn** cho mọi vai, kể cả `manager` và `officer`: tài khoản mới không bị ép `CONFIGURE_TOTP`. Người dùng đang chạy thật còn treo yêu cầu này không tự bị sửa (xem [dev-setup.md](./dev-setup.md)).

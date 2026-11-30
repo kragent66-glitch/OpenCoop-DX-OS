@@ -41,6 +41,8 @@ jobs:
             context: ./platform/telegram
           - service: zalo
             context: ./platform/zalo
+          - service: outbox
+            context: ./platform/outbox
 
     steps:
       - name: Checkout the commit that passed CI

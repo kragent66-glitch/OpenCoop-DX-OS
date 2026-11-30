@@ -21,6 +21,15 @@ _CORE_RE = re.compile(r"^>=(\d+)\.(\d+)\.(\d+)$")
 NEW_KEYS_CORE = (1, 27, 0)
 # The core that reads `pack`: a cooperative without that industry pack does not see the app.
 PACK_CORE = (1, 29, 0)
+# The core that has the events service (POST /api/internal/apps/core/events).
+EVENTS_CORE = (1, 32, 0)
+# Plan floors of the Phase 3 keys: guardrails and the actor v2 headers (1.34), event workers and sensor alerts (1.35), intake (1.36).
+GUARD_CORE = (1, 34, 0)
+EVENT_KEYS_CORE = (1, 35, 0)
+INTAKE_CORE = (1, 36, 0)
+_ACTION_KEY_FLOORS = {"editable": GUARD_CORE, "food_safety": GUARD_CORE, "origins": INTAKE_CORE, "starters": INTAKE_CORE,
+                      "intake": INTAKE_CORE, "photo": INTAKE_CORE, "guardrails": GUARD_CORE}
+THRESHOLD_TOPIC = "telemetry.reading.threshold_crossed"
 N8N_ID_MAX = 36  # workflow_entity.id is varchar(36) in n8n
 ENTITY_KEYS = ("id", "type", "name")  # a sensor of these names would overwrite the NGSI-LD entity's own key
 GENERATED_ID_RE = re.compile(r"^gen-[a-z0-9-]{3,30}$")
@@ -92,6 +101,8 @@ def _schema_message(error) -> str:
         return f"'{field}': giá trị '{error.instance}' sai định dạng (cần khớp {error.validator_value})"
     if error.validator == "anyOf" and field == "agent":
         return "'agent': phải khai 'suggestions' hoặc 'workers' (hoặc cả hai)"
+    if error.validator == "anyOf" and re.fullmatch(r"agent\.workers\.\d+", field):
+        return f"'{field}': worker phải khai 'every_minutes' hoặc 'on' (hoặc cả hai)"
     if error.validator == "oneOf":
         return f"'{field}': phải khai đúng một trong 'build' hoặc 'image'"
     if error.validator == "type":
@@ -177,6 +188,69 @@ def _agent_errors(data: dict, routes: dict) -> list[str]:
     return out
 
 
+def _guardrail_errors(data: dict, routes: dict) -> list[str]:
+    """What the schema cannot say about the keys of manifest v2: names that exist, types, pairings and paths."""
+    agent = data.get("agent")
+    if not isinstance(agent, dict):
+        return []
+    out = []
+    actions = [a for a in agent.get("actions", []) if isinstance(a, dict)] if isinstance(agent.get("actions"), list) else []
+    workers = [w for w in agent.get("workers", []) if isinstance(w, dict)] if isinstance(agent.get("workers"), list) else []
+    for n, action in enumerate(actions):
+        where = f"agent.actions.{n}"
+        payload = action.get("payload")
+        props = payload.get("properties") if isinstance(payload, dict) and isinstance(payload.get("properties"), dict) else {}
+        guard = action.get("guardrails") if isinstance(action.get("guardrails"), dict) else {}
+        intake = action.get("intake") if isinstance(action.get("intake"), dict) else {}
+        bounds = guard.get("bounds") if isinstance(guard.get("bounds"), dict) else {}
+        fields = intake.get("fields") if isinstance(intake.get("fields"), dict) else {}
+        named = [(f"{where}.editable", name) for name in (action.get("editable") if isinstance(action.get("editable"), list) else [])]
+        named += [(f"{where}.guardrails.bounds", name) for name in bounds] + [(f"{where}.intake.fields", name) for name in fields]
+        for label, name in named:
+            if name not in props:
+                out.append(f"'{label}': trường '{name}' không có trong 'payload.properties'")
+        for name in bounds:
+            spec = props.get(name)
+            if isinstance(spec, dict) and spec.get("type") not in ("integer", "number"):
+                out.append(f"'{where}.guardrails.bounds': trường '{name}' phải là kiểu số (integer hoặc number)")
+        origins = action.get("origins")
+        user = isinstance(origins, list) and "user" in origins
+        if user and "starters" not in action:
+            out.append(f"'{where}.starters': bắt buộc khi 'origins' có 'user'")
+        if "starters" in action and not user:
+            out.append(f"'{where}.starters': chỉ dùng khi 'origins' có 'user'")
+        if action.get("food_safety") is True and action.get("risk") == "low":
+            out.append(f"'{where}.food_safety': việc an toàn thực phẩm phải có 'risk' là medium hoặc high")
+    protected = routes.get("protected") if isinstance(routes.get("protected"), dict) else {}
+    public = [p for p in routes.get("public", []) if isinstance(p, str)] if isinstance(routes.get("public"), list) else []
+    checks_path = agent.get("checks_path")
+    if any(isinstance(a.get("guardrails"), dict) and a["guardrails"].get("checks") for a in actions) and checks_path is None:
+        out.append("'agent.checks_path': bắt buộc khi có 'guardrails.checks'")
+    if isinstance(checks_path, str) and checks_path.startswith("/"):
+        if not any(covers(p, checks_path) for p in protected if isinstance(p, str)):
+            out.append(f"'agent.checks_path': đường dẫn '{checks_path}' phải nằm dưới một tiền tố cần đăng nhập trong 'routes.protected'")
+        if any(covers(p, checks_path) for p in public):
+            out.append(f"'agent.checks_path': đường dẫn '{checks_path}' không được nằm dưới một đường dẫn công khai")
+        if checks_path.endswith("/"):
+            out.append(f"'agent.checks_path': đường dẫn '{checks_path}' không được kết thúc bằng '/'")
+        others = [agent.get("suggestions")] + [w.get("path") for w in workers] + [a.get("path") for a in actions]
+        if checks_path in others:
+            out.append(f"'agent.checks_path': đường dẫn '{checks_path}' trùng với một đường dẫn agent khác")
+        names = [n for a in actions if isinstance(a.get("guardrails"), dict) for n in (a["guardrails"].get("checks") or []) if isinstance(n, str)]
+        for name in dict.fromkeys(names):  # each check is its own route: /<checks_path>/<name>
+            uri = f"{checks_path.rstrip('/')}/{name}"
+            if uri in others:
+                out.append(f"'agent.checks_path': route kiểm '{name}' có đường dẫn '{uri}' trùng với một đường dẫn agent khác")
+    app_id = data.get("id")
+    own = re.compile(rf"^app\.{re.escape(app_id)}\.(\*|[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)?)$") if isinstance(app_id, str) else None
+    for n, worker in enumerate(workers):
+        for topic in worker.get("on") if isinstance(worker.get("on"), list) else []:
+            if topic != THRESHOLD_TOPIC and not (own and isinstance(topic, str) and own.fullmatch(topic)):
+                out.append(f"'agent.workers.{n}.on': chủ đề '{topic}' không hợp lệ, chỉ nhận '{THRESHOLD_TOPIC}', "
+                           f"'app.{app_id}.*' hoặc 'app.{app_id}.<tên>' (tối đa hai đoạn)")
+    return out
+
+
 def _asset_type_errors(data: dict) -> list[str]:
     """What the schema cannot say: unique kinds and sensors, finite bounds with min < max."""
     telemetry = data.get("telemetry")
@@ -205,6 +279,11 @@ def _asset_type_errors(data: dict) -> list[str]:
             if spec.get("name") in ENTITY_KEYS:
                 out.append(f"'{where}.sensors.{m}.name': cảm biến không được đặt tên '{spec['name']}' (trùng khoá của thực thể NGSI-LD)")
             low, high = spec.get("min"), spec.get("max")
+            alert = spec.get("alert") if isinstance(spec.get("alert"), dict) else {}
+            for side, value in alert.items():
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and all(
+                        isinstance(v, (int, float)) and not isinstance(v, bool) for v in (low, high)) and not low <= value <= high:
+                    out.append(f"'{where}.sensors.{m}.alert.{side}': {value} nằm ngoài khoảng [{low}, {high}] của cảm biến")
             if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (low, high)):
                 if not (math.isfinite(low) and math.isfinite(high)):
                     out.append(f"'{where}.sensors.{m}': 'min' và 'max' phải là số hữu hạn")
@@ -255,13 +334,24 @@ def _dashboard_errors(data: dict, routes: dict) -> list[str]:
 
 
 def _new_key_errors(data: dict) -> list[str]:
-    """Rules for the keys added in 1.27.0 (requires.services, ...) and 1.29.0 (pack): each needs its core, and no generated app may use them."""
+    """Rules for the keys added in 1.27.0 (requires.services, ...), 1.29.0 (pack) and 1.32.0 (the events service): each needs its core, and no generated app may use them."""
     requires = data.get("requires") if isinstance(data.get("requires"), dict) else {}
     agent = data.get("agent") if isinstance(data.get("agent"), dict) else {}
+    actions = [a for a in agent.get("actions", []) if isinstance(a, dict)] if isinstance(agent.get("actions"), list) else []
+    workers = [w for w in agent.get("workers", []) if isinstance(w, dict)] if isinstance(agent.get("workers"), list) else []
+    telemetry = data.get("telemetry") if isinstance(data.get("telemetry"), dict) else {}
+    kinds = [t for t in telemetry.get("asset_types", []) if isinstance(t, dict)] if isinstance(telemetry.get("asset_types"), list) else []
+    sensors = [s for t in kinds for s in (t.get("sensors") if isinstance(t.get("sensors"), list) else []) if isinstance(s, dict)]
+    guards = [a["guardrails"] for a in actions if isinstance(a.get("guardrails"), dict)]
+    v2_keys = [(f"agent.actions.{key}", floor) for key, floor in _ACTION_KEY_FLOORS.items() if any(key in a for a in actions)]
+    v2_keys += [(key, floor) for key, present, floor in (
+        ("agent.checks_path", "checks_path" in agent, GUARD_CORE), ("agent.workers.on", any("on" in w for w in workers), EVENT_KEYS_CORE),
+        ("telemetry.asset_types.sensors.alert", any("alert" in s for s in sensors), EVENT_KEYS_CORE)) if present]
     used = [(key, floor) for key, present, floor in (
         ("requires.services", "services" in requires, NEW_KEYS_CORE), ("telemetry", "telemetry" in data, NEW_KEYS_CORE),
         ("workflows", "workflows" in data, NEW_KEYS_CORE), ("agent.workers", "workers" in agent, NEW_KEYS_CORE),
-        ("dashboards", "dashboards" in data, NEW_KEYS_CORE), ("pack", "pack" in data, PACK_CORE)) if present]
+        ("dashboards", "dashboards" in data, NEW_KEYS_CORE), ("pack", "pack" in data, PACK_CORE),
+        ("requires.services events", "events" in (requires.get("services") if isinstance(requires.get("services"), list) else []), EVENTS_CORE)) if present] + v2_keys
     if not used:
         return []
     core = requires.get("core")
@@ -307,7 +397,7 @@ def validate_manifest(data: dict, core_version: str, installed_ids: set[str]) ->
                 isinstance(p, str) and covered.startswith(p.rstrip("/") + "/") for p in protected):
             errors.append(f"'feed': đường dẫn '{feed}' phải nằm dưới một tiền tố cần đăng nhập trong 'routes.protected'")
     if isinstance(routes, dict):
-        errors += _agent_errors(data, routes) + _dashboard_errors(data, routes)
+        errors += _agent_errors(data, routes) + _guardrail_errors(data, routes) + _dashboard_errors(data, routes)
     # The id decides the app's private network, so the flag and the prefix must agree (M13).
     is_gen_id = isinstance(app_id, str) and app_id.startswith("gen-")
     if data.get("generated") is True and not (isinstance(app_id, str) and GENERATED_ID_RE.match(app_id)):

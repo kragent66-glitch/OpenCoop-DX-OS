@@ -11,6 +11,26 @@
 
 ---
 
+## Bố cục schema và cách viết SQL (từ v1.31.0)
+
+| Schema | Nằm trong | Có gì |
+| --- | --- | --- |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Tám bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`; cộng bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` (tạo bằng SQL, không có model) |
+| `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
+| `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
+| `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
+| `app_<id>` | `./dxos` khi cài một mini-app | Một schema và một role cho mỗi plugin |
+
+Cách viết SQL với bố cục này:
+
+- **SQL không ghi schema vẫn chạy** với role chủ của cơ sở dữ liệu (`agrimarket`), vì migration đặt cho role đó `search_path = "$user", public, core, app_tea`. Tên bảng không trùng nhau giữa ba schema (bộ `database-layout` kiểm), nên không có bảng nào che bảng khác. Role khác (role `app_<id>` của plugin) không thừa hưởng `search_path` này; Hasura và web kết nối bằng role chủ.
+- **File init và SQL của plugin viết có schema** (`core.households`, `app_tea.parcels`), như câu `INSERT` mới của n8n và smoke: cầu `search_path` chỉ để SQL cũ không phải sửa, và sẽ bỏ được khi mọi câu đã ghi tên đầy đủ.
+- **Không đặt `?schema=` vào `DATABASE_URL`.** Prisma ghim `search_path` về đúng một schema và mọi SQL thô sau đó không thấy bảng ở schema khác (web bỏ tham số này và cảnh báo).
+- **Prisma:** mọi `model` và `enum` mới phải có `@@schema("...")`; `datasource.schemas` liệt kê `public`, `core`, `app_tea`. Bảng tạo bằng SQL (như `core.outbox*`) không có model, nên `prisma migrate diff` muốn xoá chúng: bộ `database-layout` nêu tên bốn bảng đó là chênh lệch có chủ ý.
+- **Hasura:** bảng ngoài `public` mặc định lộ ra tên `<schema>_<bảng>`; mọi bảng đã dời khai `configuration.custom_name` bằng đúng tên cũ (`htx_profiles`, `parcels`, ...) nên truy vấn GraphQL của web, agent và plugin không đổi (`test_hasura_root_fields.py` ghim điều này).
+
+---
+
 ## ERD Overview
 
 ```mermaid
@@ -296,6 +316,8 @@ Thông báo (chuông web, phát chung, đẩy Mattermost). Người dùng nằm 
 
 **Index:** `(recipient_id, is_read)`; `htx_profile_id`; `created_at`; `(pushed_to_mattermost, type)`
 
+**Hasura (từ v1.33.0):** các vai `farmer`, `officer` và `manager` đọc dòng gửi cho chính mình hoặc thông báo chung (`recipient_id` rỗng) của HTX trong token; không có các cột `htx_profile_id`, `pushed_to_mattermost`, `sender_id` và `tts_text` (`recipient_id` vẫn đọc được vì số chưa đọc lọc theo nó); bộ lọc HTX có thêm điều kiện `htx_code` khác rỗng như mọi bộ lọc HTX khác; chỉ `farmer` được đếm (`allow_aggregations`, cho số chưa đọc). Thông báo `SYSTEM` của n8n không thuộc HTX nào nên không hiện qua Hasura. Vai `accountant` và `agent` không có quyền, trang của `accountant` vẫn đọc bằng Prisma.
+
 ---
 
 ### `disease_reports`
@@ -490,6 +512,8 @@ Các vai của một người trong một HTX (`20261128130000`). Keycloak là n
 | created_at, updated_at | TIMESTAMP(3) | NOT NULL | |
 
 **Index:** khoá duy nhất `(keycloak_user_id, htx_profile_id)`; `htx_profile_id`.
+
+**Hasura (từ v1.33.0):** `manager` và `officer` đọc các dòng của HTX trong token; `farmer` chỉ đọc dòng của chính mình (cùng HTX và `keycloak_user_id` là người dùng trong token); `agent` không đọc gì. Bộ lọc HTX có điều kiện `htx_code` khác rỗng (token không có `htx_code` không khớp HTX nào). Chỉ bốn cột `id`, `keycloak_user_id`, `htx_profile_id`, `roles`, không dùng `*`; không có quyền ghi.
 
 #### `leaf_grades`
 **Schema:** `app_tea`
@@ -856,6 +880,7 @@ Migration Prisma `20261127120000_autopilot` tạo bảng và thêm cột khi sch
 
 - **`platform.autopilot`**: một dòng cho mỗi HTX (`htx_code` UNIQUE). `enabled`, `enabled_by` (id trưởng HTX đã bật), `enabled_by_name`, `enabled_at`, `unlocked_kinds` text[] (các loại `unlockable` được mở lúc bật), `daily_cap` 1..50 (mặc định 50), `stopped_at`, `stopped_by`, `stop_reason` ∈ `manual|enabler_lost|inactive|brake_failures|brake_cap|brake_blocks|brake_volume`, `last_manager_activity_at`, `updated_at`. Có trigger `dxos_audit_row`. Bật lại dùng lại dòng cũ (xóa các cột dừng).
 - **`platform.agent_proposals`** có thêm: `shadow_auto` boolean (đề xuất có chạy tự động không nếu mọi loại `unlockable` đều được mở; ghi lúc tạo ở cả hai chế độ), `run_at` (giờ tick được phép chạy; chỉ đặt khi chế độ bật), `run_claimed_at` (tick đã nhận; câu lệnh nhận là `UPDATE … WHERE run_at <= now() AND run_claimed_at IS NULL … FOR UPDATE SKIP LOCKED … RETURNING`, nên hai tick không bao giờ nhận cùng một dòng), `blocked_by`, `blocked_at` (nút Chặn). Chỉ mục từng phần `agent_proposals_due (run_at) WHERE run_at IS NOT NULL AND run_claimed_at IS NULL AND status = 'proposed'`.
+- **`platform.agent_proposals`** có thêm (Giai đoạn 3, từ 1.34.0, `08-agent.sql`, `ADD COLUMN IF NOT EXISTS`, đều NULL được nên đề xuất cũ giữ nguyên): `policy` jsonb (`{verdicts: [{rule, outcome, reason_vi}], evaluated_at, digest}`: verdict lúc tạo; `digest` là SHA-256 của JSON chuẩn hoá của `verdicts`, không gồm `evaluated_at`; NULL được đọc là không có verdict), `reply_channel` (`telegram|zalo`), `source_ref` (thông điệp nguồn của bản nháp; chỉ mục duy nhất từng phần `agent_proposals_source_ref` trên `(htx_code, source_ref) WHERE source_ref IS NOT NULL`), `requested_by_name`, `requested_by_role` (`farmer|officer|manager|accountant`). Trigger `dxos_audit_row` có sẵn bao các cột này. Cột `result` của đề xuất `stale` mang `{reason_vi}` khi kiểm của plugin trả `ok: false`. Sự kiện kiểm toán `agent.proposal.approved` và `agent.proposal.executed` mang thêm `policy: {rules, digest}` của lần đánh giá lúc quyết.
 - `decision_channel` nhận thêm `autopilot`. Dừng chế độ xóa `run_at` và `run_claimed_at` của mọi đề xuất còn `proposed`.
 - Sự kiện kiểm toán: `autopilot.enabled` (kèm ảnh chụp màn hình bật), `autopilot.stopped` (`reason`, `returned`), `autopilot.blocked`. Quyết định tự chạy ghi tác nhân `autopilot:<agent>` và `enabled_by` trong chi tiết của `agent.proposal.approved`, `executed`, `failed`, `stale`.
 
@@ -879,7 +904,7 @@ Chỉ `telegram_links` và `system_alerts` gắn trigger `dxos_audit_row` (ai li
 - **`platform.assistant_requests`** (M5): câu chat mà router không xử lý, chờ agent A7. `status` ∈ `pending|claimed|done|failed|expired`, `role`, `chat_id`, `run_id`, `created_at`, `claimed_at`, `finished_at`. `text` tối đa 1000 ký tự và được xoá khi yêu cầu xong, hết hạn hoặc thất bại; dòng còn lại chỉ để đếm. Chỉ mục `(htx_code, status, created_at)`.
 - **`platform.agent_runs.trigger`** (M5): thêm giá trị `message` cho lượt A7 chạy theo câu chat; ràng buộc `agent_runs_trigger_check` được tạo lại trong `08-agent.sql` và trong migration `20261126120000_telegram_assistant`.
 - **`platform.service_heartbeats`**: nhịp kiểm tra theo dịch vụ. Khóa `service` là `telegram` hoặc `agent:<HTX>`. Cột `details` JSONB (M3) giữ `{ "providers": [...] }` cho agent: danh sách provider có khoá trong container. Cột được thêm trong `09-telegram.sql` và trong cùng migration `20261125120000_agent_external_providers`.
-- **`platform.system_alerts`**: cảnh báo hệ thống. `source` ∈ `n8n|agent|web`; `htx_code` và `notified_at` có thể rỗng; `id` và `created_at` có mặc định. n8n ghi vào bảng này khi workflow lỗi.
+- **`platform.system_alerts`**: cảnh báo hệ thống. `source` ∈ `n8n|agent|web|outbox` (ràng buộc nằm trong `09-telegram.sql`; `outbox` từ v1.32.0, do `dxos-outbox` ghi: cảnh báo của một sự kiện mang HTX của sự kiện, cảnh báo không có HTX được ghi sẵn `notified_at` để không gửi cho quản lý mọi HTX); `htx_code` và `notified_at` có thể rỗng; `id` và `created_at` có mặc định. n8n ghi vào bảng này khi workflow lỗi.
 - **`platform.agent_reports`**: báo cáo đã ghi nhận, khóa `(htx_code, kind, period_start)`, bảo đảm mỗi kỳ chỉ gửi một lần.
 
 ### Zalo OA/ZNS (`platform` schema — `platform/postgres/init/10-zalo.sql`, GĐ4-C)
@@ -906,6 +931,16 @@ Từ v1.27.0 `13-registered-assets.sql` thêm cho plugin (vẫn idempotent, khô
 ### Thông báo của plugin (`platform.app_notifications`, sau v1.27.0)
 
 Tạo bởi `platform/postgres/init/14-app-core.sql` (idempotent, không qua Prisma): `platform.app_notifications (id bigint identity PK, app_id, htx_code, title, channels text[], created_at timestamptz default now())`, chỉ mục `(app_id, htx_code, created_at)`. Mỗi lời gọi `POST /notifications` của plugin thêm một dòng; lõi đếm các dòng trong 60 phút gần nhất của một cặp (app, HTX) dưới `pg_advisory_xact_lock` để giữ giới hạn 30 mỗi giờ. Không có dòng nào bị xóa; không cần `GRANT` (vai trò `agrimarket` là chủ schema `platform`).
+
+### Hộp sự kiện (`core.outbox`, từ v1.32.0)
+
+Tạo bởi `platform/postgres/init/15-core-outbox.sql` (idempotent, không qua Prisma, không có model trong `schema.prisma`; như `audit.*` và `platform.*` web chạm vào bằng SQL thô). Tệp **chưa làm gì cho tới khi migration đầu tiên chạy** (không có `public._prisma_migrations`): schema `core` nằm trong danh sách schema của Prisma, và Prisma từ chối `migrate deploy` (P3005) trên cơ sở dữ liệu đã có bảng mà chưa có lịch sử migration; `platform-init` chạy lại sau `migrate` nên bảng được tạo ở lần đó.
+
+- `core.outbox (id bigint identity PK, occurred_at timestamptz default now(), htx_code text, topic text, subject text, payload jsonb default '{}', txid xid8 default pg_current_xact_id())`: chỉ ghi thêm (trigger `core_outbox_append_only` từ chối `UPDATE` và `DELETE`, `core_outbox_no_truncate` từ chối `TRUNCATE`, như `audit.events`). `htx_code` rỗng chỉ cho sự kiện toàn hệ thống. Chỉ mục `(htx_code, occurred_at)` cho giới hạn sự kiện của plugin, `(txid, id)` cho nơi nhận webhook và `(htx_code, txid, id)` cho agent. `txid` là giao dịch ghi dòng: id lấy từ sequence nhưng commit có thể không theo thứ tự id, nên người đọc chỉ đọc dòng có `txid < pg_snapshot_xmin(pg_current_snapshot())` (mọi giao dịch nhỏ hơn đã kết thúc) theo thứ tự `(txid, id)` và giữ vị trí là cặp đó. Không dùng được `occurred_at` cho việc này: nó là lúc giao dịch BẮT ĐẦU.
+- `core.outbox_subscriptions (id, name unique, topic_pattern, target_url, enabled default true, created_at)`, `core.outbox_cursors (consumer PK, last_id default 0, last_txid xid8 default 0, attempts default 0, next_attempt_at, last_error, updated_at)`, `core.outbox_failures (consumer, outbox_id, attempts, error_class, status_code, last_error, failed_at; PK (consumer, outbox_id))`: nơi nhận, con trỏ và sự kiện bị bỏ qua của dịch vụ đẩy `dxos-outbox` (v1.32.0). `./dxos events subscribe|unsubscribe|list` ghi và đọc `outbox_subscriptions` và `outbox_cursors`; con trỏ `agent:<htx_code>` do API đọc sự kiện của agent giữ (`GET /api/internal/agent/events`). `platform/postgres/init/15-core-outbox.sql` cũng mở rộng ràng buộc `platform.system_alerts.source` thêm `outbox` (dịch vụ ghi cảnh báo khi bỏ qua một sự kiện), và dịch vụ ghi `platform.service_heartbeats` với `service = 'dxos-outbox'`.
+- Hàm `core.emit_event(p_topic, p_htx_code, p_subject, p_payload) RETURNS bigint`: kiểm chủ đề khớp `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*){1,3}$` (2 đến 4 đoạn) và `p_payload::text` không quá 4096 byte (không thì `RAISE EXCEPTION`, mã `22023`), chèn một dòng, gọi `pg_notify('core_outbox', id)` và trả `id`. `pg_notify` chỉ tới nơi khi giao dịch commit, nên sự kiện của giao dịch bị hoàn tác không có dòng và không đánh thức ai. Web gọi nó qua `emitEvent(tx, ...)` (`apps/web/src/infrastructure/db/outbox/emit-event.ts`) với client giao dịch của chính thay đổi nghiệp vụ.
+- Tải trọng chỉ gồm mã định danh và trường phân loại, không dữ liệu cá nhân. Danh sách chủ đề và khoá `payload` ở [miniapps.md](./miniapps.md) mục "Sự kiện của plugin".
+- Phép kiểm drift của `database-layout-postgres.integration.test.ts` nêu tên bốn bảng này là chênh lệch có chủ ý với `schema.prisma`: `prisma migrate diff` muốn xoá chúng vì chúng nằm trong schema `core` mà Prisma theo dõi. Vì vậy `prisma migrate dev` (chỉ dùng khi phát triển, không phải `migrate deploy`) sẽ đề nghị `DROP TABLE` cho chúng; đừng nhận phần đó vào migration.
 
 ## Indexing Strategy
 

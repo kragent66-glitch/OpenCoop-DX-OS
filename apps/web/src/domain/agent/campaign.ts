@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import type { StoredPolicy } from '@/domain/agent/policy'
 import type { ProposalStatus, Risk } from './proposal'
 
 export type CampaignStatus = 'draft' | 'approved' | 'partial' | 'done' | 'dropped'
@@ -40,4 +41,6 @@ export interface CampaignItem {
   proposalStatus: ProposalStatus
   /** M12: when the proposal will run on its own, while the mode is on. */
   runAt?: Date | null
+  /** The verdicts stored at creation; NULL or missing means none. */
+  policy?: StoredPolicy | null
 }

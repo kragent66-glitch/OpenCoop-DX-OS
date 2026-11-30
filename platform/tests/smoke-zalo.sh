@@ -54,8 +54,10 @@ for pair in $ZL_TEMPLATE_IDS; do
   psql_app "insert into platform.zalo_templates (template_key, zns_template_id, params) values ('${pair%%:*}', '${pair##*:}', '{}')
     on conflict (template_key) do update set zns_template_id = excluded.zns_template_id" >/dev/null
 done
-psql_app "insert into platform.zalo_settings (htx_code, enabled, quiet_start_hour, quiet_end_hour) values ('TC', true, 0, 1)
-  on conflict (htx_code) do update set enabled = true, quiet_start_hour = 0, quiet_end_hour = 1" >/dev/null  # no quiet hours, so the smoke does not wait for 06:00
+# A one-hour quiet window two hours ahead of Vietnam time never covers "now" (a window of 0-1 delays three kinds between 00:00 and 01:00); start 23 becomes 0 because the end hour is at most 23.
+ZL_HOUR="$(TZ=Asia/Ho_Chi_Minh date +%H)"; ZL_QUIET_START=$(( (10#$ZL_HOUR + 2) % 24 )); [ "$ZL_QUIET_START" -ne 23 ] || ZL_QUIET_START=0
+psql_app "insert into platform.zalo_settings (htx_code, enabled, quiet_start_hour, quiet_end_hour) values ('TC', true, $ZL_QUIET_START, $((ZL_QUIET_START + 1)))
+  on conflict (htx_code) do update set enabled = true, quiet_start_hour = $ZL_QUIET_START, quiet_end_hour = $((ZL_QUIET_START + 1))" >/dev/null
 psql_app "insert into platform.zalo_consents (household_id, htx_code, phone, status, source, recorded_by)
   values ('hh_zalo_smoke', 'TC', '$ZL_PHONE', 'OPTED_IN', 'OFFICER', 'smoke')" >/dev/null
 zalo_stub_reset

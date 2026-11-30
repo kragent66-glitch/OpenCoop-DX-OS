@@ -3,7 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
-import { NotFoundError, ValidationError, DomainError } from '@/domain/errors'
+import { NotFoundError, ValidationError, DomainError, PolicyBlockedError, PolicyCheckUnavailableError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
 
 jest.mock('next/server', () => ({
@@ -103,5 +103,22 @@ describe('withErrorHandler', () => {
 
     await handler(createMockRequest(), ctx)
     expect(receivedContext).toBe(ctx)
+  })
+
+  it('maps PolicyBlockedError to 400 POLICY_BLOCKED with its reasons', async () => {
+    const reasons = [{ rule: 'bounds' as const, reason_vi: 'Quá ngưỡng.' }]
+    const res = await withErrorHandler(async () => {
+      throw new PolicyBlockedError(reasons)
+    })(createMockRequest(), undefined)
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: { code: 'POLICY_BLOCKED', message: 'Quá ngưỡng.', reasons } })
+  })
+
+  it('maps PolicyCheckUnavailableError to 503 POLICY_CHECK_UNAVAILABLE', async () => {
+    const res = await withErrorHandler(async () => {
+      throw new PolicyCheckUnavailableError()
+    })(createMockRequest(), undefined)
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('POLICY_CHECK_UNAVAILABLE')
   })
 })

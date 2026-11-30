@@ -16,8 +16,10 @@
 import { PrismaDiseaseReportRepository } from '@/infrastructure/db/farm/PrismaDiseaseReportRepository'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
-jest.mock('@/infrastructure/db/prisma.client', () => ({
-  prisma: {
+// The event of the report is covered by outbox-producers/disease-report.test.ts.
+jest.mock('@/infrastructure/db/outbox/emit-event', () => ({ emitEvent: jest.fn() }))
+jest.mock('@/infrastructure/db/prisma.client', () => {
+  const prisma: Record<string, unknown> = {
     diseaseReport: {
       findMany: jest.fn(),
       findFirst: jest.fn(),
@@ -25,8 +27,10 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
       create: jest.fn(),
       update: jest.fn(),
     },
-  },
-}))
+  }
+  prisma.$transaction = jest.fn(async (run: (tx: unknown) => unknown) => run(prisma))
+  return { prisma }
+})
 
 const mockFindMany   = prisma.diseaseReport.findMany   as jest.Mock
 const mockFindUnique = prisma.diseaseReport.findUnique as jest.Mock
@@ -184,6 +188,7 @@ describe('PrismaDiseaseReportRepository — farmer history isolation (4-6a)', ()
       ai_confidence: 0.92,
       photo_url: 'https://minio.test/new.jpg',
       created_at: new Date(),
+      household: { htx_profile_id: 'htx-1' },
     })
 
     await repo.save({

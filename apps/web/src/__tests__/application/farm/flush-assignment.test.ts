@@ -89,6 +89,8 @@ describe('PrismaJournalRepository submit', () => {
       parcel: { findUnique: jest.fn(async () => ({ parcel_code: 'A', household_id: 'h', household: { htx_profile_id: 'x' } })) },
       notification: { create: jest.fn(async () => ({ recipient_id: null })) },
     })
+    jest.doMock('@/infrastructure/db/outbox/emit-event', () => ({ emitEvent: jest.fn() }))
+    jest.doMock('@/infrastructure/db/outbox/emit-notification-created', () => ({ emitNotificationsCreated: jest.fn() }))
     jest.doMock('@/infrastructure/db/prisma.client', () => ({ prisma: { $transaction: (fn: (t: unknown) => unknown) => fn(txClient) } }))
     const { PrismaJournalRepository } = await import('@/infrastructure/db/journal/PrismaJournalRepository')
 

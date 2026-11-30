@@ -83,6 +83,20 @@ maybe('database layout on a real Postgres', () => {
     expect(left).toEqual([])
   })
 
+  // Spec 7 item 1, exactly: PostGIS keeps spatial_ref_sys in public (the one deviation from "only _prisma_migrations").
+  it('holds exactly the expected tables in public, core and app_tea', async () => {
+    const at = (schema: string) => rows<{ table: string }>(`SELECT tablename AS "table" FROM pg_tables WHERE schemaname = '${schema}' ORDER BY 1`)
+      .then((r) => r.map((x) => x.table).sort())
+    const outbox = ['outbox', 'outbox_cursors', 'outbox_failures', 'outbox_subscriptions']
+    const modelsIn = (schema: string) => modelTables().filter((m) => m.schema === schema).map((m) => m.table)
+    expect(await at('public')).toEqual(['_prisma_migrations', 'spatial_ref_sys'])
+    expect(await at('core')).toEqual([...modelsIn('core'), ...outbox].sort())
+    expect(modelsIn('core')).toHaveLength(8)
+    const tea = await at('app_tea')
+    expect(tea).toEqual(modelsIn('app_tea').sort())
+    expect(tea).toHaveLength(28)
+  })
+
   // The trigger of a table is looked up in the schema its model names, so the check survives a move of the table.
   const triggersOn = async (tgname: string, tables: string[]) => {
     const schemaOf = new Map(modelTables().map((m) => [m.table, m.schema]))
@@ -130,12 +144,17 @@ maybe('database layout on a real Postgres', () => {
 
   // Drift check: `prisma migrate diff` needs no shadow database when it compares a live database with the datamodel. The URL
   // reaches it through DATABASE_URL (the datasource), never through argv.
-  // The database and schema.prisma agree exactly today, so nothing is tolerated: any statement fails and the whole output is
-  // shown. A later task that has to tolerate a difference must name it here on purpose.
+  // The database and schema.prisma agree exactly except for the four statements named below, so nothing else is tolerated: any
+  // other statement fails and the whole output is shown. A later task that has to tolerate a difference must name it here on purpose.
+  // Named on purpose: the four tables of platform/postgres/init/15-core-outbox.sql sit in schema core, which schema.prisma covers,
+  // but they are made by SQL and have no model (like audit.* and platform.*, which sit outside the schemas Prisma looks at), so
+  // the diff wants to drop them. Nothing else is tolerated.
+  const OUTBOX_DROPS = ['outbox', 'outbox_cursors', 'outbox_failures', 'outbox_subscriptions'].map((t) => `DROP TABLE "core"."${t}";`)
   it('has no drift between the database and schema.prisma', () => {
     const out = execFileSync('npx', ['prisma', 'migrate', 'diff', '--from-schema-datasource', schemaFile, '--to-schema-datamodel', schemaFile, '--script'],
       { cwd: webRoot, encoding: 'utf8', env: { ...process.env, DATABASE_URL: url } })
-    expect({ statements: driftStatements(out), output: out }).toEqual({ statements: [], output: out })
+    const statements = driftStatements(out).filter((statement) => !OUTBOX_DROPS.includes(statement))
+    expect({ statements, output: out }).toEqual({ statements: [], output: out })
   })
 })
 

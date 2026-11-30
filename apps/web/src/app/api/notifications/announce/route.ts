@@ -39,7 +39,7 @@ async function postAnnounce(req: Request) {
   );
   const recipientIds = Array.from(new Set(members.flat().map((member) => member.id)));
 
-  await broadcastAnnouncementUseCase.execute(title, announcementBody, tenant.userId, recipientIds);
+  await broadcastAnnouncementUseCase.execute(title, announcementBody, tenant.userId, recipientIds, { htxCode: tenant.htxCode });
 
   return NextResponse.json({ data: { success: true } }, { status: 201 });
 }

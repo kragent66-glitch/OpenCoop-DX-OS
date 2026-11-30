@@ -52,6 +52,11 @@ def _time_env(env, name: str, default: time) -> time:
     return time.fromisoformat(raw) if raw else default
 
 
+# The outbox: a new leaf ticket makes A13 run now. Pages of 100 events (the API maximum), a few pages per cycle.
+CROSS_CHECK_EVENT_TOPIC = "tea.leaf_ticket.created"
+EVENT_PAGE_SIZE = 100
+EVENT_PAGES_PER_CYCLE = 10
+
 # Vietnam time, Mondays: after the day's agents, before the 07:00 weekly report (contract C4). A weekly schedule is not
 # due before this time on a Monday, so the smoke sets DXOS_AGENT_IMPROVEMENT_AT=00:00 to pass at any hour (CI 2026-11-30).
 IMPROVEMENT_AT = _time_env(os.environ, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30))
@@ -279,9 +284,29 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
         runtime.disease_fingerprint = fingerprint
 
     def cross_check_cycle() -> None:
-        if runtime.cross_check.is_due(now):
+        # Still due after an event-driven run this cycle: it waits for the next cycle (the run just done saw today's data).
+        if not cross_check_ran and runtime.cross_check.is_due(now):
             _run_cross_check(gateway, now, settings)
             runtime.cross_check.record(now)  # only after a run that did not fail, so a failed run is retried
+
+    cross_check_ran = False  # A13 runs at most once per cycle, whether an event or the daily time asked for it
+
+    def events_cycle() -> None:
+        # Events of this cooperative (the outbox): a new leaf ticket runs A13 at once, the daily schedule stays as the safety net.
+        # A page is acknowledged only after what it triggered succeeded, so a failure is retried; a backlog is read page by page.
+        # The events come in commit-safe order, which is not id order: the position to acknowledge is the LAST event of the page.
+        nonlocal cross_check_ran
+        for _ in range(EVENT_PAGES_PER_CYCLE):
+            page = gateway.get_events(EVENT_PAGE_SIZE)
+            events = page.get("events") or []
+            if not events:
+                return
+            if not cross_check_ran and any(e.get("topic") == CROSS_CHECK_EVENT_TOPIC for e in events):
+                _run_cross_check(gateway, now, settings)
+                cross_check_ran = True
+            gateway.ack_events(int(events[-1]["id"]))
+            if len(events) < EVENT_PAGE_SIZE:
+                return
 
     def staff_tasks_cycle() -> None:
         if runtime.staff_tasks.is_due(now):
@@ -355,6 +380,7 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
     _guarded("A2 field-watch", htx, field_watch_cycle)
     _guarded("A4 harvest-ready", htx, harvest_cycle)
     _guarded("A3 disease-watch", htx, disease_cycle)
+    _guarded("events", htx, events_cycle)  # before the daily A13: when it ran A13, the daily run waits for the next cycle
     _guarded("A13 cross-check", htx, cross_check_cycle)
     labs = labs_enabled()  # frozen agents are not scheduled at all, so no call reaches a 404 route
     if labs:

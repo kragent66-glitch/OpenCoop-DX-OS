@@ -159,6 +159,17 @@ export class PrismaAutopilotRepository implements AutopilotRepository {
     })
   }
 
+  async releaseClaim(htxCode: string, proposalId: string): Promise<void> {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:autopilot', true)`
+      await tx.$executeRaw`
+        UPDATE platform.agent_proposals
+        SET run_claimed_at = NULL
+        WHERE id = ${proposalId}::uuid AND htx_code = ${htxCode} AND status = 'proposed'
+      `
+    })
+  }
+
   async block(htxCode: string, proposalId: string, userId: string): Promise<BlockOutcome> {
     const actor = `user:${userId}`
     return prisma.$transaction(async (tx) => {

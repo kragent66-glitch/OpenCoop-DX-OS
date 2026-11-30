@@ -9,6 +9,7 @@ import type {
   ProposalFilter,
   ProposalRepository,
 } from '@/domain/agent/ports/ProposalRepository'
+import type { StoredPolicy } from '@/domain/agent/policy'
 import type {
   DecisionChannel,
   Evidence,
@@ -18,6 +19,7 @@ import type {
   Risk,
 } from '@/domain/agent/proposal'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
 
 type ProposalRow = {
@@ -49,6 +51,11 @@ type ProposalRow = {
   run_at: Date | null
   blocked_by: string | null
   blocked_at: Date | null
+  policy: StoredPolicy | null
+  requested_by_name: string | null
+  requested_by_role: Proposal['requestedByRole']
+  reply_channel: Proposal['replyChannel']
+  source_ref: string | null
 }
 
 function mapProposal(r: ProposalRow): Proposal {
@@ -81,6 +88,11 @@ function mapProposal(r: ProposalRow): Proposal {
     runAt: r.run_at,
     blockedBy: r.blocked_by,
     blockedAt: r.blocked_at,
+    policy: r.policy,
+    requestedByName: r.requested_by_name,
+    requestedByRole: r.requested_by_role,
+    replyChannel: r.reply_channel,
+    sourceRef: r.source_ref,
   }
 }
 
@@ -121,7 +133,8 @@ export class PrismaProposalRepository implements ProposalRepository {
       const rows = await tx.$queryRaw<{ id: string }[]>`
         INSERT INTO platform.agent_proposals (
           htx_code, run_id, agent, kind, payload, reason_vi, evidence, confidence,
-          risk, origin, requested_by, dedupe_key, expires_at, subject_ids, shadow_auto, run_at
+          risk, origin, requested_by, dedupe_key, expires_at, subject_ids, shadow_auto, run_at,
+          policy, requested_by_name, requested_by_role, reply_channel, source_ref
         )
         SELECT
           ${input.htxCode}, ${input.runId}::uuid, ${input.agent}, ${input.kind},
@@ -129,7 +142,9 @@ export class PrismaProposalRepository implements ProposalRepository {
           ${JSON.stringify(input.evidence)}::jsonb, ${input.confidence},
           ${input.risk}, ${input.origin}, ${input.requestedBy},
           ${input.dedupeKey}, ${input.expiresAt}, ${input.subjects}::text[],
-          ${input.shadowAuto ?? null}::boolean, ${input.runAt ?? null}::timestamptz
+          ${input.shadowAuto ?? null}::boolean, ${input.runAt ?? null}::timestamptz,
+          ${input.policy ? JSON.stringify(input.policy) : null}::jsonb, ${input.requestedByName ?? null},
+          ${input.requestedByRole ?? null}, ${input.replyChannel ?? null}, ${input.sourceRef ?? null}
         WHERE NOT (${isJournal}::boolean AND EXISTS (
           SELECT 1 FROM platform.agent_proposals
           WHERE htx_code = ${input.htxCode}
@@ -157,6 +172,13 @@ export class PrismaProposalRepository implements ProposalRepository {
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.created', ${id}, ${JSON.stringify(details)}::jsonb)
       `
+      // Ids and classification only: not the payload, the reason or the evidence.
+      await emitEvent(tx, {
+        topic: 'core.proposal.created',
+        htxCode: input.htxCode,
+        subject: id,
+        payload: { proposal_id: id, kind: input.kind, agent: input.agent, risk: input.risk, origin: input.origin },
+      })
       return { id }
     })
   }
@@ -196,7 +218,8 @@ export class PrismaProposalRepository implements ProposalRepository {
              evidence, confidence, risk, status, origin, requested_by, dedupe_key,
              created_at, expires_at, decided_by, decided_by_name, decided_at,
              decision_channel, decision_note, edited_payload, executed_at, result,
-             shadow_auto, run_at, blocked_by, blocked_at
+             shadow_auto, run_at, blocked_by, blocked_at,
+             policy, requested_by_name, requested_by_role, reply_channel, source_ref
       FROM platform.agent_proposals
       WHERE htx_code = ${htxCode} ${statusClause} ${kindClause} ${agentClause}
         AND NOT (status = 'proposed' AND expires_at <= now())
@@ -232,7 +255,8 @@ export class PrismaProposalRepository implements ProposalRepository {
              evidence, confidence, risk, status, origin, requested_by, dedupe_key,
              created_at, expires_at, decided_by, decided_by_name, decided_at,
              decision_channel, decision_note, edited_payload, executed_at, result,
-             shadow_auto, run_at, blocked_by, blocked_at
+             shadow_auto, run_at, blocked_by, blocked_at,
+             policy, requested_by_name, requested_by_role, reply_channel, source_ref
       FROM platform.agent_proposals
       WHERE id = ${id}::uuid AND htx_code = ${htxCode}
       LIMIT 1
@@ -262,7 +286,8 @@ export class PrismaProposalRepository implements ProposalRepository {
                   evidence, confidence, risk, status, origin, requested_by, dedupe_key,
                   created_at, expires_at, decided_by, decided_by_name, decided_at,
                   decision_channel, decision_note, edited_payload, executed_at, result,
-                  shadow_auto, run_at, blocked_by, blocked_at
+                  shadow_auto, run_at, blocked_by, blocked_at,
+             policy, requested_by_name, requested_by_role, reply_channel, source_ref
       `
       if (!rows.length) return null
       const row = rows[0]
@@ -274,10 +299,17 @@ export class PrismaProposalRepository implements ProposalRepository {
         channel: decision.channel,
         evidence_sha256: row.evidence?.sha256 ?? null,
         ...(decision.autopilot ? { enabled_by: decision.autopilot.enabledBy } : {}),
+        ...(decision.policy ? { policy: decision.policy } : {}),
       }
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.approved', ${id}, ${JSON.stringify(details)}::jsonb)
       `
+      await emitEvent(tx, {
+        topic: 'core.proposal.decided',
+        htxCode,
+        subject: id,
+        payload: { proposal_id: id, kind: row.kind, agent: row.agent, risk: row.risk, decision: 'approved', channel: decision.channel },
+      })
       return mapProposal(row)
     })
   }
@@ -301,7 +333,8 @@ export class PrismaProposalRepository implements ProposalRepository {
                   evidence, confidence, risk, status, origin, requested_by, dedupe_key,
                   created_at, expires_at, decided_by, decided_by_name, decided_at,
                   decision_channel, decision_note, edited_payload, executed_at, result,
-                  shadow_auto, run_at, blocked_by, blocked_at
+                  shadow_auto, run_at, blocked_by, blocked_at,
+             policy, requested_by_name, requested_by_role, reply_channel, source_ref
       `
       if (!rows.length) return null
       const row = rows[0]
@@ -316,17 +349,29 @@ export class PrismaProposalRepository implements ProposalRepository {
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.rejected', ${id}, ${JSON.stringify(details)}::jsonb)
       `
+      await emitEvent(tx, {
+        topic: 'core.proposal.decided',
+        htxCode,
+        subject: id,
+        payload: { proposal_id: id, kind: row.kind, agent: row.agent, risk: row.risk, decision: 'rejected', channel: decision.channel },
+      })
       return mapProposal(row)
     })
   }
 
-  async markStale(htxCode: string, id: string, meta?: Pick<ExecutionAuditMeta, 'actorId' | 'autopilot'>): Promise<boolean> {
+  async markStale(
+    htxCode: string,
+    id: string,
+    meta?: Pick<ExecutionAuditMeta, 'actorId' | 'autopilot'> & { reasonVi?: string }
+  ): Promise<boolean> {
     const actor = meta?.autopilot?.actor ?? (meta?.actorId ? `user:${meta.actorId}` : 'system:web')
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
       const count = await tx.$executeRaw`
         UPDATE platform.agent_proposals
-        SET status = 'stale'
+        SET status = 'stale',
+            result = CASE WHEN ${meta?.reasonVi ?? null}::text IS NULL THEN result
+                          ELSE jsonb_build_object('reason_vi', ${meta?.reasonVi ?? null}::text) END
         WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'proposed'
       `
       if (count > 0) {
@@ -370,7 +415,7 @@ export class PrismaProposalRepository implements ProposalRepository {
         SET status = ${status}::text, executed_at = CASE WHEN ${waiting}::boolean THEN NULL ELSE now() END, result = ${resultJson}::jsonb
         WHERE id = ${id}::uuid AND status = 'approved'
       `
-      const details = { actor, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, result: truncateText(resultJson), ...enabledBy(meta) }
+      const details = { actor, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, result: truncateText(resultJson), ...enabledBy(meta), ...(meta?.policy ? { policy: meta.policy } : {}) }
       await tx.$executeRaw`
         SELECT audit.record_event('web', ${event}, ${id}, ${JSON.stringify(details)}::jsonb)
       `

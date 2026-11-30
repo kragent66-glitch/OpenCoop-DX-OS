@@ -5,7 +5,8 @@
 //
 // Every root field and column below exists in `platform/hasura/metadata/databases/default/tables/*.yaml`
 // (core_<table>.yaml for core tables, app_tea_<table>.yaml otherwise) and in `apps/web/prisma/schema.prisma`, and is selectable by the roles
-// farmer, manager and officer (`select_permissions`, columns '*'). The web app reads the same fields
+// farmer, manager and officer (`select_permissions`). Most tables allow columns '*'; `notifications` and `htx_memberships` list their
+// columns explicitly, so a column added to a query must also be in that list or Hasura fails the request. The web app reads the same fields
 // in `apps/web/src/infrastructure/core/gateway-*-reader.ts`.
 //
 // What Hasura already filters for the caller (row permissions, the real guard):
@@ -13,8 +14,9 @@
 //   households     manager/officer: HTX of the token; farmer: keycloak_user_id = X-Hasura-User-Id
 //   parcels, journal_entries, parcel_crop_cycles: through household -> same rules
 //   lots           manager/officer: HTX of the token; farmer: lots that contain an own parcel
-//   notifications  recipient_id = X-Hasura-User-Id for all three roles (HTX broadcasts with
-//                  recipient_id null are therefore not visible through Hasura)
+//   notifications  rows addressed to the user (recipient_id = X-Hasura-User-Id) or broadcasts of the user's own
+//                  cooperative (recipient_id null and the cooperative of the token), all three roles;
+//                  explicit columns, never sender_id, tts_text, htx_profile_id or pushed_to_mattermost
 // No write permission exists for these roles, so there is no mutation here.
 
 /// Page size of the lists. The phone shows recent rows; paging is not built yet.

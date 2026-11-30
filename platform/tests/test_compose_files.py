@@ -588,3 +588,54 @@ def test_platform_up_and_demo_up_restart_what_was_running_and_web_stop_exists():
 def test_release_bundle_ships_the_core_schema_rollback_script():
     script = (ROOT / "scripts" / "package-release.sh").read_text(encoding="utf-8")
     assert "  scripts/schema-move-rollback-core.sql\n" in script.split("BUNDLE_PATHS=(", 1)[1].split(")", 1)[0]
+
+
+def test_outbox_container_is_a_small_hardened_service_that_waits_for_postgres():
+    svc = load_compose(COMPOSE)["dxos-outbox"]
+    assert svc["container_name"] == "opentea-outbox" and svc["build"] == "../platform/outbox"
+    assert svc["mem_limit"] == "64m" and svc["restart"] == "always"
+    assert svc["read_only"] is True and svc["cap_drop"] == ["ALL"] and svc["security_opt"] == ["no-new-privileges:true"]
+    assert svc["healthcheck"]["test"] == ["CMD", "/dxos-outbox", "healthcheck"]  # the scratch image has no shell
+    assert svc["depends_on"] == {"postgres": {"condition": "service_healthy"}}
+    # The allow-list is the spec's (n8n and web) unless the operator widens it in the environment.
+    assert svc["environment"]["DXOS_OUTBOX_ALLOWED_HOSTS"] == "${DXOS_OUTBOX_ALLOWED_HOSTS:-n8n,web}"
+    assert svc["environment"]["DXOS_DB_URL"].endswith("@postgres:5432/agrimarket")
+    assert "ports" not in svc
+    # ./dxos events subscribe checks a target against the same list.
+    assert load_compose(COMPOSE)["dxos-cli"]["environment"]["DXOS_OUTBOX_ALLOWED_HOSTS"] == "${DXOS_OUTBOX_ALLOWED_HOSTS:-n8n,web}"
+
+
+def test_outbox_is_a_core_service_started_by_platform_up_and_up_core_and_left_running_by_stop_extras():
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    platform_up = makefile.split("\nplatform-up:", 1)[1].split("\n\n", 1)[0]
+    assert " dxos-lifecycle dxos-outbox ollama " in platform_up
+    assert "up -d --no-deps --wait postgres keycloak hasura apisix web dxos-outbox\n" in makefile.split("\nup-core:", 1)[1]
+    extras = [line for line in makefile.splitlines() if line.startswith("EXTRAS_")]
+    assert extras and not any("dxos-outbox" in line for line in extras)
+    stop = makefile.split("\nstop-extras:", 1)[1].split("\n\n", 1)[0]
+    assert "dxos-outbox" not in stop.replace("-./dxos events unsubscribe n8n-notifications", "")
+    assert "RELEASE_IMAGES := " in makefile and " dxos-outbox " in makefile.split("RELEASE_IMAGES := ", 1)[1].split("\n", 1)[0]
+
+
+def test_up_workflow_subscribes_n8n_and_stop_extras_removes_the_subscription():
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    subscribe = "./dxos events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification"
+    recipe = makefile.split("\nup-workflow:", 1)[1].split("\n\n", 1)[0]
+    assert subscribe in recipe
+    # Only once the new mattermost-push is imported and published: n8n says 404 for the webhook until then.
+    assert recipe.index("list:workflow --active=true --onlyId") < recipe.index(subscribe)
+    assert "export:workflow --id=mattermost-push-wf | grep -q outbox-notification" in recipe  # an old active copy has no webhook
+    assert "--post-data" not in recipe  # the check never calls the webhook, so it never runs the workflow
+    assert "mattermost-push.json" in recipe and "exit 0" in recipe  # skipped with instructions, never an error
+    assert "\t-./dxos events unsubscribe n8n-notifications\n" in makefile.split("\nstop-extras:", 1)[1].split("\n\n", 1)[0]
+
+
+def test_release_pulls_the_outbox_image_and_the_image_is_built_and_published():
+    release = load_compose(RELEASE)["dxos-outbox"]
+    assert release["image"].startswith("${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-outbox:") and release["build"] is None
+    for name in ("docker-publish.yml", "release.yml"):
+        text = (ROOT / ".github" / "workflows" / name).read_text()
+        assert "- service: outbox\n            context: ./platform/outbox" in text, name
+    assert "- \\`${prefix}-outbox:${VERSION}\\`" in (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert readme.count("dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo") == 2  # first start and upgrade pull lists

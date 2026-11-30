@@ -20,6 +20,14 @@ export function formatIsoDate(iso: string): string {
   return `${day}/${month}/${year}`
 }
 
+/** Telegram refuses an alert text over 200 characters: cut at a word boundary and end with an ellipsis. */
+export function capAlert(text: string, max = 200): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max - 1)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`
+}
+
 function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`
 }
@@ -46,7 +54,11 @@ export const TELEGRAM_TEXT = {
   failedExecution: 'Đã duyệt nhưng thực hiện lỗi. Xem chi tiết trên web.',
   rejected: 'Đã từ chối đề xuất.',
   stale: 'Dữ liệu nguồn đã thay đổi, đề xuất không còn hiệu lực.',
+  staleWith: (reasonVi: string) => capAlert(`Đề xuất không còn hiệu lực: ${reasonVi}`),
   expired: 'Đề xuất đã hết hạn.',
+  policyBlocked: (reasons: string[]) => capAlert(`Chưa duyệt được: ${reasons.join(' ')}`),
+  selfApproval: 'Bạn không thể tự duyệt việc do chính bạn gửi.',
+  checkUnavailable: 'Chưa kiểm tra được với ứng dụng. Vui lòng thử lại sau.',
   alreadyDecided: (by: string | null) => `Đề xuất đã được ${by ?? 'người khác'} xử lý.`,
   // Chat assistant (M5, contract C10).
   menuPrompt: 'Bạn cần gì? Chọn một mục bên dưới, hoặc nhắn câu hỏi bằng tiếng Việt.',
@@ -101,8 +113,9 @@ export const TELEGRAM_TEXT = {
   autopilotOff: 'Tự vận hành đang tắt.',
   featureNotOpen: 'Tính năng này chưa mở.',
   autopilotNotAllowed: 'Chỉ trưởng HTX hoặc cán bộ kỹ thuật được dùng lệnh này.',
-  campaignApproved: (r: { executed: number; waitingHigh: number; forwarded: number; failed: number }) =>
+  campaignApproved: (r: { executed: number; waitingHigh: number; waitingSingle?: number; forwarded: number; failed: number }) =>
     `Đã duyệt chiến dịch: ${r.executed} việc đã chạy, ${r.waitingHigh} việc chờ xác nhận riêng, ${r.forwarded} việc chuyển người đủ quyền.` +
+    (r.waitingSingle ? ` ${r.waitingSingle} việc cần duyệt từng cái (tiền hoặc an toàn thực phẩm).` : '') +
     (r.failed > 0 ? ` ${r.failed} việc lỗi.` : ''),
 }
 
@@ -125,6 +138,10 @@ export function proposalText(proposal: Proposal, titleVi: string, preview: strin
   preview.slice(0, MAX_PREVIEW_LINES).forEach((line) => lines.push(line))
   if (preview.length > MAX_PREVIEW_LINES) lines.push(`… và ${preview.length - MAX_PREVIEW_LINES} mục khác`)
   lines.push(`Lý do: ${truncate(proposal.reasonVi, MAX_REASON_CHARS)}`)
+  // Chips of the stored verdicts; the card is not re-evaluated.
+  for (const verdict of proposal.policy?.verdicts ?? []) {
+    if (verdict.outcome === 'require_human') lines.push(`Cần người duyệt: ${verdict.reason_vi}`)
+  }
   lines.push(`Hết hạn: ${formatVnDate(proposal.expiresAt)?.slice(0, 5)} ${formatVnClock(proposal.expiresAt)}`)
   return lines.join('\n')
 }

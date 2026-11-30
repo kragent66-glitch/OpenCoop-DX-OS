@@ -9,6 +9,8 @@ import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/d
 import type { Tenant } from '@/lib/api/tenant'
 import { ensureAppActions, getAction, type ActionDefinition, type ApproverRole } from './action-catalog'
 import type { EvidenceLoaders } from './actions/journal-evidence'
+import { appActorCheck } from './app-actions/default-app-actions'
+import { evaluateProposalPolicy, policyDigest, type PolicyDeps, type PolicyReason, type PolicyRule } from './policy'
 
 const GENERIC_EXECUTION_FAILURE = 'Không thể thực hiện đề xuất. Vui lòng thử lại sau.'
 
@@ -27,9 +29,12 @@ export type DecideProposalOutcome =
   | { outcome: 'executed'; result: Record<string, unknown> }
   | { outcome: 'failed'; error: string }
   | { outcome: 'rejected' }
-  | { outcome: 'stale' }
+  | { outcome: 'stale'; reasonVi?: string }
   | { outcome: 'expired' }
   | { outcome: 'already_decided'; by: string | null; at: Date | null; status: ProposalStatus }
+  | { outcome: 'policy_blocked'; reasons: PolicyReason[] }
+  | { outcome: 'self_approval' }
+  | { outcome: 'check_unavailable' }
 
 export class DecideProposalUseCase {
   constructor(
@@ -46,12 +51,15 @@ export class DecideProposalUseCase {
     /** When an item of a draft campaign is decided, that campaign becomes partial (M7). */
     private readonly campaigns?: Pick<CampaignRepository, 'itemOfDraftCampaign' | 'setStatus'>,
     /** An improvement follows its proposal: adopted when executed, declined when rejected (M8). */
-    private readonly improvements?: Pick<ImprovementRepository, 'settleProposal'>
+    private readonly improvements?: Pick<ImprovementRepository, 'settleProposal'>,
+    /** The plugin check of the policy layer (3 s, fails closed). */
+    private readonly check: PolicyDeps['check'] = appActorCheck
   ) {}
 
   async execute(input: DecideProposalInput): Promise<DecideProposalOutcome> {
     const outcome = await this.decide(input)
-    if (outcome.outcome !== 'already_decided') {
+    // A refused decision (the policy said no, nothing was decided) moves neither the campaign nor an improvement.
+    if (!['already_decided', 'policy_blocked', 'self_approval', 'check_unavailable'].includes(outcome.outcome)) {
       await this.markCampaignPartial(input.tenant.htxCode, input.proposalId)
       await this.settleImprovement(input, outcome)
     }
@@ -176,6 +184,37 @@ export class DecideProposalUseCase {
       return changed ? { outcome: 'stale' } : this.readConflict(input.tenant.htxCode, proposal.id)
     }
 
+    // Re-judged now, after the stale check and before the claim; a proposal from before 1.34.0 simply has no stored verdicts.
+    const policy = await evaluateProposalPolicy(
+      {
+        stage: 'decide',
+        definition,
+        payload: parsedPayload.data as Record<string, unknown>,
+        origin: proposal.origin,
+        risk: proposal.risk,
+        requesterRole: proposal.requestedByRole ?? null,
+        requestedBy: proposal.requestedBy,
+        deciderId: input.tenant.userId,
+        actor: input.tenant,
+      },
+      { check: this.check }
+    )
+    const blocks = policy.verdicts.filter((v) => v.outcome === 'block')
+    if (blocks.length > 0) {
+      if (blocks.every((v) => v.rule === 'self_approval')) return { outcome: 'self_approval' }
+      return { outcome: 'policy_blocked', reasons: blocks.map(({ rule, reason_vi }) => ({ rule, reason_vi })) }
+    }
+    if (policy.staleReasonVi) {
+      const reasonVi = policy.staleReasonVi
+      const changed = await this.repo.markStale(input.tenant.htxCode, proposal.id, { actorId: input.tenant.userId, autopilot, reasonVi })
+      return changed ? { outcome: 'stale', reasonVi } : this.readConflict(input.tenant.htxCode, proposal.id)
+    }
+    if (policy.checkUnavailable) return { outcome: 'check_unavailable' }
+    const policyAudit = {
+      rules: Array.from(new Set(policy.verdicts.map((v) => v.rule))) as PolicyRule[],
+      digest: policyDigest(policy.verdicts),
+    }
+
     const claimed = await this.repo.claim(input.tenant.htxCode, proposal.id, {
       userId: input.tenant.userId,
       userName: input.userName,
@@ -184,6 +223,7 @@ export class DecideProposalUseCase {
       note: input.note?.trim() || null,
       editedPayload: editedForDb,
       autopilot,
+      policy: policyAudit,
     })
     if (!claimed) {
       return this.readConflict(input.tenant.htxCode, proposal.id)
@@ -195,6 +235,7 @@ export class DecideProposalUseCase {
       kind: proposal.kind,
       subjectIds: definition.subjects(parsedPayload.data),
       autopilot,
+      policy: policyAudit,
     }
     let result: Record<string, unknown>
     try {

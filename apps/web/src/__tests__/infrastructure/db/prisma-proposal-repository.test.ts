@@ -5,6 +5,8 @@
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
 
+// The events of these writes are covered by outbox-producers/proposal.test.ts.
+jest.mock('@/infrastructure/db/outbox/emit-event', () => ({ emitEvent: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => {
   const tx = {
     $executeRaw: jest.fn(),

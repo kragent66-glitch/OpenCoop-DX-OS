@@ -37,6 +37,15 @@ docker exec -it opentea-ollama ollama pull phi3:mini
 ### Lưu trữ S3 (SeaweedFS)
 SeaweedFS cung cấp S3 tại `http://localhost:9000` (không có console web). Bucket `agrimarket-docs` được ứng dụng web tự tạo ở lần dùng đầu tiên, không cần khởi tạo thủ công; khoá truy cập lấy từ `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` trong `docker/.env.local`.
 
+### Hộp sự kiện: `dxos-outbox` và `./dxos events`
+`dxos-outbox` (container `opentea-outbox`, dịch vụ lõi) đẩy sự kiện của `core.outbox` tới n8n và web. Nó khởi động cùng `make platform-up` và `make up-core`; `make stop-extras` không dừng nó. Đăng ký nơi nhận:
+```bash
+./dxos events subscribe <tên> <chủ đề hoặc tiền tố.*> <url>   # url: http://n8n:5678/... hoặc http://web:3000/...
+./dxos events list          # vị trí con trỏ (last_id), số lần thử, số sự kiện bị bỏ qua
+./dxos events unsubscribe <tên>
+```
+`make up-workflow` đăng ký `n8n-notifications` cho `core.notification.created` (workflow `mattermost-push` đẩy thông báo ngay) nhưng chỉ khi workflow `mattermost-push` mới (có webhook) đã được nhập và bật (kiểm bằng CLI của n8n, không chạy workflow; CLI đọc workflow đã lưu chứ không đọc những gì n8n đang chạy đã đăng ký, nên sau `n8n publish:workflow --id=mattermost-push-wf` phải khởi động lại n8n, `docker compose -f docker/docker-compose.yml restart n8n`, rồi chạy lại `make up-workflow`); nếu chưa, lệnh in cách nhập và không đăng ký. Trên stack dựng bằng `make platform-up` hoặc `make demo-up`, n8n chưa được đăng ký cho tới khi chạy `make up-workflow`, nên Mattermost đẩy theo lịch, tối đa 15 phút; `make stop-extras` bỏ đăng ký đó cùng lúc dừng n8n. Sự kiện bị bỏ qua sau khi hết lượt thử nằm ở `core.outbox_failures`, kèm một dòng `platform.system_alerts` (nguồn `outbox`). Quy tắc thử lại: [rules-and-limits.md](./rules-and-limits.md), mục "Hộp sự kiện". Smoke trên stack thật: `bash platform/tests/smoke-outbox.sh` (sau `make web-up`).
+
 ### Import n8n Workflows
 Để cài đặt các workflow cho n8n, chạy các lệnh sau để copy file JSON vào container và import:
 ```bash
@@ -118,6 +127,20 @@ Cần docker và `apps/web/node_modules` (đã `npm install` và `npx prisma gen
 Một lần chạy đầy đủ (không có mẫu đường dẫn) còn thử đường lùi của hai lần dời bảng (schema `core` từ v1.30.0, schema `app_tea` từ v1.31.0): thêm một dòng vào mỗi bảng còn trống trong tám bảng lõi và hai mươi tám bảng chè, chụp số dòng và md5 từng bảng, kiểm script lõi từ chối khi `app_tea` còn bảng, áp `scripts/schema-move-rollback-tea.sql`, so lại, áp `scripts/schema-move-rollback-core.sql`, so lại, chạy `prisma migrate deploy` lần nữa, so lại, rồi mới chạy jest. Khác một chữ là script thất bại và nêu tên bảng.
 
 **Schema `core` và `DATABASE_URL`.** Tám bảng `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data` nằm ở schema `core`; migration đặt `search_path = "$user", public, core, app_tea` cho role chủ trong cơ sở dữ liệu này nên SQL không ghi schema (n8n, script, smoke, `./dxos`) vẫn chạy. Kết nối đang mở giữ đường dẫn cũ tới khi nối lại, nên sau `migrate` phải khởi động lại các dịch vụ (`make platform-up` khởi động lại `hasura`, `apisix` và `n8n` đang chạy; `make web-stop` dừng web trước khi migrate trên cài đặt đang chạy). `DATABASE_URL` không được có `?schema=`: Prisma ghim `search_path` về một schema và SQL thô không thấy bảng đã dời (web bỏ tham số này và cảnh báo một lần; bộ lọc không bắt khoá mã hoá phần trăm như `sch%65ma=` và `options=-c search_path=...`, hai dạng này vẫn ghim đường dẫn). SQL mới ghi `core.<bảng>` khi cần chắc chắn, không ghi `public.<bảng lõi>`. Từ v1.31.0 hai mươi tám bảng chè (`parcels`, `lots`, `member_ledger_entries`, ...; danh sách trong `scripts/schema-move-rollback-tea.sql`) nằm ở schema `app_tea` theo đúng cách đó: SQL mới ghi `app_tea.<bảng>`, không ghi `public.<bảng chè>`.
+
+### Nâng cấp từ 1.29.0 lên 1.34.0
+
+Một cài đặt đi thẳng từ 1.29.x lên 1.34.0 áp mọi thay đổi dưới đây trong một lần (một lần `migrate` chạy cả hai migration). Lệnh từng bước cho ba loại cài đặt nằm ở README, mục "Nâng cấp một cài đặt đang chạy" (và "Lùi về bản trước"); ghi chú đầy đủ của từng bản nằm ở "Upgrade notes" của [CHANGELOG.md](../CHANGELOG.md). Web cũ không được chạy trong lúc `migrate` (hai migration đổi schema của bảng), và sao lưu cơ sở dữ liệu trước.
+
+| Bản | Cơ sở dữ liệu và dịch vụ | Việc làm tay |
+| --- | --- | --- |
+| 1.30.0 | Migration `20261130110000_core_schema`: tám bảng lõi sang schema `core`; role chủ có `search_path = "$user", public, core, app_tea`; metadata Hasura đổi `schema` nhưng giữ tên trường | Khởi động lại mọi dịch vụ giữ kết nối cũ (`make platform-up` khởi động lại `hasura`, `apisix`, `n8n` đang chạy); credential Postgres của n8n phải đăng nhập bằng role chủ; bỏ `?schema=` khỏi `DATABASE_URL` |
+| 1.31.0 | Migration `20261130120000_app_tea_schema`: hai mươi tám bảng chè sang `app_tea` | Nhập lại workflow `weather-sync` vào n8n (bản cũ còn ghi `public` và hỏng sau migrate); nhớ kiểm nó còn bật |
+| 1.32.0 | `15-core-outbox.sql` (bốn bảng `core.outbox*` và `core.emit_event`, chỉ chạy sau migration đầu tiên, nên cần `platform-init` lần hai); dịch vụ lõi `dxos-outbox` (image mới); ràng buộc `source` của `platform.system_alerts` thêm `outbox` | Nhập lại workflow `mattermost-push` (có webhook mới) rồi `make up-workflow` để đăng ký n8n nhận `core.notification.created` (gói phát hành không có `make`: dùng lệnh `$COMPOSE --profile tools run --rm -T dxos-cli events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification` ở README, mục "Lùi về bản trước"); chỉ build lại web mà không chạy `make platform-up` thì mọi ghi sự kiện trả 500 |
+| 1.33.0 | Không có migration, không bảng mới. Chỉ metadata Hasura: `htx_memberships` được theo dõi, quyền đọc của `farmer`, `manager`, `officer` trên `htx_memberships` và `notifications` (gồm thông báo chung của HTX), bộ lọc `bulletins` có thêm chốt `htx_code <> ''` | Hasura phải chạy (trang thông báo, bản tin, hồ sơ HTX đọc qua cổng) và nạp metadata mới: `make platform-up` hoặc `make demo-up` khởi động lại nó nếu đang chạy, gói phát hành thì `restart hasura apisix` |
+| 1.34.0 | `08-agent.sql` thêm năm cột nullable và chỉ mục duy nhất `agent_proposals_source_ref` vào `platform.agent_proposals` (idempotent; đề xuất cũ có `policy` NULL, đọc như không có verdict). Không migration, không dịch vụ mới | Không có: lượt `platform-init` của `make platform-up` / `make demo-up` thêm cột |
+
+Lùi về bản trước: về 1.33.x và 1.32.x không cần SQL (1.34.0 chỉ thêm cột nullable mà web cũ bỏ qua; 1.33.0 không đổi cơ sở dữ liệu); về 1.30.x chạy script lùi của chè; về 1.29.x chạy script chè rồi script lõi. Lệnh nằm ở README, mục "Lùi về bản trước".
 
 ## Demo sân khấu 10 phút
 

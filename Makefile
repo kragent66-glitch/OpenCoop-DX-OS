@@ -46,7 +46,7 @@ platform-up: gateway-sync
 	$(COMPOSE) run --rm platform-init
 	$(COMPOSE) --profile tools run --rm -T --user "$$(id -u):$$(id -g)" dxos-cli catalog-sync >/dev/null
 # gateway-sync writes the runtime route file in place (same inode), so later app routes reach APISIX without a restart.
-	$(COMPOSE) up -d --build --wait postgres keycloak seaweedfs n8n hasura apisix clamav dxos-scanner mosquitto dxos-ingest dxos-lifecycle ollama dxos-agent dxos-telegram dxos-zalo
+	$(COMPOSE) up -d --build --wait postgres keycloak seaweedfs n8n hasura apisix clamav dxos-scanner mosquitto dxos-ingest dxos-lifecycle dxos-outbox ollama dxos-agent dxos-telegram dxos-zalo
 	$(call restart_running,$(COMPOSE))
 	$(COMPOSE) --profile tools run --rm ollama-init
 	$(MAKE) apps-recreate
@@ -91,12 +91,12 @@ demo-seed-dragon-fruit: gateway-sync
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
 # README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story, the ST shrimp demo and the BT dragon fruit demo. Prebuilt images only (the shrimp-farm and dragon-fruit apps are built from
 # their source on this machine, like every app ./dxos installs).
-#   make demo-up OPENTEA_VERSION=1.29.0 [DEMO_PASSWORD=...]   (the shrimp step needs 1.29.0 or later: it relies on the core APIs and the web of that release)
+#   make demo-up OPENTEA_VERSION=1.34.0 [DEMO_PASSWORD=...]   (this checkout pulls dxos-outbox, so it needs 1.32.0 or later: an older release is started from its own checkout)
 # docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.
 RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml
-RELEASE_IMAGES := web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-agent dxos-telegram dxos-zalo
+RELEASE_IMAGES := web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo
 demo-up: gateway-sync
-	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.29.0 (bước tôm cần bản 1.29.0 trở lên)" >&2; exit 1; }
+	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.34.0 (bản cũ hơn 1.32.0 phải chạy từ chính bản clone của nó: bản clone này kéo cả image dxos-outbox, không có ở bản cũ)" >&2; exit 1; }
 	@[ -f docker/.env.local ] || { echo "Thiếu docker/.env.local: cp docker/.env.local.example docker/.env.local rồi điền secret (README, mục Bản phát hành)" >&2; exit 1; }
 	bash download-model.sh
 	$(RELEASE_COMPOSE) pull $(RELEASE_IMAGES)
@@ -139,7 +139,7 @@ up-headless: gateway-sync
 # A smaller stack. up-core: sign-in, dashboards, App Store and installed mini-apps (run `make platform-up` once first: it
 # initialises and migrates the database). --no-deps with the services in start order: none of them depends on an optional one.
 up-core: gateway-sync
-	$(COMPOSE) up -d --no-deps --wait postgres keycloak hasura apisix web
+	$(COMPOSE) up -d --no-deps --wait postgres keycloak hasura apisix web dxos-outbox
 
 # One target per optional group; each starts only its own services (--no-deps: core is already up, and the
 # dependencies inside a group are listed in start order). stop-extras stops exactly the union of these groups.
@@ -176,8 +176,23 @@ stt-measure:
 		DXOS_STT_MODEL=$$model $(COMPOSE) run --rm -T --no-deps -e DXOS_STT_MODEL=$$model -v "$$(cd "$(DIR)" && pwd):/recordings:ro" --entrypoint python dxos-telegram -m dxos_telegram.stt_measure /recordings || exit 1; \
 	done; $(COMPOSE) up -d --no-deps --force-recreate dxos-stt
 
+# Also subscribes n8n to the notification event (idempotent), but only once the new mattermost-push is imported and published:
+# before that n8n gives 404 for the webhook and every notification would end as a failure and an alert. The check asks the n8n CLI
+# (it runs nothing): the workflow is active and the stored copy has the webhook path outbox-notification (an old copy has none).
+# It reads what is stored, not what the running n8n registered: after publishing from the CLI, n8n must be restarted before the
+# webhook exists, which is why the hint says to restart it and then run this target again.
+# Without it the subscription is skipped, the schedule (every 15 minutes) still pushes, and the way to import it is printed.
 up-workflow: gateway-sync
 	$(COMPOSE) up -d --no-deps $(EXTRAS_WORKFLOW)
+	@i=0; until $(COMPOSE) exec -T n8n sh -c 'n8n list:workflow --active=true --onlyId | grep -qx mattermost-push-wf && n8n export:workflow --id=mattermost-push-wf | grep -q outbox-notification'; do \
+		i=$$((i+1)); \
+		if [ $$i -ge 10 ]; then \
+			echo "Workflow mattermost-push mới (có webhook outbox-notification) chưa được nhập và bật trong n8n nên chưa đăng ký n8n nhận sự kiện (Mattermost vẫn được đẩy theo lịch 15 phút). Nhập và bật: docker cp workflows/mattermost-push.json opentea-n8n:/tmp/ && docker exec opentea-n8n n8n import:workflow --input=/tmp/mattermost-push.json && docker exec opentea-n8n n8n publish:workflow --id=mattermost-push-wf. Sau khi bật bằng CLI phải khởi động lại n8n (docker compose -f docker/docker-compose.yml restart n8n) thì webhook mới được đăng ký; rồi chạy lại make up-workflow." >&2; \
+			exit 0; \
+		fi; \
+		sleep 3; \
+	done; \
+	./dxos events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification
 
 up-chat: gateway-sync
 	$(COMPOSE) up -d --no-deps $(EXTRAS_CHAT)
@@ -186,7 +201,10 @@ up-agent: gateway-sync
 	$(COMPOSE) up -d --no-deps $(EXTRAS_AGENT)
 
 # Stop, never down: containers, volumes and data stay; the matching up-<group> starts them again.
+# dxos-outbox is core and keeps running; n8n is stopped, so its subscription goes too (otherwise every notification would
+# retry against a stopped n8n and end as an alert). The leading '-' keeps a missing database from failing the stop.
 stop-extras:
+	-./dxos events unsubscribe n8n-notifications
 	$(COMPOSE) stop $(EXTRAS_DOCS) $(EXTRAS_SENSORS) $(EXTRAS_AI) $(EXTRAS_VOICE) $(EXTRAS_WORKFLOW) $(EXTRAS_CHAT) $(EXTRAS_AGENT)
 
 platform-smoke:

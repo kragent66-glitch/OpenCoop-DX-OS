@@ -63,7 +63,8 @@ export const improvementAdoptAction: ActionDefinition<ImprovementAdoptPayload> =
       improvement.titleVi,
       improvement.rationaleVi,
       approver.userId,
-      recipientIds
+      recipientIds,
+      { htxCode: approver.htxCode }
     )
     return { improvement_id: improvement.id, kind: improvement.kind, recipients: recipientIds.length }
   },
