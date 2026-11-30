@@ -104,11 +104,14 @@ assert_eq "$(ids "$R" '.data.lots[].htx_profile_id')" "$TC_ID" "smoke_farmer_tc 
 
 # Rows the web reads through the gateway (memberships, notifications, bulletins): two farmers of two cooperatives must each see
 # only their own. The rows are the smoke's own (ids and commodities with a fixed prefix) and are removed again below.
+# The LB farmer owns no household on purpose: its cooperative's rows must not depend on one (Hasura does not apply the
+# permission of the target table inside a permission rule).
+# requireTenant() keeps one htx_memberships row per (user, cooperative) pair, so a second platform smoke on a database the web
+# has touched (the rerun inside smoke-apps.sh) finds rows with other ids for the managers and farmers: the fixture inserts with
+# "on conflict do nothing", the assertions go by user id, and the cleanup deletes only the rows this block created (its ids).
 FARMER_LB_ID=$(user_id smoke_farmer_lb); [ -n "$FARMER_LB_ID" ] || fail "smoke_farmer_lb id empty"
 MANAGER_TC_ID=$(user_id smoke_manager_tc); MANAGER_LB_ID=$(user_id smoke_manager_lb)
 TFL=$(user_token smoke_farmer_lb); [ -n "$TFL" ] || fail "smoke_farmer_lb token empty"
-# A farmer's cooperative rows are reached through the household of the farmer, so the LB farmer owns one.
-psql_app "update households set keycloak_user_id='$FARMER_LB_ID' where id='hh_lb_1'" >/dev/null
 gw_cleanup() {
   psql_app "delete from htx_memberships where id like 'mb_smoke_%'; delete from notifications where id like 'nt_smoke_%'; delete from bulletins where commodity like 'smoke-gw-%'" >/dev/null
 }
@@ -119,35 +122,43 @@ insert into htx_memberships (id, keycloak_user_id, htx_profile_id, roles, update
   ('mb_smoke_manager_tc', '$MANAGER_TC_ID', '$TC_ID', '{manager}', now()),
   ('mb_smoke_other_tc', 'smoke-other-user', '$TC_ID', '{farmer}', now()),
   ('mb_smoke_farmer_lb', '$FARMER_LB_ID', '$LB_ID', '{farmer}', now()),
-  ('mb_smoke_manager_lb', '$MANAGER_LB_ID', '$LB_ID', '{manager}', now());
+  ('mb_smoke_manager_lb', '$MANAGER_LB_ID', '$LB_ID', '{manager}', now()),
+  ('mb_smoke_none', 'smoke-other-user', 'htx_none', '{farmer}', now())
+  on conflict (keycloak_user_id, htx_profile_id) do nothing;
 insert into notifications (id, type, title, body, recipient_id, htx_profile_id) values
   ('nt_smoke_tc_own', 'ANNOUNCEMENT', 'own TC', 'b', '$FARMER_ID', '$TC_ID'),
   ('nt_smoke_tc_other', 'ANNOUNCEMENT', 'private to another TC user', 'b', 'smoke-other-user', '$TC_ID'),
   ('nt_smoke_tc_all', 'ANNOUNCEMENT', 'broadcast TC', 'b', null, '$TC_ID'),
   ('nt_smoke_lb_own', 'ANNOUNCEMENT', 'own LB', 'b', '$FARMER_LB_ID', '$LB_ID'),
   ('nt_smoke_lb_all', 'ANNOUNCEMENT', 'broadcast LB', 'b', null, '$LB_ID'),
+  ('nt_smoke_none_all', 'ANNOUNCEMENT', 'broadcast of the cooperative with an empty code', 'b', null, 'htx_none'),
   ('nt_smoke_shared', 'SYSTEM', 'no cooperative', 'b', null, null);
 insert into bulletins (commodity, bulletin_vi, sources_json, model_used, htx_code, status) values
   ('smoke-gw-tc', 'b', '[]', 'm', 'TC', 'published'),
   ('smoke-gw-lb', 'b', '[]', 'm', 'LB', 'published'),
   ('smoke-gw-shared', 'b', '[]', 'm', null, 'published'),
   ('smoke-gw-draft', 'b', '[]', 'm', 'TC', 'draft')" >/dev/null && pass "gateway read fixtures loaded" || fail "gateway read fixtures not loaded"
+csv() { printf '%s\n' "$@" | LC_ALL=C sort | paste -sd, -; }
+MB_TC="where:{keycloak_user_id:{_in:[\"$FARMER_ID\",\"$MANAGER_TC_ID\",\"smoke-other-user\"]}}"
+MB_LB="where:{keycloak_user_id:{_in:[\"$FARMER_LB_ID\",\"$MANAGER_LB_ID\"]}}"
 MB='where:{id:{_like:"mb_smoke_%"}}'; NT='where:{id:{_like:"nt_smoke_%"}}'; BL='where:{commodity:{_like:"smoke-gw-%"}}'
 assert_eq "$(ids "$(gql "$TF" '{htx_memberships{keycloak_user_id}}' farmer)" '.data.htx_memberships[].keycloak_user_id')" "$FARMER_ID" "smoke_farmer_tc sees exactly its own membership row"
-assert_eq "$(ids "$(gql "$TFL" '{htx_memberships{keycloak_user_id}}' farmer)" '.data.htx_memberships[].keycloak_user_id')" "$FARMER_LB_ID" "smoke_farmer_lb sees exactly its own membership row"
-assert_eq "$(ids "$(gql "$TM" "{htx_memberships($MB){id}}" manager)" '.data.htx_memberships[].id')" "mb_smoke_farmer_tc,mb_smoke_manager_tc,mb_smoke_other_tc" "smoke_manager_tc sees the members of TC"
-assert_eq "$(ids "$(gql "$TL" "{htx_memberships($MB){id}}" manager)" '.data.htx_memberships[].id')" "mb_smoke_farmer_lb,mb_smoke_manager_lb" "smoke_manager_lb sees the members of LB"
+assert_eq "$(ids "$(gql "$TFL" '{htx_memberships{keycloak_user_id}}' farmer)" '.data.htx_memberships[].keycloak_user_id')" "$FARMER_LB_ID" "smoke_farmer_lb, with no household, sees exactly its own membership row"
+assert_eq "$(ids "$(gql "$TM" "{htx_memberships($MB_TC){keycloak_user_id}}" manager)" '.data.htx_memberships[].keycloak_user_id')" "$(csv "$FARMER_ID" "$MANAGER_TC_ID" smoke-other-user)" "smoke_manager_tc sees the members of TC"
+assert_eq "$(ids "$(gql "$TL" "{htx_memberships($MB_LB){keycloak_user_id}}" manager)" '.data.htx_memberships[].keycloak_user_id')" "$(csv "$FARMER_LB_ID" "$MANAGER_LB_ID")" "smoke_manager_lb sees the members of LB"
 assert_eq "$(ids "$(gql "$TM" '{htx_memberships{htx_profile_id}}' manager)" ".data.htx_memberships[] | select(.htx_profile_id != \"$TC_ID\") | (.htx_profile_id // \"NULL\")")" "" "smoke_manager_tc sees no membership of another HTX"
 assert_eq "$(ids "$(gql "$TF" "{notifications($NT){id}}" farmer)" '.data.notifications[].id')" "nt_smoke_tc_all,nt_smoke_tc_own" "smoke_farmer_tc sees its own notification and the TC broadcast only"
-assert_eq "$(ids "$(gql "$TFL" "{notifications($NT){id}}" farmer)" '.data.notifications[].id')" "nt_smoke_lb_all,nt_smoke_lb_own" "smoke_farmer_lb sees its own notification and the LB broadcast only"
+assert_eq "$(ids "$(gql "$TFL" "{notifications($NT){id}}" farmer)" '.data.notifications[].id')" "nt_smoke_lb_all,nt_smoke_lb_own" "smoke_farmer_lb, with no household, sees its own notification and the LB broadcast only"
 assert_eq "$(ids "$(gql "$TM" "{notifications($NT){id}}" manager)" '.data.notifications[].id')" "nt_smoke_tc_all" "smoke_manager_tc sees the TC broadcast and no private notification"
 assert_eq "$(gql "$TF" '{notifications_aggregate(where:{recipient_id:{_eq:"'"$FARMER_ID"'"},is_read:{_eq:false}}){aggregate{count}}}' farmer | jq -r '.data.notifications_aggregate.aggregate.count')" \
   "$(psql_app "select count(*) from notifications where recipient_id='$FARMER_ID' and not is_read")" "smoke_farmer_tc unread count is the unread rows addressed to it"
 gql "$TF" '{notifications{pushed_to_mattermost}}' farmer | jq -e 'has("errors")' >/dev/null && pass "notification plumbing column is not readable by a farmer" || fail "pushed_to_mattermost readable by a farmer"
 assert_eq "$(ids "$(gql "$TF" "{bulletins($BL){commodity}}" farmer)" '.data.bulletins[].commodity')" "smoke-gw-shared,smoke-gw-tc" "smoke_farmer_tc sees the published TC and shared bulletins only"
 assert_eq "$(ids "$(gql "$TFL" "{bulletins($BL){commodity}}" farmer)" '.data.bulletins[].commodity')" "smoke-gw-lb,smoke-gw-shared" "smoke_farmer_lb sees the published LB and shared bulletins only"
+# A token with no htx_code (the claim defaults to "") must not match the cooperative whose code is empty (htx_none).
+assert_eq "$(ids "$(gql "$TX" "{htx_memberships($MB){id}}" manager)" '.data.htx_memberships[].id')" "" "manager without htx_code reads no membership, not even those of the empty-code cooperative"
+assert_eq "$(ids "$(gql "$TX" "{notifications($NT){id}}" manager)" '.data.notifications[].id')" "" "manager without htx_code reads no broadcast, not even those of the empty-code cooperative"
 gw_cleanup
-psql_app "update households set keycloak_user_id=null where id='hh_lb_1'" >/dev/null
 # A role the token does not carry is denied outright (no data), never silently downgraded to broader access.
 printf '%s' "$(gql "$TM" "$Q")" | jq -e '(.data.households // []) | length == 0' >/dev/null && pass "smoke_manager_tc without role header gets no data (default farmer not granted)" || fail "smoke_manager_tc without role header got data"
 printf '%s' "$(gql "$TM" "$Q" farmer)" | jq -e '((.data.households // []) | length == 0) and ((has("errors") | not) or (.errors[0].extensions.code == "access-denied"))' >/dev/null && pass "smoke_manager_tc claiming farmer role gets no data" || fail "smoke_manager_tc claiming farmer role got data"

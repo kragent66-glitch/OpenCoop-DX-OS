@@ -26,14 +26,14 @@ function createManyAndEmit(data: Prisma.NotificationCreateManyInput[], owner: No
 }
 
 export class PrismaNotificationRepository implements NotificationPort {
-  async getRecentByUserId(userId: string, htxProfileId: string, limit: number, filter?: string): Promise<Notification[]> {
+  async getRecentByUserId(userId: string, htxProfileId: string, limit: number, filter?: string, operationalAlerts = true): Promise<Notification[]> {
     return await prisma.notification.findMany({
       where: {
         OR: [
           { recipient_id: userId },
           { recipient_id: null, htx_profile_id: htxProfileId }, // Broadcast trong HTX của người gọi
           // Cảnh báo vận hành từ n8n: không có người gửi, không chứa dữ liệu HTX
-          { recipient_id: null, htx_profile_id: null, type: NotificationType.SYSTEM, sender_id: null },
+          ...(operationalAlerts ? [{ recipient_id: null, htx_profile_id: null, type: NotificationType.SYSTEM, sender_id: null }] : []),
         ],
         ...(filter === 'unread' ? { is_read: false } : filter ? { type: filter as any } : {}),
       },

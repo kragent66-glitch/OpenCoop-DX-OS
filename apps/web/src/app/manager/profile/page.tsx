@@ -3,6 +3,7 @@
 
 import Link from 'next/link'
 import { Eye, Landmark, Layers, Leaf, Ruler, Users } from 'lucide-react'
+import { NotFoundError } from '@/domain/errors'
 import { GetHtxProfileUseCase } from '@/application/useCases/GetHtxProfileUseCase'
 import { CoreGatewayClient } from '@/infrastructure/core/core-gateway.client'
 import { GatewayHtxProfileReader } from '@/infrastructure/core/gateway-htx-profile-reader'
@@ -36,12 +37,12 @@ export default async function HtxProfilePage() {
   const session = await auth()
   const useCase = new GetHtxProfileUseCase(new GatewayHtxProfileReader(new CoreGatewayClient('manager')))
 
-  // F4: Handle NotFoundError gracefully — do not crash the page
+  // F4: a cooperative without a profile row renders the empty state. A gateway failure is not "not found": it rethrows to the error boundary.
   let profile = null
   try {
     profile = await useCase.execute(htxCode)
-  } catch {
-    // Profile not found or DB unavailable — render empty state
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error
   }
   const overview = profile ? await loadOverview(profile.id) : null
   const number = (value: number) => value.toLocaleString('vi-VN', { maximumFractionDigits: 1 })

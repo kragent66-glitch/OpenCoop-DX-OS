@@ -39,7 +39,8 @@ export default async function FarmerLayout({ children }: { children: React.React
       ;[pendingJournals, pendingReports, unread] = await Promise.all([
         prisma.journalEntry.count({ where: { parcel: { household_id: household.id }, status: 'PENDING_APPROVAL' } }),
         prisma.diseaseReport.count({ where: { household_id: household.id, status: 'PENDING' } }),
-        new GatewayNotificationReader(new CoreGatewayClient('farmer')).countUnread(session.user.id ?? ''),
+        // Its own catch: a Hasura hiccup must not blank the other two badges.
+        new GatewayNotificationReader(new CoreGatewayClient('farmer')).countUnread(session.user.id ?? '').catch(() => 0),
       ])
     }
   } catch {

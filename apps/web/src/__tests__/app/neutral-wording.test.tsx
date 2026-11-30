@@ -108,3 +108,18 @@ describe('manager cooperative profile', () => {
     expect(screen.queryByText('training consent') !== null).toBe(shown)
   })
 })
+
+describe('manager profile when the profile cannot be read', () => {
+  test('a gateway failure is an error for the error boundary, not the empty "no profile" page', async () => {
+    const { CoreUnavailableError } = jest.requireActual('@/domain/errors')
+    ;(GetHtxProfileUseCase as jest.Mock).mockImplementation(() => ({ execute: jest.fn().mockRejectedValue(new CoreUnavailableError()) }))
+    await expect(HtxProfilePage()).rejects.toBeInstanceOf(CoreUnavailableError)
+  })
+
+  test('a cooperative with no profile row still renders the empty state', async () => {
+    const { NotFoundError } = jest.requireActual('@/domain/errors')
+    ;(GetHtxProfileUseCase as jest.Mock).mockImplementation(() => ({ execute: jest.fn().mockRejectedValue(new NotFoundError('x')) }))
+    render(await HtxProfilePage())
+    expect(screen.getByText('Chưa có hồ sơ')).toBeInTheDocument()
+  })
+})

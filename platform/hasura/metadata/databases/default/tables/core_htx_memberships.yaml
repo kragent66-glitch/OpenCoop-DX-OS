@@ -18,9 +18,7 @@ select_permissions:
         - keycloak_user_id
         - htx_profile_id
         - roles
-        - created_at
-        - updated_at
-      filter: {htx_profile: {htx_code: {_eq: X-Hasura-Htx-Code}}}
+      filter: {htx_profile: {_and: [{htx_code: {_eq: X-Hasura-Htx-Code}}, {htx_code: {_neq: ''}}]}}
   - role: officer
     permission:
       columns:
@@ -28,9 +26,7 @@ select_permissions:
         - keycloak_user_id
         - htx_profile_id
         - roles
-        - created_at
-        - updated_at
-      filter: {htx_profile: {htx_code: {_eq: X-Hasura-Htx-Code}}}
+      filter: {htx_profile: {_and: [{htx_code: {_eq: X-Hasura-Htx-Code}}, {htx_code: {_neq: ''}}]}}
   - role: farmer
     permission:
       columns:
@@ -38,6 +34,4 @@ select_permissions:
         - keycloak_user_id
         - htx_profile_id
         - roles
-        - created_at
-        - updated_at
-      filter: {_and: [{htx_profile: {htx_code: {_eq: X-Hasura-Htx-Code}}}, {keycloak_user_id: {_eq: X-Hasura-User-Id}}]}
+      filter: {_and: [{htx_profile: {_and: [{htx_code: {_eq: X-Hasura-Htx-Code}}, {htx_code: {_neq: ''}}]}}, {keycloak_user_id: {_eq: X-Hasura-User-Id}}]}

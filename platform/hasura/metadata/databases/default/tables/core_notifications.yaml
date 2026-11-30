@@ -10,7 +10,7 @@ object_relationships:
     using:
       foreign_key_constraint_on: htx_profile_id
 select_permissions:
-  # Own rows, or the broadcasts (recipient null) of the cooperative in the token. Plumbing columns (htx_profile_id, pushed_to_mattermost) stay hidden.
+  # Own rows, or the broadcasts (recipient null) of the cooperative in the token. recipient_id stays selectable because the unread count filters on it; sender_id, tts_text and the plumbing columns stay hidden.
   - role: farmer
     permission:
       columns:
@@ -20,13 +20,11 @@ select_permissions:
         - body
         - recipient_id
         - household_id
-        - sender_id
         - is_read
         - deep_link_url
-        - tts_text
         - created_at
       allow_aggregations: true
-      filter: {_or: [{recipient_id: {_eq: X-Hasura-User-Id}}, {_and: [{recipient_id: {_is_null: true}}, {htx_profile: {htx_code: {_eq: X-Hasura-Htx-Code}}}]}]}
+      filter: {_or: [{recipient_id: {_eq: X-Hasura-User-Id}}, {_and: [{recipient_id: {_is_null: true}}, {htx_profile: {_and: [{htx_code: {_eq: X-Hasura-Htx-Code}}, {htx_code: {_neq: ''}}]}}]}]}
   - role: manager
     permission:
       columns:
@@ -36,12 +34,10 @@ select_permissions:
         - body
         - recipient_id
         - household_id
-        - sender_id
         - is_read
         - deep_link_url
-        - tts_text
         - created_at
-      filter: {_or: [{recipient_id: {_eq: X-Hasura-User-Id}}, {_and: [{recipient_id: {_is_null: true}}, {htx_profile: {htx_code: {_eq: X-Hasura-Htx-Code}}}]}]}
+      filter: {_or: [{recipient_id: {_eq: X-Hasura-User-Id}}, {_and: [{recipient_id: {_is_null: true}}, {htx_profile: {_and: [{htx_code: {_eq: X-Hasura-Htx-Code}}, {htx_code: {_neq: ''}}]}}]}]}
   - role: officer
     permission:
       columns:
@@ -51,9 +47,7 @@ select_permissions:
         - body
         - recipient_id
         - household_id
-        - sender_id
         - is_read
         - deep_link_url
-        - tts_text
         - created_at
-      filter: {_or: [{recipient_id: {_eq: X-Hasura-User-Id}}, {_and: [{recipient_id: {_is_null: true}}, {htx_profile: {htx_code: {_eq: X-Hasura-Htx-Code}}}]}]}
+      filter: {_or: [{recipient_id: {_eq: X-Hasura-User-Id}}, {_and: [{recipient_id: {_is_null: true}}, {htx_profile: {_and: [{htx_code: {_eq: X-Hasura-Htx-Code}}, {htx_code: {_neq: ''}}]}}]}]}

@@ -7,7 +7,6 @@ import type { CoreGatewayClient } from '@/infrastructure/core/core-gateway.clien
 import { GatewayNotificationReader } from '@/infrastructure/core/gateway-notification-reader'
 import { GatewayBulletinReader } from '@/infrastructure/core/gateway-bulletin-reader'
 import { GatewayHtxProfileReader } from '@/infrastructure/core/gateway-htx-profile-reader'
-import { GatewayMembershipReader } from '@/infrastructure/core/gateway-membership-reader'
 
 jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 
@@ -27,22 +26,19 @@ const notificationRow = {
   type: 'ANNOUNCEMENT',
   title: 'Họp HTX',
   body: 'Tối nay',
-  recipient_id: null,
-  household_id: null,
-  sender_id: 'm1',
   is_read: false,
   deep_link_url: '/farmer/notifications',
-  tts_text: null,
   created_at: zoneless,
 }
 
 describe('GatewayNotificationReader', () => {
-  test('lists the newest first with the limit, and maps the row to the notification entity', async () => {
+  test('lists the newest first with the limit, asks only for what the bell shows, and maps the row', async () => {
     const { client, graphql } = fakeCore({ notifications: [notificationRow] })
     const rows = await new GatewayNotificationReader(client).getRecentByUserId('u1', 'ignored', 5)
     expect(query(graphql)).toContain('notifications(where: $where, order_by: { created_at: desc }, limit: $limit)')
     expect(variables(graphql)).toEqual({ where: {}, limit: 5 })
     expect(rows).toEqual([{ ...notificationRow, created_at: at }])
+    expect(query(graphql)).not.toMatch(/sender_id|tts_text|recipient_id/)
   })
 
   test('the unread filter and a type filter narrow the rows the same way Prisma did', async () => {
@@ -143,15 +139,6 @@ describe('GatewayHtxProfileReader', () => {
   })
 })
 
-describe('GatewayMembershipReader', () => {
-  test('lists the rows the role may read, newest first', async () => {
-    const row = { id: 'm1', keycloak_user_id: 'u1', htx_profile_id: 'htx-tc', roles: ['farmer'], created_at: zoneless }
-    const { client, graphql } = fakeCore({ htx_memberships: [row] })
-    expect(await new GatewayMembershipReader(client).list()).toEqual([{ ...row, created_at: at }])
-    expect(query(graphql)).toContain('htx_memberships(order_by: { created_at: desc })')
-  })
-})
-
 describe.each([
   ['unauthorized', new CoreUnauthorizedError()],
   ['forbidden', new ForbiddenError('no')],
@@ -166,7 +153,6 @@ describe.each([
     ['all bulletins', () => new GatewayBulletinReader(failing()).getAllLatestBulletins('TC')],
     ['recent bulletins', () => new GatewayBulletinReader(failing()).findRecent(10)],
     ['profile', () => new GatewayHtxProfileReader(failing()).getProfile('TC')],
-    ['memberships', () => new GatewayMembershipReader(failing()).list()],
   ])('reaches the caller unchanged from %s, with no fallback', async (_read, read) => {
     await expect(read()).rejects.toBe(error)
   })

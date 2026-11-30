@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 // A ratchet: a page or route reads a core table through the gateway (so Hasura decides what the role sees), not with Prisma.
-// The count of direct `prisma.<core model>` call sites may only go down; lower RECORDED_CALL_SITES when you move one.
+// The count of direct `prisma.<core model>` call sites may only go down, and the test fails on a lower count too; lower RECORDED_CALL_SITES when you move one.
 // 30 before the gateway reads of notifications, bulletins and the cooperative profile (v2 phase 2, task 6).
 const RECORDED_CALL_SITES = 27
 
@@ -56,9 +56,13 @@ describe('direct Prisma reads of core tables', () => {
     expect(callSites().files.length).toBeGreaterThan(300)
   })
 
-  test('the call sites outside the repositories and the allow-list do not grow', () => {
+  test('the call sites outside the repositories and the allow-list equal the record', () => {
     const { sites } = callSites()
-    // On failure the received value lists the offending call sites.
-    expect(sites.length <= RECORDED_CALL_SITES ? 'within the record' : sites).toBe('within the record')
+    // Equality: a move that lowers the count must lower the record too, or the slack could be spent again unnoticed.
+    const verdict =
+      sites.length === RECORDED_CALL_SITES
+        ? 'as recorded'
+        : `${sites.length} call sites, recorded ${RECORDED_CALL_SITES}: ${sites.length < RECORDED_CALL_SITES ? 'lower RECORDED_CALL_SITES to the count' : 'move the new read to the gateway'}\n${sites.join('\n')}`
+    expect(verdict).toBe('as recorded')
   })
 })

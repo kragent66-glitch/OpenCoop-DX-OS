@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { Notification } from '@/domain/entities/notification'
-import type { NotificationPort } from '@/domain/ports/notification-port'
+import type { NotificationListItem } from '@/domain/entities/notification'
 import { CoreGatewayClient, parseCoreTimestamp } from './core-gateway.client'
 
-const NOTIFICATION_FIELDS = 'id type title body recipient_id household_id sender_id is_read deep_link_url tts_text created_at'
+const NOTIFICATION_FIELDS = 'id type title body is_read deep_link_url created_at'
 
-interface NotificationRow extends Omit<Notification, 'created_at'> {
+interface NotificationRow extends Omit<NotificationListItem, 'created_at'> {
   created_at: string
 }
 
-export class GatewayNotificationReader implements Pick<NotificationPort, 'getRecentByUserId'> {
+export class GatewayNotificationReader {
   constructor(private readonly client: CoreGatewayClient) {}
 
   // Hasura keeps the user's own rows and the broadcasts of the cooperative in the token, so the user and the HTX only satisfy the port.
-  async getRecentByUserId(_userId: string, _htxProfileId: string, limit: number, filter?: string): Promise<Notification[]> {
+  async getRecentByUserId(_userId: string, _htxProfileId: string, limit: number, filter?: string): Promise<NotificationListItem[]> {
     const where = filter === 'unread' ? { is_read: { _eq: false } } : filter ? { type: { _eq: filter } } : {}
     const data = await this.client.graphql<{ notifications: NotificationRow[] }>(
       `query ($where: notifications_bool_exp!, $limit: Int!) { notifications(where: $where, order_by: { created_at: desc }, limit: $limit) { ${NOTIFICATION_FIELDS} } }`,

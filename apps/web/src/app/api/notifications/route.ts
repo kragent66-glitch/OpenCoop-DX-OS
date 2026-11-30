@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { NextResponse } from 'next/server'
+import { NotificationType } from '@prisma/client'
+import { ValidationError } from '@/domain/errors'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
@@ -33,6 +35,10 @@ async function getNotifications(req: Request) {
   const validationResult = getQuerySchema.safeParse({ limit: searchParams.get('limit'), filter: searchParams.get('filter') })
   const limit = validationResult.success ? validationResult.data.limit : 5
   const filter = validationResult.success ? validationResult.data.filter : undefined
+  // The type is an enum in the database: a name that is none of them is the caller's mistake, not an outage.
+  if (filter && filter !== 'unread' && !(Object.values(NotificationType) as string[]).includes(filter)) {
+    throw new ValidationError('Bộ lọc thông báo không hợp lệ')
+  }
 
   // Hasura has no permission for the accountant role: its list stays on Prisma, scoped by the same user and cooperative.
   const reader = role === 'accountant' ? notificationRepo : new GatewayNotificationReader(new CoreGatewayClient(role))

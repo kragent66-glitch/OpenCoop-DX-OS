@@ -6,7 +6,8 @@ from pathlib import Path
 import yaml
 
 TABLES = Path(__file__).resolve().parents[2] / "platform/hasura/metadata/databases/default/tables"
-HTX = {"htx_profile": {"htx_code": {"_eq": "X-Hasura-Htx-Code"}}}
+# The house form: a token with no htx_code (the claim defaults to "") must never match a cooperative whose code is empty.
+HTX = {"htx_profile": {"_and": [{"htx_code": {"_eq": "X-Hasura-Htx-Code"}}, {"htx_code": {"_neq": ""}}]}}
 OWN_USER = {"keycloak_user_id": {"_eq": "X-Hasura-User-Id"}}
 NOTIFICATION_FILTER = {
     "_or": [
@@ -14,12 +15,10 @@ NOTIFICATION_FILTER = {
         {"_and": [{"recipient_id": {"_is_null": True}}, HTX]},
     ]
 }
-MEMBERSHIP_COLUMNS = {"id", "keycloak_user_id", "htx_profile_id", "roles", "created_at", "updated_at"}
-# What the notification list shows; pushed_to_mattermost and htx_profile_id are plumbing no page shows.
-NOTIFICATION_COLUMNS = {
-    "id", "type", "title", "body", "recipient_id", "household_id", "sender_id", "is_read", "deep_link_url", "tts_text",
-    "created_at",
-}
+MEMBERSHIP_COLUMNS = {"id", "keycloak_user_id", "htx_profile_id", "roles"}
+# What the bell shows plus the mobile query (household_id); recipient_id is kept because the unread count filters on it
+# (Hasura lets a query filter only on selectable columns). sender_id, tts_text, htx_profile_id and pushed_to_mattermost stay hidden.
+NOTIFICATION_COLUMNS = {"id", "type", "title", "body", "recipient_id", "household_id", "is_read", "deep_link_url", "created_at"}
 
 
 def table(name):
@@ -61,11 +60,12 @@ def test_notifications_are_own_rows_or_broadcasts_of_the_own_cooperative():
 
 
 def test_bulletins_stay_published_rows_of_the_cooperative_or_shared():
-    for role, perm in permissions(table("bulletins")).items():
+    perms = permissions(table("bulletins"))
+    assert set(perms) == {"farmer", "manager", "officer"}
+    for role, perm in perms.items():
         assert perm["filter"] == {
             "_and": [
                 {"status": {"_eq": "published"}},
                 {"_or": [{"htx_code": {"_is_null": True}}, {"htx_code": {"_eq": "X-Hasura-Htx-Code"}}]},
             ]
         }, role
-        assert role in {"farmer", "manager", "officer"}
