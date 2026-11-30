@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { buildSchemaSteps, validateExtractedArgs } from '@/application/agent/intake/schema-flow'
+import { PHOTO_FIELD, buildSchemaSteps, validateExtractedArgs } from '@/application/agent/intake/schema-flow'
 import { feedingDefinition } from './plugin.fixture'
 
 describe('buildSchemaSteps', () => {
@@ -44,6 +44,25 @@ describe('buildSchemaSteps', () => {
     expect(buildSchemaSteps(tight).find((s) => s.field === 'feed_bags')?.max).toBe(100)
     const loose = { ...definition, guardrails: { ...definition.guardrails!, bounds: { feed_bags: { max: 900, reasonVi: 'x' } } } }
     expect(buildSchemaSteps(loose).find((s) => s.field === 'feed_bags')?.max).toBe(500)
+  })
+})
+
+describe('the photo step', () => {
+  it('is absent when the action takes no photo', async () => {
+    expect(buildSchemaSteps(await feedingDefinition()).some((s) => s.kind === 'photo')).toBe(false)
+  })
+
+  it('comes last, optional for photo: optional and required for photo: required', async () => {
+    for (const [mode, required] of [['optional', false], ['required', true]] as const) {
+      const steps = buildSchemaSteps(await feedingDefinition({ photo: mode }))
+      expect(steps.at(-1)).toEqual({ field: PHOTO_FIELD, kind: 'photo', required })
+    }
+  })
+
+  it('is never an argument A7 may fill', async () => {
+    const { payload, dropped } = validateExtractedArgs(await feedingDefinition({ photo: 'optional' }), { [PHOTO_FIELD]: 'intake/ST/x.jpg' })
+    expect(payload).toEqual({})
+    expect(dropped).toEqual([PHOTO_FIELD])
   })
 })
 

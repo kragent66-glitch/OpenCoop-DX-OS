@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { createHash } from 'crypto'
 import { canonicalJson, sha256Hex, utcTimestamp } from '@/domain/agent/evidence'
 import type { Evidence, EvidenceRow } from '@/domain/agent/proposal'
 import { PrismaAgentSettingsRepository } from '@/infrastructure/db/agent/PrismaAgentSettingsRepository'
@@ -29,6 +30,8 @@ import { PrismaAppBuildRepository } from '@/infrastructure/db/appbuilder/PrismaA
 import { agentSettingsValues, improvementValues, settingsAgentOf } from './weekly-evidence'
 import { strategyPlanValues } from './strategy-evidence'
 import { advanceValues, ticketValues } from './cross-check-evidence'
+import { TelegramPhotoStore } from '@/infrastructure/storage/telegram-photo-store'
+import { intakeMimeOf, isIntakeKeyOf } from '@/infrastructure/storage/intake-photo-key'
 
 // Evidence contract version 2, see platform/agent/tests/fixtures/evidence-vectors.json.
 export interface EvidenceJournalEntry {
@@ -102,6 +105,18 @@ export function journalEntryEvidence(entry: EvidenceJournalEntry): EvidenceRow {
   return { table: 'journal_entries', id: entry.id, sha256: sha256Hex(canonicalJson(values)), values }
 }
 
+/** What a photo kept under `intake/` says about itself: the hash of its bytes, its type (from the key) and its size. */
+export function intakeFileValues(key: string, bytes: Buffer): Record<string, unknown> {
+  return { sha256: createHash('sha256').update(bytes).digest('hex'), content_type: intakeMimeOf(key), size_bytes: bytes.length }
+}
+
+export function intakeFileEvidence(key: string, bytes: Buffer): EvidenceRow {
+  const values = intakeFileValues(key, bytes)
+  return { table: 'file', id: key, sha256: sha256Hex(canonicalJson(values)), values }
+}
+
+const objectMissing = (err: unknown): boolean => ['NoSuchKey', 'NotFound'].includes((err as { code?: string }).code ?? '')
+
 export type EvidenceLoader = (htxCode: string, id: string) => Promise<Record<string, unknown> | null>
 export type EvidenceLoaders = Readonly<Record<string, EvidenceLoader>>
 
@@ -151,6 +166,17 @@ export const EVIDENCE_LOADERS: EvidenceLoaders = {
   fresh_leaf_tickets: async (htxCode, id) => {
     const row = await findFreshLeafTicketForEvidence(htxCode, id)
     return row ? ticketValues(row) : null
+  },
+  // A photo of a draft: the key must carry this cooperative's code, and the object must still be in the bucket (a
+  // quarantined one is gone, so the proposal turns stale). Storage failures other than "missing" are not hidden.
+  file: async (htxCode, key) => {
+    if (!isIntakeKeyOf(htxCode, key)) return null
+    try {
+      return intakeFileValues(key, await new TelegramPhotoStore().get(key))
+    } catch (err) {
+      if (objectMissing(err)) return null
+      throw err
+    }
   },
   // Shared reference data: every cooperative reads the same rows, so the cooperative is not checked.
   market_data: async (_htxCode, id) => {

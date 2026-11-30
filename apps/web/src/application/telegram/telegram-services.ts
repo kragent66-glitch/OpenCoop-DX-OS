@@ -8,7 +8,7 @@ import { GetFarmerHouseholdUseCase } from '@/application/farm/GetFarmerHousehold
 import { KeycloakLiveRoleReader } from '@/infrastructure/auth/dxos-web-roles.client'
 import { PrismaHouseholdRepository } from '@/infrastructure/db/farm/PrismaHouseholdRepository'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
-import { ensureAppActions, getAction } from '@/application/agent/action-catalog'
+import { ensureAppActions, getAction, type StarterRole } from '@/application/agent/action-catalog'
 import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
 import { CreateUserDraftUseCase } from '@/application/agent/intake/CreateUserDraftUseCase'
 import { ProposalReplyNotifier } from '@/application/agent/intake/ProposalReplyNotifier'
@@ -89,6 +89,12 @@ export function chatServices(): ChatServices {
       return definition?.origins.includes('user') && definition.starters ? pluginChatAction(definition, { drafts: userDrafts() }) : undefined
     },
     warmApps: () => ensureAppActions(),
+    photoIntake: async (user) => {
+      await ensureAppActions()
+      return appActionCatalog.listFor(user.tenant.htxCode).some(
+        (d) => d.origins.includes('user') && d.photo !== undefined && d.photo !== 'none' && d.starters?.includes(user.tenant.role as StarterRole)
+      )
+    },
     proposalMessages: async (htxCode, proposalIds) => {
       const proposals = new PrismaProposalRepository()
       const notifier = telegramNotifier()
@@ -117,7 +123,7 @@ function proposalReplies(): ProposalReplyNotifier {
 }
 
 export function assistantRequests(): AssistantRequests {
-  return new AssistantRequests(new PrismaAssistantRequestRepository(), telegramRepository())
+  return new AssistantRequests(new PrismaAssistantRequestRepository(), telegramRepository(), new TelegramPhotoStore())
 }
 
 /** Applies an agent's intent for a claimed request: the same engine and live role reads as the chat updates. */
@@ -150,6 +156,7 @@ export function assistantResultUseCase(): AssistantResultUseCase {
     users,
     engine,
     enqueue: (rows) => repo.enqueue(rows),
+    photos: services.photos,
   })
 }
 

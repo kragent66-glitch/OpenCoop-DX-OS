@@ -158,7 +158,7 @@ export interface NumberStep extends StepBase {
 export interface PhotoStep extends StepBase {
   kind: 'photo'
   optional: boolean
-  photoKey(user: ChatUser): string
+  photoKey(user: ChatUser, mimeType?: 'image/jpeg' | 'image/png'): string
 }
 
 export type FlowStep = ChoiceStep | TextStep | IntegerStep | NumberStep | PhotoStep
@@ -180,6 +180,8 @@ export interface ExecuteMeta {
   sourceRef?: string
   /** The action sets it when nothing was done (a repeat), so the engine writes no "executed" audit event. */
   skipAudit?: boolean
+  /** The photo the sender attached (plugin actions): a key under `intake/<htx>/`. */
+  photoKey?: string
 }
 
 export interface ChatAction<P extends Record<string, unknown> = Record<string, unknown>> {

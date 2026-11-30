@@ -88,6 +88,7 @@ export interface ChatServices {
   /** Plugin actions that accept user drafts, and the load that makes them known in this process. */
   appActions?: (htxCode: string, name: string) => ChatAction | undefined
   warmApps?: () => Promise<void>
+  photoIntake?: (user: ChatUser) => Promise<boolean>
 }
 
 /** The daily campaign's reads, its approve-all and drop, and its message for `/chiendich` (M7, contract C6). */
@@ -193,6 +194,7 @@ export class TelegramUpdateHandler {
       proposalMessages: deps.chat.proposalMessages,
       appActions: deps.chat.appActions,
       warmApps: deps.chat.warmApps,
+      photoIntake: deps.chat.photoIntake,
     })
   }
 

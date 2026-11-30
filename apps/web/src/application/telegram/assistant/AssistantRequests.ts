@@ -7,6 +7,7 @@ import type {
   ExpiredAssistantRequest,
 } from '@/domain/telegram/ports/AssistantRequestRepository'
 import type { ActionDefinition, StarterRole } from '@/application/agent/action-catalog'
+import { logger } from '@/lib/logger'
 import type { AssistantSubmitter } from '../chat/ChatEngine'
 import type { ChatAction, ChatPack, ChatTool, ChatUser } from '../chat/types'
 
@@ -24,10 +25,12 @@ export interface HeartbeatReader {
 export class AssistantRequests implements AssistantSubmitter {
   constructor(
     private readonly requests: AssistantRequestRepository,
-    private readonly heartbeats: HeartbeatReader
+    private readonly heartbeats: HeartbeatReader,
+    /** Deletes the photo of a request that expired: no flow will ever hold it. */
+    private readonly photos?: { delete(key: string): Promise<void> }
   ) {}
 
-  async submit(user: ChatUser, text: string, now: Date, messageId?: number): Promise<boolean> {
+  async submit(user: ChatUser, text: string, now: Date, messageId?: number, photoKey?: string): Promise<boolean> {
     if (text.length > ASSISTANT_TEXT_MAX) return false
     if (!(await this.agentOnline(user.tenant.htxCode, now))) return false
     await this.requests.create({
@@ -38,6 +41,7 @@ export class AssistantRequests implements AssistantSubmitter {
       role: user.tenant.role,
       text,
       messageId: messageId === undefined ? null : String(messageId),
+      ...(photoKey && { photoKey }),
     })
     return true
   }
@@ -51,8 +55,13 @@ export class AssistantRequests implements AssistantSubmitter {
     return this.requests.claim(htxCode, limit, now)
   }
 
-  expire(now: Date): Promise<ExpiredAssistantRequest[]> {
-    return this.requests.expireOlderThan(new Date(now.getTime() - ASSISTANT_TIMEOUT_MS))
+  async expire(now: Date): Promise<ExpiredAssistantRequest[]> {
+    const expired = await this.requests.expireOlderThan(new Date(now.getTime() - ASSISTANT_TIMEOUT_MS))
+    for (const row of expired) {
+      if (!row.photoKey) continue
+      await this.photos?.delete(row.photoKey).catch((err) => logger.error('Telegram: could not delete the photo of an expired request', { err }))
+    }
+    return expired
   }
 }
 

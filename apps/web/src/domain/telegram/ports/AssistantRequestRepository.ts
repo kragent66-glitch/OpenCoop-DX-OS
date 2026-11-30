@@ -18,6 +18,8 @@ export interface AssistantRequestRow {
   runId: string | null
   /** The Telegram message of the sentence; null for a request made before 1.36.0 or without one. */
   messageId?: string | null
+  /** A photo sent with the sentence (`intake/<htx>/<uuid>.jpg|png`); null when there was none. */
+  photoKey?: string | null
 }
 
 export interface NewAssistantRequest {
@@ -28,6 +30,7 @@ export interface NewAssistantRequest {
   role: AssistantRole
   text: string
   messageId?: string | null
+  photoKey?: string | null
 }
 
 /** A request that timed out: the lease route answers its chat with the timeout reply and the menu. */
@@ -35,6 +38,8 @@ export interface ExpiredAssistantRequest {
   htxCode: string
   chatId: string
   role: AssistantRole
+  /** The photo the request held; the cleanup deletes it, nobody else will. */
+  photoKey?: string | null
 }
 
 export interface AssistantRequestRepository {

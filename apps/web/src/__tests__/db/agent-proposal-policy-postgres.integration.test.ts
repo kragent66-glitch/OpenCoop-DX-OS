@@ -92,6 +92,14 @@ maybe('the policy columns of platform.agent_proposals on a real Postgres', () =>
     expect(await requests.find(id)).toMatchObject({ role: 'accountant', messageId: '7001' })
     const bare = await requests.create({ htxCode: HTX, telegramUserId: '99001', chatId: '99001', userId: 'u1', role: 'farmer', text: 'x' })
     expect((await requests.find(bare))?.messageId).toBeNull()
+    expect((await requests.find(bare))?.photoKey).toBeNull()
+    const KEY = 'intake/ST/11111111-1111-1111-1111-111111111111.jpg'
+    const withPhoto = await requests.create({ htxCode: HTX, telegramUserId: '99001', chatId: '99001', userId: 'u1', role: 'farmer', text: 'x', messageId: '7002', photoKey: KEY })
+    expect(await requests.find(withPhoto)).toMatchObject({ photoKey: KEY })
+    // Expiry hands back the photo key, so the photo can be deleted; a request without a photo returns none.
+    const expired = await requests.expireOlderThan(new Date(Date.now() + 60_000))
+    expect(expired.filter((r: { photoKey?: string }) => r.photoKey === KEY)).toHaveLength(1)
+    expect(expired.filter((r: { photoKey?: string }) => r.photoKey === undefined).length).toBeGreaterThanOrEqual(1)
     await expect(requests.create({ htxCode: HTX, telegramUserId: '99001', chatId: '99001', userId: 'u1', role: 'admin', text: 'x' })).rejects.toThrow()
     await prisma.$executeRaw`DELETE FROM platform.assistant_requests WHERE htx_code = ${HTX}`
   })

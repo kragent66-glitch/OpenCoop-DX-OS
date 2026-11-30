@@ -24,11 +24,12 @@ type RequestDbRow = {
   created_at: Date
   run_id: string | null
   message_id: string | null
+  photo_key: string | null
 }
 
 // Prisma.raw: a plain string inside a $queryRaw template is sent as a bound value, not as SQL.
 const REQUEST_COLUMNS = Prisma.raw(`id::text AS id, htx_code, telegram_user_id::text AS telegram_user_id,
-  chat_id::text AS chat_id, user_id, role, text, status, created_at, run_id::text AS run_id, message_id::text AS message_id`)
+  chat_id::text AS chat_id, user_id, role, text, status, created_at, run_id::text AS run_id, message_id::text AS message_id, photo_key`)
 
 function mapRequest(r: RequestDbRow): AssistantRequestRow {
   return {
@@ -43,6 +44,7 @@ function mapRequest(r: RequestDbRow): AssistantRequestRow {
     createdAt: r.created_at,
     runId: r.run_id,
     messageId: r.message_id,
+    photoKey: r.photo_key,
   }
 }
 
@@ -50,9 +52,9 @@ function mapRequest(r: RequestDbRow): AssistantRequestRow {
 export class PrismaAssistantRequestRepository implements AssistantRequestRepository {
   async create(request: NewAssistantRequest): Promise<string> {
     const rows = await prisma.$queryRaw<{ id: string }[]>`
-      INSERT INTO platform.assistant_requests (htx_code, telegram_user_id, chat_id, user_id, role, text, message_id)
+      INSERT INTO platform.assistant_requests (htx_code, telegram_user_id, chat_id, user_id, role, text, message_id, photo_key)
       VALUES (${request.htxCode}, ${request.telegramUserId}::bigint, ${request.chatId}::bigint, ${request.userId},
-              ${request.role}, ${request.text}, ${request.messageId ?? null}::bigint)
+              ${request.role}, ${request.text}, ${request.messageId ?? null}::bigint, ${request.photoKey ?? null})
       RETURNING id::text AS id
     `
     return rows[0].id
@@ -91,12 +93,12 @@ export class PrismaAssistantRequestRepository implements AssistantRequestReposit
   }
 
   async expireOlderThan(cutoff: Date): Promise<ExpiredAssistantRequest[]> {
-    const rows = await prisma.$queryRaw<{ htx_code: string; chat_id: string; role: AssistantRole }[]>`
+    const rows = await prisma.$queryRaw<{ htx_code: string; chat_id: string; role: AssistantRole; photo_key: string | null }[]>`
       UPDATE platform.assistant_requests
       SET status = 'expired', finished_at = now(), text = ''
       WHERE status IN ('pending', 'claimed') AND created_at < ${cutoff}
-      RETURNING htx_code, chat_id::text AS chat_id, role
+      RETURNING htx_code, chat_id::text AS chat_id, role, photo_key
     `
-    return rows.map((r) => ({ htxCode: r.htx_code, chatId: r.chat_id, role: r.role }))
+    return rows.map((r) => ({ htxCode: r.htx_code, chatId: r.chat_id, role: r.role, ...(r.photo_key && { photoKey: r.photo_key }) }))
   }
 }
