@@ -82,14 +82,15 @@ var (
 
 // templateFuncs are the helpers of the page templates. Dates are calendar dates (midnight UTC).
 var templateFuncs = template.FuncMap{
-	"number":  number,
-	"vnd":     vnd,
-	"day":     func(t time.Time) string { return t.Format("02/01/2006") },
-	"day2":    func(t time.Time) string { return t.Format(dateLayout) }, // the value of a date input
-	"variety": func(v string) string { return varietyLabels[v] },
-	"kind":    func(k string) string { return cycleKindLabels[k] },
-	"status":  func(s string) string { return cycleStatusLabels[s] },
-	"join":    strings.Join,
+	"number":   number,
+	"vnd":      vnd,
+	"day":      func(t time.Time) string { return t.Format("02/01/2006") },
+	"day2":     func(t time.Time) string { return t.Format(dateLayout) }, // the value of a date input
+	"variety":  func(v string) string { return varietyLabels[v] },
+	"kind":     func(k string) string { return cycleKindLabels[k] },
+	"status":   func(s string) string { return cycleStatusLabels[s] },
+	"activity": func(a string) string { return activityLabels[a] },
+	"join":     strings.Join,
 	"has": func(list []string, item string) bool {
 		for _, v := range list {
 			if v == item {
