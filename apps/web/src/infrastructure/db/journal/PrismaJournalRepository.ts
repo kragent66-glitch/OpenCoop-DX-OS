@@ -14,6 +14,8 @@ import { ValidationError } from '@/domain/errors'
 import { ActivityType, NotificationType, ParcelStatus, Prisma } from '@prisma/client'
 import { cycleForEntryDate, cycleForHarvest, ensureOpenCycle } from '@/infrastructure/db/farm/PrismaCropCycleRepository'
 import { sseEmitter, SSE_EVENTS } from '@/lib/sse-emitter'
+import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
+import { emitNotificationCreated } from '@/infrastructure/db/outbox/emit-notification-created'
 
 function mapEntry(e: any): JournalEntryData {
   return {
@@ -138,6 +140,7 @@ async function notifyOfficers(tx: any, parcelId: string, performedBy: string, ac
       deep_link_url: '/officer/journal',
     },
   })
+  await emitNotificationCreated(tx, notif)
   if (notif.recipient_id) {
     sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: notif.recipient_id })
   } else {
@@ -297,6 +300,17 @@ export class PrismaJournalRepository implements JournalPort {
           include: ENTRY_INCLUDE,
         })
 
+        // Same transaction as the entry. The cooperative is the parcel owner's; a parcel row that cannot be read emits nothing.
+        const owner = await tx.parcel.findUnique({ where: { id: data.parcel_id }, select: { household: { select: { htx_profile_id: true } } } })
+        if (owner?.household.htx_profile_id) {
+          await emitEvent(tx, {
+            topic: 'tea.journal_entry.created',
+            htxProfileId: owner.household.htx_profile_id,
+            subject: entry.id,
+            payload: { entry_id: entry.id, parcel_id: data.parcel_id, activity_type: data.activity_type, status: entry.status },
+          })
+        }
+
         if (data.submitted_role === 'FARMER') {
           await notifyOfficers(tx, data.parcel_id, data.performed_by, data.activity_type, data.submitted_by_id)
         }
@@ -412,6 +426,7 @@ export class PrismaJournalRepository implements JournalPort {
             deep_link_url: '/officer/journal',
           },
         })
+        await emitNotificationCreated(tx, notif)
         if (notif.recipient_id) {
           sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: notif.recipient_id })
         } else {
@@ -474,6 +489,7 @@ export class PrismaJournalRepository implements JournalPort {
               deep_link_url: '/farmer/journal',
             },
           })
+          await emitNotificationCreated(tx, notif)
           if (notif.recipient_id) {
             sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: notif.recipient_id })
           } else {
@@ -538,6 +554,7 @@ export class PrismaJournalRepository implements JournalPort {
             deep_link_url: '/farmer/journal',
           },
         })
+        await emitNotificationCreated(tx, notif)
         if (notif.recipient_id) {
           sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: notif.recipient_id })
         } else {

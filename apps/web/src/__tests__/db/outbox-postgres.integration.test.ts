@@ -59,6 +59,13 @@ maybe('core.outbox and core.emit_event on a real Postgres', () => {
     expect(await rowsOf(t)).toEqual([expect.objectContaining({ htx_code: null, subject: null, payload: {} })])
   })
 
+  it('an event given only the id of its htx_profile gets that cooperative code', async () => {
+    const t = topic('by_profile')
+    const [profile] = await prisma.$queryRaw<{ id: string; htx_code: string }[]>`SELECT id, htx_code FROM core.htx_profiles ORDER BY htx_code LIMIT 1`
+    await prisma.$transaction((tx) => emitEvent(tx, { topic: t, htxProfileId: profile.id }))
+    expect(await rowsOf(t)).toEqual([expect.objectContaining({ htx_code: profile.htx_code })])
+  })
+
   it('UPDATE, DELETE and TRUNCATE on core.outbox are refused', async () => {
     const t = topic('append_only')
     await prisma.$transaction((tx) => emitEvent(tx, { topic: t, htxCode: 'TC' }))

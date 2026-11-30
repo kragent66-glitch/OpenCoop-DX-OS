@@ -4,8 +4,26 @@
 import { prisma } from '../prisma.client';
 import { NotificationPort } from '@/domain/ports/notification-port';
 import { Notification } from '@/domain/entities/notification';
-import { NotificationType } from '@prisma/client';
+import { NotificationType, type Prisma } from '@prisma/client';
+import { emitNotificationCreated } from '@/infrastructure/db/outbox/emit-notification-created';
 import { sseEmitter, SSE_EVENTS } from '@/lib/sse-emitter';
+
+// Every write goes through one of these two: the row and its core.notification.created event share one transaction.
+function createAndEmit(data: Prisma.NotificationUncheckedCreateInput) {
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.notification.create({ data });
+    await emitNotificationCreated(tx, row);
+    return row;
+  });
+}
+
+// One event per row: the recipients are separate notifications.
+function createManyAndEmit(data: Prisma.NotificationCreateManyInput[]) {
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.notification.createManyAndReturn({ data });
+    for (const row of rows) await emitNotificationCreated(tx, row);
+  });
+}
 
 export class PrismaNotificationRepository implements NotificationPort {
   async getRecentByUserId(userId: string, htxProfileId: string, limit: number, filter?: string): Promise<Notification[]> {
@@ -39,14 +57,12 @@ export class PrismaNotificationRepository implements NotificationPort {
   }
 
   async createNotification(data: Omit<Notification, 'id' | 'created_at' | 'is_read'>): Promise<Notification> {
-    return await prisma.notification.create({
-      data: {
-        recipient_id: data.recipient_id,
-        type: data.type as any,
-        title: data.title,
-        body: data.body,
-        deep_link_url: data.deep_link_url,
-      }
+    return await createAndEmit({
+      recipient_id: data.recipient_id,
+      type: data.type as any,
+      title: data.title,
+      body: data.body,
+      deep_link_url: data.deep_link_url,
     });
   }
 
@@ -60,41 +76,35 @@ export class PrismaNotificationRepository implements NotificationPort {
 
   async broadcastDiseaseReport(householdName: string, diseaseName: string, parcelCode: string): Promise<void> {
     const htxProfileId = await this.htxProfileIdOfParcel(parcelCode);
-    await prisma.notification.create({
-      data: {
-        type: NotificationType.DISEASE_REPORT,
-        title: 'Báo cáo sâu bệnh mới',
-        body: `Nông hộ ${householdName} vừa báo cáo bệnh ${diseaseName} tại thửa đất ${parcelCode}.`,
-        recipient_id: null,
-        htx_profile_id: htxProfileId,
-      },
+    await createAndEmit({
+      type: NotificationType.DISEASE_REPORT,
+      title: 'Báo cáo sâu bệnh mới',
+      body: `Nông hộ ${householdName} vừa báo cáo bệnh ${diseaseName} tại thửa đất ${parcelCode}.`,
+      recipient_id: null,
+      htx_profile_id: htxProfileId,
     });
   }
 
   async broadcastHarvestApproved(parcelCode: string, officerId: string): Promise<void> {
     const htxProfileId = await this.htxProfileIdOfParcel(parcelCode);
-    await prisma.notification.create({
-      data: {
-        type: NotificationType.HARVEST_APPROVED,
-        title: 'Thu hoạch được duyệt',
-        body: `Thửa đất ${parcelCode} đã được duyệt thu hoạch bởi cán bộ.`,
-        recipient_id: null,
-        htx_profile_id: htxProfileId,
-        deep_link_url: `/officer/farm-zones?parcel=${parcelCode}`,
-      },
+    await createAndEmit({
+      type: NotificationType.HARVEST_APPROVED,
+      title: 'Thu hoạch được duyệt',
+      body: `Thửa đất ${parcelCode} đã được duyệt thu hoạch bởi cán bộ.`,
+      recipient_id: null,
+      htx_profile_id: htxProfileId,
+      deep_link_url: `/officer/farm-zones?parcel=${parcelCode}`,
     });
     void officerId;
   }
 
   async sendDirectNotification(recipientId: string, type: string, title: string, body: string, referenceId?: string): Promise<void> {
-    const notif = await prisma.notification.create({
-      data: {
-        type: type as any,
-        title,
-        body,
-        recipient_id: recipientId,
-        deep_link_url: referenceId ? `/officer/disease-reports/${referenceId}` : undefined,
-      },
+    const notif = await createAndEmit({
+      type: type as any,
+      title,
+      body,
+      recipient_id: recipientId,
+      deep_link_url: referenceId ? `/officer/disease-reports/${referenceId}` : undefined,
     });
     if (notif.recipient_id) {
       sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: notif.recipient_id });
@@ -105,15 +115,15 @@ export class PrismaNotificationRepository implements NotificationPort {
 
   async broadcastAnnouncement(title: string, body: string, senderId: string, recipientIds: string[]): Promise<void> {
     // One row per recipient: a null recipient_id would reach every HTX.
-    await prisma.notification.createMany({
-      data: recipientIds.map((recipient_id) => ({
+    await createManyAndEmit(
+      recipientIds.map((recipient_id) => ({
         type: NotificationType.BROADCAST,
         title,
         body,
         recipient_id,
         deep_link_url: `/manager/announcements`,
       })),
-    });
+    );
     void senderId;
   }
 
@@ -123,15 +133,15 @@ export class PrismaNotificationRepository implements NotificationPort {
     message: { type: string; title: string; body: string; deepLinkUrl?: string }
   ): Promise<void> {
     if (recipientIds.length === 0) return;
-    await prisma.notification.createMany({
-      data: recipientIds.map((recipient_id) => ({
+    await createManyAndEmit(
+      recipientIds.map((recipient_id) => ({
         type: message.type as NotificationType,
         title: message.title,
         body: message.body,
         recipient_id,
         deep_link_url: message.deepLinkUrl ?? null,
       })),
-    });
+    );
     for (const userId of recipientIds) {
       sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId });
     }

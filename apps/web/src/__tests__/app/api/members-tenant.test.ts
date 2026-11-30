@@ -18,9 +18,12 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
   prisma: {
     htxProfile: { findUnique: jest.fn(), findFirst: jest.fn() },
     household: { create: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn() },
-    notification: { create: jest.fn(), createMany: jest.fn() },
+    notification: { create: jest.fn(), createManyAndReturn: jest.fn().mockResolvedValue([]) },
+    $transaction: jest.fn(),
   },
 }))
+// The event of each notification is covered by outbox-producers/notification.test.ts.
+jest.mock('@/infrastructure/db/outbox/emit-notification-created', () => ({ emitNotificationCreated: jest.fn() }))
 
 type KeycloakUser = { id: string; attributes?: Record<string, string[]> }
 
@@ -48,6 +51,7 @@ const createdUser = () => JSON.parse(requestsTo('POST', /\/users$/)[0][1].body)
 
 beforeEach(() => {
   jest.clearAllMocks()
+  ;(prisma.$transaction as jest.Mock).mockImplementation((run: (tx: typeof prisma) => unknown) => run(prisma))
   fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (url.includes('/protocol/openid-connect/token')) return json({ access_token: 't', expires_in: 60 })
@@ -322,7 +326,7 @@ describe('announcements', () => {
     )
     expect(response.status).toBe(201)
     expect(prisma.notification.create).not.toHaveBeenCalled()
-    const { data } = (prisma.notification.createMany as jest.Mock).mock.calls[0][0]
+    const { data } = (prisma.notification.createManyAndReturn as jest.Mock).mock.calls[0][0]
     expect(data.map((row: { recipient_id: string }) => row.recipient_id).sort()).toEqual([
       'farmer-tc',
       'manager-tc',
@@ -341,6 +345,6 @@ describe('announcements', () => {
       {}
     )
     expect(response.status).toBe(403)
-    expect(prisma.notification.createMany).not.toHaveBeenCalled()
+    expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled()
   })
 })
