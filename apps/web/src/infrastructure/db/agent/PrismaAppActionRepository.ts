@@ -39,7 +39,10 @@ export class PrismaAppActionRepository implements AppActionSource {
               FROM platform.installed_apps a
               JOIN platform.app_enablements e ON e.app_id = a.id AND e.htx_code IN (p.htx_code, '*')
               WHERE jsonb_typeof(a.manifest -> 'agent') = 'object'
-                AND p.kind LIKE 'app.' || a.id || '.%')
+                AND p.kind LIKE 'app.' || a.id || '.%'
+                -- An app of an industry pack counts as disabled for a cooperative that no longer has the pack.
+                AND (a.manifest ->> 'pack' IS NULL OR EXISTS (
+                  SELECT 1 FROM htx_profiles h WHERE h.htx_code = p.htx_code AND a.manifest ->> 'pack' = ANY(h.enabled_packs))))
           RETURNING p.id,
             CASE WHEN EXISTS (SELECT 1 FROM platform.installed_apps a WHERE p.kind LIKE 'app.' || a.id || '.%')
                  THEN 'app_disabled' ELSE 'app_removed' END AS reason

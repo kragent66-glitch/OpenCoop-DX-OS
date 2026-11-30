@@ -20,6 +20,8 @@ maybe('an app that declares a pack is visible only to cooperatives that have the
   let repo: Repo
   const ids = async (htx: string | null) => (await repo.list(htx)).map((app) => app.id).filter((id) => id.startsWith('pk-'))
 
+  let createdProfiles = false
+
   const clean = async () => {
     await prisma.$executeRawUnsafe(`DELETE FROM platform.app_enablements WHERE app_id IN ('pk-tea', 'pk-open')`)
     await prisma.$executeRawUnsafe(`DELETE FROM platform.installed_apps WHERE id IN ('pk-tea', 'pk-open')`)
@@ -32,6 +34,7 @@ maybe('an app that declares a pack is visible only to cooperatives that have the
     ;({ prisma } = require('@/infrastructure/db/prisma.client'))
     const { PrismaInstalledAppRepository } = require('@/infrastructure/db/repositories/prisma-installed-app-repository')
     repo = new PrismaInstalledAppRepository()
+    createdProfiles = (await prisma.$queryRawUnsafe<{ t: string | null }[]>(`SELECT to_regclass('public.htx_profiles')::text AS t`))[0].t === null
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS htx_profiles (
       id text PRIMARY KEY, name text NOT NULL DEFAULT '', address text NOT NULL DEFAULT '', crop_types text[] NOT NULL DEFAULT '{}',
       htx_code text NOT NULL UNIQUE, enabled_packs text[] NOT NULL DEFAULT '{}', updated_at timestamptz NOT NULL DEFAULT now())`)
@@ -58,6 +61,7 @@ maybe('an app that declares a pack is visible only to cooperatives that have the
 
   afterAll(async () => {
     await clean()
+    if (createdProfiles) await prisma.$executeRawUnsafe(`DROP TABLE htx_profiles`)
     await prisma.$disconnect()
   })
 
@@ -104,5 +108,37 @@ maybe('an app that declares a pack is visible only to cooperatives that have the
     expect(tea).toContain('PK1')
     expect(tea).not.toContain('PK2')
     expect(tea).not.toContain('*')
+  })
+
+  it('an enablement row whose app is not installed does not enable anything', async () => {
+    await prisma.$executeRawUnsafe(`INSERT INTO platform.app_enablements (app_id, htx_code, enabled_by) VALUES ('pk-ghost', 'PK1', 't')`)
+    try {
+      expect(await repo.isEnabledFor('pk-ghost', 'PK1')).toBe(false)
+    } finally {
+      await prisma.$executeRawUnsafe(`DELETE FROM platform.app_enablements WHERE app_id = 'pk-ghost'`)
+    }
+  })
+
+  it('expireOrphaned expires an open proposal of a pack app for a cooperative without the pack, and only that one', async () => {
+    const { PrismaAppActionRepository } = require('@/infrastructure/db/agent/PrismaAppActionRepository')
+    await prisma.$executeRawUnsafe(`INSERT INTO platform.app_enablements (app_id, htx_code, enabled_by) VALUES ('pk-tea', 'PK2', 't')`)
+    const insert = (htx: string, kind: string) =>
+      prisma.$queryRawUnsafe<{ id: string }[]>(
+        `INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, dedupe_key, expires_at)
+         VALUES ($1, 'test', $2, '{}'::jsonb, 'x', '[]'::jsonb, 'low', gen_random_uuid()::text, now() + interval '1 day') RETURNING id::text`,
+        htx, kind)
+    const [tea1] = await insert('PK1', 'app.pk-tea.act')
+    const [tea2] = await insert('PK2', 'app.pk-tea.act')
+    const [open2] = await insert('PK2', 'app.pk-open.act')
+    const status = async (id: string) => (await prisma.$queryRawUnsafe<{ status: string }[]>(`SELECT status FROM platform.agent_proposals WHERE id = $1::uuid`, id))[0].status
+    try {
+      await new PrismaAppActionRepository().expireOrphaned()
+      expect(await status(tea1.id)).toBe('proposed')
+      expect(await status(tea2.id)).toBe('expired')
+      expect(await status(open2.id)).toBe('proposed')
+    } finally {
+      await prisma.$executeRawUnsafe(`DELETE FROM platform.agent_proposals WHERE kind IN ('app.pk-tea.act', 'app.pk-open.act')`)
+      await prisma.$executeRawUnsafe(`DELETE FROM platform.app_enablements WHERE app_id = 'pk-tea' AND htx_code = 'PK2'`)
+    }
   })
 })
