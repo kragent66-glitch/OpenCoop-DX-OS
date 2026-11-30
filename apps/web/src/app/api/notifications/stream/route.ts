@@ -10,7 +10,7 @@ import { logger } from '@/lib/logger'
 import { sseEmitter, SSE_EVENTS } from '@/lib/sse-emitter'
 
 async function streamNotifications(req: Request) {
-  const { userId, htxProfileId } = await requireTenant()
+  const { userId, htxProfileId, role } = await requireTenant()
 
   const encoder = new TextEncoder()
   const customReadable = new ReadableStream({
@@ -23,7 +23,7 @@ async function streamNotifications(req: Request) {
 
       const sendLatestNotification = async () => {
         try {
-          const result = await getNotificationsUseCase.execute(userId, htxProfileId, 1, 'unread')
+          const result = await getNotificationsUseCase.execute(userId, htxProfileId, 1, 'unread', role === 'accountant')
           if (result.notifications.length > 0) {
             controller.enqueue(encoder.encode(`event: notification\ndata: ${JSON.stringify(result.notifications[0])}\n\n`))
           }

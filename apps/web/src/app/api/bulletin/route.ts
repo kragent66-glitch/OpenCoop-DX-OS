@@ -3,11 +3,11 @@
 
 import { NextResponse } from 'next/server'
 import { requireTenant } from '@/lib/api/tenant'
-import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
+import { CoreGatewayClient } from '@/infrastructure/core/core-gateway.client'
+import { GatewayHtxProfileReader } from '@/infrastructure/core/gateway-htx-profile-reader'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
-import { PrismaBulletinRepository } from '@/infrastructure/db/repositories/PrismaBulletinRepository'
+import { GatewayBulletinReader } from '@/infrastructure/core/gateway-bulletin-reader'
 import { GetLatestBulletinUseCase } from '@/application/bulletin/GetLatestBulletinUseCase'
-import { prisma } from '@/infrastructure/db/prisma.client'
 import { selectDiseaseModel } from '@/domain/disease/select-disease-model'
 import { toEnglishCommodity } from '@/lib/translations'
 
@@ -17,19 +17,19 @@ async function getBulletin(request: Request) {
     return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 })
   }
 
+  const client = new CoreGatewayClient(role)
   const url = new URL(request.url)
   let commodity = url.searchParams.get('commodity')
 
   if (!commodity) {
     // Default to HTX primary crop
-    const htx = await new PrismaHtxProfileRepository(prisma).getProfile(htxCode)
+    const htx = await new GatewayHtxProfileReader(client).getProfile(htxCode)
     const crop = htx?.crop_types?.[0]
     // Workflows store bulletins under English commodity names; any tea variety reads the Tea bulletin.
     commodity = !crop || selectDiseaseModel(crop) === 'tea' ? 'Tea' : toEnglishCommodity(crop)
   }
 
-  const repo = new PrismaBulletinRepository(prisma)
-  const useCase = new GetLatestBulletinUseCase(repo)
+  const useCase = new GetLatestBulletinUseCase(new GatewayBulletinReader(client))
   
   const data = await useCase.execute(commodity, htxCode)
   

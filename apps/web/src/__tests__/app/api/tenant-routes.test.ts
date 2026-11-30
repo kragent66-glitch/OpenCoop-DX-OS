@@ -118,10 +118,19 @@ describe('routes read the caller HTX', () => {
     [[], 'Tea'],
   ])('bulletin defaults to the crop of the caller HTX: %j -> %s', async (crops, commodity) => {
     signIn('manager', 'TC')
-    mock(prisma.htxProfile.findUnique).mockImplementation(async ({ where }) => (where.htx_code === 'TC' ? { ...tc, crop_types: crops } : null))
-    mock(prisma.bulletin.findFirst).mockResolvedValue({ id: 'b1', commodity })
+    // The profile and the bulletin both come through the gateway, as the signed-in role.
+    coreFetch.mockImplementation(async (_url: string, init: { body: string }) => {
+      const { query } = JSON.parse(init.body)
+      const data = query.includes('htx_profiles')
+        ? { htx_profiles: [{ ...tc, crop_types: crops, address: 'x', contact_phone: null, contact_email: null, season_label: null, enabled_packs: [] }] }
+        : { bulletins: [{ id: 'b1', commodity, bulletin_vi: 'x', sources_json: [], model_used: 'm', is_latest: true, created_at: '2026-07-20T01:02:03' }] }
+      return new Response(JSON.stringify({ data }))
+    })
     expect((await bulletin.GET(get('/api/bulletin'), {})).status).toBe(200)
-    expect(mock(prisma.bulletin.findFirst).mock.calls[0][0].where.commodity).toBe(commodity)
+    const [, init] = coreFetch.mock.calls[1]
+    expect(init.headers['x-hasura-role']).toBe('manager')
+    expect(JSON.parse(init.body).variables.where.commodity).toEqual({ _eq: commodity })
+    expect(prisma.bulletin.findFirst).not.toHaveBeenCalled()
   })
 
   test('role checks still apply after the HTX is known', async () => {

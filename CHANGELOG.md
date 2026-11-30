@@ -7,9 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Core reads through the gateway (v2.0 phase 2, task 6):** `GatewayNotificationReader`, `GatewayBulletinReader` and `GatewayHtxProfileReader` (`apps/web/src/infrastructure/core/`) read with the signed-in user's token, so the Hasura permissions decide what each role sees. Moved reads: `GET /api/notifications` (every role but `accountant`), the unread count of the farmer menu, the bulletin lists of the farmer, manager and officer pages, `GET /api/bulletin` (bulletins and the default crop), and the manager's cooperative profile. A page whose gateway call fails shows its error state; it never falls back to Prisma. There is no Prisma read of `htx_memberships` to move (the member list comes from Keycloak), so only its Hasura permission ships.
+- **Hasura permissions:** `htx_memberships` is tracked (`core_htx_memberships.yaml`): `manager` and `officer` read the rows of their cooperative, a `farmer` only its own row, the `agent` nothing; four columns (`id`, `keycloak_user_id`, `htx_profile_id`, `roles`), no `*`. Every new cooperative filter carries the house guard `htx_code <> ''`, so a token with no `htx_code` matches no cooperative. `notifications` gets the object relationship `htx_profile`: `farmer`, `officer` and `manager` read the rows addressed to them or the broadcasts of their cooperative, without the columns `htx_profile_id`, `pushed_to_mattermost`, `sender_id` and `tts_text`; only `farmer` may aggregate (the unread badge).
+- **Ratchet test** `src/__tests__/architecture/core-model-access.test.ts`: counts `prisma.<core model>` call sites outside `src/infrastructure` and a short allow-list, and fails when the count differs from the record (30 before this change, 27 after; lower the record when you move a read).
+- **Tests:** `platform/tests/test_hasura_farmer_permissions.py`; `smoke-platform.sh` checks that two farmers of two cooperatives each see only their own membership row, notifications and bulletins (15 more PASS lines: 167, in `smoke-apps.sh` too; memberships are inserted `on conflict do nothing` because `requireTenant` keeps one row per user and cooperative, so the platform smoke can run again on a used database; an LB farmer with no household and a token with no `htx_code` are checked too).
+
+### Changed
+
+- **Behaviour narrowed on purpose (owner's rules):** a notification of the n8n kind (`SYSTEM`, no recipient, no cooperative) no longer shows in the notification list of the roles read through Hasura (it did before), nor in the live stream of the bell (`/api/notifications/stream`, still Prisma, now with the same rule; the accountant keeps both as before). A `filter` of `GET /api/notifications` that names no notification type is now a 400 instead of an error; the mobile app now also sees the broadcasts of its cooperative. The `accountant` has no Hasura permission, so its notification list stays on Prisma, unchanged.
+- **Existing tests** that pinned a Prisma call for a read that moved now pin the gateway request; the others only gained the mock of `@/lib/auth/core-token` that the gateway client imports (list in the task report).
+
 ### Fixed
 
 - **Keycloak login font:** the sign-in page loads Be Vietnam Pro from the theme's own `resources/fonts` files, with no request to Google Fonts.
+
+### Upgrade notes
+
+- **Hasura must load the new metadata:** `make platform-up` and `make demo-up` restart `hasura` after migrate (true since 1.30.0). Pages moved to the gateway need Hasura running; it is a core service, so a normal start already has it. Without a restart Hasura would answer these pages with an error until it is restarted.
 
 ## [1.32.0] - 2026-11-30
 

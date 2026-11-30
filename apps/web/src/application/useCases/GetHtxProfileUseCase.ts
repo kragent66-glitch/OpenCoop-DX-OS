@@ -6,7 +6,7 @@ import type { HtxProfile } from '@/domain/profile/entities/HtxProfile'
 import { NotFoundError } from '@/domain/errors'
 
 export class GetHtxProfileUseCase {
-  constructor(private readonly profileRepo: HtxProfileRepository) {}
+  constructor(private readonly profileRepo: Pick<HtxProfileRepository, 'getProfile'>) {}
 
   async execute(htxCode: string): Promise<HtxProfile> {
     const profile = await this.profileRepo.getProfile(htxCode)
