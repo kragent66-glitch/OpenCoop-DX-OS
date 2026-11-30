@@ -11,7 +11,7 @@ import { ThemeToggle } from '@/components/ui/ThemeToggle'
 
 export const metadata: Metadata = {
   title: 'Đăng ký tài khoản',
-  description: `Đăng ký tham gia hệ thống quản lý HTX chè ${BRAND_NAME}`,
+  description: `Đăng ký tham gia hệ điều hành hợp tác xã ${BRAND_NAME}`,
 }
 
 import { prisma } from '@/infrastructure/db/prisma.client';

@@ -119,7 +119,7 @@ ImageNet weights it downloads are credited in `ai-models/ATTRIBUTION.md`.
 | Piper TTS | `rhasspy/wyoming-piper:2.5.2` | MIT | Text-to-Speech engine |
 | whisper.cpp server | `ghcr.io/ggml-org/whisper.cpp:main-bd9e1a12352fa57e448bdea6a0649aa9c24c64aa` (built 2026-11-10, linux/amd64 only) | MIT | Speech-to-text for Telegram voice messages (`dxos-stt`, no host port; the image also runs `stt-init`) |
 | Whisper ggml models | `ggml-small.bin` (default), `ggml-base.bin`, `ggml-medium.bin` from `ggerganov/whisper.cpp` at commit `5359861c739e955e79d9a303bcbc70fb988958b1`, downloaded by `stt-init` and checked by SHA-256 | MIT | Speech-recognition model weights (not bundled in any image) |
-| Model files | release [`models-2026.11`](https://github.com/maiychrus25/OpenTea-DX-OS/releases/tag/models-2026.11), SHA-256 pinned in `models.sha256`, fetched by `download-model.sh` / `download-model.ps1` | MIT (`leaf_disease_model.keras`, ICTU-OpenAgri; `tea_leaf_model.keras`, OpenTea), CC-BY-4.0 (`vi_VN-vais1000-medium.onnx`, rhasspy/piper-voices, VAIS-1000 corpus) | Not kept in Git; licences and attribution in `REUSE.toml` and `ai-models/ATTRIBUTION.md` |
+| Model files | release [`models-2026.11`](https://github.com/maiychrus25/OpenCoop-DX-OS/releases/tag/models-2026.11), SHA-256 pinned in `models.sha256`, fetched by `download-model.sh` / `download-model.ps1` | MIT (`leaf_disease_model.keras`, ICTU-OpenAgri; `tea_leaf_model.keras`, OpenTea), CC-BY-4.0 (`vi_VN-vais1000-medium.onnx`, rhasspy/piper-voices, VAIS-1000 corpus) | Not kept in Git; licences and attribution in `REUSE.toml` and `ai-models/ATTRIBUTION.md` |
 | Mattermost | `mattermost/mattermost-team-edition:12.1.0` | MIT (Team Edition) | Team communication |
 
 ### File scanner (`platform/scanner`)

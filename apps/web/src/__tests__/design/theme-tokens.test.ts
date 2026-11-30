@@ -179,8 +179,8 @@ describe('DESIGN.md matches globals.css', () => {
   const plainColors = lightColorTokens.filter((t) => !t.startsWith('--shadow-'))
   const shadows = lightColorTokens.filter((t) => t.startsWith('--shadow-'))
 
-  it('names the product OpenTea DX-OS', () => {
-    expect(fm.name).toBe('OpenTea DX-OS')
+  it('names the product OpenCoop DX-OS', () => {
+    expect(fm.name).toBe('OpenCoop DX-OS')
   })
 
   it.each(plainColors)('%s light and dark values', (token) => {

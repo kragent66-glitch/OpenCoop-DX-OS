@@ -23,9 +23,9 @@ describe('Login Page', () => {
     mockSearchParams = new URLSearchParams();
   });
 
-  it('1.5a-UNIT-001: renders brand name OpenTea DX-OS', () => {
+  it('1.5a-UNIT-001: renders brand name OpenCoop DX-OS', () => {
     render(<LoginPage />)
-    expect(screen.getByText('OpenTea DX-OS')).toBeInTheDocument()
+    expect(screen.getByText('OpenCoop DX-OS')).toBeInTheDocument()
   })
 
   it('has a theme toggle', () => {

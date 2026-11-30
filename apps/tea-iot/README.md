@@ -2,7 +2,7 @@
 
 # 🍃 Tea IoT Station
 
-**A sensor station simulator for tea cooperatives that feeds the [OpenTea DX-OS](https://github.com/maiychrus25/OpenTea-DX-OS) core over MQTT.**
+**A sensor station simulator for tea cooperatives that feeds the [OpenTea DX-OS](https://github.com/maiychrus25/OpenCoop-DX-OS) core over MQTT.**
 
 <img src="docs/screenshots/station.png" alt="Tea IoT Station" width="860" />
 

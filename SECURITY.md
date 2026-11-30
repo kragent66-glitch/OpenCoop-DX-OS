@@ -8,7 +8,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 | Phiên bản | Hỗ trợ vá bảo mật |
 | --- | --- |
-| Bản phát hành mới nhất trên [GitHub Releases](https://github.com/maiychrus25/OpenTea-DX-OS/releases) | ✅ |
+| Bản phát hành mới nhất trên [GitHub Releases](https://github.com/maiychrus25/OpenCoop-DX-OS/releases) | ✅ |
 | Nhánh `main` | ✅ (bản vá đi vào bản phát hành kế tiếp) |
 | Các bản cũ hơn | ❌ |
 
@@ -20,7 +20,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 2. Mô tả: thành phần bị ảnh hưởng (gateway, Keycloak, Hasura, lưu trữ, ứng dụng web…), phiên bản/commit, các bước tái hiện và mức độ ảnh hưởng (ví dụ: lộ dữ liệu giữa các HTX).
 3. Không đính kèm dữ liệu cá nhân thật, mật khẩu hay token còn hiệu lực.
 
-Nhóm **OpenTea Developers** sẽ xác nhận trong vòng 3 ngày làm việc, đánh giá mức độ và thông báo kế hoạch khắc phục. Sau khi có bản vá, lỗ hổng được công bố qua GitHub Security Advisory và ghi vào `CHANGELOG.md`.
+Nhóm **OpenCoop Developers** sẽ xác nhận trong vòng 3 ngày làm việc, đánh giá mức độ và thông báo kế hoạch khắc phục. Sau khi có bản vá, lỗ hổng được công bố qua GitHub Security Advisory và ghi vào `CHANGELOG.md`.
 
 ## Nguyên tắc bảo mật của nền tảng / Platform security principles
 

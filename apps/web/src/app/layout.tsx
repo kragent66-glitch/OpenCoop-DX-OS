@@ -22,7 +22,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: { default: BRAND_NAME, template: `%s | ${BRAND_NAME}` },
-  description: 'Hệ điều hành số cho hợp tác xã chè',
+  description: 'Hệ điều hành số mã nguồn mở đa hợp tác xã',
   manifest: '/manifest.json',
 }
 

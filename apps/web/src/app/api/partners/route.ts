@@ -34,7 +34,7 @@ async function postPartner(request: Request) {
   let lng = parse.data.lng
   if ((lat == null || lng == null) && parse.data.address) {
     const params = new URLSearchParams({ q: parse.data.address, format: 'json', limit: '1' })
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, { headers: { 'User-Agent': 'OpenTea-DX-OS/1.0 (dev@local)' } })
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, { headers: { 'User-Agent': 'OpenCoop-DX-OS/1.0 (dev@local)' } })
     if (res.ok) {
       const j = await res.json()
       if (j && j[0]) {

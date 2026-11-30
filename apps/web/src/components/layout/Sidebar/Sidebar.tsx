@@ -103,7 +103,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className={styles.brand}>
         <span className={styles.brandIcon}><Sprout size={24} aria-hidden="true" /></span>
         <div className={styles.brandText}>
-          <strong>OpenTea <span>DX-OS</span></strong>
+          <strong>OpenCoop <span>DX-OS</span></strong>
           <small>Nông nghiệp minh bạch</small>
         </div>
         {onToggleCollapsed && (

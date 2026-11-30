@@ -9,7 +9,7 @@ jest.mock('@/components/ui/GlobalSearch/GlobalSearchInput', () => ({ GlobalSearc
 describe('TopBar', () => {
   it('shows the brand and a theme toggle', () => {
     render(<TopBar role="farmer" roleName="Nông hộ" userName="Lò Văn A" notificationSlot={<span />} />)
-    expect(screen.getByText('OpenTea DX-OS')).toBeInTheDocument()
+    expect(screen.getByText('OpenCoop DX-OS')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /giao diện/i })).toBeInTheDocument()
   })
 
