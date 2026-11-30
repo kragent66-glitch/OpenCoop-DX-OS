@@ -501,11 +501,11 @@ def test_shrimp_seed_parses_is_executable_and_runs_seed_demo_as_an_exec_argv():
     assert order == sorted(order)
 
 
-def test_shrimp_seed_keeps_the_broker_password_out_of_its_output_and_the_host_argv():
+def test_shrimp_seed_never_prints_the_broker_password_and_passes_it_to_the_container_by_environment():
     text = SEED_SHRIMP.read_text(encoding="utf-8")
     assert "set -x" not in text
     assert 'echo "$MQTT_PW' not in text and "echo $MQTT_PW" not in text
-    # on the host the password travels by environment (-e MQTT_PW); inside the container it is in mosquitto_pub's argv (-P), as in smoke-dataops.sh
+    # not in the docker compose command line (-e MQTT_PW); inside the container it is an argument of mosquitto_pub (-P), visible in the host process list, as in smoke-dataops.sh
     assert "-e MQTT_PW" in text and '-P "$MQTT_PW"' in text and "-P $MQTT" not in text
     assert "$(seq 1 12)" in text and "$(seq 1 6)" in text  # the waits are bounded
     assert "within 60 s" not in text
@@ -608,4 +608,17 @@ def test_app_actions_smoke_drives_the_shrimp_chain_and_cleans_it_up():
     positions = [text.index(step, text.index("[app actions: shrimp-farm]")) for step in steps]
     assert positions == sorted(positions)
     cleanup = text[text.index("app_actions_cleanup() {"):text.index("trap 'app_actions_cleanup")]
-    assert "./dxos remove shrimp-farm --purge" in cleanup and "./dxos agent disable ST" in cleanup and "smoke-st-manager" in cleanup
+    assert "./dxos remove shrimp-farm --purge" in cleanup and "./dxos agent disable ST" in cleanup
+    assert "M9S_WAS_INSTALLED" in cleanup and "M9S_AGENT_WAS" in cleanup and "created_at >= '$M9_T0'" in cleanup  # restores only what it changed
+
+
+def test_shrimp_seed_counts_only_the_hour_grid_when_it_decides_to_publish():
+    text = code_of(SEED_SHRIMP)
+    stored = text[text.index("stored() {"):text.index("stored_now() {")]
+    assert "extract(epoch from ts)::bigint % 3600 = 0" in stored  # earlier runs' "now" points must not hide a missing hourly point
+
+
+def test_shrimp_seed_skip_message_names_a_dev_and_a_release_stack_and_never_advises_up_sensors_for_release():
+    text = SEED_SHRIMP.read_text(encoding="utf-8")
+    assert "stack phát triển: chạy 'make up-sensors'" in text
+    assert "stack bản phát hành (make demo-up): chạy lại 'make demo-up OPENTEA_VERSION=" in text

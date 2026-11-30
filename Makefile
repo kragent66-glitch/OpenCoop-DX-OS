@@ -71,7 +71,7 @@ demo-seed-shrimp: gateway-sync
 	bash platform/demo/seed-shrimp.sh
 
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
-# README order ("Bản phát hành"), the eight demo accounts, the TC demo story and the ST shrimp demo. Prebuilt images only (the shrimp-farm app is built from
+# README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story and the ST shrimp demo. Prebuilt images only (the shrimp-farm app is built from
 # its source on this machine, like every app ./dxos installs).
 #   make demo-up OPENTEA_VERSION=1.25.0 [DEMO_PASSWORD=...]
 # docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.

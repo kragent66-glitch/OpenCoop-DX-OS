@@ -38,7 +38,8 @@ cleanup_store() {
   fi
   ./dxos remove htx-dashboard >/dev/null 2>&1 || true  # an app without a schema: nothing to purge
   psql_app "delete from telemetry.sensor_readings where parcel_code in ('TC-A1','TC-B1','TC-B2','LB-A1')" >/dev/null 2>&1 || true
-  psql_app "update htx_profiles set enabled_packs = '{tea-core}' where htx_code = 'LB' and cardinality(enabled_packs) = 0" >/dev/null 2>&1 || true  # the pack-switch check
+  # The pack-switch check: LB gets back the packs it had before the smoke switched them, and only when the smoke changed them.
+  [ "${LB_PACKS_CHANGED:-0}" != 1 ] || psql_app "update htx_profiles set enabled_packs = '$LB_PACKS_BEFORE' where htx_code = 'LB'" >/dev/null 2>&1 || true
 }
 
 # Whatever fails, leave no app behind (the registry, docker/runtime/<project> and the containers outlive this script).
@@ -963,8 +964,9 @@ sf_outside() { git status --porcelain | grep -v -F ' miniapps/shrimp-farm/' | LC
 sf_audit_rows() { psql_app "select count(*) from audit.events where source = '$SF_AUDIT_SOURCE' and id > $SF_AUDIT_FLOOR$1"; }
 SF_ST_PW=$(printf '%s' "$HN_DEVICES" | tr ',' '\n' | sed -n 's/^ST://p')  # HN_DEVICES: the device accounts read for hello-node above
 [ -n "$SF_ST_PW" ] || fail "DXOS_MQTT_DEVICES of docker/.env.local has no ST device"
-# The password reaches the container by environment, not by the host's command line; inside the container it is in mosquitto_pub's argv (-P),
-# as in smoke-dataops.sh, visible to a user of that container only.
+# The password reaches the container by environment, so it is not in the `docker compose` command line. Inside the container it is an
+# argument of mosquitto_pub (-P); on a Linux host the arguments of that process are visible in the host's process list while it runs,
+# as with the existing smoke-dataops.sh.
 sf_pub() { SF_PW="$SF_ST_PW" $COMPOSE exec -T -e SF_PW mosquitto sh -c 'exec mosquitto_pub -h localhost -u ST -P "$SF_PW" -q 1 -t "$1" -m "$2"' sh "$1" "$2"; }
 sf_reading_rows() { psql_app "select count(*) from telemetry.asset_readings where htx_code='ST' and asset_kind='pond' and asset_code='A1' and sensor='dissolved_oxygen' and ts = '$1'"; }
 # sf_publish_until <ts> <value> <msg>: the same wait as hn_publish_until (the ingest worker caches the asset kinds for 30 s).
@@ -993,6 +995,8 @@ if [ -n "$($COMPOSE ps -q --status running web)" ]; then
   ensure_user smoke_manager_lb manager LB
   LB_GRADES="select count(*) from leaf_grades where htx_profile_id = (select id from htx_profiles where htx_code = 'LB')"
   LB_GRADES_BEFORE=$(psql_app "$LB_GRADES")
+  LB_PACKS_BEFORE=$(psql_app "select enabled_packs::text from htx_profiles where htx_code = 'LB'")  # e.g. {tea-core}; restored by cleanup_store
+  LB_PACKS_CHANGED=1
   assert_eq "$(zalo_web_status smoke_manager_lb manager LB GET /api/leaf-grades)" 200 "the LB manager reads a tea API while LB has tea-core (item 6)"
   assert_eq "$(zalo_web_status smoke_platform_admin platform_admin - PUT /api/platform/htx/LB/packs '{"packs":[]}')" 200 "the platform admin switches the packs of LB off (item 6)"
   assert_eq "$(zalo_web_status smoke_manager_lb manager LB GET /api/leaf-grades)" 403 "the tea API of LB answers 403 without tea-core (item 6)"

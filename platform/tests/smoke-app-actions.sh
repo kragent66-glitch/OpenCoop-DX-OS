@@ -22,6 +22,10 @@ M9_T0=$(psql_app "select now()")
 M9_RUN=$(python3 -c 'import uuid; print(uuid.uuid4().hex[:8])')
 M9_KIND="app.tea-shop.promotion.create"
 M9_WAS_INSTALLED=$(./dxos list 2>/dev/null | grep -c 'tea-shop' || true)
+# The shrimp-farm block at the end changes the app and the ST agent. A stack that already has shrimp-farm (its data would be purged) skips the
+# block altogether; otherwise the ST agent is put back as it was (disabled again when it was not enabled before).
+M9S_WAS_INSTALLED=$(./dxos list 2>/dev/null | cut -f1 | grep -cx 'shrimp-farm' || true)
+M9S_AGENT_WAS=$(psql_app "select count(*) from platform.agent_settings where htx_code='ST' and enabled" 2>/dev/null || echo 0)
 
 # Restores what this smoke changed: its products and promotions, the app proposals, runs and messages, and the app itself
 # (installed again when it was installed before, as the app smoke does). The EXIT trap of smoke-autopilot is replaced,
@@ -33,16 +37,20 @@ app_actions_cleanup() {
   psql_app "delete from platform.agent_proposals where htx_code='TC' and kind='$M9_KIND'" >/dev/null 2>&1 || true
   psql_app "delete from platform.agent_runs where htx_code='TC' and agent='app:tea-shop' and started_at >= '$M9_T0'" >/dev/null 2>&1 || true
   ./dxos remove tea-shop --purge >/dev/null 2>&1 || true
-  # The shrimp-farm block below: its proposals, runs, notification rows, member and the app itself (the audit history stays, as always).
-  local srows="select id from platform.agent_proposals where htx_code='ST' and kind='app.shrimp-farm.notify_low_oxygen'"
-  psql_app "delete from platform.telegram_outbox where proposal_id in ($srows)" >/dev/null 2>&1 || true
-  psql_app "delete from platform.telegram_conversations where proposal_id in ($srows)" >/dev/null 2>&1 || true
-  psql_app "delete from platform.agent_proposals where htx_code='ST' and kind='app.shrimp-farm.notify_low_oxygen'" >/dev/null 2>&1 || true
-  psql_app "delete from platform.agent_runs where htx_code='ST' and agent='app:shrimp-farm' and started_at >= '$M9_T0'" >/dev/null 2>&1 || true
-  psql_app "delete from notifications where recipient_id = 'smoke-st-manager'" >/dev/null 2>&1 || true
-  psql_app "delete from htx_memberships where keycloak_user_id = 'smoke-st-manager'" >/dev/null 2>&1 || true
-  ./dxos agent disable ST >/dev/null 2>&1 || true
-  ./dxos remove shrimp-farm --purge >/dev/null 2>&1 || true
+  # The shrimp-farm block below (it runs only when the app was not installed): its proposals, runs, the notifications it caused, the
+  # memberships it added (the one inserted by hand and the one the web syncs for smoke_manager_st) and the app (the audit history stays).
+  if [ "$M9S_WAS_INSTALLED" = "0" ]; then
+    local srows="select id from platform.agent_proposals where htx_code='ST' and kind='app.shrimp-farm.notify_low_oxygen'"
+    psql_app "delete from platform.telegram_outbox where proposal_id in ($srows)" >/dev/null 2>&1 || true
+    psql_app "delete from platform.telegram_conversations where proposal_id in ($srows)" >/dev/null 2>&1 || true
+    psql_app "delete from platform.agent_proposals where htx_code='ST' and kind='app.shrimp-farm.notify_low_oxygen'" >/dev/null 2>&1 || true
+    psql_app "delete from platform.agent_runs where htx_code='ST' and agent='app:shrimp-farm' and started_at >= '$M9_T0'" >/dev/null 2>&1 || true
+    psql_app "delete from notifications where title = 'Ao B1 thiếu oxy' and created_at >= '$M9_T0'" >/dev/null 2>&1 || true
+    psql_app "delete from platform.app_notifications where app_id='shrimp-farm' and htx_code='ST' and created_at >= '$M9_T0'" >/dev/null 2>&1 || true
+    psql_app "delete from htx_memberships where htx_profile_id = (select id from htx_profiles where htx_code='ST') and created_at >= '$M9_T0'" >/dev/null 2>&1 || true
+    [ "$M9S_AGENT_WAS" != "0" ] || ./dxos agent disable ST >/dev/null 2>&1 || true
+    ./dxos remove shrimp-farm --purge >/dev/null 2>&1 || true
+  fi
   if [ "$M9_WAS_INSTALLED" != "0" ]; then ./dxos install miniapps/tea-shop >/dev/null 2>&1 || true; fi
 }
 trap 'app_actions_cleanup; autopilot_cleanup; staff_cleanup; mcp_cleanup; improvement_cleanup; campaign_cleanup; assistant_cleanup; m4_cleanup; llm_cleanup' EXIT
@@ -100,6 +108,10 @@ assert_eq "$(psql_app "select status from platform.agent_proposals where htx_cod
 # reading of a pond, the agent's worker run at its start, the proposal app.shrimp-farm.notify_low_oxygen, the manager's approval through
 # the web (as the app's actor), and the notification the app sends to the managers of ST.
 echo "[app actions: shrimp-farm]"
+if [ "$M9S_WAS_INSTALLED" != "0" ]; then
+  echo "SKIP: shrimp-farm is installed on this stack, and this block would purge its data (run it on a clean stack)"
+  return 0
+fi
 M9S_KIND="app.shrimp-farm.notify_low_oxygen"
 M9S_DEVICES_PW=$(printf '%s' "${DXOS_MQTT_DEVICES:-}" | tr ',' '\n' | sed -n 's/^ST://p')  # from docker/.env.local, loaded by smoke-agentic.sh
 [ -n "$M9S_DEVICES_PW" ] || fail "DXOS_MQTT_DEVICES of docker/.env.local has no ST device"

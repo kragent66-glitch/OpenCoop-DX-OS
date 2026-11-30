@@ -49,8 +49,10 @@ value() {  # <pond index> <sensor> <k> <pond code>
 # Without a broker account the readings cannot be published: say how to add it, and leave the rest of the demo as it is.
 skip_readings() {  # <reason>
   echo "[readings] Bỏ qua số đo MQTT của $HTX: $1"
-  echo "  Để có số đo: thêm một dòng '$HTX:<mật khẩu>' vào DXOS_MQTT_DEVICES trong docker/.env.local (cách nhau bằng dấu phẩy với TC và LB),"
-  echo "  chạy 'make up-sensors' để tạo lại broker, rồi chạy lại 'make demo-seed-shrimp'. Cài đặt và dữ liệu ao đã xong."
+  echo "  Để có số đo: thêm mục '$HTX:<mật khẩu>' vào DXOS_MQTT_DEVICES trong docker/.env.local (cách nhau bằng dấu phẩy với TC và LB), rồi:"
+  echo "  - stack phát triển: chạy 'make up-sensors' (tạo lại broker), sau đó 'make demo-seed-shrimp';"
+  echo "  - stack bản phát hành (make demo-up): chạy lại 'make demo-up OPENTEA_VERSION=<cùng phiên bản>', không dùng 'make up-sensors' vì nó dùng tệp compose phát triển."
+  echo "  Cài đặt và dữ liệu ao đã xong."
   exit 0
 }
 
@@ -82,12 +84,13 @@ OLDEST=$((NEWEST - (HOURS - 1) * 3600))
 EXPECTED=$((HOURS * $(wc -w <<<"$PONDS") * $(wc -w <<<"$SENSORS")))
 NOW_EXPECTED=$(($(wc -w <<<"$PONDS") * $(wc -w <<<"$SENSORS")))
 stored() {
-  psql_app "select count(*) from telemetry.asset_readings where htx_code='$HTX' and asset_kind='pond' and ts between '$(iso "$OLDEST")' and '$(iso "$NEWEST")'"
+  psql_app "select count(*) from telemetry.asset_readings where htx_code='$HTX' and asset_kind='pond' and ts between '$(iso "$OLDEST")' and '$(iso "$NEWEST")' and extract(epoch from ts)::bigint % 3600 = 0"  # the hour grid only: earlier runs' "now" points do not count
 }
 stored_now() { psql_app "select count(*) from telemetry.asset_readings where htx_code='$HTX' and asset_kind='pond' and ts = '$(iso "$NOW")'"; }
 # publish_all [now]: every series in one mosquitto_pub -l each (one message per line). Returns 1 when the broker refuses the publish.
-# The password goes in by environment from here, but inside the container it is in mosquitto_pub's argv (-P), as in smoke-dataops.sh:
-# it is visible to a user of that container only.
+# The password reaches the container by environment, so it is not in the `docker compose` command line. Inside the container it is an
+# argument of mosquitto_pub (-P); on a Linux host the arguments of that process are visible in the host's process list while it runs,
+# as with the existing smoke-dataops.sh.
 publish_all() {
   local idx=0 pond sensor k lines
   for pond in $PONDS; do
