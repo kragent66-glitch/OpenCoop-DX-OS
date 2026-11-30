@@ -43,7 +43,7 @@ func main() {
 	log.Printf("dxos-outbox %s starting, allowed target hosts: %v", version, allowed)
 
 	wake := make(chan struct{}, 1)
-	go listen(ctx, dbURL, wake)
+	go listen(ctx, dialPg(dbURL), 5*time.Second, wake)
 
 	lastBeat := time.Time{}
 	tick := func() {
@@ -59,39 +59,62 @@ func main() {
 	NewDispatcher(store, realClock{}, allowed).Run(ctx, wake, tick)
 }
 
-// listen turns every core_outbox notification into a wake-up, delayed past the settle window so the event is eligible.
-// A lost connection is retried; the poll of the dispatcher covers the gap.
-func listen(ctx context.Context, dbURL string, wake chan<- struct{}) {
+// listener is one LISTEN connection; the tests replace it.
+type listener interface {
+	WaitForNotification(ctx context.Context) error
+	Close()
+}
+
+type pgListener struct{ conn *pgx.Conn }
+
+func (l pgListener) WaitForNotification(ctx context.Context) error {
+	_, err := l.conn.WaitForNotification(ctx)
+	return err
+}
+func (l pgListener) Close() { l.conn.Close(context.Background()) }
+
+func dialPg(dbURL string) func(context.Context) (listener, error) {
+	return func(ctx context.Context) (listener, error) {
+		conn, err := pgx.Connect(ctx, dbURL)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := conn.Exec(ctx, "LISTEN core_outbox"); err != nil {
+			conn.Close(context.Background())
+			return nil, err
+		}
+		return pgListener{conn}, nil
+	}
+}
+
+// listen turns every core_outbox notification into a wake-up and reconnects after a lost connection, waiting `retry` between
+// tries; the poll of the dispatcher covers the gap.
+func listen(ctx context.Context, dial func(context.Context) (listener, error), retry time.Duration, wake chan<- struct{}) {
 	for ctx.Err() == nil {
-		if err := listenOnce(ctx, dbURL, wake); err != nil && ctx.Err() == nil {
+		if err := listenOnce(ctx, dial, wake); err != nil && ctx.Err() == nil {
 			log.Printf("listen: %v", err)
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(5 * time.Second):
+		case <-time.After(retry):
 		}
 	}
 }
 
-func listenOnce(ctx context.Context, dbURL string, wake chan<- struct{}) error {
-	conn, err := pgx.Connect(ctx, dbURL)
+func listenOnce(ctx context.Context, dial func(context.Context) (listener, error), wake chan<- struct{}) error {
+	l, err := dial(ctx)
 	if err != nil {
 		return err
 	}
-	defer conn.Close(context.Background())
-	if _, err := conn.Exec(ctx, "LISTEN core_outbox"); err != nil {
-		return err
-	}
+	defer l.Close()
 	for {
-		if _, err := conn.WaitForNotification(ctx); err != nil {
+		if err := l.WaitForNotification(ctx); err != nil {
 			return err
 		}
-		time.AfterFunc(settleWindow+100*time.Millisecond, func() {
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
-		})
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
 	}
 }
 

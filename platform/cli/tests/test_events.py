@@ -54,7 +54,7 @@ def test_invalid_patterns(pattern):
         outbox.check_pattern(pattern)
 
 
-@pytest.mark.parametrize("url", [URL, "http://web:3000/api/x", "http://web/y"])
+@pytest.mark.parametrize("url", [URL, "http://web:3000/api/x", "http://web/y", "http://N8N:5678/x", "http://Web/y"])
 def test_allowed_targets(url):
     outbox.check_target(url)
 
@@ -70,8 +70,9 @@ def test_refused_targets(url):
 
 
 def test_the_operator_can_widen_the_list_with_the_environment(monkeypatch):
-    monkeypatch.setenv("DXOS_OUTBOX_ALLOWED_HOSTS", "n8n, web,stub-1")
+    monkeypatch.setenv("DXOS_OUTBOX_ALLOWED_HOSTS", "n8n, web,Stub-1")
     outbox.check_target("http://stub-1:8080/x")
+    outbox.check_target("http://STUB-1:8080/x")
     with pytest.raises(outbox.OutboxError):
         outbox.check_target("http://stub-2:8080/x")
 
@@ -84,6 +85,20 @@ def test_subscribe_writes_the_subscription_and_a_cursor_after_the_newest_event(c
         ("n8n-notifications", "core.notification.created", URL, True)]
     # The history is not replayed to a new subscriber.
     assert conn.execute("SELECT last_id, attempts FROM core.outbox_cursors WHERE consumer = 'n8n-notifications'").fetchone() == (newest, 0)
+    # The position is the pair (txid, id) of that newest settled event.
+    assert conn.execute("SELECT c.last_txid = o.txid FROM core.outbox_cursors c JOIN core.outbox o ON o.id = c.last_id"
+                        " WHERE c.consumer = 'n8n-notifications'").fetchone() == (True,)
+
+
+def test_a_new_subscription_on_an_empty_box_starts_at_the_beginning(conn):
+    # No event yet: position (0, 0), so the first event ever written is delivered.
+    conn.execute("ALTER TABLE core.outbox DISABLE TRIGGER core_outbox_append_only")
+    try:
+        conn.execute("DELETE FROM core.outbox")
+    finally:
+        conn.execute("ALTER TABLE core.outbox ENABLE TRIGGER core_outbox_append_only")
+    outbox.subscribe(conn, "hook-empty", "core.*", URL)
+    assert conn.execute("SELECT last_id, last_txid::text FROM core.outbox_cursors WHERE consumer = 'hook-empty'").fetchone() == (0, "0")
 
 
 def test_subscribe_again_updates_the_row_and_keeps_the_cursor(conn):

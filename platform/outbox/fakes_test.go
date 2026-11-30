@@ -53,15 +53,27 @@ type memStore struct {
 	alerts       []alertRow
 	failAdvance  int // the next n Advance calls fail, as a crash between the send and the cursor update would
 	advanceCalls int
+	failFail     int // the next n Fail calls fail
+	subs         []Subscription
 }
 
 func newMemStore() *memStore { return &memStore{cursors: map[string]Cursor{}} }
 
 func (s *memStore) add(id int64, htx *string, topic string) {
-	s.events = append(s.events, Event{ID: id, OccurredAt: time.Date(2026, 12, 1, 7, 0, 0, 0, time.UTC), HtxCode: htx, Topic: topic, Payload: []byte(`{"n":1}`)})
+	s.events = append(s.events, Event{Txid: uint64(id), ID: id, OccurredAt: time.Date(2026, 12, 1, 7, 0, 0, 0, time.UTC), HtxCode: htx, Topic: topic, Payload: []byte(`{"n":1}`)})
 }
 
-func (s *memStore) Subscriptions(context.Context) ([]Subscription, error) { return nil, nil }
+func (s *memStore) Subscriptions(context.Context) ([]Subscription, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Subscription(nil), s.subs...), nil
+}
+
+func (s *memStore) setSubs(subs ...Subscription) {
+	s.mu.Lock()
+	s.subs = subs
+	s.mu.Unlock()
+}
 
 func (s *memStore) Cursor(_ context.Context, consumer string) (Cursor, error) {
 	s.mu.Lock()
@@ -69,20 +81,23 @@ func (s *memStore) Cursor(_ context.Context, consumer string) (Cursor, error) {
 	c, ok := s.cursors[consumer]
 	if !ok { // a new consumer starts at the newest event, like the real store
 		for _, e := range s.events {
-			c.LastID = max(c.LastID, e.ID)
+			if e.Txid > c.LastTxid || (e.Txid == c.LastTxid && e.ID > c.LastID) {
+				c.LastTxid, c.LastID = e.Txid, e.ID
+			}
 		}
 		s.cursors[consumer] = c
 	}
 	return c, nil
 }
 
-func (s *memStore) NextEvent(_ context.Context, afterID int64, pattern string) (Event, bool, error) {
+func (s *memStore) NextEvent(_ context.Context, after Cursor, pattern string) (Event, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var best *Event
 	for i := range s.events {
 		e := s.events[i]
-		if e.ID > afterID && MatchTopic(pattern, e.Topic) && (best == nil || e.ID < best.ID) {
+		later := e.Txid > after.LastTxid || (e.Txid == after.LastTxid && e.ID > after.LastID)
+		if later && MatchTopic(pattern, e.Topic) && (best == nil || e.Txid < best.Txid || (e.Txid == best.Txid && e.ID < best.ID)) {
 			best = &e
 		}
 	}
@@ -92,7 +107,7 @@ func (s *memStore) NextEvent(_ context.Context, afterID int64, pattern string) (
 	return *best, true, nil
 }
 
-func (s *memStore) Advance(_ context.Context, consumer string, id int64) error {
+func (s *memStore) Advance(_ context.Context, consumer string, ev Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.advanceCalls++
@@ -100,7 +115,7 @@ func (s *memStore) Advance(_ context.Context, consumer string, id int64) error {
 		s.failAdvance--
 		return errors.New("simulated crash before the cursor update")
 	}
-	s.cursors[consumer] = Cursor{LastID: id}
+	s.cursors[consumer] = Cursor{LastTxid: ev.Txid, LastID: ev.ID}
 	return nil
 }
 
@@ -116,9 +131,13 @@ func (s *memStore) RecordAttempt(_ context.Context, consumer string, attempts in
 func (s *memStore) Fail(_ context.Context, consumer string, ev Event, attempts int, class ErrorClass, status int, lastErr string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failFail > 0 {
+		s.failFail--
+		return errors.New("simulated refusal of the failure insert")
+	}
 	s.failures = append(s.failures, failureRow{consumer, ev.ID, attempts, class, status, lastErr})
 	s.alerts = append(s.alerts, alertRow{ev.HtxCode, "outbox: " + consumer, lastErr})
-	s.cursors[consumer] = Cursor{LastID: ev.ID}
+	s.cursors[consumer] = Cursor{LastTxid: ev.Txid, LastID: ev.ID}
 	return nil
 }
 
@@ -135,4 +154,11 @@ func (s *memStore) cursor(consumer string) Cursor {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cursors[consumer]
+}
+
+func (s *memStore) cursorOK(consumer string) (Cursor, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.cursors[consumer]
+	return c, ok
 }

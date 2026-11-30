@@ -668,7 +668,7 @@ def test_outbox_smoke_parses_is_executable_and_covers_the_brief():
     for needle in ("./dxos events subscribe", "./dxos events list", "tea.leaf_ticket.created", "core.outbox_failures",
                    "platform.system_alerts", "/api/internal/agent/events", "/api/internal/agent/events/ack",
                    "DXOS_OUTBOX_ALLOWED_HOSTS", "--no-deps --force-recreate dxos-outbox", "docker rm -f -v", "docker stop", "docker start",
-                   "'$EVIL'", "reject_status\": 422", "attempts = 3", "stub_outbox.py"):
+                   "'$EVIL'", "reject_status\": 422", "attempts = 3", "stub_outbox.py", "AGENT_WAS_ENABLED_TC", "SAVED_CURSORS"):
         assert needle in text, needle
     assert "trap cleanup EXIT" in text and 'DXOS_OUTBOX_ALLOWED_HOSTS="" ' in text  # the default list comes back on every exit path
     assert "set -x" not in text

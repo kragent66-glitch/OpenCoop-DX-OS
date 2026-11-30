@@ -86,7 +86,7 @@ func MatchTopic(pattern, topic string) bool {
 func ParseAllowedHosts(raw string) map[string]bool {
 	hosts := map[string]bool{}
 	for _, h := range strings.Split(raw, ",") {
-		if h = strings.TrimSpace(h); h != "" {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
 			hosts[h] = true
 		}
 	}
@@ -109,8 +109,8 @@ func CheckTarget(raw string, allowed map[string]bool) error {
 	if u.User != nil {
 		return errors.New("target must not carry credentials")
 	}
-	if !allowed[u.Hostname()] {
-		return errors.New("target host " + u.Hostname() + " is not on the allow-list")
+	if host := strings.ToLower(u.Hostname()); !allowed[host] {
+		return errors.New("target host " + host + " is not on the allow-list")
 	}
 	return nil
 }

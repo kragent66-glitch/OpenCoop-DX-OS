@@ -70,11 +70,10 @@ func (d *Dispatcher) Step(ctx context.Context, sub Subscription) StepResult {
 		log.Printf("subscription %s: cursor: %v", sub.Name, err)
 		return idle
 	}
-	now := d.Clock.Now()
-	if cur.NextAttemptAt != nil && now.Before(*cur.NextAttemptAt) {
+	if now := d.Clock.Now(); cur.NextAttemptAt != nil && now.Before(*cur.NextAttemptAt) {
 		return StepResult{Wait: cur.NextAttemptAt.Sub(now)}
 	}
-	ev, found, err := d.Store.NextEvent(ctx, cur.LastID, sub.TopicPattern)
+	ev, found, err := d.Store.NextEvent(ctx, cur, sub.TopicPattern)
 	if err != nil {
 		log.Printf("subscription %s: read events: %v", sub.Name, err)
 		return idle
@@ -85,7 +84,7 @@ func (d *Dispatcher) Step(ctx context.Context, sub Subscription) StepResult {
 	status, sendErr := d.send(ctx, sub, ev)
 	class := Classify(status, sendErr)
 	if class == Delivered {
-		if err := d.Store.Advance(ctx, sub.Name, ev.ID); err != nil {
+		if err := d.Store.Advance(ctx, sub.Name, ev); err != nil {
 			// The receiver has the event but the cursor did not move: the next step sends it again (at least once).
 			log.Printf("subscription %s: advance after event %d: %v", sub.Name, ev.ID, err)
 			return StepResult{Wait: time.Second}
@@ -94,16 +93,23 @@ func (d *Dispatcher) Step(ctx context.Context, sub Subscription) StepResult {
 	}
 	lastErr := describe(status, sendErr)
 	attempts := cur.Attempts + 1
+	// The wait is counted from the end of the attempt: a send that ran into the 10 s timeout must not eat the pause.
+	finished := d.Clock.Now()
 	if attempts >= MaxAttempts(class) {
 		if err := d.Store.Fail(ctx, sub.Name, ev, attempts, class, status, lastErr); err != nil {
+			// Recording the failure failed (a refused insert, a permission): back off like any failed attempt, not every second.
 			log.Printf("subscription %s: record failure of event %d: %v", sub.Name, ev.ID, err)
-			return StepResult{Wait: time.Second}
+			delay := RetryDelay(class, attempts)
+			if err := d.Store.RecordAttempt(ctx, sub.Name, attempts, finished.Add(delay), lastErr); err != nil {
+				log.Printf("subscription %s: record attempt of event %d: %v", sub.Name, ev.ID, err)
+			}
+			return StepResult{Wait: delay}
 		}
 		log.Printf("subscription %s: gave up on event %d after %d attempts (%s, %s)", sub.Name, ev.ID, attempts, class, lastErr)
 		return StepResult{Progress: true}
 	}
 	delay := RetryDelay(class, attempts)
-	if err := d.Store.RecordAttempt(ctx, sub.Name, attempts, now.Add(delay), lastErr); err != nil {
+	if err := d.Store.RecordAttempt(ctx, sub.Name, attempts, finished.Add(delay), lastErr); err != nil {
 		log.Printf("subscription %s: record attempt of event %d: %v", sub.Name, ev.ID, err)
 	}
 	return StepResult{Wait: delay}
@@ -126,7 +132,8 @@ func (d *Dispatcher) refuse(ctx context.Context, sub Subscription, why error) {
 		return
 	}
 	title := "Đăng ký sự kiện bị từ chối: " + sub.Name
-	if err := d.Store.Alert(ctx, nil, title, "Địa chỉ đích không nằm trong danh sách cho phép, không gửi gì: "+why.Error()); err != nil {
+	// No cooperative, so the alert is only recorded; the text names the subscription, not its URL.
+	if err := d.Store.Alert(ctx, nil, title, "Địa chỉ đích của đăng ký không nằm trong danh sách cho phép; không gửi gì."); err != nil {
 		log.Printf("subscription %s refused (%v), alert failed: %v", sub.Name, why, err)
 		return
 	}

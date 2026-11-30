@@ -17,13 +17,20 @@ CREATE TABLE IF NOT EXISTS core.outbox (
   htx_code    text,                       -- NULL only for a system-wide event
   topic       text        NOT NULL,
   subject     text,
-  payload     jsonb       NOT NULL DEFAULT '{}'
+  payload     jsonb       NOT NULL DEFAULT '{}',
+  -- The inserting transaction. Ids come from a sequence and commits land out of id order, so a reader may only pass a row
+  -- once every transaction below its txid has ended (txid < pg_snapshot_xmin(pg_current_snapshot())); it reads in (txid, id)
+  -- order and keeps its position as that pair. No time window can do this: occurred_at is the START of the transaction.
+  txid        xid8        NOT NULL DEFAULT pg_current_xact_id()
 );
+ALTER TABLE core.outbox ADD COLUMN IF NOT EXISTS txid xid8 NOT NULL DEFAULT pg_current_xact_id();
 
 -- The limit of a plugin's events counts its rows of one cooperative in the last hour.
 CREATE INDEX IF NOT EXISTS outbox_htx_time ON core.outbox (htx_code, occurred_at);
--- The agent of a cooperative reads its events after a cursor: htx_code = ? AND id > ? ORDER BY id.
-CREATE INDEX IF NOT EXISTS outbox_htx_id ON core.outbox (htx_code, id);
+-- Readers: (txid, id) > cursor ORDER BY txid, id; the agent of a cooperative adds htx_code = ?.
+CREATE INDEX IF NOT EXISTS outbox_txid_id ON core.outbox (txid, id);
+CREATE INDEX IF NOT EXISTS outbox_htx_txid_id ON core.outbox (htx_code, txid, id);
+DROP INDEX IF EXISTS core.outbox_htx_id;  -- the first shape of the agent's read (htx_code, id); nothing uses it now
 
 CREATE TABLE IF NOT EXISTS core.outbox_subscriptions (
   id            bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -38,11 +45,14 @@ CREATE TABLE IF NOT EXISTS core.outbox_subscriptions (
 CREATE TABLE IF NOT EXISTS core.outbox_cursors (
   consumer        text        PRIMARY KEY,
   last_id         bigint      NOT NULL DEFAULT 0,
+  last_txid       xid8        NOT NULL DEFAULT '0',   -- the position is the pair (last_txid, last_id)
   attempts        int         NOT NULL DEFAULT 0,
   next_attempt_at timestamptz,
   last_error      text,
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE core.outbox_cursors ADD COLUMN IF NOT EXISTS last_txid xid8 NOT NULL DEFAULT '0';
 
 -- An event given up on after its attempts ran out; the cursor moves past it.
 CREATE TABLE IF NOT EXISTS core.outbox_failures (
@@ -92,8 +102,4 @@ END $$;
 -- Only the owner role calls them (the web connects as it); no other role gets to write an event or run the trigger function.
 REVOKE EXECUTE ON FUNCTION core.emit_event(text, text, text, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION core.outbox_reject_change() FROM PUBLIC;
-
--- The dispatcher (dxos-outbox) writes the system alert of an event it gave up on, with its own source.
-ALTER TABLE platform.system_alerts DROP CONSTRAINT IF EXISTS system_alerts_source_check;
-ALTER TABLE platform.system_alerts ADD CONSTRAINT system_alerts_source_check CHECK (source IN ('n8n', 'agent', 'web', 'outbox'));
 \endif

@@ -85,12 +85,12 @@ demo-seed-shrimp: gateway-sync
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
 # README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story and the ST shrimp demo. Prebuilt images only (the shrimp-farm app is built from
 # its source on this machine, like every app ./dxos installs).
-#   make demo-up OPENTEA_VERSION=1.29.0 [DEMO_PASSWORD=...]   (the shrimp step needs 1.29.0 or later: it relies on the core APIs and the web of that release)
+#   make demo-up OPENTEA_VERSION=1.32.0 [DEMO_PASSWORD=...]   (this checkout pulls dxos-outbox, so it needs 1.32.0 or later: an older release is started from its own checkout)
 # docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.
 RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml
 RELEASE_IMAGES := web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo
 demo-up: gateway-sync
-	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.29.0 (bước tôm cần bản 1.29.0 trở lên)" >&2; exit 1; }
+	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.32.0 (bản cũ hơn 1.32.0 phải chạy từ chính bản clone của nó: bản clone này kéo cả image dxos-outbox, không có ở bản cũ)" >&2; exit 1; }
 	@[ -f docker/.env.local ] || { echo "Thiếu docker/.env.local: cp docker/.env.local.example docker/.env.local rồi điền secret (README, mục Bản phát hành)" >&2; exit 1; }
 	bash download-model.sh
 	$(RELEASE_COMPOSE) pull $(RELEASE_IMAGES)
@@ -169,9 +169,20 @@ stt-measure:
 		DXOS_STT_MODEL=$$model $(COMPOSE) run --rm -T --no-deps -e DXOS_STT_MODEL=$$model -v "$$(cd "$(DIR)" && pwd):/recordings:ro" --entrypoint python dxos-telegram -m dxos_telegram.stt_measure /recordings || exit 1; \
 	done; $(COMPOSE) up -d --no-deps --force-recreate dxos-stt
 
-# Also subscribes n8n to the notification event (idempotent): the workflow mattermost-push then pushes a notification at once.
+# Also subscribes n8n to the notification event (idempotent), but only once the webhook of mattermost-push answers: n8n gives 404
+# until the workflow is imported and published, and every notification would then end as a failure and an alert. Without the
+# webhook the subscription is skipped, the schedule (every 15 minutes) still pushes, and the way to import it is printed.
+# The probe sends a subject that matches no notification, so it pushes nothing.
 up-workflow: gateway-sync
 	$(COMPOSE) up -d --no-deps $(EXTRAS_WORKFLOW)
+	@i=0; until $(COMPOSE) exec -T n8n wget -q -O /tmp/outbox-probe --header 'Content-Type: application/json' --post-data '{"subject":"probe"}' http://localhost:5678/webhook/outbox-notification ; do \
+		i=$$((i+1)); \
+		if [ $$i -ge 20 ]; then \
+			echo "Webhook outbox-notification của n8n chưa chạy nên chưa đăng ký n8n nhận sự kiện (Mattermost vẫn được đẩy theo lịch 15 phút). Nhập và bật workflow: docker cp workflows/mattermost-push.json opentea-n8n:/tmp/ && docker exec opentea-n8n n8n import:workflow --input=/tmp/mattermost-push.json && docker exec opentea-n8n n8n publish:workflow --id=mattermost-push-wf, khởi động lại n8n, rồi chạy lại make up-workflow." >&2; \
+			exit 0; \
+		fi; \
+		sleep 3; \
+	done; \
 	./dxos events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification
 
 up-chat: gateway-sync

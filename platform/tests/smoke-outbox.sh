@@ -18,12 +18,18 @@ STUB="dxos-outbox-stub-$$"
 SUB="smoke-outbox"
 EVIL="smoke-evil"
 AGENT_WAS_RUNNING=""
+AGENT_WAS_ENABLED_TC=""; AGENT_WAS_ENABLED_LB=""; SAVED_CURSORS=""  # filled before the agents are touched, used by cleanup
 
 cleanup() {
   set +e
   ./dxos events unsubscribe "$SUB" >/dev/null 2>&1
   psql_app "delete from core.outbox_subscriptions where name = '$EVIL'; delete from core.outbox_cursors where consumer in ('$EVIL', 'agent:TC', 'agent:LB')" >/dev/null 2>&1
-  ./dxos agent disable TC >/dev/null 2>&1; ./dxos agent disable LB >/dev/null 2>&1
+  # The agents and their cursors as they were before this smoke (on a real stack they may have been on, with a position).
+  while IFS=, read -r consumer txid last; do
+    [ -z "$consumer" ] || psql_app "insert into core.outbox_cursors (consumer, last_txid, last_id) values ('$consumer', '$txid'::xid8, $last)" >/dev/null 2>&1
+  done <<<"$SAVED_CURSORS"
+  [ "$AGENT_WAS_ENABLED_TC" != 0 ] || ./dxos agent disable TC >/dev/null 2>&1
+  [ "$AGENT_WAS_ENABLED_LB" != 0 ] || ./dxos agent disable LB >/dev/null 2>&1
   docker rm -f -v "$STUB" >/dev/null 2>&1
   # The default allow-list again (n8n and web), and the agent as it was.
   DXOS_OUTBOX_ALLOWED_HOSTS="" $COMPOSE up -d --no-deps --force-recreate dxos-outbox >/dev/null 2>&1
@@ -138,6 +144,9 @@ stub_post /control '{"reject_htx": null}'
 # 8. The agents: the agent of TC reads its events, the agent of LB none of them; nobody reads an event without a cooperative.
 AGENT_WAS_RUNNING="$($COMPOSE ps -q --status running dxos-agent 2>/dev/null || true)"
 $COMPOSE stop dxos-agent >/dev/null  # the running agent would read and acknowledge these events first
+AGENT_WAS_ENABLED_TC="$(psql_app "select count(*) from platform.agent_settings where htx_code = 'TC' and enabled")"
+AGENT_WAS_ENABLED_LB="$(psql_app "select count(*) from platform.agent_settings where htx_code = 'LB' and enabled")"
+SAVED_CURSORS="$(psql_app "select consumer || ',' || last_txid || ',' || last_id from core.outbox_cursors where consumer in ('agent:TC', 'agent:LB')")"
 psql_app "delete from core.outbox_cursors where consumer in ('agent:TC', 'agent:LB')" >/dev/null
 ./dxos agent enable TC >/dev/null; ./dxos agent enable LB >/dev/null
 client_token() {  # <HTX>

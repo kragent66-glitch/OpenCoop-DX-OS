@@ -608,8 +608,10 @@ def test_a_leaf_ticket_event_runs_cross_check_at_once_and_is_acknowledged_after_
     t0 = datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc)
 
     agent_main.run_once(cfg, runtimes, now=t0)  # first cycle: the daily run is due too
-    assert len(calls) == 2  # one for the events (not one per ticket), one for the day
+    assert len(calls) == 1  # one for the events (not one per ticket); the daily run waits for the next cycle
     assert gateway.acked == [5]
+    agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=1))
+    assert len(calls) == 2  # the daily run, now that no event asked for A13 in this cycle
     agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=5))
     assert len(calls) == 2 and gateway.acked == [5]  # nothing new: no run, nothing to acknowledge
 
@@ -670,12 +672,23 @@ def test_a_failing_events_api_stops_nothing_else(monkeypatch, cooperative, caplo
     assert "events api down" in caplog.text
 
 
+def test_the_page_is_acknowledged_at_its_last_event_which_is_not_always_the_highest_id(monkeypatch, cooperative):
+    cfg, gateway = cooperative
+    gateway.events = [_ticket_event(9), _ticket_event(7)]  # commit-safe order: a lower id can come after a higher one
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: None)
+    agent_main.run_once(cfg, {}, now=datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc))
+    assert gateway.acked == [7]
+
+
 def test_a_backlog_is_read_page_by_page_until_it_is_empty(monkeypatch, cooperative):
     cfg, gateway = cooperative
     gateway.events = [_ticket_event(i) for i in range(1, 251)]
     monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: None)
+    calls = []
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: calls.append(a[1]))
     agent_main.run_once(cfg, {}, now=datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc))
     assert gateway.acked == [100, 200, 250]
+    assert len(calls) == 1  # three pages with tickets, one run
 
 
 def test_once_cross_check_runs_a13_through_the_scheduled_call_without_the_schedule(monkeypatch, cooperative):

@@ -25,7 +25,7 @@ class OutboxError(ValueError):
 
 
 def allowed_hosts() -> set[str]:
-    hosts = {h.strip() for h in os.environ.get("DXOS_OUTBOX_ALLOWED_HOSTS", "").split(",") if h.strip()}
+    hosts = {h.strip().lower() for h in os.environ.get("DXOS_OUTBOX_ALLOWED_HOSTS", "").split(",") if h.strip()}
     return hosts or set(DEFAULT_ALLOWED_HOSTS)
 
 
@@ -65,9 +65,13 @@ def subscribe(conn: psycopg.Connection, name: str, pattern: str, url: str) -> No
             """INSERT INTO core.outbox_subscriptions (name, topic_pattern, target_url) VALUES (%s, %s, %s)
                ON CONFLICT (name) DO UPDATE SET topic_pattern = EXCLUDED.topic_pattern, target_url = EXCLUDED.target_url, enabled = true""",
             (name, pattern, url))
+        # After the newest settled event (below the oldest running transaction): nothing still in flight is passed.
         conn.execute(
-            "INSERT INTO core.outbox_cursors (consumer, last_id) VALUES (%s, coalesce((SELECT max(id) FROM core.outbox), 0))"
-            " ON CONFLICT (consumer) DO NOTHING", (name,))
+            """INSERT INTO core.outbox_cursors (consumer, last_txid, last_id)
+               SELECT %s, coalesce(n.txid, '0'::xid8), coalesce(n.id, 0) FROM (SELECT 1) one
+               LEFT JOIN LATERAL (SELECT txid, id FROM core.outbox WHERE txid < pg_snapshot_xmin(pg_current_snapshot())
+                                  ORDER BY txid DESC, id DESC LIMIT 1) n ON true
+               ON CONFLICT (consumer) DO NOTHING""", (name,))
 
 
 def unsubscribe(conn: psycopg.Connection, name: str) -> None:

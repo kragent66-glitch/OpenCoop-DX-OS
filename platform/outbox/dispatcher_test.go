@@ -330,3 +330,94 @@ func TestNewSubscriptionStartsAfterTheNewestEvent(t *testing.T) {
 		t.Fatalf("delivered %v", got)
 	}
 }
+
+func TestRetryDelayCountsFromTheEndOfTheAttempt(t *testing.T) {
+	clock, store := newFakeClock(), newMemStore()
+	var starts []time.Time
+	rc := newReceiver(t, clock, func(r received) int {
+		starts = append(starts, r.At)
+		clock.Advance(10 * time.Second) // the request ran into the 10 s timeout
+		return 503
+	})
+	d, sub := newDispatcher(store, clock, rc)
+	store.Cursor(context.Background(), sub.Name)
+	store.add(1, ptr("TC"), "core.proposal.created")
+	drive(t, d, sub, clock, func() bool { return len(starts) == 4 })
+	// start to start: the 10 s the attempt took, plus the pause of 5, 10 and 20 s.
+	for i, want := range []time.Duration{15, 20, 30} {
+		if got := starts[i+1].Sub(starts[i]); got != want*time.Second {
+			t.Errorf("attempt %d to %d: %v, want %v", i+1, i+2, got, want*time.Second)
+		}
+	}
+}
+
+func TestAFailureThatCannotBeRecordedBacksOffInsteadOfSpinning(t *testing.T) {
+	clock, store := newFakeClock(), newMemStore()
+	rc := newReceiver(t, clock, func(received) int { return 422 })
+	d, sub := newDispatcher(store, clock, rc)
+	store.Cursor(context.Background(), sub.Name)
+	store.add(1, ptr("TC"), "core.proposal.created")
+	store.failFail = 1
+	for i := 0; i < 2; i++ {
+		if r := d.Step(context.Background(), sub); r.Wait != 2*time.Second {
+			t.Fatalf("step %d = %+v", i, r)
+		}
+		clock.Advance(2 * time.Second)
+	}
+	// The third attempt gives up, the failure insert is refused: the attempt is recorded with the permanent pause.
+	r := d.Step(context.Background(), sub)
+	if r.Progress || r.Wait != 2*time.Second || store.cursor("sub").NextAttemptAt == nil || store.cursor("sub").Attempts != 3 {
+		t.Fatalf("step = %+v cursor = %+v: want a recorded attempt and the permanent pause", r, store.cursor("sub"))
+	}
+	clock.Advance(2 * time.Second)
+	if r := d.Step(context.Background(), sub); !r.Progress || len(store.failures) != 1 {
+		t.Fatalf("the failure was not recorded once the store worked: %+v %+v", r, store.failures)
+	}
+}
+
+// A subscription found in the list starts its own loop, a removed one stops, a changed one restarts with the new target.
+func TestRunStartsStopsAndRestartsSubscriptions(t *testing.T) {
+	store := newMemStore()
+	clock := newFakeClock()
+	first := newReceiver(t, clock, func(received) int { return 200 })
+	second := newReceiver(t, clock, func(received) int { return 200 })
+	d := NewDispatcher(store, realClock{}, ParseAllowedHosts("127.0.0.1"))
+	d.Poll = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { d.Run(ctx, nil, nil); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	waitFor := func(what string, cond func() bool) {
+		t.Helper()
+		for i := 0; i < 300; i++ {
+			if cond() {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("timed out: %s", what)
+	}
+	sub := Subscription{Name: "sub", TopicPattern: "core.*", TargetURL: first.URL + "/hook"}
+	store.setSubs(sub)
+	waitFor("the cursor of the new subscription", func() bool { _, ok := store.cursorOK("sub"); return ok })
+	store.add(1, ptr("TC"), "core.proposal.created")
+	waitFor("a new subscription delivers", func() bool { return len(first.seen()) == 1 })
+
+	sub.TargetURL = second.URL + "/hook"
+	store.setSubs(sub)
+	time.Sleep(100 * time.Millisecond)
+	store.add(2, ptr("TC"), "core.proposal.created")
+	waitFor("a changed subscription restarts with the new target", func() bool { return len(second.seen()) == 1 })
+	if len(first.seen()) != 1 {
+		t.Fatalf("the old target got %d requests", len(first.seen()))
+	}
+
+	store.setSubs()
+	time.Sleep(150 * time.Millisecond)
+	store.add(3, ptr("TC"), "core.proposal.created")
+	time.Sleep(250 * time.Millisecond)
+	if len(second.seen()) != 1 {
+		t.Fatalf("a removed subscription still delivers: %d", len(second.seen()))
+	}
+}

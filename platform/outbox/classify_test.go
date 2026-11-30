@@ -90,7 +90,7 @@ func TestMatchTopic(t *testing.T) {
 
 func TestAllowedTarget(t *testing.T) {
 	allowed := map[string]bool{"n8n": true, "web": true}
-	ok := []string{"http://n8n:5678/webhook/outbox-notification", "http://web:3000/api/x", "http://web/y"}
+	ok := []string{"http://n8n:5678/webhook/outbox-notification", "http://web:3000/api/x", "http://web/y", "http://N8N:5678/x", "http://Web/y"}
 	for _, u := range ok {
 		if err := CheckTarget(u, allowed); err != nil {
 			t.Errorf("CheckTarget(%q) = %v, want nil", u, err)
@@ -115,7 +115,7 @@ func TestAllowedTarget(t *testing.T) {
 }
 
 func TestParseAllowedHosts(t *testing.T) {
-	got := ParseAllowedHosts(" n8n, web ,,stub-1 ")
+	got := ParseAllowedHosts(" N8N, web ,,Stub-1 ")
 	if len(got) != 3 || !got["n8n"] || !got["web"] || !got["stub-1"] {
 		t.Fatalf("got %v", got)
 	}

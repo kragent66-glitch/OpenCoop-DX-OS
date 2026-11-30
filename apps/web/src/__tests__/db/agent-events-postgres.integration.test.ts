@@ -21,11 +21,10 @@ maybe('agent events of core.outbox on a real Postgres', () => {
   const A = `EA${suffix}`
   const B = `EB${suffix}`
 
-  // An event already older than the settle window; occurred_at is set by hand because the dispatcher and the API wait for it.
-  const put = async (htx: string | null, topic: string, subject: string | null = null, ageSeconds = 60): Promise<number> => {
+  // One committed event (its own statement, so its own transaction).
+  const put = async (htx: string | null, topic: string, subject: string | null = null): Promise<number> => {
     const rows = await prisma.$queryRaw<{ id: bigint }[]>`
-      INSERT INTO core.outbox (occurred_at, htx_code, topic, subject, payload)
-      VALUES (now() - make_interval(secs => ${ageSeconds}), ${htx}, ${topic}, ${subject}, '{"n": 1}'::jsonb) RETURNING id`
+      INSERT INTO core.outbox (htx_code, topic, subject, payload) VALUES (${htx}, ${topic}, ${subject}, '{"n": 1}'::jsonb) RETURNING id`
     return Number(rows[0].id)
   }
 
@@ -50,11 +49,6 @@ maybe('agent events of core.outbox on a real Postgres', () => {
     expect((await readAgentEvents(`NONE${suffix}`, 100)).events).toEqual([])
   })
 
-  it('does not serve an event that is still inside the settle window', async () => {
-    const fresh = await put(A, 'core.proposal.created', 'fresh', 0)
-    expect((await readAgentEvents(A, 100)).events.map((e) => e.id)).not.toContain(fresh)
-  })
-
   it('limit bounds the page, and an ack moves the cursor so the next read starts after it', async () => {
     const before = await readAgentEvents(A, 100)
     expect(before.events.length).toBeGreaterThanOrEqual(2)
@@ -76,18 +70,55 @@ maybe('agent events of core.outbox on a real Postgres', () => {
     const all = await readAgentEvents(A, 100)
     const last = all.events[all.events.length - 1].id
     expect(await ackAgentEvents(A, last)).toBe(last)
-    expect(await ackAgentEvents(A, 1)).toBe(last)
+    expect(await ackAgentEvents(A, all.events[0].id)).toBe(last) // an older event of its own: no move back
     expect((await readAgentEvents(A, 100)).events).toEqual([])
   })
 
-  it('an ack beyond the newest event the cooperative can read is refused, and one cooperative cannot move another cursor', async () => {
+  it('an ack of an event it cannot read is refused: beyond the newest, another cooperative\'s, or one without a cooperative', async () => {
     const bId = await put(B, 'tea.leaf_ticket.created', 'b-2')
+    const systemId = await put(null, 'core.notification.created', 'system-2')
     await expect(ackAgentEvents(A, bId + 1000)).rejects.toThrow('INVALID_LAST_ID')
     await expect(ackAgentEvents(`NONE${suffix}`, bId)).rejects.toThrow('INVALID_LAST_ID')
-    // The ack of A cannot reach B's event, and B's cursor was not touched.
     await expect(ackAgentEvents(A, bId)).rejects.toThrow('INVALID_LAST_ID')
+    await expect(ackAgentEvents(A, systemId)).rejects.toThrow('INVALID_LAST_ID')
     expect((await readAgentEvents(B, 100)).events.map((e) => e.subject)).toEqual(['b-1', 'b-2'])
     const bCursor = await prisma.$queryRaw<{ last_id: bigint }[]>`SELECT last_id FROM core.outbox_cursors WHERE consumer = ${`agent:${B}`}`
     expect(bCursor.map((r) => Number(r.last_id))).toEqual([])
+  })
+
+  // A inserts first (lower id) and commits last; B inserts second and commits first. While A is open nothing may hide A, and
+  // after it commits every event is read exactly once.
+  it('an event that commits late is never passed by the cursor', async () => {
+    const C = `EC${suffix}`
+    const seen: number[] = []
+    const drain = async () => {
+      for (;;) {
+        const page = await readAgentEvents(C, 100)
+        if (page.events.length === 0) return
+        seen.push(...page.events.map((e) => e.id))
+        await ackAgentEvents(C, page.events[page.events.length - 1].id)
+      }
+    }
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let opened: () => void = () => {}
+    const open = new Promise<void>((resolve) => { opened = resolve })
+    let aId = 0
+    const txA = prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: bigint }[]>`
+        INSERT INTO core.outbox (htx_code, topic, subject) VALUES (${C}, 'tea.leaf_ticket.created', 'late-a') RETURNING id`
+      aId = Number(rows[0].id)
+      opened()
+      await gate
+    }, { timeout: 30000 })
+    await open
+    const bId = await put(C, 'tea.leaf_ticket.created', 'late-b')
+    expect(aId).toBeLessThan(bId)
+    await drain() // A is open
+    expect(seen).not.toContain(aId)
+    release()
+    await txA
+    await drain()
+    expect(seen.slice().sort((x, y) => x - y)).toEqual([aId, bId])
   })
 })
