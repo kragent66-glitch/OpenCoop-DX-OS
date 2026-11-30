@@ -41,4 +41,12 @@ export class MinioAppFileStore implements AppFileStore {
   createDownloadUrl(key: string): Promise<string> {
     return this.documents.generateDownloadUrl(key, true)
   }
+
+  async exists(key: string): Promise<boolean> {
+    return (await this.documents.statDocument(key)) !== null
+  }
+
+  putContent(key: string, bytes: Uint8Array, contentType: string): Promise<void> {
+    return this.documents.uploadDocument(key, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), contentType)
+  }
 }

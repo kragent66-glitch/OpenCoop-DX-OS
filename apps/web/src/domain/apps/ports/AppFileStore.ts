@@ -9,4 +9,8 @@ export interface AppFileStore {
   createUploadUrl(key: string, expiresInSeconds: number): Promise<string>
   scanStatus(key: string): Promise<AppFileScanStatus>
   createDownloadUrl(key: string): Promise<string>
+  /** True when an object is stored under the key (whatever its scan state). */
+  exists(key: string): Promise<boolean>
+  /** Writes the bytes under the key; the scanner picks the new object up like one put through an upload URL. */
+  putContent(key: string, bytes: Uint8Array, contentType: string): Promise<void>
 }

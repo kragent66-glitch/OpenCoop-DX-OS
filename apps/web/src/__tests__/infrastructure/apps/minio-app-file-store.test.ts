@@ -55,3 +55,23 @@ describe('MinioAppFileStore.scanStatus', () => {
     expect(await store().scanStatus('k')).toBe('pending')
   })
 })
+
+describe('MinioAppFileStore.exists and putContent', () => {
+  it('exists is true when the object has a stat and false when there is none', async () => {
+    expect(await store().exists('k')).toBe(true)
+    stat.mockResolvedValue(null)
+    expect(await store().exists('k')).toBe(false)
+  })
+
+  it('putContent writes exactly the given bytes, with their type, through the document adapter', async () => {
+    const upload = jest.fn().mockResolvedValue(undefined)
+    const backing = Uint8Array.from([9, 9, 1, 2, 3, 9])
+    const view = backing.subarray(2, 5) // a view into a larger buffer: only its own bytes may be written
+    await new MinioAppFileStore({ uploadDocument: upload } as never).putContent('apps/a/TC/u/x.png', view, 'image/png')
+    expect(upload).toHaveBeenCalledTimes(1)
+    const [key, buffer, type] = upload.mock.calls[0]
+    expect(key).toBe('apps/a/TC/u/x.png')
+    expect(Array.from(buffer as Buffer)).toEqual([1, 2, 3])
+    expect(type).toBe('image/png')
+  })
+})
