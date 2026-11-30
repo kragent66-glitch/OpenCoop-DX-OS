@@ -25,21 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Bulletins:** the cooperative branch of the `farmer`, `manager` and `officer` filters (`core_bulletins.yaml`) now carries the house guard `htx_code <> ''`, so a token with no `htx_code` never matches a bulletin whose code is empty (shared bulletins, `htx_code` null, stay visible). Pinned in `test_hasura_farmer_permissions.py`.
-
-### Fixed
-
 - **The web loads Be Vietnam Pro from files in the image:** `apps/web` uses `next/font/local` with woff2 files in `apps/web/src/app/fonts`, so `next build` no longer downloads Google Fonts (a DNS miss on `fonts.googleapis.com` failed `make web-up`).
-
-### Fixed
-
 - **Keycloak login font:** the sign-in page loads Be Vietnam Pro from the theme's own `resources/fonts` files, with no request to Google Fonts.
-
-### Fixed
-
 - **Zalo smoke at night:** `platform/tests/smoke-zalo.sh` set the quiet window to 00:00-01:00, which delays three message kinds between 00:00 and 01:00 Vietnam time and failed the four-template-ids check; the window is now one hour, two hours ahead of Vietnam time, so it never covers the present.
-
-### Fixed
-
 - **Notification limit:** `GET /api/notifications` ignored `limit` when no `filter` was given (a missing `filter` reached the schema as `null`), so the inbox's "all" view and "load more" stayed at 5 rows and the 4-row dashboard lists got 5; a missing query value is now read as absent, and `limit` is capped at 100.
 
 ### Upgrade notes
