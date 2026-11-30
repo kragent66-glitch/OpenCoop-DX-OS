@@ -39,6 +39,11 @@ function auditedTables(): string[] {
   return Array.from(list.matchAll(/'(\w+)'/g)).map((m) => m[1])
 }
 
+// What remains of `prisma migrate diff --script` output once blank lines and SQL comment lines are dropped, one entry per line.
+export function driftStatements(output: string): string[] {
+  return output.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('--'))
+}
+
 maybe('database layout on a real Postgres', () => {
   let prisma: import('@prisma/client').PrismaClient
   const run = String(Date.now())
@@ -106,13 +111,28 @@ maybe('database layout on a real Postgres', () => {
   })
 
   // Drift check: `prisma migrate diff` needs no shadow database when it compares a live database with the datamodel. The URL
-  // reaches it through DATABASE_URL (the datasource), never through argv. Only index and constraint statements are tolerated;
-  // any other statement (a table, a column, a column type or default, a type) fails.
-  it('has no drift between the database and schema.prisma beyond indexes and constraints', () => {
+  // reaches it through DATABASE_URL (the datasource), never through argv.
+  // The database and schema.prisma agree exactly today, so nothing is tolerated: any statement fails and the whole output is
+  // shown. A later task that has to tolerate a difference must name it here on purpose.
+  it('has no drift between the database and schema.prisma', () => {
     const out = execFileSync('npx', ['prisma', 'migrate', 'diff', '--from-schema-datasource', schemaFile, '--to-schema-datamodel', schemaFile, '--script'],
       { cwd: webRoot, encoding: 'utf8', env: { ...process.env, DATABASE_URL: url } })
-    const statements = out.split('\n').filter((l) => !l.startsWith('--')).join('\n').split(';').map((x) => x.trim()).filter(Boolean)
-    const tolerated = /^(CREATE (UNIQUE )?INDEX|DROP INDEX|ALTER INDEX|ALTER TABLE "?[\w.]+"? (ADD|DROP) CONSTRAINT)\b/
-    expect(statements.filter((x) => !tolerated.test(x))).toEqual([])
+    expect({ statements: driftStatements(out), output: out }).toEqual({ statements: [], output: out })
+  })
+})
+
+// Plain tests of the parser: they run without a database.
+describe('driftStatements', () => {
+  it('finds nothing in the empty-migration output', () => {
+    expect(driftStatements('-- This is an empty migration.\n\n')).toEqual([])
+  })
+  it('returns a CREATE INDEX statement', () => {
+    expect(driftStatements('-- CreateIndex\nCREATE INDEX "x_idx" ON "t"("a");\n')).toEqual(['CREATE INDEX "x_idx" ON "t"("a");'])
+  })
+  it('returns every line of an ALTER TABLE with two clauses', () => {
+    expect(driftStatements('ALTER TABLE "t" DROP CONSTRAINT "x",\nADD COLUMN "c" TEXT;')).toEqual(['ALTER TABLE "t" DROP CONSTRAINT "x",', 'ADD COLUMN "c" TEXT;'])
+  })
+  it('drops a comment line between statements', () => {
+    expect(driftStatements('DROP INDEX "a";\n  -- AlterTable\nDROP INDEX "b";\n')).toEqual(['DROP INDEX "a";', 'DROP INDEX "b";'])
   })
 })
