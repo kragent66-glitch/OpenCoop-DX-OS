@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Event box `core.outbox` (v2.0 phase 2, task 4; producing side only):** `platform/postgres/init/15-core-outbox.sql` creates `core.outbox` (append-only: triggers refuse `UPDATE`, `DELETE` and `TRUNCATE`), `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` and the function `core.emit_event(topic, htx_code, subject, payload)`, which checks the topic (`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*){1,3}$`) and the payload (at most 4096 bytes of jsonb text), inserts, calls `pg_notify('core_outbox', id)` and returns the id. The file does nothing until the first Prisma migration has run (schema `core` is one of Prisma's schemas, and tables in it before `migrate deploy` make Prisma stop with P3005); `platform-init` applies it again after `migrate`. Delivery (the Go service, subscriptions, the agent cursor) is a later task: nothing consumes the events yet.
+- **Eight topics emitted by the web, in the transaction of the change they announce** (an event of a rolled-back change does not exist): `core.notification.created` (one per recipient row), `core.proposal.created`, `core.proposal.decided` (approved or rejected), `tea.leaf_ticket.created`, `tea.journal_entry.created`, `tea.disease_report.created`, `tea.batch.closed`, `tea.lot.created` (both lot paths). Payloads hold identifiers and classification fields only; keys are listed in `docs/miniapps.md`.
+- **Plugins emit events:** `POST /api/internal/apps/core/events` with `{ topic, subject?, payload? }` (service `events`, `requires.core >= 1.32.0`; user mode and app mode like the other core routes). The stored topic is forced to `app.<id>.<topic>` (the app's part has one or two segments), the cooperative comes from the caller's context and never from the body, at most 300 events an hour for one app and cooperative (429 `RATE_LIMITED`), payload at most 4096 bytes. `platform/apps/manifest.schema.json` accepts `events` in `requires.services` and `./dxos validate` requires `requires.core >= 1.32.0` for it. Documented in `docs/miniapps.md`, `docs/api-contract.md` and `docs/database-schema.md`.
+- **Integration test and script:** `outbox-postgres.integration.test.ts` (variable `OUTBOX_TEST_DATABASE_URL`, exported by `scripts/db-integration.sh`).
+
+### Changed
+
+- **The layout test's drift check names four tolerated statements:** `DROP TABLE "core"."outbox"`, `outbox_cursors`, `outbox_failures` and `outbox_subscriptions`. They sit in schema `core`, which Prisma covers, but are made by SQL and have no model; nothing else is tolerated. Do not accept these drops into a migration if `prisma migrate dev` proposes them.
+- **Notification writes are transactional:** `PrismaNotificationRepository` writes a row and its event in one transaction (`createMany` became `createManyAndReturn` so each row has an id for its event).
+- **Existing unit tests whose mocks needed the new dependency** (setup only, no assertion changed except one renamed call): see the task report.
+
 ## [1.31.0] - 2026-11-30
 
 ### Added

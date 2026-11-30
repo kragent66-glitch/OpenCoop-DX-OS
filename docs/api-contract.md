@@ -1641,6 +1641,10 @@ Cần dịch vụ `notify`. **Request:** `{ "audience": { "roles": ["manager"] }
 
 **Response:** 202 `{ "queued": { "in_app": 3, "telegram": 0 } }` (số người được báo). Mỗi app tối đa 30 lời gọi trong 60 phút gần nhất cho một HTX (đếm trong `platform.app_notifications` dưới khoá advisory, nên lời gọi đồng thời không vượt được); vượt: 429 `RATE_LIMITED`, HTX khác của cùng app không bị ảnh hưởng. **Errors:** 400 `VALIDATION_ERROR` (thông báo nêu trường sai); 403 `SERVICE_NOT_DECLARED`, `APP_NOT_ENABLED`; 429 `RATE_LIMITED`.
 
+
+#### Sự kiện: `POST /events`
+Cần dịch vụ `events` (và `requires.core: ">=1.32.0"`). **Request:** `{ "topic": "pond.drained", "subject": "pond:T1", "payload": { ... } }`; `topic` là 1 hoặc 2 đoạn `^[a-z][a-z0-9_-]*$` cách nhau dấu chấm, `subject` tuỳ chọn 1-200 ký tự, `payload` tuỳ chọn là một đối tượng JSON tối đa 4096 byte (tính trên văn bản jsonb Postgres lưu). **Response:** 201 `{ "id": 4812, "topic": "app.<appId>.pond.drained" }`: lõi ép tiền tố `app.<appId>.`, ghi một dòng vào `core.outbox` cho HTX của ngữ cảnh (không bao giờ từ thân) trong một giao dịch với việc đếm giới hạn. Mỗi app tối đa 300 sự kiện trong 60 phút gần nhất cho một HTX (đếm trên `core.outbox` dưới khoá advisory); vượt: 429 `RATE_LIMITED`. **Errors:** 400 `VALIDATION_ERROR` (nêu trường `topic`, `subject` hoặc `payload`); 403 `SERVICE_NOT_DECLARED`, `APP_NOT_ENABLED`, `HTX_MISMATCH`; 429 `RATE_LIMITED`.
+
 ### `GET /api/reports/season.csv`
 Một phần của báo cáo vụ/năm dưới dạng CSV (UTF-8 có BOM), `Content-Disposition: attachment; filename="bao-cao-<section>-<from>_<to>.csv"`. **Vai:** `manager`, `accountant`. **Query bắt buộc:** `from`, `to` (ngày thật, `from` không sau `to`, tối đa ba năm = 1.098 ngày), `section` (`members`, `purchases`, `member_money`, `processing`, `lots`, `sales`, `safety`). Cột tiếng Việt, mỗi phần một bảng. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; **503 `SECTION_UNAVAILABLE`** ("Phần này chưa có dữ liệu để xuất") khi phần đó không tải được hoặc chưa có bảng xuất.
 
