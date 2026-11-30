@@ -8,6 +8,7 @@ with fake keys only: the recorded headers are kept in memory for the smoke to re
 """
 import json
 import os
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -74,7 +75,19 @@ def _sentence(messages):
     return ""
 
 
+def _plugin_feeding_intent(messages):
+    """A feeding sentence ("cho ăn ao A1 12 kg") picks the first plugin action the web listed, with the pond and the amount."""
+    plugin = next((a for a in _user_payload(messages).get("actions") or [] if str(a.get("name", "")).startswith("app.")), None)
+    found = re.search(r"ao\s+(\w+)\s+(\d+)", _sentence(messages), re.IGNORECASE)
+    if plugin is None or found is None:
+        return None
+    return {"type": "action", "name": plugin["name"], "args": {"pond_code": found.group(1), "amount_kg": int(found.group(2))}}
+
+
 def _intent_text(messages):
+    feeding = _plugin_feeding_intent(messages) if "cho ăn" in _sentence(messages).lower() else None
+    if feeding:
+        return json.dumps(feeding, ensure_ascii=False)
     # A sentence containing "mai" is a weather question; anything else is not understood.
     if "mai" in _sentence(messages).lower():
         return json.dumps(INTENT_WEATHER, ensure_ascii=False)

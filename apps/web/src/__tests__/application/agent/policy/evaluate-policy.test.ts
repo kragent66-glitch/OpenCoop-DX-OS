@@ -171,8 +171,9 @@ describe('evaluateProposalPolicy', () => {
   })
 
   describe('self_approval', () => {
-    it('allows until the draft lane turns it on (Task 5a owns the rest)', async () => {
-      const result = await evaluateProposalPolicy(input({ stage: 'decide', requestedBy: 'm1', deciderId: 'm1' }), { check: okCheck })
+    // Task 5a turned the rule on; the blocking cases are in intake/self-approval.test.ts.
+    it('lets the sender approve their own low risk draft', async () => {
+      const result = await evaluateProposalPolicy(input({ stage: 'decide', risk: 'low', requestedBy: 'm1', deciderId: 'm1' }), { check: okCheck })
       expect(rules(result.verdicts, 'block')).toEqual([])
       expect(result.verdicts.find((v) => v.rule === 'self_approval')?.outcome).toBe('allow')
     })

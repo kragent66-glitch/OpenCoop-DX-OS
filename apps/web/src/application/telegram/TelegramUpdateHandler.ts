@@ -85,6 +85,9 @@ export interface ChatServices {
     answer(htxCode: string, requestId: string, text: string): Promise<{ reply: string; done: boolean }>
   }
   proposalMessages(htxCode: string, proposalIds: string[]): Promise<ProposalMessage[]>
+  /** Plugin actions that accept user drafts, and the load that makes them known in this process. */
+  appActions?: (htxCode: string, name: string) => ChatAction | undefined
+  warmApps?: () => Promise<void>
 }
 
 /** The daily campaign's reads, its approve-all and drop, and its message for `/chiendich` (M7, contract C6). */
@@ -188,6 +191,8 @@ export class TelegramUpdateHandler {
       callbackKey: deps.callbackKey,
       appRequests: deps.chat.appRequests,
       proposalMessages: deps.chat.proposalMessages,
+      appActions: deps.chat.appActions,
+      warmApps: deps.chat.warmApps,
     })
   }
 
@@ -271,12 +276,12 @@ export class TelegramUpdateHandler {
     if (!user) return { replies: [reply(chatId, TELEGRAM_TEXT.notLinked)] }
     if (message.voice_error) return this.chat.onVoice(user, { kind: 'error', reason: message.voice_error }, this.now())
     if (message.voice_text !== undefined) return this.chat.onVoice(user, { kind: 'text', text: message.voice_text }, this.now())
-    if (message.photo || message.photo_error) return this.chat.onPhoto(user, incomingPhoto(message), this.now(), message.caption)
+    if (message.photo || message.photo_error) return this.chat.onPhoto(user, incomingPhoto(message), this.now(), message.caption, message.message_id)
     if (message.location) {
       return this.chat.onLocation(user, message.location.latitude, message.location.longitude, this.now())
     }
     if (!text) return EMPTY
-    return this.chat.onText(user, text, this.now())
+    return this.chat.onText(user, text, this.now(), message.message_id)
   }
 
   /** The text that answers A12's questions (M13): stored on the request, and the conversation ends unless the text was too long. */

@@ -4,6 +4,7 @@
 import type { z } from 'zod'
 import type { DecisionChannel, Evidence, Origin, Risk } from '@/domain/agent/proposal'
 import type { Tenant } from '@/lib/api/tenant'
+import type { PayloadField } from './app-actions/app-action-schema'
 import { journalApproveAction } from './actions/journal-approve.action'
 import { journalRejectAction } from './actions/journal-reject.action'
 import { bulletinPublishAction } from './actions/bulletin-publish.action'
@@ -56,6 +57,8 @@ export interface ActionDefinition<P extends Record<string, unknown> = Record<str
   guardrails?: { appId: string; checksPath: string | null; bounds: Readonly<Record<string, Bound>>; checks: readonly string[] }
   photo?: PhotoMode
   intake?: IntakeHints
+  /** An app action's payload properties, in declaration order; the chat flow and the check of extracted values read them. */
+  payloadFields?: Readonly<Record<string, PayloadField>>
   channels: readonly DecisionChannel[]
   payloadSchema: z.ZodType<P, z.ZodTypeDef, unknown>
   editableFields: readonly (keyof P & string)[]
