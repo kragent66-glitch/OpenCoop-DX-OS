@@ -37,6 +37,15 @@ docker exec -it opentea-ollama ollama pull phi3:mini
 ### Lưu trữ S3 (SeaweedFS)
 SeaweedFS cung cấp S3 tại `http://localhost:9000` (không có console web). Bucket `agrimarket-docs` được ứng dụng web tự tạo ở lần dùng đầu tiên, không cần khởi tạo thủ công; khoá truy cập lấy từ `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` trong `docker/.env.local`.
 
+### Hộp sự kiện: `dxos-outbox` và `./dxos events`
+`dxos-outbox` (container `opentea-outbox`, dịch vụ lõi) đẩy sự kiện của `core.outbox` tới n8n và web. Nó khởi động cùng `make platform-up` và `make up-core`; `make stop-extras` không dừng nó. Đăng ký nơi nhận:
+```bash
+./dxos events subscribe <tên> <chủ đề hoặc tiền tố.*> <url>   # url: http://n8n:5678/... hoặc http://web:3000/...
+./dxos events list          # vị trí con trỏ (last_id), số lần thử, số sự kiện bị bỏ qua
+./dxos events unsubscribe <tên>
+```
+`make up-workflow` đăng ký `n8n-notifications` cho `core.notification.created` (workflow `mattermost-push` đẩy thông báo ngay); `make stop-extras` bỏ đăng ký đó cùng lúc dừng n8n. Sự kiện bị bỏ qua sau khi hết lượt thử nằm ở `core.outbox_failures`, kèm một dòng `platform.system_alerts` (nguồn `outbox`). Quy tắc thử lại: [rules-and-limits.md](./rules-and-limits.md), mục "Hộp sự kiện". Smoke trên stack thật: `bash platform/tests/smoke-outbox.sh` (sau `make web-up`).
+
 ### Import n8n Workflows
 Để cài đặt các workflow cho n8n, chạy các lệnh sau để copy file JSON vào container và import:
 ```bash
