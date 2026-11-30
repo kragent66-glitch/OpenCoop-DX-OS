@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: dragon-fruit
+name: HTX Thanh long
+description: Quản lý vườn thanh long xuất khẩu của HTX, gồm số trụ, các đợt hoa chồng nhau, chong đèn, mã vùng trồng và cơ sở đóng gói.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.29.0", services: [audit, files, notify] }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+  healthcheck: ["CMD", "/dragon-fruit", "healthcheck"]
+database:
+  migrations: migrations
+telemetry:
+  asset_types:
+    - kind: cold_room
+      label_vi: Kho lạnh
+      ngsi_type: AgriWarehouse
+      sensors:
+        - { name: temperature, unit: "°C", min: -30, max: 50 }
+        - { name: humidity, unit: "%", min: 0, max: 100 }
+routes:
+  public: [/public/]
+  protected:
+    /manage: [manager, officer]
+    /field: [manager, officer, farmer]
+    /dashboards: [manager, officer]
+dashboards:
+  - { id: overview, title_vi: Tổng quan vườn thanh long, path: /dashboards/overview, roles: [manager, officer] }
+menu:
+  - { label: Vườn thanh long, path: /field/orchards, roles: [manager, officer, farmer] }
+  - { label: Thị trường, path: /manage/markets, roles: [manager, officer] }
+  - { label: Mã vùng trồng và đóng gói, path: /manage/codes, roles: [manager, officer] }
+store:
+  category: production
+  icon: clipboard-list
+  about: |
+    Ứng dụng cho HTX thanh long xuất khẩu. Mỗi vườn ghi số trụ, giống (ruột trắng, ruột đỏ, vỏ vàng) và mã vùng trồng (PUC). Một vườn có thể mở nhiều đợt hoa cùng lúc: đợt hoa tự nhiên và đợt chong đèn trái vụ chồng lên nhau. Nhật ký chong đèn ghi số đêm, số trụ thắp, điện tiêu thụ và tiền điện HTX ứng trước.
+
+    HTX khai danh mục thị trường (VN, CN, EU, US, JP, KR) và thị trường nào cần mã vùng trồng, mã cơ sở đóng gói (PHC). Bản scan chứng nhận VietGAP, PUC, PHC được lưu qua kho tệp của lõi, có quét virus; chỉ tệp đã quét sạch mới tải về được.
+  data:
+    - Thị trường xuất khẩu (mã, tên, yêu cầu PUC và PHC)
+    - Mã vùng trồng và cơ sở đóng gói (mã, thị trường được phép, hiệu lực, chứng nhận)
+    - Vườn (mã, tên, diện tích, số trụ, giống, năm trồng, hộ)
+    - Đợt hoa và nhật ký chong đèn (ngày, số đêm, số trụ, điện, tiền điện)
+  personal_data: Mã hộ của vườn và người ghi nhật ký chong đèn, chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai.
+  core_reads:
+    - Danh sách hộ qua Hasura bằng token của người dùng
+    - Trạng thái quét và đường dẫn tải của tệp chứng nhận
