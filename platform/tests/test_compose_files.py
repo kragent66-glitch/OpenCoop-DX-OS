@@ -564,12 +564,23 @@ def test_web_keeps_idle_connections_longer_than_a_browser_does():
 
 
 
-def test_platform_up_restarts_n8n_only_when_it_was_running_and_web_stop_exists():
+def test_platform_up_and_demo_up_restart_what_was_running_and_web_stop_exists():
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
-    recipe = makefile.split("\nplatform-up:", 1)[1].split("\n\n", 1)[0]
-    # The state is read before `up -d` (which would start a stopped n8n) and only a running one is restarted.
-    assert recipe.index("--status running n8n") < recipe.index("up -d --build --wait postgres keycloak")
-    assert 'targets="$$targets n8n"' in recipe and "restart $$targets" in recipe
+    # One shared block per step: the state is read before anything is touched, and only a running n8n, hasura or apisix
+    # is restarted afterwards (a stopped n8n is never started by it).
+    snapshot = makefile.split("define snapshot_running\n", 1)[1].split("endef", 1)[0]
+    assert "--status running hasura apisix" in snapshot and "--status running n8n" in snapshot
+    restart = makefile.split("define restart_running\n", 1)[1].split("endef", 1)[0]
+    assert 'targets="hasura apisix"' in restart and 'targets="$$targets n8n"' in restart and "restart $$targets" in restart
+    assert "http://localhost:8080/healthz" in restart and "did not come back" in restart
+    for target, compose, last_up in (
+        ("platform-up", "$(COMPOSE)", "dxos-agent dxos-telegram dxos-zalo\n"),
+        ("demo-up", "$(RELEASE_COMPOSE)", "up -d --no-build\n"),
+    ):
+        recipe = makefile.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
+        first_step = "up -d --build --wait postgres\n" if target == "platform-up" else "up -d --wait postgres\n"
+        assert recipe.index(f"$(call snapshot_running,{compose})") < recipe.index(first_step), target
+        assert recipe.index(last_up) < recipe.index(f"$(call restart_running,{compose})"), target
     assert "web-stop" in makefile.split("\n.PHONY:", 1)[1].split("\n", 1)[0]
     assert "\nweb-stop:\n\t$(COMPOSE) stop web\n" in makefile
 
