@@ -229,3 +229,40 @@ func TestNotifyBodyHasAudienceLinkAndChannels(t *testing.T) {
 		t.Errorf("an empty link must be left out: %s", body)
 	}
 }
+
+func TestHouseholdsAsksHasuraWithTheUsersTokenAndRoleOnly(t *testing.T) {
+	core, last, _ := recordingCore(t, 200, `{"data":{"households":[{"id":"hh1","name":"Hộ A"}]}}`)
+	list, err := core.Households(context.Background(), "Bearer user-token", "officer")
+	if err != nil || len(list) != 1 || list[0].ID != "hh1" || list[0].Name != "Hộ A" {
+		t.Fatalf("households = %+v, %v", list, err)
+	}
+	if last.URL.Path != "/api/data/graphql" || last.Method != "POST" {
+		t.Errorf("request = %s %s", last.Method, last.URL.Path)
+	}
+	if last.Header.Get("Authorization") != "Bearer user-token" || last.Header.Get("X-Hasura-Role") != "officer" {
+		t.Errorf("headers = %v", last.Header)
+	}
+	if last.Header.Get("X-Dxos-App-Gateway") != "" || last.Header.Get("X-Dxos-Htx") != "" {
+		t.Error("the app key or a cooperative went to the data route")
+	}
+}
+
+func TestHouseholdsFailsOnAGraphQLErrorOrNoToken(t *testing.T) {
+	for _, body := range []string{`{"errors":[{"message":"field not found"}]}`, `{"data":{}}`, `not json`} {
+		core, _, _ := recordingCore(t, 200, body)
+		if _, err := core.Households(context.Background(), "Bearer t", "manager"); err == nil {
+			t.Errorf("no error for %s", body)
+		}
+	}
+	core, _, calls := recordingCore(t, 200, `{"data":{"households":[]}}`)
+	if list, err := core.Households(context.Background(), "Bearer t", "farmer"); err != nil || len(list) != 0 {
+		t.Errorf("an empty list is an answer: %v %v", list, err)
+	}
+	if _, err := core.Households(context.Background(), "", "manager"); err == nil || calls.Load() != 1 {
+		t.Error("a call without a token went out")
+	}
+	failing, _, _ := recordingCore(t, 401, `{}`)
+	if _, err := failing.Households(context.Background(), "Bearer t", "manager"); err == nil {
+		t.Error("a 401 is not an answer")
+	}
+}

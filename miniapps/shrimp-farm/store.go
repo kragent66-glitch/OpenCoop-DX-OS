@@ -13,13 +13,82 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// Farming modes of a pond (spec 2026-11-30, Q0): intensive, or improved extensive with extra stockings.
+const (
+	ModeIntensive = "THAM_CANH"
+	ModeExtensive = "QCCT"
+)
+
 // Pond is one pond of a cooperative. Its code is also the asset code in the core.
 type Pond struct {
-	Code   string
-	Name   string
-	AreaM2 int
-	Active bool
+	Code            string
+	Name            string
+	AreaM2          int
+	Active          bool
+	HouseholdID     string // core.households.id, "" when no household is set
+	CanalCode       string // the canal route the pond takes water from, "" when none is set
+	FarmingMode     string // ModeIntensive or ModeExtensive
+	RegNo           string // the aquaculture registration number, "" when none
+	VietGAP         bool
+	DiseaseLock     bool       // set by the disease reports of a later version; read only here
+	WithdrawalUntil *time.Time // the last day of a drug withdrawal period; nil when none. Set by the drug log of a later version
 }
+
+// Water intake states of a canal route.
+const (
+	IntakeOpen     = "OPEN"
+	IntakeAdvisory = "ADVISORY"
+	IntakeBlocked  = "BLOCKED_DISEASE"
+)
+
+// CanalRoute is one canal that feeds water to ponds.
+type CanalRoute struct {
+	Code         string
+	Name         string
+	TideZone     string
+	IntakeStatus string // IntakeOpen, IntakeAdvisory or IntakeBlocked
+}
+
+// Stocking plan states.
+const (
+	PlanPlanned   = "PLANNED"
+	PlanCancelled = "CANCELLED"
+)
+
+// CropPlan is one stocking of one pond: its season, the days it takes water and the day the seed goes in.
+type CropPlan struct {
+	ID            string
+	PondCode      string
+	SeasonCode    string
+	IntakeFrom    time.Time // calendar dates
+	IntakeTo      time.Time
+	StockOn       time.Time
+	SeedQuantity  int // post-larvae
+	Note          string
+	Status        string
+	CreatedBySub  string
+	CreatedByName string
+	CanalCode     string // of the pond, filled when listing
+	FarmingMode   string // of the pond, filled when listing
+}
+
+// SeasonDemand is the planned seed of one season, for the joint purchase.
+type SeasonDemand struct {
+	SeasonCode   string
+	Ponds        int
+	SeedQuantity int64
+	FirstStockOn time.Time
+}
+
+// PlanClash is the plan that already takes water from the same canal on overlapping days.
+type PlanClash struct {
+	PondCode   string
+	IntakeFrom time.Time
+	IntakeTo   time.Time
+}
+
+// errNoCanal: the pond has no canal route, so its water intake cannot be checked against the other ponds.
+var errNoCanal = errors.New("the pond has no canal route")
 
 // Feeding is one line of the feeding log. A line that corrects another names it in CorrectsID.
 type Feeding struct {
@@ -67,15 +136,62 @@ type Store interface {
 	CreateHarvest(ctx context.Context, htx string, harvest Harvest, record func(Harvest) error) (Harvest, error)
 	HarvestTotals(ctx context.Context, htx string, from, to time.Time) (lots int, weightKg float64, err error)
 	HasData(ctx context.Context, htx string) (bool, error)
+
+	ListCanals(ctx context.Context, htx string) ([]CanalRoute, error)
+	GetCanal(ctx context.Context, htx, code string) (CanalRoute, bool, error)
+	SaveCanal(ctx context.Context, htx string, canal CanalRoute) error // creates or updates
+
+	ListPlans(ctx context.Context, htx, seasonCode string, limit int) ([]CropPlan, error) // seasonCode "" means every season
+	// CreatePlan saves a PLANNED plan unless another PLANNED plan on the pond's canal route takes water on an
+	// overlapping day: then nothing is saved and the clash comes back. errNoCanal when the pond has no canal route.
+	CreatePlan(ctx context.Context, htx string, plan CropPlan) (id string, clash *PlanClash, err error)
+	CancelPlan(ctx context.Context, htx, id string) (bool, error) // false when there is no PLANNED plan with that id
+	// OpenPlans counts the pond's PLANNED plans whose water intake ends on or after the given day.
+	OpenPlans(ctx context.Context, htx, pondCode string, from time.Time) (int, error)
+	SeasonDemands(ctx context.Context, htx string) ([]SeasonDemand, error)
 }
 
 // The SQL of the plugin. Every statement is parameterised, and $1 is always the cooperative (store_test.go checks it).
 const (
-	sqlListPonds      = `SELECT code, name, area_m2, active FROM ponds WHERE htx_code = $1 ORDER BY code`
-	sqlGetPond        = `SELECT code, name, area_m2, active FROM ponds WHERE htx_code = $1 AND code = $2`
+	pondColumns = `code, name, area_m2, active, COALESCE(household_id, ''), COALESCE(canal_route_code, ''), farming_mode,
+aquaculture_reg_no, vietgap_certified, disease_lock, withdrawal_until`
+	sqlListPonds      = `SELECT ` + pondColumns + ` FROM ponds WHERE htx_code = $1 ORDER BY code`
+	sqlGetPond        = `SELECT ` + pondColumns + ` FROM ponds WHERE htx_code = $1 AND code = $2`
 	sqlDeactivatePond = `UPDATE ponds SET active = false WHERE htx_code = $1 AND code = $2`
-	sqlSavePond       = `INSERT INTO ponds (htx_code, code, name, area_m2, active) VALUES ($1, $2, $3, $4, true)
-ON CONFLICT (htx_code, code) DO UPDATE SET name = EXCLUDED.name, area_m2 = EXCLUDED.area_m2, active = true`
+	// disease_lock and withdrawal_until are never written from the pond form.
+	sqlSavePond = `INSERT INTO ponds (htx_code, code, name, area_m2, active, household_id, canal_route_code, farming_mode, aquaculture_reg_no, vietgap_certified)
+VALUES ($1, $2, $3, $4, true, NULLIF($5, ''), NULLIF($6, ''), $7, $8, $9)
+ON CONFLICT (htx_code, code) DO UPDATE SET name = EXCLUDED.name, area_m2 = EXCLUDED.area_m2, active = true,
+household_id = EXCLUDED.household_id, canal_route_code = EXCLUDED.canal_route_code, farming_mode = EXCLUDED.farming_mode,
+aquaculture_reg_no = EXCLUDED.aquaculture_reg_no, vietgap_certified = EXCLUDED.vietgap_certified`
+
+	canalColumns  = `code, name, tide_zone, water_intake_status`
+	sqlListCanals = `SELECT ` + canalColumns + ` FROM canal_routes WHERE htx_code = $1 ORDER BY code`
+	sqlGetCanal   = `SELECT ` + canalColumns + ` FROM canal_routes WHERE htx_code = $1 AND code = $2`
+	sqlSaveCanal  = `INSERT INTO canal_routes (htx_code, code, name, tide_zone, water_intake_status) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (htx_code, code) DO UPDATE SET name = EXCLUDED.name, tide_zone = EXCLUDED.tide_zone, water_intake_status = EXCLUDED.water_intake_status`
+
+	planColumns = `pl.id::text, pl.pond_code, pl.season_code, pl.intake_from, pl.intake_to, pl.stock_on, pl.seed_quantity, pl.note,
+pl.status, pl.created_by_sub, pl.created_by_name, COALESCE(p.canal_route_code, ''), p.farming_mode`
+	sqlListPlans = `SELECT ` + planColumns + ` FROM crop_plans pl JOIN ponds p ON p.htx_code = pl.htx_code AND p.code = pl.pond_code
+WHERE pl.htx_code = $1 AND ($2::text = '' OR pl.season_code = $2)
+ORDER BY pl.intake_from DESC, pl.pond_code LIMIT $3`
+	// Locks the row of the pond's canal route for the rest of the transaction: every plan on one canal is checked and
+	// saved one after the other. No row means the pond does not exist or has no canal route.
+	sqlLockCanalOfPond = `SELECT c.code FROM ponds p JOIN canal_routes c ON c.htx_code = p.htx_code AND c.code = p.canal_route_code
+WHERE p.htx_code = $1 AND p.code = $2 FOR UPDATE OF c`
+	// Two windows overlap when each starts on or before the other ends (both ends count).
+	sqlPlanClash = `SELECT pl.pond_code, pl.intake_from, pl.intake_to FROM crop_plans pl
+JOIN ponds p ON p.htx_code = pl.htx_code AND p.code = pl.pond_code
+WHERE pl.htx_code = $1 AND p.canal_route_code = $2 AND pl.status = 'PLANNED'
+AND pl.intake_from <= $4::date AND $3::date <= pl.intake_to
+ORDER BY pl.intake_from, pl.pond_code LIMIT 1`
+	sqlInsertPlan = `INSERT INTO crop_plans (htx_code, pond_code, season_code, intake_from, intake_to, stock_on, seed_quantity, note, created_by_sub, created_by_name)
+VALUES ($1, $2, $3, $4::date, $5::date, $6::date, $7, $8, $9, $10) RETURNING id::text`
+	sqlCancelPlan    = `UPDATE crop_plans SET status = 'CANCELLED' WHERE htx_code = $1 AND id = $2::uuid AND status = 'PLANNED'`
+	sqlOpenPlans     = `SELECT count(*) FROM crop_plans WHERE htx_code = $1 AND pond_code = $2 AND status = 'PLANNED' AND intake_to >= $3::date`
+	sqlSeasonDemands = `SELECT season_code, count(DISTINCT pond_code), sum(seed_quantity)::bigint, min(stock_on) FROM crop_plans
+WHERE htx_code = $1 AND status = 'PLANNED' GROUP BY season_code ORDER BY min(stock_on) DESC LIMIT 20`
 
 	feedingColumns = `f.id::text, f.pond_code, f.fed_on, f.feed_type, f.amount_kg, f.recorded_by_sub, f.recorded_by_name, f.created_at,
 COALESCE(f.corrects_id::text, ''), f.note,
@@ -109,6 +225,8 @@ VALUES ($1, $2, $3, $4::date, $5, $6) RETURNING created_at`
 var allSQL = []string{
 	sqlListPonds, sqlGetPond, sqlDeactivatePond, sqlSavePond, sqlListFeedings, sqlGetFeeding, sqlAddFeeding, sqlUpdateFeeding,
 	sqlLotFeedings, sqlListHarvests, sqlGetHarvest, sqlCountLotsOfDay, sqlInsertHarvest, sqlHarvestTotals, sqlHasData,
+	sqlListCanals, sqlGetCanal, sqlSaveCanal, sqlListPlans, sqlLockCanalOfPond, sqlPlanClash, sqlInsertPlan, sqlCancelPlan,
+	sqlOpenPlans, sqlSeasonDemands,
 }
 
 const dateLayout = "2006-01-02"
@@ -147,21 +265,23 @@ func NewPgStore(ctx context.Context, url, schema string) (*PgStore, error) {
 // Close releases the pool.
 func (s *PgStore) Close() { s.pool.Close() }
 
+func scanPond(row pgx.Row) (Pond, error) {
+	var p Pond
+	err := row.Scan(&p.Code, &p.Name, &p.AreaM2, &p.Active, &p.HouseholdID, &p.CanalCode, &p.FarmingMode, &p.RegNo, &p.VietGAP,
+		&p.DiseaseLock, &p.WithdrawalUntil)
+	return p, err
+}
+
 func (s *PgStore) ListPonds(ctx context.Context, htx string) ([]Pond, error) {
 	rows, err := s.pool.Query(ctx, sqlListPonds, htx)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Pond, error) {
-		var p Pond
-		err := row.Scan(&p.Code, &p.Name, &p.AreaM2, &p.Active)
-		return p, err
-	})
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Pond, error) { return scanPond(row) })
 }
 
 func (s *PgStore) GetPond(ctx context.Context, htx, code string) (Pond, bool, error) {
-	var p Pond
-	err := s.pool.QueryRow(ctx, sqlGetPond, htx, code).Scan(&p.Code, &p.Name, &p.AreaM2, &p.Active)
+	p, err := scanPond(s.pool.QueryRow(ctx, sqlGetPond, htx, code))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Pond{}, false, nil
 	}
@@ -169,8 +289,109 @@ func (s *PgStore) GetPond(ctx context.Context, htx, code string) (Pond, bool, er
 }
 
 func (s *PgStore) SavePond(ctx context.Context, htx string, p Pond) error {
-	_, err := s.pool.Exec(ctx, sqlSavePond, htx, p.Code, p.Name, p.AreaM2)
+	mode := p.FarmingMode
+	if mode == "" {
+		mode = ModeIntensive
+	}
+	_, err := s.pool.Exec(ctx, sqlSavePond, htx, p.Code, p.Name, p.AreaM2, p.HouseholdID, p.CanalCode, mode, p.RegNo, p.VietGAP)
 	return err
+}
+
+func scanCanal(row pgx.Row) (CanalRoute, error) {
+	var c CanalRoute
+	err := row.Scan(&c.Code, &c.Name, &c.TideZone, &c.IntakeStatus)
+	return c, err
+}
+
+func (s *PgStore) ListCanals(ctx context.Context, htx string) ([]CanalRoute, error) {
+	rows, err := s.pool.Query(ctx, sqlListCanals, htx)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (CanalRoute, error) { return scanCanal(row) })
+}
+
+func (s *PgStore) GetCanal(ctx context.Context, htx, code string) (CanalRoute, bool, error) {
+	c, err := scanCanal(s.pool.QueryRow(ctx, sqlGetCanal, htx, code))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return CanalRoute{}, false, nil
+	}
+	return c, err == nil, err
+}
+
+func (s *PgStore) SaveCanal(ctx context.Context, htx string, c CanalRoute) error {
+	_, err := s.pool.Exec(ctx, sqlSaveCanal, htx, c.Code, c.Name, c.TideZone, c.IntakeStatus)
+	return err
+}
+
+func (s *PgStore) ListPlans(ctx context.Context, htx, seasonCode string, limit int) ([]CropPlan, error) {
+	rows, err := s.pool.Query(ctx, sqlListPlans, htx, seasonCode, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (CropPlan, error) {
+		var p CropPlan
+		err := row.Scan(&p.ID, &p.PondCode, &p.SeasonCode, &p.IntakeFrom, &p.IntakeTo, &p.StockOn, &p.SeedQuantity, &p.Note,
+			&p.Status, &p.CreatedBySub, &p.CreatedByName, &p.CanalCode, &p.FarmingMode)
+		return p, err
+	})
+}
+
+// CreatePlan locks the canal row of the pond, looks for a PLANNED plan on that canal whose intake overlaps, and saves
+// the new plan only when there is none, all in one transaction.
+func (s *PgStore) CreatePlan(ctx context.Context, htx string, p CropPlan) (string, *PlanClash, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+	var canal string
+	err = tx.QueryRow(ctx, sqlLockCanalOfPond, htx, p.PondCode).Scan(&canal)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, errNoCanal
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	from, to := p.IntakeFrom.Format(dateLayout), p.IntakeTo.Format(dateLayout)
+	var clash PlanClash
+	err = tx.QueryRow(ctx, sqlPlanClash, htx, canal, from, to).Scan(&clash.PondCode, &clash.IntakeFrom, &clash.IntakeTo)
+	if err == nil {
+		return "", &clash, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, err
+	}
+	var id string
+	err = tx.QueryRow(ctx, sqlInsertPlan, htx, p.PondCode, p.SeasonCode, from, to, p.StockOn.Format(dateLayout), p.SeedQuantity, p.Note,
+		p.CreatedBySub, p.CreatedByName).Scan(&id)
+	if err != nil {
+		return "", nil, err
+	}
+	return id, nil, tx.Commit(ctx)
+}
+
+func (s *PgStore) CancelPlan(ctx context.Context, htx, id string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, sqlCancelPlan, htx, id)
+	return tag.RowsAffected() == 1, err
+}
+
+func (s *PgStore) OpenPlans(ctx context.Context, htx, pondCode string, from time.Time) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, sqlOpenPlans, htx, pondCode, from.Format(dateLayout)).Scan(&n)
+	return n, err
+}
+
+func (s *PgStore) SeasonDemands(ctx context.Context, htx string) ([]SeasonDemand, error) {
+	rows, err := s.pool.Query(ctx, sqlSeasonDemands, htx)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SeasonDemand, error) {
+		var d SeasonDemand
+		err := row.Scan(&d.SeasonCode, &d.Ponds, &d.SeedQuantity, &d.FirstStockOn)
+		return d, err
+	})
 }
 
 func (s *PgStore) DeactivatePond(ctx context.Context, htx, code string) error {

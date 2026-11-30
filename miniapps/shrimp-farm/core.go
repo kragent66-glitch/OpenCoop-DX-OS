@@ -97,7 +97,21 @@ type Core interface {
 	RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error
 	AuditEvents(ctx context.Context, who Caller, subject string) (AuditResult, error)
 	Notify(ctx context.Context, who Caller, n Notification) error
+	// Households reads the households the signed-in user may see, through Hasura with the user's own token and role:
+	// Hasura keeps the cooperative of the token, and a farmer sees only their own household.
+	Households(ctx context.Context, authorization, role string) ([]Household, error)
 }
+
+// Household is one household of the cooperative, as the core keeps it (core.households).
+type Household struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+const (
+	graphqlPath     = "/api/data/graphql"
+	householdsQuery = `query { households(order_by: { name: asc }) { id name } }`
+)
 
 // CoreClient calls the core through the gateway with the app's own key.
 type CoreClient struct {
@@ -265,6 +279,50 @@ func (c *CoreClient) AuditEvents(ctx context.Context, who Caller, subject string
 	}
 	err := c.do(ctx, who, http.MethodGet, "/audit/events?"+url.Values{"subject": {subject}, "limit": {"20"}}.Encode(), nil, &answer)
 	return answer.Data, err
+}
+
+// Households posts one GraphQL query to the data route of the gateway. It does not send the app's key: the data
+// route checks the user's token and nothing else, as for the Python apps (docs/miniapps.md, "Đọc dữ liệu lõi").
+func (c *CoreClient) Households(ctx context.Context, authorization, role string) ([]Household, error) {
+	if authorization == "" {
+		return nil, errors.New("reading households needs the user's token")
+	}
+	raw, err := json.Marshal(map[string]string{"query": householdsQuery})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+graphqlPath, bytes.NewReader(raw))
+	if err != nil {
+		return nil, errors.New("could not build the data request")
+	}
+	req.Header.Set("Authorization", authorization)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hasura-Role", role)
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, errors.New("the data route did not answer")
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxCoreBody))
+	if err != nil {
+		return nil, errors.New("the data answer could not be read")
+	}
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		return nil, &CoreError{Status: res.StatusCode}
+	}
+	var answer struct {
+		Data struct {
+			Households []Household `json:"households"`
+		} `json:"data"`
+		Errors []struct{} `json:"errors"`
+	}
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return nil, errors.New("the data answer is not JSON")
+	}
+	if len(answer.Errors) > 0 || answer.Data.Households == nil {
+		return nil, errors.New("the data route refused the households query") // Hasura answers 200 with "errors"
+	}
+	return answer.Data.Households, nil
 }
 
 // Notify sends an in-app notification to the roles of the cooperative.

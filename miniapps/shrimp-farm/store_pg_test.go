@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -151,5 +152,133 @@ func TestPGPondsFeedingsAndHarvests(t *testing.T) {
 	}
 	if has, _ := store.HasData(ctx, "PGZ"+suffix); has {
 		t.Error("an unknown cooperative has data")
+	}
+}
+
+func TestPGCanalsAndPlans(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	suffix := time.Now().Format("150405.000")
+	a, b := "PCA"+suffix[:6]+suffix[7:], "PCB"+suffix[:6]+suffix[7:]
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(store.SaveCanal(ctx, a, CanalRoute{Code: "K1", Name: "Kênh 1", TideZone: "Triều", IntakeStatus: IntakeOpen}))
+	check(store.SaveCanal(ctx, a, CanalRoute{Code: "K1", Name: "Kênh 1 sửa", IntakeStatus: IntakeAdvisory}))
+	check(store.SaveCanal(ctx, a, CanalRoute{Code: "K2", Name: "Kênh 2", IntakeStatus: IntakeOpen}))
+	if c, ok, err := store.GetCanal(ctx, a, "K1"); err != nil || !ok || c.Name != "Kênh 1 sửa" || c.IntakeStatus != IntakeAdvisory || c.TideZone != "" {
+		t.Fatalf("canal = %+v, %v, %v", c, ok, err)
+	}
+	if _, ok, _ := store.GetCanal(ctx, b, "K1"); ok {
+		t.Error("another cooperative reads the canal")
+	}
+	if err := store.SaveCanal(ctx, a, CanalRoute{Code: "K3", Name: "x", IntakeStatus: "CLOSED"}); err == nil {
+		t.Error("the CHECK on water_intake_status let CLOSED in")
+	}
+	// A pond of another cooperative cannot name this cooperative's canal (the composite foreign key).
+	if err := store.SavePond(ctx, b, Pond{Code: "A1", Name: "x", CanalCode: "K1"}); err == nil {
+		t.Error("a pond took the canal of another cooperative")
+	}
+
+	check(store.SavePond(ctx, a, Pond{Code: "A1", Name: "Ao 1", CanalCode: "K1", HouseholdID: "hh1", RegNo: "R1", VietGAP: true}))
+	check(store.SavePond(ctx, a, Pond{Code: "A2", Name: "Ao 2", CanalCode: "K1", FarmingMode: ModeExtensive}))
+	check(store.SavePond(ctx, a, Pond{Code: "B1", Name: "Ao 3", CanalCode: "K2"}))
+	check(store.SavePond(ctx, a, Pond{Code: "C1", Name: "Ao 4"}))
+	p, _, err := store.GetPond(ctx, a, "A1")
+	if err != nil || p.CanalCode != "K1" || p.HouseholdID != "hh1" || p.FarmingMode != ModeIntensive || p.RegNo != "R1" || !p.VietGAP || p.DiseaseLock || p.WithdrawalUntil != nil {
+		t.Fatalf("pond = %+v, %v", p, err)
+	}
+	check(store.SavePond(ctx, a, Pond{Code: "A1", Name: "Ao 1", CanalCode: "", FarmingMode: ModeIntensive}))
+	if p, _, _ := store.GetPond(ctx, a, "A1"); p.CanalCode != "" || p.HouseholdID != "" {
+		t.Errorf("empty strings did not become NULL: %+v", p)
+	}
+	check(store.SavePond(ctx, a, Pond{Code: "A1", Name: "Ao 1", CanalCode: "K1"}))
+
+	plan := func(pond string, from, to time.Time) CropPlan {
+		return CropPlan{PondCode: pond, SeasonCode: "2027-V1", IntakeFrom: from, IntakeTo: to, StockOn: to.AddDate(0, 0, 5), SeedQuantity: 100000, CreatedBySub: "u1", CreatedByName: "N"}
+	}
+	id, clash, err := store.CreatePlan(ctx, a, plan("A1", day(2026, 12, 10), day(2026, 12, 14)))
+	if err != nil || clash != nil || id == "" {
+		t.Fatalf("first plan = %q, %+v, %v", id, clash, err)
+	}
+	_, clash, err = store.CreatePlan(ctx, a, plan("A2", day(2026, 12, 14), day(2026, 12, 16)))
+	if err != nil || clash == nil || clash.PondCode != "A1" || !clash.IntakeFrom.Equal(day(2026, 12, 10)) || !clash.IntakeTo.Equal(day(2026, 12, 14)) {
+		t.Fatalf("clash = %+v, %v", clash, err)
+	}
+	if _, clash, err = store.CreatePlan(ctx, a, plan("A2", day(2026, 12, 15), day(2026, 12, 16))); err != nil || clash != nil {
+		t.Fatalf("next window: %+v, %v", clash, err)
+	}
+	if _, clash, err = store.CreatePlan(ctx, a, plan("B1", day(2026, 12, 10), day(2026, 12, 14))); err != nil || clash != nil {
+		t.Fatalf("other canal: %+v, %v", clash, err)
+	}
+	if _, _, err = store.CreatePlan(ctx, a, plan("C1", day(2026, 12, 20), day(2026, 12, 21))); !errors.Is(err, errNoCanal) {
+		t.Fatalf("no canal: err = %v", err)
+	}
+	if _, _, err = store.CreatePlan(ctx, b, plan("A1", day(2026, 12, 20), day(2026, 12, 21))); !errors.Is(err, errNoCanal) {
+		t.Fatalf("another cooperative's pond: err = %v", err)
+	}
+
+	// Ten plans for the same days on one canal saved at once: the canal lock lets exactly one through.
+	check(store.SaveCanal(ctx, a, CanalRoute{Code: "K9", Name: "Kênh đua", IntakeStatus: IntakeOpen}))
+	for i := 0; i < 10; i++ {
+		check(store.SavePond(ctx, a, Pond{Code: "R" + strconv.Itoa(i), Name: "Ao đua", CanalCode: "K9"}))
+	}
+	var wait sync.WaitGroup
+	var mu sync.Mutex
+	saved := 0
+	for i := 0; i < 10; i++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			_, clash, err := store.CreatePlan(ctx, a, plan("R"+strconv.Itoa(i), day(2027, 1, 5), day(2027, 1, 7)))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if clash == nil {
+				mu.Lock()
+				saved++
+				mu.Unlock()
+			}
+		}()
+	}
+	wait.Wait()
+	if saved != 1 {
+		t.Errorf("%d racing plans were saved on one canal, want 1", saved)
+	}
+
+	plans, err := store.ListPlans(ctx, a, "", 50)
+	if err != nil || len(plans) != 4 || plans[0].PondCode == "" || plans[0].CanalCode == "" {
+		t.Fatalf("plans = %+v, %v", plans, err)
+	}
+	if only, _ := store.ListPlans(ctx, a, "2099-X", 50); len(only) != 0 {
+		t.Errorf("season filter: %+v", only)
+	}
+	if other, _ := store.ListPlans(ctx, b, "", 50); len(other) != 0 {
+		t.Errorf("another cooperative sees %d plans", len(other))
+	}
+	if n, err := store.OpenPlans(ctx, a, "A1", day(2026, 12, 14)); err != nil || n != 1 {
+		t.Errorf("open plans = %d, %v", n, err)
+	}
+	if n, _ := store.OpenPlans(ctx, a, "A1", day(2026, 12, 15)); n != 0 {
+		t.Errorf("a plan whose intake has ended is still open: %d", n)
+	}
+	demands, err := store.SeasonDemands(ctx, a)
+	if err != nil || len(demands) != 1 || demands[0].Ponds != 4 || demands[0].SeedQuantity != 400000 || !demands[0].FirstStockOn.Equal(day(2026, 12, 19)) {
+		t.Errorf("demands = %+v, %v", demands, err)
+	}
+	if ok, err := store.CancelPlan(ctx, b, id); err != nil || ok {
+		t.Errorf("another cooperative cancelled the plan: %v, %v", ok, err)
+	}
+	if ok, err := store.CancelPlan(ctx, a, id); err != nil || !ok {
+		t.Errorf("cancel = %v, %v", ok, err)
+	}
+	if ok, _ := store.CancelPlan(ctx, a, id); ok {
+		t.Error("a cancelled plan was cancelled again")
+	}
+	if _, clash, err = store.CreatePlan(ctx, a, plan("A2", day(2026, 12, 10), day(2026, 12, 13))); err != nil || clash != nil {
+		t.Errorf("the cancelled plan still holds its days: %+v, %v", clash, err)
 	}
 }

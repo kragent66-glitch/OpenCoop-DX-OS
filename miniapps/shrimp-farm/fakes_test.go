@@ -26,12 +26,15 @@ type fakeStore struct {
 	ponds    map[string]map[string]Pond // htx -> code -> pond
 	feedings map[string][]Feeding
 	harvests map[string][]Harvest
+	canals   map[string]map[string]CanalRoute
+	plans    map[string][]CropPlan
 	nextID   int
 	failOn   string // a method name that fails
 }
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{ponds: map[string]map[string]Pond{}, feedings: map[string][]Feeding{}, harvests: map[string][]Harvest{}}
+	return &fakeStore{ponds: map[string]map[string]Pond{}, feedings: map[string][]Feeding{}, harvests: map[string][]Harvest{},
+		canals: map[string]map[string]CanalRoute{}, plans: map[string][]CropPlan{}}
 }
 
 func (s *fakeStore) fail(method string) error {
@@ -60,6 +63,12 @@ func (s *fakeStore) SavePond(_ context.Context, htx string, p Pond) error {
 		s.ponds[htx] = map[string]Pond{}
 	}
 	p.Active = true
+	if p.FarmingMode == "" {
+		p.FarmingMode = ModeIntensive
+	}
+	if old, ok := s.ponds[htx][p.Code]; ok { // the real upsert never writes these two
+		p.DiseaseLock, p.WithdrawalUntil = old.DiseaseLock, old.WithdrawalUntil
+	}
 	s.ponds[htx][p.Code] = p
 	return s.fail("SavePond")
 }
@@ -176,6 +185,110 @@ func (s *fakeStore) HasData(_ context.Context, htx string) (bool, error) {
 	return len(s.feedings[htx])+len(s.harvests[htx]) > 0, nil
 }
 
+func (s *fakeStore) ListCanals(_ context.Context, htx string) ([]CanalRoute, error) {
+	var out []CanalRoute
+	for _, c := range s.canals[htx] {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
+	return out, s.fail("ListCanals")
+}
+
+func (s *fakeStore) GetCanal(_ context.Context, htx, code string) (CanalRoute, bool, error) {
+	c, ok := s.canals[htx][code]
+	return c, ok, s.fail("GetCanal")
+}
+
+func (s *fakeStore) SaveCanal(_ context.Context, htx string, c CanalRoute) error {
+	if s.canals[htx] == nil {
+		s.canals[htx] = map[string]CanalRoute{}
+	}
+	s.canals[htx][c.Code] = c
+	return s.fail("SaveCanal")
+}
+
+func (s *fakeStore) ListPlans(_ context.Context, htx, season string, limit int) ([]CropPlan, error) {
+	var out []CropPlan
+	for _, p := range s.plans[htx] {
+		if season == "" || p.SeasonCode == season {
+			pond := s.ponds[htx][p.PondCode]
+			p.CanalCode, p.FarmingMode = pond.CanalCode, pond.FarmingMode
+			out = append(out, p)
+		}
+	}
+	return out, s.fail("ListPlans")
+}
+
+// CreatePlan follows the real one: no canal is errNoCanal, an overlapping PLANNED plan on the canal is a clash.
+func (s *fakeStore) CreatePlan(_ context.Context, htx string, p CropPlan) (string, *PlanClash, error) {
+	if err := s.fail("CreatePlan"); err != nil {
+		return "", nil, err
+	}
+	pond, ok := s.ponds[htx][p.PondCode]
+	if !ok || pond.CanalCode == "" {
+		return "", nil, errNoCanal
+	}
+	for _, other := range s.plans[htx] {
+		if s.ponds[htx][other.PondCode].CanalCode == pond.CanalCode && other.Status == PlanPlanned &&
+			!other.IntakeFrom.After(p.IntakeTo) && !p.IntakeFrom.After(other.IntakeTo) {
+			return "", &PlanClash{PondCode: other.PondCode, IntakeFrom: other.IntakeFrom, IntakeTo: other.IntakeTo}, nil
+		}
+	}
+	s.nextID++
+	p.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", s.nextID)
+	p.Status = PlanPlanned
+	s.plans[htx] = append(s.plans[htx], p)
+	return p.ID, nil, nil
+}
+
+func (s *fakeStore) CancelPlan(_ context.Context, htx, id string) (bool, error) {
+	for i, p := range s.plans[htx] {
+		if p.ID == id && p.Status == PlanPlanned {
+			s.plans[htx][i].Status = PlanCancelled
+			return true, nil
+		}
+	}
+	return false, s.fail("CancelPlan")
+}
+
+func (s *fakeStore) OpenPlans(_ context.Context, htx, pondCode string, from time.Time) (int, error) {
+	n := 0
+	for _, p := range s.plans[htx] {
+		if p.PondCode == pondCode && p.Status == PlanPlanned && !p.IntakeTo.Before(from) {
+			n++
+		}
+	}
+	return n, s.fail("OpenPlans")
+}
+
+func (s *fakeStore) SeasonDemands(_ context.Context, htx string) ([]SeasonDemand, error) {
+	bySeason := map[string]*SeasonDemand{}
+	ponds := map[string]map[string]bool{}
+	var order []string
+	for _, p := range s.plans[htx] {
+		if p.Status != PlanPlanned {
+			continue
+		}
+		d := bySeason[p.SeasonCode]
+		if d == nil {
+			d = &SeasonDemand{SeasonCode: p.SeasonCode, FirstStockOn: p.StockOn}
+			bySeason[p.SeasonCode], ponds[p.SeasonCode] = d, map[string]bool{}
+			order = append(order, p.SeasonCode)
+		}
+		d.SeedQuantity += int64(p.SeedQuantity)
+		ponds[p.SeasonCode][p.PondCode] = true
+		d.Ponds = len(ponds[p.SeasonCode])
+		if p.StockOn.Before(d.FirstStockOn) {
+			d.FirstStockOn = p.StockOn
+		}
+	}
+	var out []SeasonDemand
+	for _, season := range order {
+		out = append(out, *bySeason[season])
+	}
+	return out, s.fail("SeasonDemands")
+}
+
 // fakeCore records what the plugin asks of the core and answers from fields the test sets.
 type fakeCore struct {
 	registered       []string // "<mode>:<code>"
@@ -190,6 +303,9 @@ type fakeCore struct {
 	failNotify       error
 	failEvents       error
 	failLatest       error
+	households       []Household // what Households answers
+	failHouseholds   error
+	householdRoles   []string // the role of each households call
 	eventsCalls      []fakeAudit
 	limits           []int           // the limit of each readings call
 	failReads        map[string]bool // ponds whose readings fail
@@ -284,6 +400,16 @@ func (c *fakeCore) AuditEvents(_ context.Context, who Caller, subject string) (A
 func (c *fakeCore) Notify(_ context.Context, who Caller, n Notification) error {
 	c.notified = append(c.notified, fakeNotice{who, n})
 	return c.failNotify
+}
+
+func (c *fakeCore) Households(_ context.Context, authorization, role string) ([]Household, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.householdRoles = append(c.householdRoles, role)
+	if authorization == "" {
+		return nil, errors.New("no token")
+	}
+	return c.households, c.failHouseholds
 }
 
 func modeOf(who Caller) string {
