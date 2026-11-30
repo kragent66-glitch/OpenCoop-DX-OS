@@ -76,19 +76,19 @@ def upsert_app(conn: psycopg.Connection, manifest: dict, app_dir: Path, owner_ht
     with conn.transaction():
         written = conn.execute(
             "INSERT INTO platform.app_catalog (id, name, version, description, license, publisher, menu, roles,"
-            " has_public, store, requires_core, has_database, owner_htx, build_id, synced_at)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())"
+            " has_public, store, requires_core, has_database, owner_htx, build_id, pack, synced_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())"
             " ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, version = EXCLUDED.version,"
             " description = EXCLUDED.description, license = EXCLUDED.license, publisher = EXCLUDED.publisher,"
             " menu = EXCLUDED.menu, roles = EXCLUDED.roles, has_public = EXCLUDED.has_public,"
             " store = EXCLUDED.store, requires_core = EXCLUDED.requires_core,"
-            " has_database = EXCLUDED.has_database, build_id = EXCLUDED.build_id, synced_at = now()"
+            " has_database = EXCLUDED.has_database, build_id = EXCLUDED.build_id, pack = EXCLUDED.pack, synced_at = now()"
             " WHERE platform.app_catalog.owner_htx IS NOT DISTINCT FROM EXCLUDED.owner_htx",
             (manifest["id"], manifest["name"], manifest["version"], manifest.get("description", ""),
              manifest["license"], manifest["publisher"], Jsonb(manifest.get("menu", [])),
              sorted({role for roles in protected.values() for role in roles}),
              bool(manifest["routes"].get("public")), Jsonb(store_block), manifest["requires"]["core"],
-             "database" in manifest, owner_htx, build_id)).rowcount
+             "database" in manifest, owner_htx, build_id, manifest.get("pack"))).rowcount
         if not written:
             return False
         conn.execute("DELETE FROM platform.app_catalog_screenshots WHERE app_id = %s", (manifest["id"],))

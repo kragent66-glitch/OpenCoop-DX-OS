@@ -72,6 +72,7 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `feed` | không | đường dẫn (cùng quy tắc với route) mà app trả danh sách app con của người gọi; phải nằm dưới một tiền tố trong `routes.protected`. Xem mục dưới. App khai `feed` nên khai `requires.core: ">=1.12.0"` |
 | `agent` | không | khối cho lớp AI: đường dẫn gợi ý và các hành động agent được đề xuất; xem mục "Khối `agent`" dưới. App khai `agent` nên khai `requires.core` từ phiên bản có M9 |
 | `generated` | không | `true` cho app do AI sinh ra (M13). App `generated: true` không được khai `agent.actions` |
+| `pack` | không | (từ v1.29.0) mã gói ngành của app, khớp `^[a-z][a-z0-9-]{1,30}$` (hiện có `tea-core`). App có `pack` chỉ hiện với HTX có gói đó trong `htx_profiles.enabled_packs`: menu, thẻ trang tổng quan, Kho ứng dụng, cổng `/apps/<id>/` (kể cả trang công khai) và hành động của agent đều theo quy tắc này; HTX chưa có hồ sơ thì chỉ thấy app không có `pack`. App không khai `pack` là trung tính và chạy như cũ. Phải khai `requires.core: ">=1.29.0"`; app `generated: true` không được khai |
 | `menu[]` | không | `label` (1–60 ký tự), `path` (đường dẫn trong app), `roles` (ít nhất một) |
 | `store` | không | thông tin cho trang chi tiết trong cửa hàng; mọi khoá đều tuỳ chọn, khoá lạ bị từ chối (bảng dưới). App khai `store` nên khai `requires.core: ">=1.10.0"` |
 
@@ -690,3 +691,7 @@ func main() {
 	_ = http.ListenAndServe(":8080", mux)
 }
 ```
+
+**Gói ngành (`pack`, từ v1.29.0).** Plugin dành cho một ngành khai `pack: <mã gói>` ở cấp cao nhất của manifest (ví dụ `shrimp-farm` không khai, vì nó giới hạn bằng `./dxos install --htx ST`; các app chè khai `pack: tea-core`). Nền tảng chỉ cho HTX có gói đó thấy và dùng app; app không khai `pack` dùng được cho mọi HTX đã bật nó. Gói là phạm vi sản phẩm chứ không phải lớp bảo mật: kiểm tra `htx_code` của app vẫn giữ nguyên.
+
+**Cài lại để có hiệu lực trên bản đã cài.** Web đọc `pack` từ manifest đã cài (`platform.installed_apps.manifest`), mà chỉ `./dxos install` và `./dxos upgrade` mới ghi lại cột đó; `make platform-up`, `make demo-up`, `make apps-recreate` và `make gateway-sync` không cài lại hay nâng cấp app. Sau khi lên v1.29.0, người vận hành chạy `./dxos upgrade miniapps/<app>` cho `leaf-purchase`, `tea-cupping`, `tea-shop`, `tea-tour`, `workshop-hygiene`, `htx-dashboard`, `ocop-dossier` (và mọi app chè khác đã cài); cho tới lúc đó các app ấy vẫn chạy như app không có gói với mọi HTX đã bật chúng, dù Kho ứng dụng đã ẩn chúng khỏi HTX không có gói. Không có mã nào tự ghi lại manifest đã cài. `shrimp-farm` không khai `pack` và không cần bước này.

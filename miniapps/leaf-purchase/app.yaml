@@ -4,10 +4,11 @@ apiVersion: dxos/v1
 id: leaf-purchase
 name: Thu mua búp tươi
 description: Ghi phiếu cân chè búp tươi của từng hộ, chốt kỳ và theo dõi chi trả.
-version: 0.2.0
+version: 0.2.1
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.10.0" }
+requires: { core: ">=1.29.0" }
+pack: tea-core
 runtime:
   build: .
   port: 8080

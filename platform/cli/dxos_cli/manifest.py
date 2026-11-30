@@ -19,6 +19,8 @@ OSI_LICENSES = frozenset({
 _CORE_RE = re.compile(r"^>=(\d+)\.(\d+)\.(\d+)$")
 # The first core that knows the keys added for plugins; a manifest using one must require at least this core.
 NEW_KEYS_CORE = (1, 27, 0)
+# The core that reads `pack`: a cooperative without that industry pack does not see the app.
+PACK_CORE = (1, 29, 0)
 N8N_ID_MAX = 36  # workflow_entity.id is varchar(36) in n8n
 ENTITY_KEYS = ("id", "type", "name")  # a sensor of these names would overwrite the NGSI-LD entity's own key
 GENERATED_ID_RE = re.compile(r"^gen-[a-z0-9-]{3,30}$")
@@ -249,22 +251,26 @@ def _dashboard_errors(data: dict, routes: dict) -> list[str]:
 
 
 def _new_key_errors(data: dict) -> list[str]:
-    """Rules for the keys added in 1.27.0 (requires.services, ...): they need that core and no generated app may use them."""
+    """Rules for the keys added in 1.27.0 (requires.services, ...) and 1.29.0 (pack): each needs its core, and no generated app may use them."""
     requires = data.get("requires") if isinstance(data.get("requires"), dict) else {}
     agent = data.get("agent") if isinstance(data.get("agent"), dict) else {}
-    used = [key for key, present in (("requires.services", "services" in requires), ("telemetry", "telemetry" in data),
-                                     ("workflows", "workflows" in data), ("agent.workers", "workers" in agent),
-                                     ("dashboards", "dashboards" in data)) if present]
+    used = [(key, floor) for key, present, floor in (
+        ("requires.services", "services" in requires, NEW_KEYS_CORE), ("telemetry", "telemetry" in data, NEW_KEYS_CORE),
+        ("workflows", "workflows" in data, NEW_KEYS_CORE), ("agent.workers", "workers" in agent, NEW_KEYS_CORE),
+        ("dashboards", "dashboards" in data, NEW_KEYS_CORE), ("pack", "pack" in data, PACK_CORE)) if present]
     if not used:
         return []
-    needed = ".".join(map(str, NEW_KEYS_CORE))
     core = requires.get("core")
     match = _CORE_RE.match(core) if isinstance(core, str) else None
     out = []
-    if match and tuple(int(g) for g in match.groups()) < NEW_KEYS_CORE:
-        out.append(f"'requires.core': khoá {', '.join(used)} cần 'requires.core' từ >={needed} trở lên, manifest khai {core}")
+    if match:
+        declared = tuple(int(g) for g in match.groups())
+        for floor in sorted({floor for _, floor in used}):
+            keys = [key for key, f in used if f == floor and declared < floor]
+            if keys:
+                out.append(f"'requires.core': khoá {', '.join(keys)} cần 'requires.core' từ >={'.'.join(map(str, floor))} trở lên, manifest khai {core}")
     if data.get("generated") is True:
-        out += [f"'generated': app do AI sinh ra không được khai '{key}'" for key in used if key != "dashboards"]
+        out += [f"'generated': app do AI sinh ra không được khai '{key}'" for key, _ in used if key != "dashboards"]
     return out
 
 

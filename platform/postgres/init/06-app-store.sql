@@ -80,3 +80,7 @@ INSERT INTO platform.app_enablements (app_id, htx_code, enabled_by)
 
 -- A mini-app written for one cooperative (M13): the cooperative that owns it. Null for every store app.
 ALTER TABLE platform.app_catalog ADD COLUMN IF NOT EXISTS owner_htx text NULL;
+
+-- The industry pack an app belongs to (manifest `pack`, v1.29.0). Null for a sector-neutral app; a cooperative
+-- without that pack in htx_profiles.enabled_packs is not offered the app.
+ALTER TABLE platform.app_catalog ADD COLUMN IF NOT EXISTS pack text NULL;

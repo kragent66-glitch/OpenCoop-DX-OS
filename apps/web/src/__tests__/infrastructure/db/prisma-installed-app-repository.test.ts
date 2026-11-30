@@ -64,7 +64,7 @@ describe('PrismaInstalledAppRepository', () => {
     const [strings, ...values] = queryRaw.mock.calls[0]
     const text = strings.join('?')
     expect(text).toContain('platform.app_enablements')
-    expect(text).toMatch(/htx_code = \?::text OR e\.htx_code = '\*'/)
+    expect(text).toMatch(/e\.htx_code = me\.code OR e\.htx_code = '\*'/)
     expect(text).not.toContain("T'C")
     expect(values).toEqual(["T'C"])
   })
@@ -84,5 +84,28 @@ describe('PrismaInstalledAppRepository', () => {
     expect(strings.join('?')).toContain('platform.app_enablements')
     expect(strings.join('?')).toContain("'*'")
     expect(values).toEqual(['hello', 'TC'])
+  })
+
+  test('list reads the pack of the manifest and the packs of the cooperative with the same bound value', async () => {
+    queryRaw.mockResolvedValue([])
+    await new PrismaInstalledAppRepository().list('TC')
+    const [strings, ...values] = queryRaw.mock.calls[0]
+    const text = strings.join('?')
+    expect(text).toContain("a.manifest ->> 'pack' IS NULL")
+    expect(text).toContain('htx_profiles')
+    expect(text).toContain("a.manifest ->> 'pack' = ANY(p.enabled_packs)")
+    expect(text).toContain('p.htx_code = me.code')
+    expect(values).toEqual(['TC'])
+  })
+
+  test('isEnabledFor applies the pack rule to the app it checks', async () => {
+    queryRaw.mockResolvedValue([{ enabled: false }])
+    await new PrismaInstalledAppRepository().isEnabledFor('tea-shop', 'ST')
+    const [strings, ...values] = queryRaw.mock.calls[0]
+    const text = strings.join('?')
+    expect(text).toContain('platform.installed_apps')
+    expect(text).toContain("a.manifest ->> 'pack' IS NULL")
+    expect(text).toContain("a.manifest ->> 'pack' = ANY(p.enabled_packs)")
+    expect(values).toEqual(['tea-shop', 'ST'])
   })
 })
