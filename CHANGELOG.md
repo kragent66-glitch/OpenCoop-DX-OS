@@ -7,11 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-11-30
+
 ### Added
 
+- **The eight core tables move to schema `core` (v2.0 phase 2, task 2, wave 1):** `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates` and `market_data` leave `public` through migration `20261130110000_core_schema` (`ALTER TABLE ... SET SCHEMA`: no row is copied; indexes, foreign keys, triggers, sequences and grants go with the table, and the audit triggers and `telemetry.registered_assets` follow by OID). The migration also sets `search_path = "$user", public, core, app_tea` on the migrating role in this database (`ALTER ROLE ... IN DATABASE ... SET`, never on the database, so the `app_<id>` roles of mini-apps inherit nothing) and revokes `PUBLIC` on `core`, so every statement of the core services that names a table without a schema (web raw SQL, n8n, scripts, smokes, `./dxos`) still finds it. Enums, the two append-only trigger functions and `_prisma_migrations` stay in `public`. Table names, columns and the Prisma model API do not change (`multiSchema` is on, every model and enum has `@@schema`).
+- **GraphQL contract unchanged:** the seven tracked tables are tracked from schema `core` with `configuration.custom_name` equal to the bare table name (files `core_<table>.yaml`), so `htx_profiles`, `households_by_pk`, `notifications_aggregate`, ... keep their names; `htx_memberships` is still not tracked. `platform/tests/test_hasura_root_fields.py` pins every bare name and every relationship target.
+- **Reversible:** `scripts/schema-move-rollback-core.sql` moves the eight tables back, resets the role's `search_path` and deletes the migration's row from `_prisma_migrations`, in one transaction. A full `bash scripts/db-integration.sh` proves it on every CI run: it snapshots rows and md5 of each moved table, rolls back, compares, migrates again and compares.
+- **`scripts/check-schema-doc.py` compares schemas:** `docs/database-schema.md` states `**Schema:** `core`` in the section of each core table (no line means `public`) and the check fails when it disagrees with `@@schema`.
 - **Database integration tests in CI (v2.0 phase 2, task 1):** `bash scripts/db-integration.sh [jest args]` starts a throwaway Postgres from `platform/postgres` (unique name, `127.0.0.1`, free port), applies the init scripts, `prisma migrate deploy`, the init scripts again and `prisma db seed` (the order of `make platform-up`, plus the seed the demo-seed suite needs), exports the thirteen test URLs and runs `jest src/__tests__/db --runInBand` (or only the file pattern the caller gives); a skipped or pending test fails the run; the container is removed on every exit path. The CI job "Database Integration Tests" (`db-integration`) runs it with `--ci`, gated on the stack scope like the smokes, so the release gate includes it. `scripts/ci-change-scope.sh` counts `apps/web/src/__tests__/db/` as stack. The new suite `database-layout-postgres.integration.test.ts` pins every model's table in its schema, the `dxos_audit_row` triggers of `03-audit-triggers.sql`, the append-only triggers of the ledger and sales payments, `telemetry.registered_assets` (a plot and a batch) and that `prisma migrate diff` shows no table or column drift. Details in `docs/dev-setup.md`.
 - **Platform smoke:** three assertions (every table of `03-audit-triggers.sql` has `dxos_audit_row`; `telemetry.registered_assets` reads `parcels` and `processing_batches`; Hasura reports no inconsistent metadata). The PASS count that `apps-smoke` compares goes from 149 to 152.
 - **Reserved app schemas:** `RESERVED_SCHEMAS = {core, app_tea}` in the CLI; `./dxos validate`, `install` and the store catalogue sync refuse an app whose `schema_name(id)` is reserved (id `tea`). `tea-shop`, `tea-tour` and an id that maps to `app_core` stay valid.
+
+### Changed
+
+- **The init scripts find a table in `core`, then `app_tea`, then `public`:** `03-audit-triggers.sql` puts `dxos_audit_row` on the table wherever it is and `13-registered-assets.sql` builds the tea part of `telemetry.registered_assets` from the resolved names, so both are right before `migrate`, after it, and on every later `platform-up`.
+- **A `schema` parameter in `DATABASE_URL` is ignored by the web** (it is removed once at start-up with a warning): Prisma would pin `search_path` to that schema and hide the tables in `core` from raw SQL. `apps/web/.env.example` no longer has `?schema=public`. The three schedule routes use the shared Prisma client instead of their own.
+- **Explicit `public.` references to core tables became `core.`:** `PrismaZaloRepository.ts`, `platform/dataops/dxos_dataops/simulate.py`, `platform/tests/smoke-dataops.sh`; `smoke-platform.sh` finds the audit trigger of a table by its unqualified name.
 
 ### Fixed
 
@@ -19,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **Stop the web before `migrate` on a running install.** The 1.29.x image asks for `"public"."<table>"` and fails on a table that has moved. Order: `docker compose stop web`, platform-init, `migrate`, platform-init again, then start the new images. A fresh install and `make platform-up` / `make demo-up` already migrate before the web starts.
+- **Restart every service after `migrate`** (n8n, hasura, dxos-agent, dxos-telegram, dxos-zalo, the apps): a connection opened before the migration keeps the old `search_path` and cannot find the moved tables; `make platform-up` does it. Services connect as `POSTGRES_USER`, the role that runs the migration and carries the setting; a connection of another role (for example an n8n credential that logs in as a different user) must name `core.<table>`.
+- **Remove `?schema=` from `DATABASE_URL`** in your env file. The web ignores it from this version and logs a warning, but n8n, scripts and `psql` URLs that carry it pin `search_path` and will not see the tables in `core`.
+- **Roll back** with the web stopped: `psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f scripts/schema-move-rollback-core.sql`, then start the previous images. The script is one transaction, moves the tables back, resets the role's `search_path` and removes the migration's row so `migrate` can apply it again later. Run it once, only after the migration.
 - Restart `hasura` after pulling this change so it reloads the metadata (the `agent` role reads `enabled_packs` on `htx_profiles`); the agent's app list uses that column and is empty of pack apps until then.
 
 ## [1.29.0] - 2026-11-30
