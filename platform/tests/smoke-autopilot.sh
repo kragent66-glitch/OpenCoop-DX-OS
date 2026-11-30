@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
-# Autonomous mode (M12) for TC. The mode is turned on directly in SQL, a smoke shortcut: the enable route needs a fresh
-# browser login (auth_time), which a bash smoke cannot hold. Then, through the internal proposals route: a low notice runs
-# on the next tick with channel autopilot; a medium tightening settings change gets a run_at about 15 minutes ahead and the
-# Chặn button the stub recorded blocks it; /dung from the linked manager stops the mode and clears every pending run_at;
-# a loosening settings change never gets a run_at (test 31). Sourced by smoke-agentic.sh after smoke-staff.sh and smoke-mcp.sh, which left
-# the owner linked, the relay up and the agent running; it does not run on its own. It adds no PASS line to make
-# platform-smoke, so smoke-apps.sh keeps its count.
+# Autonomous mode (M12, low risk only since Phase 3) for TC. The mode is turned on directly in SQL, a smoke shortcut: the
+# enable route needs a fresh browser login (auth_time), which a bash smoke cannot hold. Then, through the internal proposals
+# route: a low notice runs on the next tick with channel autopilot; a medium tightening settings change gets no run_at and is
+# not shadow-eligible (the mode runs low risk only); /dung from the linked manager stops the mode and clears every pending
+# run_at; a loosening settings change never gets a run_at (test 31). Sourced by smoke-agentic.sh after smoke-staff.sh and
+# smoke-mcp.sh, which left the owner linked, the relay up and the agent running; it does not run on its own. It adds no PASS
+# line to make platform-smoke, so smoke-apps.sh keeps its count.
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   echo "smoke-autopilot.sh runs only from platform/tests/smoke-agentic.sh" >&2
@@ -58,25 +58,6 @@ fetch("http://apisix:9081/api/internal/agent/proposals", {
 }).catch((err) => { console.error(err); process.exit(1); });' "$M12_AT" "$body"
 }
 
-# The Chặn button sent to the owner for one proposal, taken from the stub's recorded keyboard: callback_data carries the
-# proposal id in base64url (see callback-data.ts) and the op `b`, and is never built here.
-m12_block_data_for() {  # <proposal uuid>
-  local id64
-  id64="$(python3 -c 'import base64, sys; print(base64.urlsafe_b64encode(bytes.fromhex(sys.argv[1].replace("-", ""))).decode().rstrip("="))' "$1")"
-  stub_calls | python3 -c '
-import json, sys
-prefix = "v1|" + sys.argv[1] + "|b|"
-for call in json.load(sys.stdin):
-    if call["method"] != "sendMessage" or call["params"].get("chat_id") != '"$TG_OWNER"':
-        continue
-    for row in call["params"].get("reply_markup", {}).get("inline_keyboard", []):
-        for button in row:
-            if button.get("text") == "Chặn" and button.get("callback_data", "").startswith(prefix):
-                print(button["callback_data"])
-                sys.exit(0)
-sys.exit(1)' "$id64"
-}
-
 M12_AT=$(client_token TC)
 [ -n "$M12_AT" ] || fail "agent token for TC is empty (autopilot smoke)"
 M12_SUB="$(python3 -c 'import base64, json, sys; p = sys.argv[1].split(".")[1]; p += "=" * (-len(p) % 4); print(json.loads(base64.urlsafe_b64decode(p))["sub"])' "$(user_token smoke_manager_tc)")"
@@ -112,24 +93,11 @@ wait_psql "select status || ':' || coalesce(decision_channel, '') from platform.
   || fail "the low notice was not executed with channel autopilot within 120 s (does dxos-agent post the tick?)"
 pass "a low notice runs on the next tick, executed with channel autopilot"
 
-# 2. A medium tightening settings change waits about 15 minutes, and the owner gets Chặn from the stub's keyboard.
-n=$(tg_count "$TG_OWNER" "Sẽ tự chạy lúc")
+# 2. A medium tightening settings change is for a person: no run_at, not shadow-eligible, and it stays proposed.
 M12_MEDIUM=$(m12_post improvement agent.settings.update '{"agent": "harvest-ready", "thresholds": {"harvest_window_days": 5}}') \
   || fail "the tightening settings change was not accepted by the internal proposals route (autopilot smoke)"
-assert_eq "$(psql_app "select (run_at between now() + interval '14 minutes' and now() + interval '16 minutes')::text || ':' || status from platform.agent_proposals where id='$M12_MEDIUM'")" \
-  "true:proposed" "a medium proposal gets a run_at about 15 minutes ahead and stays proposed"
-tg_expect "$TG_OWNER" "Sẽ tự chạy lúc" "$n" || fail "no 'Sẽ tự chạy lúc' message to the linked manager within 90 s"
-M12_BLOCK_DATA=""
-for _ in $(seq 1 30); do
-  M12_BLOCK_DATA="$(m12_block_data_for "$M12_MEDIUM" 2>/dev/null)" && [ -n "$M12_BLOCK_DATA" ] && break
-  M12_BLOCK_DATA=""
-  sleep 2
-done
-[ -n "$M12_BLOCK_DATA" ] || fail "the message for the medium proposal carries no Chặn button"
-tg_callback "$TG_OWNER" "$TG_OWNER" private "$M12_BLOCK_DATA" "cq-m12-block"
-wait_psql "select (blocked_by is not null)::text || ':' || (run_at is null)::text || ':' || status from platform.agent_proposals where id='$M12_MEDIUM'" \
-  "true:true:proposed" 30 || fail "the Chặn button did not block the proposal (blocked_by set, run_at cleared, still proposed)"
-pass "Chặn blocks the proposal and returns it to normal approval"
+assert_eq "$(psql_app "select (run_at is null)::text || ':' || coalesce(shadow_auto::text, 'null') || ':' || status from platform.agent_proposals where id='$M12_MEDIUM'")" \
+  "true:false:proposed" "a medium proposal gets no run_at, is not shadow-eligible and stays proposed (low risk only)"
 
 # 3. A loosening change never gets a run_at (test 31); a second tightening one waits, to be returned by /dung.
 M12_LOOSE=$(m12_post improvement agent.settings.update '{"agent": "field-watch", "thresholds": {"heavy_rain_mm": 20}}') \
@@ -140,8 +108,8 @@ assert_eq "$(psql_app "select (run_at is null)::text || ':' || coalesce(shadow_a
 # it) and would dedupe this one for 168 hours.
 M12_PENDING=$(m12_post improvement agent.settings.update '{"agent": "field-watch", "thresholds": {"heat_c": 33}}') \
   || fail "the second tightening settings change was not accepted by the internal proposals route (autopilot smoke)"
-assert_eq "$(psql_app "select (run_at is not null)::text from platform.agent_proposals where id='$M12_PENDING'")" "true" \
-  "a second tightening change waits with a run_at"
+assert_eq "$(psql_app "select (run_at is null)::text from platform.agent_proposals where id='$M12_PENDING'")" "true" \
+  "a second tightening change gets no run_at either"
 
 # 4. /dung from the linked manager stops the mode and returns every pending window to normal approval (test 21).
 M12_STOP_TEXT="Đã dừng tự vận hành. Các việc đang chờ chuyển về chờ duyệt."
