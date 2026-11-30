@@ -5,7 +5,9 @@ package main
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -111,7 +113,7 @@ func TestReadClaimsActorTokenTakesThePersonFromHeaders(t *testing.T) {
 		h.Set("X-Dxos-Acting-Htx", htx)
 		return h
 	}
-	got, ok := readClaims(actor, header("u9", "manager", "ST"))
+	got, ok := readClaims(actor, header("u9", "manager", "ST"), actorRoute)
 	if !ok || !got.Actor || got.Sub != "u9" || got.Htx != "ST" || !got.Has("manager") {
 		t.Errorf("claims = %+v, %v", got, ok)
 	}
@@ -121,13 +123,13 @@ func TestReadClaimsActorTokenTakesThePersonFromHeaders(t *testing.T) {
 		"bad cooperative": header("u9", "manager", "st"),
 		"no headers":      {},
 	} {
-		if _, ok := readClaims(actor, h); ok {
+		if _, ok := readClaims(actor, h, actorRoute); ok {
 			t.Errorf("%s: must be refused", name)
 		}
 	}
 	// The same headers next to an ordinary user token change nothing.
 	user := userToken("u1", "A", "TC", "farmer")
-	got, ok = readClaims(user, header("u9", "manager", "ST"))
+	got, ok = readClaims(user, header("u9", "manager", "ST"), userRoute)
 	if !ok || got.Actor || got.Sub != "u1" || got.Htx != "TC" || got.Has("manager") {
 		t.Errorf("claims = %+v, %v", got, ok)
 	}
@@ -158,4 +160,125 @@ func TestTokensAreAcceptedOnTheirOwnRouteOnly(t *testing.T) {
 	direct := doBody(server, "POST", "/agent/actions/notify-low-oxygen", managerST, "application/json", `{"pond_code":"A1"}`)
 	mustStatus(t, direct, http.StatusForbidden)
 	contains(t, direct, "message_vi") // the web shows this text on the proposal
+}
+
+// requestedHeaders is what the web sends for a draft, with the name percent-encoded like encodeURIComponent.
+func requestedHeaders(name string) http.Header {
+	h := http.Header{}
+	h.Set("X-Dxos-Acting-Sub", "u9")
+	h.Set("X-Dxos-Acting-Role", "manager")
+	h.Set("X-Dxos-Acting-Htx", "ST")
+	h.Set("X-Dxos-Requested-By-Sub", "kc-farmer")
+	h.Set("X-Dxos-Requested-By-Name", strings.ReplaceAll(url.QueryEscape(name), "+", "%20"))
+	h.Set("X-Dxos-Requested-By-Role", "farmer")
+	h.Set("X-Dxos-Requested-At", "2026-12-01T03:04:05.000Z")
+	return h
+}
+
+func TestReadClaimsTakesTheRequesterFromTheFourHeaders(t *testing.T) {
+	actor := "Bearer " + jwt(map[string]any{"sub": "svc", "azp": "dxos-apps-actor"})
+	for _, name := range []string{"Nguyễn Thị Hoa & Co", "Thức ăn số 2 & 3/4", "a+b c%d"} {
+		got, ok := readClaims(actor, requestedHeaders(name), actorRoute)
+		want := RequestedBy{Sub: "kc-farmer", Name: name, Role: "farmer", At: "2026-12-01T03:04:05.000Z"}
+		if !ok || got.RequestedBy == nil || *got.RequestedBy != want || got.Sub != "u9" {
+			t.Errorf("%q: claims = %+v, %v", name, got, ok)
+		}
+	}
+	got, ok := readClaims(actor, requestedHeaders("Hoa"), checkRoute)
+	if !ok || got.RequestedBy == nil || got.RequestedBy.Name != "Hoa" {
+		t.Errorf("check route: claims = %+v, %v", got, ok)
+	}
+}
+
+func TestRequesterNeedsAllFourValidHeaders(t *testing.T) {
+	actor := "Bearer " + jwt(map[string]any{"sub": "svc", "azp": "dxos-apps-actor"})
+	const sub, name, role, at = "X-Dxos-Requested-By-Sub", "X-Dxos-Requested-By-Name", "X-Dxos-Requested-By-Role", "X-Dxos-Requested-At"
+	for _, tc := range []struct{ header, value string }{ // an empty value deletes the header
+		{sub, ""}, {name, ""}, {role, ""}, {at, ""},
+		{sub, strings.Repeat("s", 129)}, {name, strings.Repeat("x", 201)}, {name, "%FF%FE"}, {name, "%zz"},
+		{role, "agent"}, {role, "admin"}, {at, "2026-12-01T03:04:05+07:00"}, {at, "2026-12-01 03:04:05"}, {at, "2026-13-45T03:04:05Z"},
+	} {
+		h := requestedHeaders("Hoa")
+		if tc.value == "" {
+			h.Del(tc.header)
+		} else {
+			h.Set(tc.header, tc.value)
+		}
+		got, ok := readClaims(actor, h, actorRoute)
+		if !ok || got.RequestedBy != nil || got.Sub != "u9" { // the approver still acts; the requester is unknown
+			t.Errorf("%s=%.20q: claims = %+v, %v", tc.header, tc.value, got, ok)
+		}
+	}
+	h := requestedHeaders(strings.Repeat("x", 200))
+	h.Set(sub, strings.Repeat("s", 128))
+	if got, ok := readClaims(actor, h, actorRoute); !ok || got.RequestedBy == nil {
+		t.Errorf("the limits themselves must pass: %+v, %v", got, ok)
+	}
+}
+
+func TestRequesterIsIgnoredNextToAUserOrAgentToken(t *testing.T) {
+	for name, token := range map[string]string{
+		"user":  userToken("u1", "A", "ST", "manager"),
+		"agent": "Bearer " + jwt(map[string]any{"sub": "a", "htx_code": "ST", "azp": "dxos-agent-ST", "realm_access": map[string]any{"roles": []string{"agent"}}}),
+		"web":   "Bearer " + jwt(map[string]any{"sub": "u1", "htx_code": "ST", "azp": "dxos-web", "realm_access": map[string]any{"roles": []string{"manager"}}}),
+	} {
+		got, ok := readClaims(token, requestedHeaders("Hoa"), userRoute)
+		if !ok || got.RequestedBy != nil || got.Actor || got.Sub == "u9" {
+			t.Errorf("%s: claims = %+v, %v", name, got, ok)
+		}
+	}
+}
+
+func TestAFarmerMayActOnlyOnACheckRoute(t *testing.T) {
+	actor := "Bearer " + jwt(map[string]any{"sub": "svc", "azp": "dxos-apps-actor"})
+	farmer := requestedHeaders("Hoa")
+	farmer.Set("X-Dxos-Acting-Role", "farmer")
+	if _, ok := readClaims(actor, farmer, actorRoute); ok {
+		t.Error("a farmer must not act on an action route")
+	}
+	if _, ok := readClaims(actor, farmer, userRoute); ok {
+		t.Error("a farmer must not act on a user route")
+	}
+	got, ok := readClaims(actor, farmer, checkRoute)
+	if !ok || !got.Actor || !got.Has("farmer") || got.Sub != "u9" {
+		t.Errorf("check route: claims = %+v, %v", got, ok)
+	}
+	for _, role := range []string{"accountant", "officer", "manager"} {
+		farmer.Set("X-Dxos-Acting-Role", role)
+		if got, ok := readClaims(actor, farmer, checkRoute); !ok || !got.Has(role) {
+			t.Errorf("%s on a check route: %+v, %v", role, got, ok)
+		}
+	}
+	for _, role := range []string{"agent", ""} {
+		farmer.Set("X-Dxos-Acting-Role", role)
+		if _, ok := readClaims(actor, farmer, checkRoute); ok {
+			t.Errorf("role %q is not a manifest role", role)
+		}
+	}
+}
+
+// A check route takes the actor's token only: neither a person's nor the agent's.
+func TestCheckRouteIsForTheActorTokenOnly(t *testing.T) {
+	server, _, _ := newTestServer(t)
+	handler := server.protected(checkRoute, []string{"farmer", "officer", "accountant", "manager"}, func(w http.ResponseWriter, _ *http.Request, c Claims) {
+		_, _ = w.Write([]byte(c.Sub))
+	})
+	send := func(token string, h http.Header) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "/agent/checks/pond_active", nil)
+		req.Header.Set("Authorization", token)
+		for k, v := range h {
+			req.Header[k] = v
+		}
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		return rec
+	}
+	farmer := requestedHeaders("Hoa")
+	farmer.Set("X-Dxos-Acting-Role", "farmer")
+	if rec := send(actorToken, farmer); rec.Code != 200 || rec.Body.String() != "u9" {
+		t.Errorf("actor token with a farmer: %d %s", rec.Code, rec.Body.String())
+	}
+	mustStatus(t, send(userToken("u1", "A", "ST", "manager"), nil), http.StatusForbidden)
+	mustStatus(t, send(userToken("a1", "", "ST", "agent"), nil), http.StatusForbidden)
+	mustStatus(t, send(actorToken, nil), http.StatusUnauthorized)
 }

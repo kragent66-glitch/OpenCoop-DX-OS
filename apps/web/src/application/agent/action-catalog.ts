@@ -25,6 +25,15 @@ import type { JournalSubject } from './actions/journal-labels'
 export type ApproverRole = 'manager' | 'officer'
 export type AutonomyMode = 'auto' | 'unlockable' | 'never'
 
+export type StarterRole = 'farmer' | 'officer' | 'manager' | 'accountant'
+export type PhotoMode = 'none' | 'optional' | 'required'
+/** A hard limit on a numeric payload field; `reasonVi` is shown to the sender. */
+export type Bound = { min?: number; max?: number; reasonVi: string }
+export type IntakeHints = { examplesVi: string[]; fields: Record<string, { descriptionVi: string }> }
+/** Who asked for a draft (actor v2): taken from the proposal row and sent to the app in the Requested-By headers. */
+export type RequestedBy = { sub: string; name: string; role: StarterRole; at: string }
+export type ExecuteContext = { requestedBy: RequestedBy | null }
+
 export interface ActionStalenessContext {
   htxCode: string
   loaders?: EvidenceLoaders
@@ -39,6 +48,14 @@ export interface ActionDefinition<P extends Record<string, unknown> = Record<str
   autonomy: AutonomyMode
   /** An app action that moves money: unlockable, with a 2 h window in autonomous mode (M9). */
   money?: boolean
+  /** An app action that touches food safety: never auto-runs, never decided in a batch. */
+  foodSafety?: boolean
+  /** Roles that may start a draft (`origins` has `user`). */
+  starters?: readonly StarterRole[]
+  /** Declared by the plugin; `checksPath` is null when the app has no checks route. */
+  guardrails?: { appId: string; checksPath: string | null; bounds: Readonly<Record<string, Bound>>; checks: readonly string[] }
+  photo?: PhotoMode
+  intake?: IntakeHints
   channels: readonly DecisionChannel[]
   payloadSchema: z.ZodType<P, z.ZodTypeDef, unknown>
   editableFields: readonly (keyof P & string)[]
@@ -54,7 +71,7 @@ export interface ActionDefinition<P extends Record<string, unknown> = Record<str
   /** Refuses a proposal that could never run (M13: a generated app of another cooperative). Throws ValidationError. */
   validate?(payload: P, ctx: { htxCode: string }): Promise<void>
   isStale(payload: P, evidence: Evidence, ctx: ActionStalenessContext): Promise<boolean>
-  execute(payload: P, approver: Tenant): Promise<Record<string, unknown>>
+  execute(payload: P, approver: Tenant, ctx?: ExecuteContext): Promise<Record<string, unknown>>
 }
 
 export const ACTION_CATALOG: Readonly<Record<string, ActionDefinition<any>>> = Object.freeze({

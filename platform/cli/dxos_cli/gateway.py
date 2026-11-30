@@ -16,7 +16,9 @@ AUD = {"anyOf": [{"enum": ["dx-os-core"]}, {"type": "array", "contains": {"enum"
 # PyYAML cannot emit an alias, so a merge key is dumped as a string pair and turned into `<<: *oidc` textually.
 _MERGE_DUMPED = re.compile(r"'<<': '\*(oidc\w*)'")
 # Only the web's executor sends these, with the dxos-apps-actor token; every other request loses them at the gateway.
-ACTING_HEADERS = ["X-DXOS-Acting-Sub", "X-DXOS-Acting-Role", "X-DXOS-Acting-Htx"]
+# The last four are the actor v2 headers (who asked for the draft), trusted by an app only next to that token.
+ACTING_HEADERS = ["X-DXOS-Acting-Sub", "X-DXOS-Acting-Role", "X-DXOS-Acting-Htx", "X-DXOS-Requested-By-Sub",
+                  "X-DXOS-Requested-By-Name", "X-DXOS-Requested-By-Role", "X-DXOS-Requested-At"]
 # App routes match only on the internal listener web's proxy uses; 9080 is published to the host (R23).
 INTERNAL_ONLY = [["server_port", "==", "9081"]]
 ACTOR_CLIENT = "dxos-apps-actor"
@@ -93,6 +95,13 @@ def app_routes(manifest: dict, secret: str) -> list[dict]:
                         "priority": 100, **common,
                         "plugins": {"openid-connect": actor,
                                     "proxy-rewrite": {"regex_uri": regex_uri, "headers": {"set": gateway}}}})
+        # One GET route per distinct check name, like an action route but read-only: the web asks before it proposes or decides.
+        names = list(dict.fromkeys(n for a in agent["actions"] for n in (a.get("guardrails") or {}).get("checks", [])))
+        for n, name in enumerate(names, 1):
+            out.append({"id": f"app-{app_id}-check-{n}", "uri": f"/apps/{app_id}{agent['checks_path'].rstrip('/')}/{name}", "methods": ["GET"],
+                        "priority": 100, **common,
+                        "plugins": {"openid-connect": actor,
+                                    "proxy-rewrite": {"regex_uri": regex_uri, "headers": {"set": gateway}}}})
     if uses_core(manifest):
         out.append(_core_route(app_id, secret))
     return out
@@ -155,10 +164,10 @@ def sync_gateway(repo_root: Path) -> None:
                 _check_core_route(path, route, app_id)
                 continue
             if not (isinstance(route, dict)
-                    and re.fullmatch(rf"app-{re.escape(app_id)}-(public|protected|agent|actor)-\d+", str(route.get("id", "")))
+                    and re.fullmatch(rf"app-{re.escape(app_id)}-(public|protected|agent|actor|check)-\d+", str(route.get("id", "")))
                     and str(route.get("uri", "")).startswith(f"/apps/{app_id}/")):
                 raise GatewayError(f"{path}: route {route.get('id') if isinstance(route, dict) else route!r} "
-                                   f"phải có id 'app-{app_id}-<public|protected|agent|actor>-<n>' và uri dưới '/apps/{app_id}/'")
+                                   f"phải có id 'app-{app_id}-<public|protected|agent|actor|check>-<n>' và uri dưới '/apps/{app_id}/'")
             if route.get("vars") != INTERNAL_ONLY:
                 raise GatewayError(f"{path}: route {route['id']} phải có đúng vars {INTERNAL_ONLY}, "
                                    "để app chỉ nhận request qua cổng nội bộ 9081 của gateway")
@@ -172,7 +181,7 @@ def sync_gateway(repo_root: Path) -> None:
             rewrite = route.setdefault("plugins", {}).setdefault("proxy-rewrite", {})
             headers = rewrite.setdefault("headers", {})
             headers.setdefault("set", {})[GATEWAY_HEADER] = secret  # a fragment older than the secret gets it too
-            if "-actor-" not in route["id"]:  # a fragment written before the acting headers existed gets them removed too
+            if not re.fullmatch(rf"app-{re.escape(app_id)}-(actor|check)-\d+", route["id"]):  # a fragment written before the acting headers existed gets them removed too
                 removed = headers.setdefault("remove", [])
                 removed += [h for h in ACTING_HEADERS if h not in removed]
         fragments[app_id] = routes

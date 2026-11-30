@@ -12,7 +12,8 @@ sys.path.insert(0, str(REPO / "platform" / "cli"))
 
 from dxos_cli.gateway import app_routes, render_gateway  # noqa: E402
 
-ACTING = ["X-DXOS-Acting-Sub", "X-DXOS-Acting-Role", "X-DXOS-Acting-Htx"]
+ACTING = ["X-DXOS-Acting-Sub", "X-DXOS-Acting-Role", "X-DXOS-Acting-Htx", "X-DXOS-Requested-By-Sub", "X-DXOS-Requested-By-Name",
+          "X-DXOS-Requested-By-Role", "X-DXOS-Requested-At"]
 MANIFEST = {
     "id": "shop", "runtime": {"port": 8080},
     "routes": {"public": ["/public/"], "protected": {"/": ["manager"], "/agent/": ["manager"]}},

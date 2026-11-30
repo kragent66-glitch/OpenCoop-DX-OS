@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Manifest v2 and actor contract v2 (v2.0 phase 3, task 1; the contract the next tasks build on, nothing new runs yet):**
+  - `agent.actions[]` gains `editable`, `food_safety`, `guardrails.bounds`, `guardrails.checks` (floor 1.34.0) and `origins`, `starters`, `intake`, `photo` (floor 1.36.0); `agent` gains `checks_path` (1.34.0); `agent.workers[]` gains `on` (and `every_minutes` becomes optional when `on` is present) and `sensors[]` gains `alert` (1.35.0). `./dxos validate` checks each rule and refuses a manifest whose `requires.core` is below the floor of a key it uses; `shrimp-farm` 0.1.0 and every existing app stay valid.
+  - The gateway removes the four `X-DXOS-Requested-By-*` / `X-DXOS-Requested-At` headers on every app route but the actor and check routes, and adds one `GET` route `app-<id>-check-<n>` (internal port only, `azp = dxos-apps-actor`, Acting headers kept) per distinct check name. `dxos sync` also strips the new headers from fragments written before this change.
+  - `ActionDefinition` gains `foodSafety`, `starters`, `guardrails`, `photo`, `intake`; `execute(payload, approver, ctx?)` takes the requester and `AppsActorClient.call` sends the four Requested-By headers (name percent-encoded). `AppsActorClient.check` runs a plugin check (GET, 3 s, no redirect) and throws `AppCheckUnavailableError` on anything but a clean `{ok: boolean}`.
+  - App kit: `read_claims(authorization, headers, check=False)` and `Claims.requested_by`; with `check=True` any role of the manifest may act. The ten vendored copies are synced. `shrimp-farm`: `checkRoute` and `Claims.RequestedBy` with the same rules.
+- **Review fixes:** `agent.checks_path` may not end with `/` (schema, CLI; gateway and client also strip it); a generated check uri may not equal another agent path; an empty `guardrails` block needs the 1.34.0 floor; sync's actor/check exemption matches the exact route id; the app kit refuses a malformed `%` escape in the requester name like the Go helper.
+- **Changed tests (forced):** the `ACTING` header lists in `platform/cli/tests/test_gateway.py` and `platform/tests/test_app_gateway_routes.py` now hold the seven headers the gateway removes; the three `readClaims` calls in `miniapps/shrimp-farm/server_test.go` pass the route kind.
+
 ## [1.33.0] - 2026-12-01
 
 ### Added
