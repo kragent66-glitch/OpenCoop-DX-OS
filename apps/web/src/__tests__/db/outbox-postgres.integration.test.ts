@@ -99,6 +99,32 @@ maybe('core.outbox and core.emit_event on a real Postgres', () => {
     expect(await rowsOf(topic('edge'))).toHaveLength(1)
   })
 
+  describe('events of a plugin', () => {
+    const appId = `app${Date.now()}`
+    let emitter: import('@/infrastructure/apps/CoreAppEventEmitter').CoreAppEventEmitter
+    beforeAll(() => {
+      const { CoreAppEventEmitter } = require('@/infrastructure/apps/CoreAppEventEmitter')
+      emitter = new CoreAppEventEmitter()
+    })
+    const send = (htxCode: string, name = 'x') => emitter.emit({ appId, htxCode }, { topic: `app.${appId}.${name}`, subject: null, payload: { n: 1 } })
+
+    it('the 301st event of one app for one cooperative inside an hour is refused; another cooperative and another app are not', async () => {
+      for (let i = 0; i < 300; i++) expect(await send('TC')).toMatchObject({ limited: false })
+      expect(await send('TC')).toEqual({ limited: true })
+      expect(await send('LB')).toMatchObject({ limited: false })
+      expect(await emitter.emit({ appId: `${appId}x`, htxCode: 'TC' }, { topic: `app.${appId}x.y`, subject: null, payload: {} })).toMatchObject({ limited: false })
+      const [{ n }] = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM core.outbox WHERE htx_code = 'TC' AND topic LIKE ${`app.${appId}.%`}`
+      expect(n).toBe(300)
+    })
+
+    it('a payload that is 4096 bytes as JSON but longer as the jsonb text Postgres stores is a validation error', async () => {
+      // {"a":1,"b":1,...}: the JSON text has no space after the colon or the comma, jsonb::text has both.
+      const payload = Object.fromEntries(Array.from({ length: 450 }, (_, i) => [`k${String(i).padStart(3, '0')}`, 1]))
+      expect(JSON.stringify(payload).length).toBeLessThanOrEqual(4096)
+      await expect(emitter.emit({ appId, htxCode: 'LB' }, { topic: `app.${appId}.big`, subject: null, payload })).rejects.toThrow(/payload/)
+    })
+  })
+
   it('the tables of the consumers exist with the shapes of the spec', async () => {
     const cols = await prisma.$queryRaw<{ table_name: string; column_name: string }[]>`
       SELECT table_name, column_name FROM information_schema.columns

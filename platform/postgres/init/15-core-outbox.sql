@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS core.outbox (
   payload     jsonb       NOT NULL DEFAULT '{}'
 );
 
+-- The limit of a plugin's events counts its rows of one cooperative in the last hour.
+CREATE INDEX IF NOT EXISTS outbox_htx_time ON core.outbox (htx_code, occurred_at);
+
 CREATE TABLE IF NOT EXISTS core.outbox_subscriptions (
   id            bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   name          text        NOT NULL UNIQUE,
