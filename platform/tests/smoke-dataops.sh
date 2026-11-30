@@ -104,7 +104,7 @@ echo "[lifecycle]"
 # Deleting the hot table is fine here: the section owns it from now on, a demo simulator only adds rows at "now".
 psql_app "delete from telemetry.sensor_readings" >/dev/null
 DEVICE_HTXS=$(printf '%s' "$DXOS_MQTT_DEVICES" | tr ',' '\n' | cut -d: -f1 | sed "s/.*/'&'/" | paste -sd, -)
-PARCELS=$(psql_app "select count(*) from public.parcels p join public.households h on h.id=p.household_id join public.htx_profiles x on x.id=h.htx_profile_id where x.htx_code in ($DEVICE_HTXS)")
+PARCELS=$(psql_app "select count(*) from public.parcels p join core.households h on h.id=p.household_id join core.htx_profiles x on x.id=h.htx_profile_id where x.htx_code in ($DEVICE_HTXS)")
 $COMPOSE run --rm -T dxos-simulator python -m dxos_dataops simulate --backfill-days 45 --step-minutes 720 >/dev/null 2>&1 || fail "backfill simulate failed"
 # now-45d .. now-1d in 12-hour steps is 89 ticks of 5 sensors per parcel.
 wait_count "select count(*) from telemetry.sensor_readings where ts < now() - interval '12 hours'" "$((89 * 5 * PARCELS))" "backfill rows arrived"

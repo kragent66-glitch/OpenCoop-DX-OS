@@ -176,7 +176,7 @@ for _ in 1 2; do $COMPOSE run --rm platform-init >/dev/null 2>&1 && pass "platfo
 assert_eq "$(psql_app "select count(*) from pg_trigger where tgrelid='audit.events'::regclass and not tgisinternal and tgenabled='O'")" "2" "exactly 2 enabled triggers on audit.events"
 assert_eq "$(psql_app "select count(*) from pg_trigger where tgrelid='audit.chain_head'::regclass and not tgisinternal and tgenabled='O'")" "3" "chain_head guard triggers present"
 for t in htx_profiles households parcels parcel_crop_cycles journal_entries journal_activities lots lot_parcels disease_reports; do
-  assert_eq "$(psql_app "select count(*) from pg_trigger where tgname='dxos_audit_row' and tgrelid='public.$t'::regclass")" "1" "audit row trigger on $t"
+  assert_eq "$(psql_app "select count(*) from pg_trigger where tgname='dxos_audit_row' and tgrelid='$t'::regclass")" "1" "audit row trigger on $t"
 done
 
 echo "[quarantine]"
