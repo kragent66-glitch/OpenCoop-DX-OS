@@ -12,6 +12,11 @@ command -v jq >/dev/null || { echo "jq is required (brew/apt install jq)"; exit 
 
 echo "[postgres]"
 assert_eq "$(psql_app "select string_agg(extname, ',' order by extname) from pg_extension where extname in ('postgis','vector')")" "postgis,vector" "postgis and vector extensions installed"
+# The table list is read from the init script that defines it; every one exists once migrate has run.
+AUDITED=$(sed -n '/FOREACH t IN ARRAY/,/LOOP/p' platform/postgres/init/03-audit-triggers.sql | grep -o "'[a-z_]*'" | tr -d "'" | paste -sd, -)
+[ -n "$AUDITED" ] || fail "no audited tables found in 03-audit-triggers.sql"
+assert_eq "$(psql_app "select count(*) from unnest(string_to_array('$AUDITED', ',')) t where not exists (select 1 from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname = t and g.tgname = 'dxos_audit_row')")" "0" "every table of 03-audit-triggers.sql has the dxos_audit_row trigger"
+assert_eq "$(psql_app "select pg_get_viewdef('telemetry.registered_assets') ~ 'parcels' and pg_get_viewdef('telemetry.registered_assets') ~ 'processing_batches'")" "t" "telemetry.registered_assets reads parcels and processing_batches"
 
 echo "[storage]"
 set -a; source docker/.env.local; set +a
@@ -62,6 +67,8 @@ for _ in $(seq 1 15); do
   sleep 2
 done
 [ "$hasura_ok" = pass ] && pass "Hasura serves htx_profiles after migrate (no restart)" || fail "Hasura does not serve htx_profiles: $R"
+# The admin secret is in the hasura container's own environment (env_file), so it never goes through the shell here.
+assert_eq "$($COMPOSE exec -T hasura sh -c 'curl -s -H "x-hasura-admin-secret: $HASURA_GRAPHQL_ADMIN_SECRET" -d "{\"type\":\"get_inconsistent_metadata\",\"args\":{}}" http://localhost:8080/v1/metadata' | jq -c '[.is_consistent, (.inconsistent_objects | length)]')" "[true,0]" "Hasura metadata has no inconsistent object"
 $COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -q < platform/tests/fixtures/two-htx.sql >/dev/null && pass "fixture loaded" || fail "fixture load"
 FARMER_ID=$(user_id smoke_farmer_tc); [ -n "$FARMER_ID" ] || fail "smoke_farmer_tc id empty"
 psql_app "update households set keycloak_user_id='$FARMER_ID' where id='hh_tc_1'" >/dev/null

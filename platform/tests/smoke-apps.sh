@@ -1292,6 +1292,6 @@ stop_worker
 # the CI job "Platform Smoke Test" runs with the web up. An address nothing listens on makes them skip, so the count is
 # fixed whatever ran before on this database and the step takes about 3 min instead of 6.
 OUT=$(WEB=http://127.0.0.1:9 make platform-smoke 2>&1) || { tail -20 <<<"$OUT" >&2; fail "make platform-smoke after remove"; }
-assert_eq "$(grep -c '^PASS' <<<"$OUT")" 149 "platform smoke still gives 149 PASS without apps (web checks skipped)"
+assert_eq "$(grep -c '^PASS' <<<"$OUT")" 152 "platform smoke still gives 152 PASS without apps (web checks skipped)"
 
 echo "apps smoke: all checks passed"
