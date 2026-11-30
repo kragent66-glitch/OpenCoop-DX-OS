@@ -20,6 +20,7 @@ const maybe = url ? describe : describe.skip
 maybe('core.outbox and core.emit_event on a real Postgres', () => {
   let prisma: import('@prisma/client').PrismaClient
   let emitEvent: typeof import('@/infrastructure/db/outbox/emit-event').emitEvent
+  let emitEvents: typeof import('@/infrastructure/db/outbox/emit-event').emitEvents
   const run = `t${Date.now()}`
   const topic = (name: string) => `core.${run}_${name}`
   const rowsOf = (t: string) =>
@@ -29,7 +30,7 @@ maybe('core.outbox and core.emit_event on a real Postgres', () => {
   beforeAll(() => {
     process.env.DATABASE_URL = url
     ;({ prisma } = require('@/infrastructure/db/prisma.client'))
-    ;({ emitEvent } = require('@/infrastructure/db/outbox/emit-event'))
+    ;({ emitEvent, emitEvents } = require('@/infrastructure/db/outbox/emit-event'))
   })
   afterAll(async () => { await prisma.$disconnect() })
 
@@ -64,6 +65,31 @@ maybe('core.outbox and core.emit_event on a real Postgres', () => {
     const [profile] = await prisma.$queryRaw<{ id: string; htx_code: string }[]>`SELECT id, htx_code FROM core.htx_profiles ORDER BY htx_code LIMIT 1`
     await prisma.$transaction((tx) => emitEvent(tx, { topic: t, htxProfileId: profile.id }))
     expect(await rowsOf(t)).toEqual([expect.objectContaining({ htx_code: profile.htx_code })])
+  })
+
+  it('an htxProfileId that matches no profile writes nothing and throws, instead of filing a system-wide event', async () => {
+    const t = topic('no_profile')
+    await expect(prisma.$transaction((tx) => emitEvent(tx, { topic: t, htxProfileId: 'no-such-profile' }))).rejects.toThrow(/no htx_profile/)
+    expect(await rowsOf(t)).toHaveLength(0)
+  })
+
+  it('a batch of rows is written by one statement, in order, all or none', async () => {
+    const t = topic('batch')
+    const ids = await prisma.$transaction((tx) => emitEvents(tx, { topic: t, htxCode: 'TC', rows: [{ subject: 'a' }, { subject: 'b', payload: { k: 1 } }, { subject: 'c' }] }))
+    expect(ids).toHaveLength(3)
+    expect(ids[0]).toBeLessThan(ids[1])
+    expect(ids[1]).toBeLessThan(ids[2])
+    expect((await rowsOf(t)).map((r) => r.subject).sort()).toEqual(['a', 'b', 'c'])
+    const bad = topic('batch_bad')
+    await expect(prisma.$transaction((tx) => emitEvents(tx, { topic: bad, htxCode: 'TC', rows: [{ subject: 'a' }, { subject: 'b', payload: { k: 'x'.repeat(5000) } }] }))).rejects.toThrow(/payload/)
+    expect(await rowsOf(bad)).toHaveLength(0)
+  })
+
+  it('the function and the trigger function are not executable by PUBLIC', async () => {
+    const rows = await prisma.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
+      WHERE s.nspname = 'core' AND p.proname IN ('emit_event', 'outbox_reject_change') AND has_function_privilege('public', p.oid, 'EXECUTE')`
+    expect(rows[0].n).toBe(0)
   })
 
   it('UPDATE, DELETE and TRUNCATE on core.outbox are refused', async () => {

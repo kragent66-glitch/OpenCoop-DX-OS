@@ -2,26 +2,26 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { prisma } from '../prisma.client';
-import { NotificationPort } from '@/domain/ports/notification-port';
+import { NotificationPort, NotificationOwner } from '@/domain/ports/notification-port';
 import { Notification } from '@/domain/entities/notification';
 import { NotificationType, type Prisma } from '@prisma/client';
-import { emitNotificationCreated } from '@/infrastructure/db/outbox/emit-notification-created';
+import { emitNotificationsCreated } from '@/infrastructure/db/outbox/emit-notification-created';
 import { sseEmitter, SSE_EVENTS } from '@/lib/sse-emitter';
 
 // Every write goes through one of these two: the row and its core.notification.created event share one transaction.
-function createAndEmit(data: Prisma.NotificationUncheckedCreateInput) {
+function createAndEmit(data: Prisma.NotificationUncheckedCreateInput, owner: NotificationOwner) {
   return prisma.$transaction(async (tx) => {
     const row = await tx.notification.create({ data });
-    await emitNotificationCreated(tx, row);
+    await emitNotificationsCreated(tx, owner, [row]);
     return row;
   });
 }
 
-// One event per row: the recipients are separate notifications.
-function createManyAndEmit(data: Prisma.NotificationCreateManyInput[]) {
+// One event per row (the recipients are separate notifications), all events in one statement.
+function createManyAndEmit(data: Prisma.NotificationCreateManyInput[], owner: NotificationOwner) {
   return prisma.$transaction(async (tx) => {
     const rows = await tx.notification.createManyAndReturn({ data });
-    for (const row of rows) await emitNotificationCreated(tx, row);
+    await emitNotificationsCreated(tx, owner, rows);
   });
 }
 
@@ -56,14 +56,14 @@ export class PrismaNotificationRepository implements NotificationPort {
     }
   }
 
-  async createNotification(data: Omit<Notification, 'id' | 'created_at' | 'is_read'>): Promise<Notification> {
+  async createNotification(data: Omit<Notification, 'id' | 'created_at' | 'is_read'>, owner: NotificationOwner = { htxCode: null }): Promise<Notification> {
     return await createAndEmit({
       recipient_id: data.recipient_id,
       type: data.type as any,
       title: data.title,
       body: data.body,
       deep_link_url: data.deep_link_url,
-    });
+    }, owner);
   }
 
   private async htxProfileIdOfParcel(parcelCode: string): Promise<string | null> {
@@ -82,7 +82,7 @@ export class PrismaNotificationRepository implements NotificationPort {
       body: `Nông hộ ${householdName} vừa báo cáo bệnh ${diseaseName} tại thửa đất ${parcelCode}.`,
       recipient_id: null,
       htx_profile_id: htxProfileId,
-    });
+    }, htxProfileId ? { htxProfileId } : { htxCode: null });
   }
 
   async broadcastHarvestApproved(parcelCode: string, officerId: string): Promise<void> {
@@ -94,18 +94,18 @@ export class PrismaNotificationRepository implements NotificationPort {
       recipient_id: null,
       htx_profile_id: htxProfileId,
       deep_link_url: `/officer/farm-zones?parcel=${parcelCode}`,
-    });
+    }, htxProfileId ? { htxProfileId } : { htxCode: null });
     void officerId;
   }
 
-  async sendDirectNotification(recipientId: string, type: string, title: string, body: string, referenceId?: string): Promise<void> {
+  async sendDirectNotification(recipientId: string, type: string, title: string, body: string, referenceId: string | undefined, owner: NotificationOwner): Promise<void> {
     const notif = await createAndEmit({
       type: type as any,
       title,
       body,
       recipient_id: recipientId,
       deep_link_url: referenceId ? `/officer/disease-reports/${referenceId}` : undefined,
-    });
+    }, owner);
     if (notif.recipient_id) {
       sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: notif.recipient_id });
     } else {
@@ -113,7 +113,7 @@ export class PrismaNotificationRepository implements NotificationPort {
     }
   }
 
-  async broadcastAnnouncement(title: string, body: string, senderId: string, recipientIds: string[]): Promise<void> {
+  async broadcastAnnouncement(title: string, body: string, senderId: string, recipientIds: string[], owner: NotificationOwner): Promise<void> {
     // One row per recipient: a null recipient_id would reach every HTX.
     await createManyAndEmit(
       recipientIds.map((recipient_id) => ({
@@ -123,6 +123,7 @@ export class PrismaNotificationRepository implements NotificationPort {
         recipient_id,
         deep_link_url: `/manager/announcements`,
       })),
+      owner,
     );
     void senderId;
   }
@@ -130,7 +131,8 @@ export class PrismaNotificationRepository implements NotificationPort {
   /** The same text for each recipient, one row each; the recipients get a live notification event. */
   async notifyRecipients(
     recipientIds: string[],
-    message: { type: string; title: string; body: string; deepLinkUrl?: string }
+    message: { type: string; title: string; body: string; deepLinkUrl?: string },
+    owner: NotificationOwner
   ): Promise<void> {
     if (recipientIds.length === 0) return;
     await createManyAndEmit(
@@ -141,6 +143,7 @@ export class PrismaNotificationRepository implements NotificationPort {
         recipient_id,
         deep_link_url: message.deepLinkUrl ?? null,
       })),
+      owner,
     );
     for (const userId of recipientIds) {
       sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId });

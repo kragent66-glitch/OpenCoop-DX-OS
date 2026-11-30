@@ -23,7 +23,7 @@ jest.mock('@/infrastructure/db/prisma.client', () => {
 })
 
 // The event of the notification is covered by outbox-producers/notification.test.ts.
-jest.mock('@/infrastructure/db/outbox/emit-notification-created', () => ({ emitNotificationCreated: jest.fn() }))
+jest.mock('@/infrastructure/db/outbox/emit-notification-created', () => ({ emitNotificationsCreated: jest.fn() }))
 jest.mock('@/lib/sse-emitter', () => ({
   sseEmitter: { emit: jest.fn() },
   SSE_EVENTS: { NEW_NOTIFICATION: 'new_notification' },

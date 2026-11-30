@@ -148,7 +148,8 @@ describe('ReviewDiseaseReportUseCase', () => {
       NotificationType.DISEASE_REPORT,
       'Báo cáo bệnh đã duyệt',
       'Báo cáo bệnh Leaf blight tại thửa P01 đã được cán bộ phản hồi. Hướng dẫn: Spray fungicide',
-      '123'
+      '123',
+      { htxCode: 'TC' }
     );
   });
 
@@ -184,7 +185,8 @@ describe('ReviewDiseaseReportUseCase', () => {
         NotificationType.DISEASE_REPORT,
         'Báo cáo bệnh đã duyệt',
         'Báo cáo bệnh Đốm nâu tại thửa P01 đã được cán bộ phản hồi. Hướng dẫn: Cắt bỏ lá bệnh',
-        '123'
+        '123',
+      { htxCode: 'TC' }
       );
       const archive = String(mockDocumentStoragePort.uploadDocument.mock.calls[0][1]);
       expect(archive).toContain('Bệnh cán bộ xác nhận: Đốm nâu');
@@ -201,7 +203,8 @@ describe('ReviewDiseaseReportUseCase', () => {
         NotificationType.DISEASE_REPORT,
         'Báo cáo bệnh bị từ chối',
         'Báo cáo bệnh Không xác định tại thửa P01 đã được cán bộ phản hồi.',
-        '123'
+        '123',
+      { htxCode: 'TC' }
       );
     });
   });

@@ -58,7 +58,7 @@ describe('improvement.adopt', () => {
     mockListUsersByRole.mockResolvedValueOnce([{ id: 'off-1' }]).mockResolvedValueOnce([{ id: 'mgr-1' }, { id: 'off-1' }])
     const result = await improvementAdoptAction.execute({ improvement_id: IMPROVEMENT_ID }, manager)
     expect(mockFindById).toHaveBeenCalledWith('TC', IMPROVEMENT_ID)
-    expect(mockBroadcast).toHaveBeenCalledWith('Bắt buộc ghi liều lượng', 'Có 40% nhật ký thiếu liều lượng.', 'mgr-1', ['off-1', 'mgr-1'])
+    expect(mockBroadcast).toHaveBeenCalledWith('Bắt buộc ghi liều lượng', 'Có 40% nhật ký thiếu liều lượng.', 'mgr-1', ['off-1', 'mgr-1'], { htxCode: 'TC' })
     expect(result).toEqual({ improvement_id: IMPROVEMENT_ID, kind: 'process', recipients: 2 })
   })
 

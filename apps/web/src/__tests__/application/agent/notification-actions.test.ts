@@ -152,7 +152,8 @@ describe('notification actions', () => {
       title,
       `${body}\n\nKiểm tra pin trước 9 giờ.`,
       'user-mgr',
-      expect.arrayContaining(['mgr-1', 'off-1'])
+      expect.arrayContaining(['mgr-1', 'off-1']),
+      { htxCode: 'TC' }
     )
   })
 
@@ -179,7 +180,8 @@ describe('notification actions', () => {
     )
     expect(notifier.notifyRecipients).toHaveBeenCalledWith(
       ['user-h1', 'user-h2'],
-      expect.objectContaining({ type: 'ANNOUNCEMENT', title: 'Đất khô' })
+      expect.objectContaining({ type: 'ANNOUNCEMENT', title: 'Đất khô' }),
+      { htxCode: 'TC' }
     )
     expect(result).toEqual({ sent: 2, skipped_without_account: 0 })
   })
@@ -200,7 +202,7 @@ describe('notification actions', () => {
       manager
     )
 
-    expect(notifier.notifyRecipients).toHaveBeenCalledWith(['user-h1'], expect.anything())
+    expect(notifier.notifyRecipients).toHaveBeenCalledWith(['user-h1'], expect.anything(), { htxCode: 'TC' })
     expect(result).toEqual({ sent: 1, skipped_without_account: 1 })
   })
 
@@ -234,7 +236,8 @@ describe('notification actions', () => {
       'Cảm biến không gửi số đo',
       'Cảm biến độ ẩm đất ở thửa P-TC-003 không gửi số đo 8 giờ. Cần kiểm tra pin hoặc kết nối.',
       'user-mgr',
-      expect.arrayContaining(['mgr-1', 'off-1'])
+      expect.arrayContaining(['mgr-1', 'off-1']),
+      { htxCode: 'TC' }
     )
   })
 })
@@ -282,7 +285,8 @@ describe('A13 cross-check notices: an officer decides them, other manager-only k
       'Ứng thuốc chưa ghi nhật ký phun',
       expect.stringContaining('Hộ có thửa TC-A1'),
       'user-off',
-      expect.arrayContaining(['mgr-1', 'off-1'])
+      expect.arrayContaining(['mgr-1', 'off-1']),
+      { htxCode: 'TC' }
     )
   })
 

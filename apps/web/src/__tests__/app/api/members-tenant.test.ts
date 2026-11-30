@@ -23,7 +23,7 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
   },
 }))
 // The event of each notification is covered by outbox-producers/notification.test.ts.
-jest.mock('@/infrastructure/db/outbox/emit-notification-created', () => ({ emitNotificationCreated: jest.fn() }))
+jest.mock('@/infrastructure/db/outbox/emit-notification-created', () => ({ emitNotificationsCreated: jest.fn() }))
 
 type KeycloakUser = { id: string; attributes?: Record<string, string[]> }
 

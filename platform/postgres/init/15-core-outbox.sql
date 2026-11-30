@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS core.outbox (
 
 -- The limit of a plugin's events counts its rows of one cooperative in the last hour.
 CREATE INDEX IF NOT EXISTS outbox_htx_time ON core.outbox (htx_code, occurred_at);
+-- The agent of a cooperative reads its events after a cursor: htx_code = ? AND id > ? ORDER BY id.
+CREATE INDEX IF NOT EXISTS outbox_htx_id ON core.outbox (htx_code, id);
 
 CREATE TABLE IF NOT EXISTS core.outbox_subscriptions (
   id            bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -87,4 +89,7 @@ BEGIN
   PERFORM pg_notify('core_outbox', v_id::text);
   RETURN v_id;
 END $$;
+-- Only the owner role calls them (the web connects as it); no other role gets to write an event or run the trigger function.
+REVOKE EXECUTE ON FUNCTION core.emit_event(text, text, text, jsonb) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION core.outbox_reject_change() FROM PUBLIC;
 \endif

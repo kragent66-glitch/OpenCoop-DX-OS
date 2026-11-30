@@ -215,11 +215,12 @@ Content-Type: application/json
 
 - `topic`: 1 hoặc 2 đoạn nối bằng dấu chấm, mỗi đoạn `^[a-z][a-z0-9_-]*$`. Lõi luôn thêm tiền tố `app.<id>.` (id do cổng đặt, không do plugin gửi), nên chủ đề lưu có tối đa 4 đoạn và plugin không thể giả chủ đề `core.*` hay `tea.*` hay của app khác.
 - `subject` (tuỳ chọn, 1-200 ký tự): mã đối tượng của sự kiện, ví dụ `pond:T1`. `payload` (tuỳ chọn, một đối tượng JSON): tối đa 4096 byte, tính trên văn bản JSON mà Postgres lưu (dài hơn thân gửi một chút vì có dấu cách sau `:` và `,`). Chỉ để mã định danh và trường phân loại; không tên người, số điện thoại, địa chỉ hay số tiền, vì mọi nơi đăng ký nhận chủ đề đó đều thấy.
-- `htx_code` không bao giờ lấy từ thân: HTX là của ngữ cảnh (token người dùng, hoặc `X-Dxos-Htx` đã được bật cho plugin). Sự kiện của HTX này không bao giờ giao cho agent hay nơi nhận của HTX khác.
+- `htx_code` không bao giờ lấy từ thân: HTX là của ngữ cảnh (token người dùng, hoặc `X-Dxos-Htx` đã được bật cho plugin). Agent của một HTX chỉ đọc sự kiện của chính HTX đó (con trỏ và bộ lọc theo `htx_code` nằm ở máy chủ).
 - Tối đa 300 sự kiện trong 60 phút gần nhất cho mỗi cặp (plugin, HTX), đếm ngay trên `core.outbox` dưới khoá advisory; vượt: 429 `RATE_LIMITED`. HTX khác và plugin khác không bị ảnh hưởng. Lỗi khác: 400 `VALIDATION_ERROR` (nêu trường: `topic`, `subject`, `payload`), 403 `SERVICE_NOT_DECLARED`, `APP_NOT_ENABLED`, `HTX_MISMATCH`.
+- **Plugin phát được, nhưng ở giai đoạn 2 chưa đăng ký nhận được.** Việc giao sự kiện (nhiệm vụ 5 của giai đoạn 2, bản 1.32.0) chỉ tới các đích do người vận hành đăng ký bằng `./dxos events subscribe <tên> <mẫu chủ đề> <url>`: n8n và web, trong một danh sách cho phép; plugin không có API để đăng ký nhận chủ đề nào. Một đích webhook nhận sự kiện của **mọi** HTX mà mẫu chủ đề của nó khớp, mỗi sự kiện mang `htx_code` của nó (đích tự lọc nếu cần); riêng agent của một HTX chỉ đọc sự kiện của HTX mình.
 - Giao ít nhất một lần và đúng thứ tự trong từng nơi nhận; nơi nhận phải chịu được sự kiện lặp (dùng `id`). Hộp chỉ ghi thêm: không sửa hay xoá được sự kiện đã ghi.
 
-**Chủ đề của lõi và gói chè (từ v1.32.0, tên cố định, các plugin khác có thể đăng ký nhận):**
+**Chủ đề của lõi và gói chè (từ v1.32.0, tên cố định; do web phát, đích nhận do người vận hành đăng ký như trên):**
 
 | Chủ đề | Phát khi | Khoá của `payload` |
 | --- | --- | --- |
@@ -233,7 +234,7 @@ Content-Type: application/json
 | `tea.lot.created` | lô truy xuất được tạo | `lot_id`, `lot_code`, `status` |
 | `app.<id>.<tên>` | plugin tự phát (trên) | tuỳ plugin |
 
-`subject` của các chủ đề lõi là mã của đối tượng (mã thông báo, đề xuất, phiếu cân, ...). Thông báo gửi riêng cho một người thuộc đúng một HTX mang HTX đó; người thuộc nhiều HTX (hoặc không HTX nào) cho sự kiện không mang HTX, và sự kiện không mang HTX không giao cho agent của HTX nào.
+`subject` của các chủ đề lõi là mã của đối tượng (mã thông báo, đề xuất, phiếu cân, ...). Mọi sự kiện thông báo mang HTX của ngữ cảnh nơi thông báo được ghi (HTX của yêu cầu, của nhật ký, của thửa), không đoán từ người nhận. `htx_code` rỗng chỉ khi nơi ghi thật sự không có HTX (một nông hộ chưa thuộc HTX nào); sự kiện đó không giao cho agent của HTX nào. `tea.journal_entry.created` phát khi nhật ký được ghi, và khi một bản nháp (bản nháp phun thuốc do duyệt báo cáo bệnh tạo) được nông dân gửi đi và thành nhật ký chính thức; tạo bản nháp thì không phát.
 
 #### Workflow n8n của plugin (`workflows`)
 
@@ -637,7 +638,7 @@ Plugin **không bao giờ** đặt `htx_code` trong thân hay tham số: lõi b�
 | Thực thể | `telemetry.asset_types` | `PUT /assets/<kind>/<code>` `{name_vi, attributes}` (201 tạo, 200 cập nhật); `GET /assets?kind=`; `DELETE /assets/<kind>/<code>` (204, chỉ ngừng); `GET /assets/<kind>/<code>/readings`; `GET /ngsi-ld/entities?type=` |
 | Tệp | `requires.services: [files]` | `POST /files`, `GET /files/status?key=`, `POST /files/download-url` |
 | Thông báo | `requires.services: [notify]` | `POST /notifications` |
-| Sự kiện | `requires.services: [events]`, `requires.core: ">=1.32.0"` | `POST /events` `{topic, subject?, payload?}`: 201 `{id, topic}`; chủ đề lưu là `app.<id>.<topic>` |
+| Sự kiện | `requires.services: [events]`, `requires.core: ">=1.32.0"` | `POST /events` `{topic, subject?, payload?}`: 201 `{id, topic}`; chủ đề lưu là `app.<id>.<topic>`. Ví dụ đầy đủ, giới hạn và danh sách chủ đề: "Sự kiện của plugin" ở §2 (Dịch vụ lõi cho app) |
 
 Mã lỗi (thân `{"error": {"code", "message"}}`):
 
