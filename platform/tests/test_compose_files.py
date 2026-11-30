@@ -89,6 +89,17 @@ def test_zalo_route_needs_the_relay_client_and_role_on_the_internal_port():
     assert "X-Dxos-Gateway" in route["plugins"]["proxy-rewrite"]["headers"]["set"]
 
 
+def test_zalo_webhook_route_is_public_post_only_rate_limited_and_size_capped():
+    route = load_routes()["zalo-webhook"]
+    assert route["uri"] == "/api/public/zalo/webhook"
+    assert route["methods"] == ["POST"]
+    assert route["upstream_id"] == "web"
+    assert "openid-connect" not in route["plugins"]  # the signature is the credential, not a token
+    assert "vars" not in route  # reachable on the public port, unlike the internal routes
+    assert route["plugins"]["limit-count"] == {"count": 120, "time_window": 60, "key": "remote_addr", "rejected_code": 429}
+    assert route["plugins"]["client-control"] == {"max_body_size": 65536}
+
+
 def test_zalo_and_telegram_routes_do_not_accept_each_others_tokens():
     routes = load_routes()
     zalo = routes["internal-zalo"]["plugins"]["openid-connect"]["claim_schema"]["properties"]
