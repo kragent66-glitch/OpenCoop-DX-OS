@@ -372,18 +372,25 @@ Nếu bạn giữ dịch vụ tuỳ chọn ở trạng thái tắt, dừng lại
 
 Chỉ dùng khi một bản có script lùi (v1.31.0: `scripts/schema-move-rollback-tea.sql`; v1.30.0: `scripts/schema-move-rollback-core.sql`; cả hai có trong gói phát hành). Từ 1.31.0 về 1.30.x chạy script chè; về 1.29.x chạy script chè rồi script lõi (script lõi từ chối khi schema `app_tea` còn bảng; chỉ nó mới đặt lại `search_path`). Thứ tự luôn là: dừng những gì ghi vào cơ sở dữ liệu, chạy SQL lùi, rồi khởi động bản trước từ thư mục của chính nó và khởi động lại Hasura (Hasura đọc metadata từ thư mục nó được khởi động và chỉ lúc khởi động; metadata 1.31.0 ghi `schema: app_tea` và metadata 1.30.0 ghi `schema: core` sẽ không khớp với bảng đã về `public`). Mỗi khối dưới đây chạy các script đó qua `docker exec` vào container postgres, sau khi đã dừng web và n8n, nên không cần `psql` trên máy chủ. Chọn khối theo loại cài đặt (cách nhận biết ở mục trên).
 
+Mỗi khối dưới đây đặt `PREV` ở dòng đầu rồi suy mọi lệnh sau từ nó, và chạy trong một subshell `( set -e; ... )`: lệnh nào lỗi thì các lệnh sau không chạy và terminal của bạn không bị đóng. `PREV` là 1.30.0 để lùi về 1.30.x (chỉ script chè), hoặc một bản 1.29.x (script chè rồi script lõi; khối tự quyết từ `PREV`).
+
 **A. Bản clone mã nguồn, image dựng từ mã nguồn:**
 
 ```bash
 # thư mục gốc của bản clone (bản 1.31.0)
+PREV=1.30.0   # hoặc bản 1.29.x bạn đã chạy trước đây (ví dụ 1.29.0): bản muốn quay về
+(
+set -e
 make web-stop
 make stop-extras          # dừng cả n8n; web-stop chỉ dừng web
 docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql
-# chỉ khi lùi về 1.29.x: chạy thêm dòng sau, sau script chè (bỏ dấu # đầu dòng):
-# docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql
-git checkout v1.30.0      # lùi về 1.29.x: git checkout v1.29.0
+case "$PREV" in
+  1.29.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql ;;   # chỉ khi lùi về 1.29.x, và luôn sau script chè
+esac
+git checkout "v$PREV"
 make platform-up
 make web-up
+)
 # stop-extras cũng dừng piper, dxos-stt và mattermost; hai target trên không bật lại chúng: dùng make up-voice / make up-chat nếu bạn cần
 ```
 
@@ -391,32 +398,42 @@ make web-up
 
 ```bash
 # thư mục gốc của bản clone (bản 1.31.0)
+PREV=1.30.0   # hoặc bản 1.29.x bạn đã chạy trước đây (ví dụ 1.29.0): bản muốn quay về
+(
+set -e
 make web-stop
 make stop-extras
 docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql
-# chỉ khi lùi về 1.29.x: chạy thêm dòng sau, sau script chè (bỏ dấu # đầu dòng):
-# docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql
-git checkout v1.30.0      # lùi về 1.29.x: git checkout v1.29.0
-make demo-up OPENTEA_VERSION=1.30.0   # lùi về 1.29.x: OPENTEA_VERSION=1.29.0. Không dùng make platform-up / make web-up ở đây: chúng tạo lại postgres và các dịch vụ từ tệp compose dev, không có tệp release và không có --env-file
+case "$PREV" in
+  1.29.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql ;;   # chỉ khi lùi về 1.29.x, và luôn sau script chè
+esac
+git checkout "v$PREV"
+make demo-up OPENTEA_VERSION="$PREV"   # không dùng make platform-up / make web-up ở đây: chúng tạo lại postgres và các dịch vụ từ tệp compose dev, không có tệp release và không có --env-file
 docker restart opentea-hasura opentea-apisix   # demo-up của 1.29.0 không khởi động lại Hasura (container không bị tạo lại), nên nó còn giữ metadata mới với bảng ở schema khác; với 1.30.0 dòng này vô hại
+)
 ```
 
-**C. Gói phát hành:**
+**C. Gói phát hành:** gói của bản `PREV` phải đã được giải nén cạnh gói hiện tại (`../opentea-dx-os-$PREV`, giữ nguyên `docker/.env.local` của nó). Một cài đặt đi thẳng từ 1.29.x lên 1.31.0 không có thư mục 1.30.0, nên chỉ lùi được về 1.29.x (đặt `PREV` là bản 1.29.x đó); khối dừng ngay, trước khi dừng dịch vụ nào, nếu thiếu thư mục.
 
 ```bash
 # thư mục của gói 1.31.0
+PREV=1.30.0   # hoặc bản 1.29.x bạn đã chạy trước đây (ví dụ 1.29.0): bản muốn quay về
+(
+set -e
+[ -d "../opentea-dx-os-$PREV" ] || { echo "Không thấy ../opentea-dx-os-$PREV: giải nén gói $PREV cạnh gói này trước" >&2; false; }
 export OPENTEA_VERSION=1.31.0          # tệp release bắt buộc biến này, kể cả khi chỉ dừng dịch vụ
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE stop web n8n
 docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql
-# chỉ khi lùi về 1.29.x: chạy thêm dòng sau, sau script chè (bỏ dấu # đầu dòng):
-# docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql
-# thư mục của gói bản trước (giữ nguyên docker/.env.local của nó)
-cd ../opentea-dx-os-1.30.0           # lùi về 1.29.x: cd ../opentea-dx-os-1.29.0
-export OPENTEA_VERSION=1.30.0        # lùi về 1.29.x: 1.29.0
+case "$PREV" in
+  1.29.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql ;;   # chỉ khi lùi về 1.29.x, và luôn sau script chè
+esac
+cd "../opentea-dx-os-$PREV"
+export OPENTEA_VERSION="$PREV"
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE up -d --no-build              # cũng bật lại n8n và các dịch vụ tuỳ chọn; dừng lại nếu bạn giữ chúng tắt
 $COMPOSE restart hasura apisix         # nạp metadata của bản cũ
+)
 ```
 
 ## 🧪 Kiểm thử và chất lượng
