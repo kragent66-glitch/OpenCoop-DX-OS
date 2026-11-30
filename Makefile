@@ -46,7 +46,7 @@ platform-up: gateway-sync
 	$(COMPOSE) run --rm platform-init
 	$(COMPOSE) --profile tools run --rm -T --user "$$(id -u):$$(id -g)" dxos-cli catalog-sync >/dev/null
 # gateway-sync writes the runtime route file in place (same inode), so later app routes reach APISIX without a restart.
-	$(COMPOSE) up -d --build --wait postgres keycloak seaweedfs n8n hasura apisix clamav dxos-scanner mosquitto dxos-ingest dxos-lifecycle ollama dxos-agent dxos-telegram dxos-zalo
+	$(COMPOSE) up -d --build --wait postgres keycloak seaweedfs n8n hasura apisix clamav dxos-scanner mosquitto dxos-ingest dxos-lifecycle dxos-outbox ollama dxos-agent dxos-telegram dxos-zalo
 	$(call restart_running,$(COMPOSE))
 	$(COMPOSE) --profile tools run --rm ollama-init
 	$(MAKE) apps-recreate
@@ -88,7 +88,7 @@ demo-seed-shrimp: gateway-sync
 #   make demo-up OPENTEA_VERSION=1.29.0 [DEMO_PASSWORD=...]   (the shrimp step needs 1.29.0 or later: it relies on the core APIs and the web of that release)
 # docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.
 RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml
-RELEASE_IMAGES := web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-agent dxos-telegram dxos-zalo
+RELEASE_IMAGES := web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo
 demo-up: gateway-sync
 	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.29.0 (bước tôm cần bản 1.29.0 trở lên)" >&2; exit 1; }
 	@[ -f docker/.env.local ] || { echo "Thiếu docker/.env.local: cp docker/.env.local.example docker/.env.local rồi điền secret (README, mục Bản phát hành)" >&2; exit 1; }
@@ -132,7 +132,7 @@ up-headless: gateway-sync
 # A smaller stack. up-core: sign-in, dashboards, App Store and installed mini-apps (run `make platform-up` once first: it
 # initialises and migrates the database). --no-deps with the services in start order: none of them depends on an optional one.
 up-core: gateway-sync
-	$(COMPOSE) up -d --no-deps --wait postgres keycloak hasura apisix web
+	$(COMPOSE) up -d --no-deps --wait postgres keycloak hasura apisix web dxos-outbox
 
 # One target per optional group; each starts only its own services (--no-deps: core is already up, and the
 # dependencies inside a group are listed in start order). stop-extras stops exactly the union of these groups.
@@ -169,8 +169,10 @@ stt-measure:
 		DXOS_STT_MODEL=$$model $(COMPOSE) run --rm -T --no-deps -e DXOS_STT_MODEL=$$model -v "$$(cd "$(DIR)" && pwd):/recordings:ro" --entrypoint python dxos-telegram -m dxos_telegram.stt_measure /recordings || exit 1; \
 	done; $(COMPOSE) up -d --no-deps --force-recreate dxos-stt
 
+# Also subscribes n8n to the notification event (idempotent): the workflow mattermost-push then pushes a notification at once.
 up-workflow: gateway-sync
 	$(COMPOSE) up -d --no-deps $(EXTRAS_WORKFLOW)
+	./dxos events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification
 
 up-chat: gateway-sync
 	$(COMPOSE) up -d --no-deps $(EXTRAS_CHAT)
@@ -179,7 +181,10 @@ up-agent: gateway-sync
 	$(COMPOSE) up -d --no-deps $(EXTRAS_AGENT)
 
 # Stop, never down: containers, volumes and data stay; the matching up-<group> starts them again.
+# dxos-outbox is core and keeps running; n8n is stopped, so its subscription goes too (otherwise every notification would
+# retry against a stopped n8n and end as an alert). The leading '-' keeps a missing database from failing the stop.
 stop-extras:
+	-./dxos events unsubscribe n8n-notifications
 	$(COMPOSE) stop $(EXTRAS_DOCS) $(EXTRAS_SENSORS) $(EXTRAS_AI) $(EXTRAS_VOICE) $(EXTRAS_WORKFLOW) $(EXTRAS_CHAT) $(EXTRAS_AGENT)
 
 platform-smoke:

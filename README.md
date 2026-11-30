@@ -142,7 +142,7 @@ Nguyên tắc:
 | Lõi | Keycloak 24 · APISIX 3.19 · Hasura 2.51 · SeaweedFS 4.50 | Apache-2.0 (OSI) |
 | Lõi | Ollama · mô hình qwen2.5:0.5b | MIT · Apache-2.0 (OSI) |
 | Lõi | Piper · whisper.cpp | MIT · MIT (OSI) |
-| Lõi | `dxos-agent`, `dxos-telegram`, `dxos-zalo` | MIT (dự án) |
+| Lõi | `dxos-agent`, `dxos-telegram`, `dxos-zalo`, `dxos-outbox` | MIT (dự án) |
 | Ứng dụng | Next.js 14 · React 18 · Prisma 5 · Zod · Leaflet | MIT · MIT · Apache-2.0 · MIT · BSD-2-Clause |
 | AI | FastAPI · TensorFlow · Keras | MIT · Apache-2.0 · Apache-2.0 |
 | Tuỳ chọn, không OSI | **n8n** (workflow) | Sustainable Use License |
@@ -201,7 +201,7 @@ Phần lõi tối thiểu để đăng nhập, dùng bảng điều hành và Kh
 
 ```bash
 make platform-up     # lần đầu
-make up-core         # postgres, keycloak, hasura, apisix, web
+make up-core         # postgres, keycloak, hasura, apisix, web, dxos-outbox
 make stop-extras     # dừng (không xoá) các nhóm tuỳ chọn; dữ liệu còn nguyên
 ```
 
@@ -284,6 +284,7 @@ Các tính năng thử nghiệm (mini-app factory, autopilot, agent chiến lư�
   | `…-agent` | `dxos-agent` |
   | `…-telegram` | `dxos-telegram` |
   | `…-zalo` | `dxos-zalo` |
+  | `…-outbox` | `dxos-outbox`, giao sự kiện tới n8n và web |
 
 **Dựng demo từ bản phát hành bằng một lệnh** (từ bản clone mã nguồn, chạy image dựng sẵn; điền secret trong `docker/.env.local` trước):
 
@@ -301,7 +302,7 @@ cp .env.example .env.local && cp docker/.env.local.example docker/.env.local   #
 bash download-model.sh                     # model không nằm trong gói: tải từ bản models-2026.11, kiểm SHA-256
 export OPENTEA_VERSION=X.Y.Z
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
-$COMPOSE pull web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-agent dxos-telegram dxos-zalo
+$COMPOSE pull web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo
 $COMPOSE up -d --wait postgres
 $COMPOSE run --rm platform-init
 $COMPOSE --profile tools run --rm migrate
@@ -357,7 +358,7 @@ bash download-model.sh                 # model không nằm trong gói
 export OPENTEA_VERSION=1.31.0
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE stop web n8n                  # web cũ không được chạy khi migrate
-$COMPOSE pull web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-agent dxos-telegram dxos-zalo
+$COMPOSE pull web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo
 $COMPOSE up -d --wait postgres
 $COMPOSE run --rm platform-init
 $COMPOSE --profile tools run --rm migrate
