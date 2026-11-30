@@ -45,6 +45,7 @@ app_actions_cleanup() {
     psql_app "delete from platform.telegram_conversations where proposal_id in ($srows)" >/dev/null 2>&1 || true
     psql_app "delete from platform.agent_proposals where htx_code='ST' and kind='app.shrimp-farm.notify_low_oxygen'" >/dev/null 2>&1 || true
     psql_app "delete from platform.agent_runs where htx_code='ST' and agent='app:shrimp-farm' and started_at >= '$M9_T0'" >/dev/null 2>&1 || true
+    psql_app "delete from telemetry.alert_state where htx_code='ST' and asset_type='pond'" >/dev/null 2>&1 || true  # else a rerun within 15 minutes is debounced
     psql_app "delete from notifications where title = 'Ao B1 thiếu oxy' and created_at >= '$M9_T0'" >/dev/null 2>&1 || true
     psql_app "delete from platform.app_notifications where app_id='shrimp-farm' and htx_code='ST' and created_at >= '$M9_T0'" >/dev/null 2>&1 || true
     psql_app "delete from htx_memberships where htx_profile_id = (select id from htx_profiles where htx_code='ST') and created_at >= '$M9_T0'" >/dev/null 2>&1 || true
@@ -154,3 +155,13 @@ assert_eq "$(zalo_web_status smoke_manager_st manager ST POST "/api/agent/propos
 wait_psql "select status from platform.agent_proposals where id='$M9S_PROPOSAL'" "executed" 30 || fail "the approved proposal did not reach 'executed'"
 pass "the approved action ran as the app's actor"
 assert_eq "$(psql_app "select count(*) from notifications where recipient_id = 'smoke-st-manager' and title = 'Ao B1 thiếu oxy'")" "1" "the manager of ST got the notification of the action"
+
+# Phase 3, event workers: a reading under the alert of pond A1 (dissolved_oxygen below 4) makes the ingest emit an event, the agent hands it to
+# the app's worker as its first step, and the proposal comes from an event run, within 90 s. The worker's own 30-minute schedule cannot be the
+# cause: the agent started its workers minutes ago, and a scheduled run is due again only 30 minutes after that one.
+M9S_EVENT_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+SF_PW="$M9S_DEVICES_PW" $COMPOSE exec -T -e SF_PW mosquitto sh -c 'exec mosquitto_pub -h localhost -u ST -P "$SF_PW" -q 1 -t "$1" -m "$2"' sh \
+  htx/ST/pond/A1/dissolved_oxygen "{\"ts\":\"$M9S_EVENT_TS\",\"value\":3.2}" || fail "ST publish for pond A1 failed"
+wait_psql "select count(*) from platform.agent_proposals p join platform.agent_runs r on r.id = p.run_id where p.htx_code='ST' and p.kind='$M9S_KIND' and p.status='proposed' and p.payload->>'pond_code'='A1' and r.trigger = 'event'" "1" 45 \
+  || fail "no open $M9S_KIND proposal of an event run for pond A1 of ST within 90 s of a reading of 3.2 mg/L"
+pass "a reading under the alert of pond A1 becomes an open proposal of an event run within 90 s"
