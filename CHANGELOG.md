@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Mini-app `dragon-fruit` 0.1.0, part 1 (spec `docs/specs/2026-11-30-dragon-fruit-plugin-design.md`, PR 1 of 5):** a Go plugin for a dragon fruit cooperative that exports, built on the `shrimp-farm` pattern (`FROM scratch`, uid 10001, pgx, no script in the pages) and on the plugin contract only, with its tables in schema `app_dragon_fruit` (migration `001_init.sql`): export markets and what each asks of a lot (growing-area code, packing facility code), growing-area codes (PUC) with markets and validity, packing facilities (PHC), orchards with pillar count, variety and growing-area code, flowering cycles (several open at once on one orchard: natural and lighting overlap, moving one way from open to harvesting to closed) and night-lighting logs (pillars lit capped by the orchard's pillars; only a manager or officer marks electricity the cooperative paid in advance). Every table has `htx_code` and every foreign key is the pair `(htx_code, id)`. Certificate scans (VietGAP, PUC, PHC) are sniffed from their bytes (PDF, JPEG, PNG, WebP, up to 10 MB), stored through the core's `files` service and handed out only when the scanner found them clean. Household names come from Hasura with the user's own token, for managers and officers only. The manifest declares the `cold_room` asset type (`AgriWarehouse`, temperature and humidity) and an overview dashboard. CI runs its `go vet` and `go test`.
+
 ## [1.31.0] - 2026-11-30
 
 ### Added
