@@ -130,6 +130,70 @@ def test_read_claims_acting_headers_must_be_valid():
     assert appkit.read_claims(other, ACTING).sub == "kc-user"
 
 
+REQUESTED = {"x-dxos-requested-by-sub": "kc-farmer", "x-dxos-requested-by-name": "Nguy%E1%BB%85n%20Th%E1%BB%8B%20Hoa%20%26%20Co",
+             "x-dxos-requested-by-role": "farmer", "x-dxos-requested-at": "2026-12-01T03:04:05.000Z"}
+ACTOR = _bearer(sub="svc", azp="dxos-apps-actor")
+
+
+def test_requested_by_is_read_next_to_the_actor_token_with_the_name_decoded():
+    claims = appkit.read_claims(ACTOR, {**ACTING, **REQUESTED})
+    assert claims.requested_by == appkit.RequestedBy("kc-farmer", "Nguyễn Thị Hoa & Co", "farmer", "2026-12-01T03:04:05.000Z")
+    assert claims.sub == "kc-approver"  # the approver stays the caller
+
+
+def test_requested_by_round_trips_what_the_web_encodes():
+    from urllib.parse import quote
+
+    name = "Thức ăn số 2 & 3/4 — Hoa"
+    encoded = quote(name, safe="!~*'()")  # what encodeURIComponent produces
+    claims = appkit.read_claims(ACTOR, {**ACTING, **REQUESTED, "x-dxos-requested-by-name": encoded})
+    assert claims.requested_by.name == name
+
+
+def test_requested_by_is_none_without_headers_and_is_never_a_refusal():
+    assert appkit.read_claims(ACTOR, ACTING).requested_by is None
+    assert appkit.read_claims(_bearer(**USER), {}).requested_by is None
+
+
+def test_requested_by_needs_all_four_valid_headers():
+    long_name = "x" * 201
+    for bad in ({"x-dxos-requested-by-sub": ""}, {"x-dxos-requested-by-sub": "s" * 129}, {"x-dxos-requested-by-name": ""},
+                {"x-dxos-requested-by-name": long_name}, {"x-dxos-requested-by-name": "%FF%FE"}, {"x-dxos-requested-by-role": "agent"},
+                {"x-dxos-requested-by-role": ""}, {"x-dxos-requested-at": "2026-12-01 03:04:05"}, {"x-dxos-requested-at": "2026-12-01T03:04:05+07:00"},
+                {"x-dxos-requested-at": "not a date"}, {"x-dxos-requested-at": "2026-13-45T03:04:05Z"}):
+        claims = appkit.read_claims(ACTOR, {**ACTING, **REQUESTED, **bad})
+        assert claims is not None and claims.requested_by is None, bad
+    for missing in REQUESTED:
+        claims = appkit.read_claims(ACTOR, {**ACTING, **{k: v for k, v in REQUESTED.items() if k != missing}})
+        assert claims.requested_by is None, missing
+    ok = appkit.read_claims(ACTOR, {**ACTING, **REQUESTED, "x-dxos-requested-by-name": "x" * 200, "x-dxos-requested-by-sub": "s" * 128})
+    assert ok.requested_by is not None and len(ok.requested_by.name) == 200
+
+
+def test_requested_by_is_ignored_next_to_a_user_or_agent_token():
+    agent = _bearer(sub="a", azp="dxos-agent-ST", htx_code="ST", realm_access={"roles": ["agent"]})
+    for token in (_bearer(**USER), _bearer(**USER, azp="dxos-web"), agent):
+        claims = appkit.read_claims(token, {**ACTING, **REQUESTED})
+        assert claims is not None and claims.requested_by is None
+
+
+def test_a_farmer_may_act_only_on_a_check_route():
+    farmer = {**ACTING, "x-dxos-acting-role": "farmer"}
+    assert appkit.read_claims(ACTOR, farmer) is None
+    assert appkit.read_claims(ACTOR, farmer, check=False) is None
+    claims = appkit.read_claims(ACTOR, farmer, check=True)
+    assert claims.roles == ("farmer",) and claims.sub == "kc-approver"
+    for role in ("accountant", "officer", "manager"):
+        assert appkit.read_claims(ACTOR, {**ACTING, "x-dxos-acting-role": role}, check=True).roles == (role,)
+    assert appkit.read_claims(ACTOR, {**ACTING, "x-dxos-acting-role": "agent"}, check=True) is None  # not a manifest role
+    assert appkit.read_claims(ACTOR, {**ACTING, "x-dxos-acting-role": ""}, check=True) is None
+    assert appkit.read_claims(ACTOR, {}, check=True) is None
+
+
+def test_check_changes_nothing_for_a_user_token():
+    assert appkit.read_claims(_bearer(**USER), {}, check=True).roles == ("manager",)
+
+
 def _guarded_app():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

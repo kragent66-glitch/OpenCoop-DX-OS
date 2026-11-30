@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable, Sequence
+from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
 from starlette.responses import PlainTextResponse, Response
@@ -27,6 +28,8 @@ _INT = re.compile(r"-?[0-9]+")
 ROLES = ("farmer", "officer", "accountant", "manager", "agent")
 ACTOR_CLIENT = "dxos-apps-actor"  # the web's executor: only its token may carry the X-DXOS-Acting-* headers
 ACTING_ROLES = ("manager", "officer")
+CHECK_ROLES = ("farmer", "officer", "accountant", "manager")  # every role of the manifest; a plugin check runs as any of them
+_REQUESTED_AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z")
 _ACTING_HTX = re.compile(r"[A-Za-z0-9_-]{1,20}")
 
 
@@ -198,19 +201,45 @@ def shell_url(role: str, app_id: str, path: str = "/") -> str:
 
 
 @dataclass(frozen=True)
+class RequestedBy:
+    """Who asked for the draft an actor token carries out: the sender, not the approver."""
+
+    sub: str
+    name: str
+    role: str
+    at: str
+
+
+@dataclass(frozen=True)
 class Claims:
     sub: str
     name: str
     htx_code: str
     roles: tuple[str, ...]
+    requested_by: RequestedBy | None = None
 
 
-def read_claims(authorization: str | None, headers=None) -> Claims | None:
+def _requested_by(given: dict) -> RequestedBy | None:
+    """The four X-DXOS-Requested-* headers (actor v2), or None unless every one is valid."""
+    sub, role, at = (given.get(f"x-dxos-requested-{n}", "") for n in ("by-sub", "by-role", "at"))
+    try:
+        name = unquote(given.get("x-dxos-requested-by-name", ""), errors="strict")
+        stamp = datetime.fromisoformat(at) if _REQUESTED_AT.fullmatch(at) else None
+    except ValueError:  # bad UTF-8 in the name, or a date that is not a calendar day
+        return None
+    if not sub or len(sub) > 128 or not name or len(name) > 200 or role not in CHECK_ROLES or stamp is None:
+        return None
+    return RequestedBy(sub=sub, name=name, role=role, at=at)
+
+
+def read_claims(authorization: str | None, headers=None, check: bool = False) -> Claims | None:
     """The caller's claims from the bearer token, which APISIX already verified (no signature check here).
 
     A token of the dxos-apps-actor client carries no person: it is replaced by the approver named in the three
-    X-DXOS-Acting-* headers (role manager or officer only), or refused when they are not all valid. The headers are
-    ignored next to any other token, so a forged header never changes who the caller is.
+    X-DXOS-Acting-* headers (role manager or officer only; any role of the manifest when `check` is true, for a plugin
+    check route), or refused when they are not all valid. When the four X-DXOS-Requested-* headers are all valid too,
+    `requested_by` names the sender of the draft. The headers are ignored next to any other token, so a forged header
+    never changes who the caller is.
     """
     if not authorization or not authorization.startswith("Bearer "):
         return None
@@ -224,9 +253,9 @@ def read_claims(authorization: str | None, headers=None) -> Claims | None:
     if data.get("azp") == ACTOR_CLIENT:
         given = {k.lower(): v for k, v in (headers or {}).items()}
         sub, acting_role, htx = (given.get(f"x-dxos-acting-{n}", "") for n in ("sub", "role", "htx"))
-        if not sub or len(sub) > 128 or acting_role not in ACTING_ROLES or not _ACTING_HTX.fullmatch(htx):
+        if not sub or len(sub) > 128 or acting_role not in (CHECK_ROLES if check else ACTING_ROLES) or not _ACTING_HTX.fullmatch(htx):
             return None
-        return Claims(sub=sub, name="", htx_code=htx, roles=(acting_role,))
+        return Claims(sub=sub, name="", htx_code=htx, roles=(acting_role,), requested_by=_requested_by(given))
     access = data.get("realm_access")
     roles = access.get("roles") if isinstance(access, dict) else None
     htx_code = data.get("htx_code")
