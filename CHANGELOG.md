@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Keycloak login font:** the sign-in page loads Be Vietnam Pro from the theme's own `resources/fonts` files, with no request to Google Fonts.
+
 ## [1.32.0] - 2026-11-30
 
 ### Added
