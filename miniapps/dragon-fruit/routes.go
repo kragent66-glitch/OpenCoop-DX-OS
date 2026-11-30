@@ -7,11 +7,12 @@ import "net/http"
 
 // pageNames are the page templates; each is parsed together with layout.html.
 var pageNames = []string{"message", "markets", "codes", "orchards", "orchard", "pesticides", "logs", "prices", "intake", "lots", "label",
-	"trace", "settings"}
+	"trace", "settings", "coldrooms"}
 
 // routes registers every route of the app. The prefixes follow the roles of app.yaml: /manage for the manager and
 // the officer, /field for them and the farmer, /intake for the weighing desk (manager and officer), /dashboards for
-// the overview cards.
+// the overview cards, /agent for the worker (the agent's token) and the approved actions (the actor's token), /public for
+// visitors.
 func (s *Server) routes(mux *http.ServeMux) {
 	office := []string{"manager", "officer"}
 	farm := []string{"manager", "officer", "farmer"}
@@ -58,6 +59,14 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /manage/settings", s.protected(userRoute, office, s.showSettings))
 	mux.HandleFunc("POST /manage/settings", s.protected(userRoute, []string{"manager"}, s.saveSettings))
 	mux.HandleFunc("GET /public/{htx}/lot/{token}", s.traceLot) // a visitor: no token, no cooperative but the path's
+
+	mux.HandleFunc("GET /manage/cold-rooms", s.protected(userRoute, office, s.listColdRooms))
+	mux.HandleFunc("POST /manage/cold-rooms", s.protected(userRoute, office, s.saveColdRoom))
+	mux.HandleFunc("POST /manage/cold-rooms/{code}/deactivate", s.protected(userRoute, office, s.deactivateColdRoom))
+	mux.HandleFunc("GET /agent/orchard-and-cold-watch", s.protected(agentRoute, []string{"agent"}, s.watch))
+	mux.HandleFunc("POST /agent/actions/notify-cold-room", s.protected(actorRoute, office, s.notifyColdRoom))
+	mux.HandleFunc("POST /agent/actions/notify-harvest-ready", s.protected(actorRoute, office, s.notifyHarvestReady))
+	mux.HandleFunc("POST /agent/actions/notify-code-expiry", s.protected(actorRoute, office, s.notifyCodeExpiry))
 
 	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
 }
