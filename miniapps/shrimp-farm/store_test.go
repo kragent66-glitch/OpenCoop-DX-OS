@@ -14,7 +14,7 @@ import (
 // There is no database in the unit tests, so the SQL is checked as text: every statement is a constant,
 // takes its values as $n parameters, and is bound to the cooperative in $1.
 func TestEveryStatementIsParameterisedAndFilteredByCooperative(t *testing.T) {
-	if len(allSQL) != 52 {
+	if len(allSQL) != 74 {
 		t.Fatalf("allSQL lists %d statements; add every new statement to it", len(allSQL))
 	}
 	bound := regexp.MustCompile(`(?i)\bhtx_code = \$1\b`)
@@ -61,7 +61,7 @@ func TestTraceQueryNeverSelectsWhoWroteTheLine(t *testing.T) {
 
 func TestMigrationGivesEveryTableACooperativeColumn(t *testing.T) {
 	var data []byte
-	for _, file := range []string{"migrations/001_init.sql", "migrations/002_canals_and_plans.sql", "migrations/003_seed_batches.sql", "migrations/004_pond_health.sql"} {
+	for _, file := range []string{"migrations/001_init.sql", "migrations/002_canals_and_plans.sql", "migrations/003_seed_batches.sql", "migrations/004_pond_health.sql", "migrations/005_harvest_sales.sql"} {
 		part, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -69,8 +69,8 @@ func TestMigrationGivesEveryTableACooperativeColumn(t *testing.T) {
 		data = append(data, part...)
 	}
 	tables := regexp.MustCompile(`(?s)CREATE TABLE (\w+) \((.*?)\n\);`).FindAllStringSubmatch(string(data), -1)
-	if len(tables) != 12 {
-		t.Fatalf("tables = %d, want the 12 tables of migrations 001 to 004", len(tables))
+	if len(tables) != 17 {
+		t.Fatalf("tables = %d, want the 17 tables of migrations 001 to 005", len(tables))
 	}
 	for _, table := range tables {
 		if !strings.Contains(table[2], "htx_code") {

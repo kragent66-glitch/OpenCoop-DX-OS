@@ -199,6 +199,66 @@ type Advisory struct {
 	CreatedByName string
 }
 
+// HarvestSchedule is a harvest announced ahead.
+type HarvestSchedule struct {
+	ID            string
+	PondCode      string
+	PlannedOn     time.Time
+	ExpectedG     int64
+	ExpectedSize  int
+	Status        string // PLANNED, OFFERED, SOLD or CANCELLED
+	CreatedByName string
+	RfqID         string // the joint lot it is offered in, filled when listing
+}
+
+// LotRFQ is a joint lot offered to several buyers.
+type LotRFQ struct {
+	ID            string
+	Title         string
+	HarvestOn     time.Time
+	Status        string // OPEN, AWARDED or CLOSED
+	AwardedBuyer  string
+	CreatedByName string
+	ClosedOn      *time.Time
+}
+
+// BuyerQuote is one price of one buyer for one size band.
+type BuyerQuote struct {
+	ID            string
+	RfqID         string
+	BuyerName     string
+	BuyerPhone    string
+	SizeFrom      int
+	SizeTo        int
+	PriceVNDPerKg int64
+	CreatedByName string
+}
+
+// WeighTicket is one weighing at the pond bank. Grams and dong are whole numbers; IcePctX10 is tenths of a percent.
+type WeighTicket struct {
+	ID                string
+	RfqID             string
+	PondCode          string
+	GrossG            int64
+	IcePctX10         int
+	NetG              int64
+	SizePerKg         int
+	PriceVNDPerKg     int64
+	AmountVND         int64
+	BuyerName         string
+	BuyerToken        string
+	MemberConfirmedAt *time.Time
+	MemberConfirmedBy string
+	MemberOnBehalf    bool
+	BuyerConfirmedAt  *time.Time
+	Status            string // OPEN or VOID
+	WeighedByName     string
+	CreatedAt         time.Time
+}
+
+// errScheduleTaken: a schedule of the new joint lot is no longer PLANNED (offered in another lot, sold or cancelled).
+var errScheduleTaken = errors.New("a schedule is no longer planned")
+
 // errNoCanal: the pond has no canal route, so its water intake cannot be checked against the other ponds.
 var errNoCanal = errors.New("the pond has no canal route")
 
@@ -225,6 +285,7 @@ type Harvest struct {
 	WeightKg    float64
 	SizePerKg   int // shrimp per kilogram: the smaller the number, the bigger the shrimp
 	CreatedAt   time.Time
+	RfqID       string // the joint lot it was sold in, "" for a lot made on the harvest page
 }
 
 // Store is the plugin's own database. Every method takes the cooperative as its first argument after the context;
@@ -296,6 +357,30 @@ type Store interface {
 	// AddAdvisory saves the advisory and sets the canal's water_intake_status to it, in one transaction.
 	AddAdvisory(ctx context.Context, htx string, a Advisory) error
 	ListAdvisories(ctx context.Context, htx string, limit int) ([]Advisory, error)
+
+	CreateSchedule(ctx context.Context, htx string, sc HarvestSchedule) (string, error)
+	ListSchedules(ctx context.Context, htx string, limit int) ([]HarvestSchedule, error)
+	CancelSchedule(ctx context.Context, htx, id string) (bool, error) // only a PLANNED one
+	// CreateRFQ saves the joint lot with its schedules and marks them OFFERED, all or nothing: errScheduleTaken when one
+	// is not PLANNED any more.
+	CreateRFQ(ctx context.Context, htx string, rfq LotRFQ, scheduleIDs []string) (string, error)
+	ListRFQs(ctx context.Context, htx string, limit int) ([]LotRFQ, error)
+	GetRFQ(ctx context.Context, htx, id string) (LotRFQ, []HarvestSchedule, bool, error)
+	AddQuote(ctx context.Context, htx string, q BuyerQuote) error
+	ListQuotes(ctx context.Context, htx, rfqID string) ([]BuyerQuote, error)
+	AwardRFQ(ctx context.Context, htx, id, buyer string) (bool, error) // OPEN to AWARDED
+	// CloseRFQ: AWARDED to CLOSED, and its schedules to SOLD.
+	CloseRFQ(ctx context.Context, htx, id string, on time.Time) (bool, error)
+
+	AddTicket(ctx context.Context, htx string, t WeighTicket) (string, error)
+	ListTickets(ctx context.Context, htx, rfqID string) ([]WeighTicket, error)
+	GetTicket(ctx context.Context, htx, id string) (WeighTicket, bool, error)
+	GetTicketByToken(ctx context.Context, htx, token string) (WeighTicket, bool, error)
+	// ConfirmMember and ConfirmBuyer set a side's confirmation once, on an OPEN ticket; false when there is nothing to set.
+	ConfirmMember(ctx context.Context, htx, id, by string, onBehalf bool, at time.Time) (bool, error)
+	ConfirmBuyer(ctx context.Context, htx, token string, at time.Time) (bool, error)
+	VoidTicket(ctx context.Context, htx, id string) (bool, error) // only an OPEN ticket not yet confirmed by both sides
+	HasRFQHarvest(ctx context.Context, htx, rfqID, pondCode string) (bool, error)
 }
 
 // The SQL of the plugin. Every statement is parameterised, and $1 is always the cooperative (store_test.go checks it).
@@ -400,6 +485,44 @@ VALUES ($1, $2, $3::date, $4, $5, $6, $7)`
 	sqlListAdvisories = `SELECT id::text, canal_code, issued_on, intake_status, source, message, created_by_name FROM water_advisories
 WHERE htx_code = $1 ORDER BY issued_on DESC, created_at DESC LIMIT $2`
 
+	sqlCreateSchedule = `INSERT INTO harvest_schedules (htx_code, pond_code, planned_on, expected_g, expected_size, created_by_name)
+VALUES ($1, $2, $3::date, $4, $5, $6) RETURNING id::text`
+	sqlListSchedules = `SELECT s.id::text, s.pond_code, s.planned_on, s.expected_g, s.expected_size, s.status, s.created_by_name, COALESCE(i.rfq_id::text, '')
+FROM harvest_schedules s LEFT JOIN lot_rfq_items i ON i.htx_code = s.htx_code AND i.schedule_id = s.id
+WHERE s.htx_code = $1 ORDER BY s.planned_on DESC, s.pond_code LIMIT $2`
+	sqlCancelSchedule = `UPDATE harvest_schedules SET status = 'CANCELLED' WHERE htx_code = $1 AND id = $2::uuid AND status = 'PLANNED'`
+	sqlCreateRFQ      = `INSERT INTO lot_rfqs (htx_code, title, harvest_on, created_by_name) VALUES ($1, $2, $3::date, $4) RETURNING id::text`
+	sqlOfferSchedule  = `UPDATE harvest_schedules SET status = 'OFFERED' WHERE htx_code = $1 AND id = $2::uuid AND status = 'PLANNED'`
+	sqlAddRFQItem     = `INSERT INTO lot_rfq_items (htx_code, rfq_id, schedule_id) VALUES ($1, $2::uuid, $3::uuid)`
+	rfqColumns        = `id::text, title, harvest_on, status, awarded_buyer, created_by_name, closed_on`
+	sqlListRFQs       = `SELECT ` + rfqColumns + ` FROM lot_rfqs WHERE htx_code = $1 ORDER BY harvest_on DESC, created_at DESC LIMIT $2`
+	sqlGetRFQ         = `SELECT ` + rfqColumns + ` FROM lot_rfqs WHERE htx_code = $1 AND id = $2::uuid`
+	sqlRFQSchedules   = `SELECT s.id::text, s.pond_code, s.planned_on, s.expected_g, s.expected_size, s.status, s.created_by_name, i.rfq_id::text
+FROM lot_rfq_items i JOIN harvest_schedules s ON s.htx_code = i.htx_code AND s.id = i.schedule_id
+WHERE i.htx_code = $1 AND i.rfq_id = $2::uuid ORDER BY s.pond_code`
+	sqlAddQuote = `INSERT INTO buyer_quotes (htx_code, rfq_id, buyer_name, buyer_phone, size_from, size_to, price_vnd_per_kg, created_by_name)
+VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8)`
+	sqlListQuotes = `SELECT id::text, rfq_id::text, buyer_name, buyer_phone, size_from, size_to, price_vnd_per_kg, created_by_name FROM buyer_quotes
+WHERE htx_code = $1 AND rfq_id = $2::uuid ORDER BY buyer_name, size_from`
+	sqlAwardRFQ      = `UPDATE lot_rfqs SET status = 'AWARDED', awarded_buyer = $3 WHERE htx_code = $1 AND id = $2::uuid AND status = 'OPEN'`
+	sqlCloseRFQ      = `UPDATE lot_rfqs SET status = 'CLOSED', closed_on = $3::date WHERE htx_code = $1 AND id = $2::uuid AND status = 'AWARDED'`
+	sqlSellSchedules = `UPDATE harvest_schedules s SET status = 'SOLD' FROM lot_rfq_items i
+WHERE s.htx_code = $1 AND i.htx_code = s.htx_code AND i.schedule_id = s.id AND i.rfq_id = $2::uuid`
+
+	ticketColumns = `id::text, rfq_id::text, pond_code, gross_g, ice_pct_x10, net_g, size_per_kg, price_vnd_per_kg, amount_vnd, buyer_name, buyer_token,
+member_confirmed_at, member_confirmed_by, member_on_behalf, buyer_confirmed_at, status, weighed_by_name, created_at`
+	sqlAddTicket = `INSERT INTO weigh_tickets (htx_code, rfq_id, pond_code, gross_g, ice_pct_x10, net_g, size_per_kg, price_vnd_per_kg, amount_vnd, buyer_name, buyer_token, weighed_by_name)
+VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id::text`
+	sqlListTickets      = `SELECT ` + ticketColumns + ` FROM weigh_tickets WHERE htx_code = $1 AND rfq_id = $2::uuid ORDER BY created_at`
+	sqlGetTicket        = `SELECT ` + ticketColumns + ` FROM weigh_tickets WHERE htx_code = $1 AND id = $2::uuid`
+	sqlGetTicketByToken = `SELECT ` + ticketColumns + ` FROM weigh_tickets WHERE htx_code = $1 AND buyer_token = $2`
+	sqlConfirmMember    = `UPDATE weigh_tickets SET member_confirmed_at = $5, member_confirmed_by = $3, member_on_behalf = $4
+WHERE htx_code = $1 AND id = $2::uuid AND status = 'OPEN' AND member_confirmed_at IS NULL`
+	sqlConfirmBuyer = `UPDATE weigh_tickets SET buyer_confirmed_at = $3 WHERE htx_code = $1 AND buyer_token = $2 AND status = 'OPEN' AND buyer_confirmed_at IS NULL`
+	sqlVoidTicket   = `UPDATE weigh_tickets SET status = 'VOID' WHERE htx_code = $1 AND id = $2::uuid AND status = 'OPEN'
+AND (member_confirmed_at IS NULL OR buyer_confirmed_at IS NULL)`
+	sqlHasRFQHarvest = `SELECT EXISTS (SELECT 1 FROM harvests WHERE htx_code = $1 AND rfq_id = $2::uuid AND pond_code = $3)`
+
 	sqlSeasonDemands = `SELECT season_code, count(DISTINCT pond_code), sum(seed_quantity)::bigint, min(stock_on) FROM crop_plans
 WHERE htx_code = $1 AND status = 'PLANNED' GROUP BY season_code ORDER BY min(stock_on) DESC LIMIT 20`
 
@@ -425,8 +548,8 @@ ORDER BY f.fed_on, f.created_at`
 	sqlListHarvests   = `SELECT ` + harvestColumns + ` FROM harvests WHERE htx_code = $1 ORDER BY harvested_on DESC, lot_code DESC LIMIT $2`
 	sqlGetHarvest     = `SELECT ` + harvestColumns + ` FROM harvests WHERE htx_code = $1 AND lot_code = $2`
 	sqlCountLotsOfDay = `SELECT count(*) FROM harvests WHERE htx_code = $1 AND harvested_on = $2::date`
-	sqlInsertHarvest  = `INSERT INTO harvests (htx_code, lot_code, pond_code, harvested_on, weight_kg, size_per_kg)
-VALUES ($1, $2, $3, $4::date, $5, $6) RETURNING created_at`
+	sqlInsertHarvest  = `INSERT INTO harvests (htx_code, lot_code, pond_code, harvested_on, weight_kg, size_per_kg, rfq_id)
+VALUES ($1, $2, $3, $4::date, $5, $6, NULLIF($7, '')::uuid) RETURNING created_at`
 	sqlHarvestTotals = `SELECT count(*), COALESCE(sum(weight_kg), 0) FROM harvests WHERE htx_code = $1 AND harvested_on >= $2::date AND harvested_on < $3::date`
 	sqlHasData       = `SELECT EXISTS (SELECT 1 FROM feedings WHERE htx_code = $1) OR EXISTS (SELECT 1 FROM harvests WHERE htx_code = $1)`
 )
@@ -442,6 +565,9 @@ var allSQL = []string{
 	sqlListDrugs, sqlGetDrug, sqlSaveDrug, sqlLockPond, sqlAddPondEvent, sqlSetWithdrawal, sqlListPondEvents, sqlGetPondEvent,
 	sqlCreateIncident, sqlLockDisease, sqlListIncidents, sqlGetIncident, sqlCloseIncident, sqlUnlockDisease,
 	sqlAddAdvisory, sqlSetCanalIntake, sqlListAdvisories,
+	sqlCreateSchedule, sqlListSchedules, sqlCancelSchedule, sqlCreateRFQ, sqlOfferSchedule, sqlAddRFQItem, sqlListRFQs, sqlGetRFQ,
+	sqlRFQSchedules, sqlAddQuote, sqlListQuotes, sqlAwardRFQ, sqlCloseRFQ, sqlSellSchedules, sqlAddTicket, sqlListTickets,
+	sqlGetTicket, sqlGetTicketByToken, sqlConfirmMember, sqlConfirmBuyer, sqlVoidTicket, sqlHasRFQHarvest,
 }
 
 const dateLayout = "2006-01-02"
@@ -709,7 +835,7 @@ func (s *PgStore) tryHarvest(ctx context.Context, htx string, h Harvest, record 
 		return Harvest{}, false, err
 	}
 	h.LotCode = LotCode(htx, h.HarvestedOn, count+1)
-	err = tx.QueryRow(ctx, sqlInsertHarvest, htx, h.LotCode, h.PondCode, day, h.WeightKg, h.SizePerKg).Scan(&h.CreatedAt)
+	err = tx.QueryRow(ctx, sqlInsertHarvest, htx, h.LotCode, h.PondCode, day, h.WeightKg, h.SizePerKg, h.RfqID).Scan(&h.CreatedAt)
 	if isUniqueViolation(err) {
 		return Harvest{}, true, nil
 	}
@@ -996,4 +1122,183 @@ func (s *PgStore) ListAdvisories(ctx context.Context, htx string, limit int) ([]
 		err := row.Scan(&a.ID, &a.CanalCode, &a.IssuedOn, &a.IntakeStatus, &a.Source, &a.Message, &a.CreatedByName)
 		return a, err
 	})
+}
+
+func (s *PgStore) CreateSchedule(ctx context.Context, htx string, sc HarvestSchedule) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, sqlCreateSchedule, htx, sc.PondCode, sc.PlannedOn.Format(dateLayout), sc.ExpectedG, sc.ExpectedSize, sc.CreatedByName).Scan(&id)
+	return id, err
+}
+
+func scanSchedule(row pgx.Row) (HarvestSchedule, error) {
+	var sc HarvestSchedule
+	err := row.Scan(&sc.ID, &sc.PondCode, &sc.PlannedOn, &sc.ExpectedG, &sc.ExpectedSize, &sc.Status, &sc.CreatedByName, &sc.RfqID)
+	return sc, err
+}
+
+func (s *PgStore) ListSchedules(ctx context.Context, htx string, limit int) ([]HarvestSchedule, error) {
+	rows, err := s.pool.Query(ctx, sqlListSchedules, htx, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (HarvestSchedule, error) { return scanSchedule(row) })
+}
+
+func (s *PgStore) CancelSchedule(ctx context.Context, htx, id string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, sqlCancelSchedule, htx, id)
+	return tag.RowsAffected() == 1, err
+}
+
+func (s *PgStore) CreateRFQ(ctx context.Context, htx string, rfq LotRFQ, scheduleIDs []string) (string, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var id string
+	if err := tx.QueryRow(ctx, sqlCreateRFQ, htx, rfq.Title, rfq.HarvestOn.Format(dateLayout), rfq.CreatedByName).Scan(&id); err != nil {
+		return "", err
+	}
+	for _, sid := range scheduleIDs {
+		// The update takes the row lock, so two lots offering the same schedule at once cannot both succeed.
+		tag, err := tx.Exec(ctx, sqlOfferSchedule, htx, sid)
+		if err != nil {
+			return "", err
+		}
+		if tag.RowsAffected() != 1 {
+			return "", errScheduleTaken
+		}
+		if _, err := tx.Exec(ctx, sqlAddRFQItem, htx, id, sid); err != nil {
+			return "", err
+		}
+	}
+	return id, tx.Commit(ctx)
+}
+
+func scanRFQ(row pgx.Row) (LotRFQ, error) {
+	var r LotRFQ
+	err := row.Scan(&r.ID, &r.Title, &r.HarvestOn, &r.Status, &r.AwardedBuyer, &r.CreatedByName, &r.ClosedOn)
+	return r, err
+}
+
+func (s *PgStore) ListRFQs(ctx context.Context, htx string, limit int) ([]LotRFQ, error) {
+	rows, err := s.pool.Query(ctx, sqlListRFQs, htx, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (LotRFQ, error) { return scanRFQ(row) })
+}
+
+func (s *PgStore) GetRFQ(ctx context.Context, htx, id string) (LotRFQ, []HarvestSchedule, bool, error) {
+	rfq, err := scanRFQ(s.pool.QueryRow(ctx, sqlGetRFQ, htx, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LotRFQ{}, nil, false, nil
+	}
+	if err != nil {
+		return LotRFQ{}, nil, false, err
+	}
+	rows, err := s.pool.Query(ctx, sqlRFQSchedules, htx, id)
+	if err != nil {
+		return LotRFQ{}, nil, false, err
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (HarvestSchedule, error) { return scanSchedule(row) })
+	return rfq, items, err == nil, err
+}
+
+func (s *PgStore) AddQuote(ctx context.Context, htx string, q BuyerQuote) error {
+	_, err := s.pool.Exec(ctx, sqlAddQuote, htx, q.RfqID, q.BuyerName, q.BuyerPhone, q.SizeFrom, q.SizeTo, q.PriceVNDPerKg, q.CreatedByName)
+	return err
+}
+
+func (s *PgStore) ListQuotes(ctx context.Context, htx, rfqID string) ([]BuyerQuote, error) {
+	rows, err := s.pool.Query(ctx, sqlListQuotes, htx, rfqID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BuyerQuote, error) {
+		var q BuyerQuote
+		err := row.Scan(&q.ID, &q.RfqID, &q.BuyerName, &q.BuyerPhone, &q.SizeFrom, &q.SizeTo, &q.PriceVNDPerKg, &q.CreatedByName)
+		return q, err
+	})
+}
+
+func (s *PgStore) AwardRFQ(ctx context.Context, htx, id, buyer string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, sqlAwardRFQ, htx, id, buyer)
+	return tag.RowsAffected() == 1, err
+}
+
+func (s *PgStore) CloseRFQ(ctx context.Context, htx, id string, on time.Time) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, sqlCloseRFQ, htx, id, on.Format(dateLayout))
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, sqlSellSchedules, htx, id); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+func (s *PgStore) AddTicket(ctx context.Context, htx string, t WeighTicket) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, sqlAddTicket, htx, t.RfqID, t.PondCode, t.GrossG, t.IcePctX10, t.NetG, t.SizePerKg, t.PriceVNDPerKg,
+		t.AmountVND, t.BuyerName, t.BuyerToken, t.WeighedByName).Scan(&id)
+	return id, err
+}
+
+func scanTicket(row pgx.Row) (WeighTicket, error) {
+	var t WeighTicket
+	err := row.Scan(&t.ID, &t.RfqID, &t.PondCode, &t.GrossG, &t.IcePctX10, &t.NetG, &t.SizePerKg, &t.PriceVNDPerKg, &t.AmountVND,
+		&t.BuyerName, &t.BuyerToken, &t.MemberConfirmedAt, &t.MemberConfirmedBy, &t.MemberOnBehalf, &t.BuyerConfirmedAt, &t.Status,
+		&t.WeighedByName, &t.CreatedAt)
+	return t, err
+}
+
+func (s *PgStore) ListTickets(ctx context.Context, htx, rfqID string) ([]WeighTicket, error) {
+	rows, err := s.pool.Query(ctx, sqlListTickets, htx, rfqID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (WeighTicket, error) { return scanTicket(row) })
+}
+
+func (s *PgStore) getTicket(ctx context.Context, sql, htx, key string) (WeighTicket, bool, error) {
+	t, err := scanTicket(s.pool.QueryRow(ctx, sql, htx, key))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return WeighTicket{}, false, nil
+	}
+	return t, err == nil, err
+}
+
+func (s *PgStore) GetTicket(ctx context.Context, htx, id string) (WeighTicket, bool, error) {
+	return s.getTicket(ctx, sqlGetTicket, htx, id)
+}
+
+func (s *PgStore) GetTicketByToken(ctx context.Context, htx, token string) (WeighTicket, bool, error) {
+	return s.getTicket(ctx, sqlGetTicketByToken, htx, token)
+}
+
+func (s *PgStore) ConfirmMember(ctx context.Context, htx, id, by string, onBehalf bool, at time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, sqlConfirmMember, htx, id, by, onBehalf, at)
+	return tag.RowsAffected() == 1, err
+}
+
+func (s *PgStore) ConfirmBuyer(ctx context.Context, htx, token string, at time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, sqlConfirmBuyer, htx, token, at)
+	return tag.RowsAffected() == 1, err
+}
+
+func (s *PgStore) VoidTicket(ctx context.Context, htx, id string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, sqlVoidTicket, htx, id)
+	return tag.RowsAffected() == 1, err
+}
+
+func (s *PgStore) HasRFQHarvest(ctx context.Context, htx, rfqID, pondCode string) (bool, error) {
+	var has bool
+	err := s.pool.QueryRow(ctx, sqlHasRFQHarvest, htx, rfqID, pondCode).Scan(&has)
+	return has, err
 }

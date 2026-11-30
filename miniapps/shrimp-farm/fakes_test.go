@@ -35,6 +35,11 @@ type fakeStore struct {
 	events   map[string][]PondEvent
 	incid    map[string][]Incident
 	advis    map[string][]Advisory
+	sched    map[string][]HarvestSchedule
+	rfqs     map[string][]LotRFQ
+	rfqItems map[string]map[string][]string // htx -> rfq -> schedule ids
+	quotes   map[string][]BuyerQuote
+	tickets  map[string][]WeighTicket
 	nextID   int
 	failOn   string // a method name that fails
 }
@@ -43,7 +48,9 @@ func newFakeStore() *fakeStore {
 	return &fakeStore{ponds: map[string]map[string]Pond{}, feedings: map[string][]Feeding{}, harvests: map[string][]Harvest{},
 		canals: map[string]map[string]CanalRoute{}, plans: map[string][]CropPlan{}, hatch: map[string]map[string]Hatchery{},
 		certs: map[string][]QuarantineCert{}, batches: map[string][]SeedBatch{}, drugs: map[string]map[string]Drug{},
-		events: map[string][]PondEvent{}, incid: map[string][]Incident{}, advis: map[string][]Advisory{}}
+		events: map[string][]PondEvent{}, incid: map[string][]Incident{}, advis: map[string][]Advisory{},
+		sched: map[string][]HarvestSchedule{}, rfqs: map[string][]LotRFQ{}, rfqItems: map[string]map[string][]string{},
+		quotes: map[string][]BuyerQuote{}, tickets: map[string][]WeighTicket{}}
 }
 
 func (s *fakeStore) fail(method string) error {
@@ -165,6 +172,13 @@ func (s *fakeStore) GetHarvest(_ context.Context, htx, lot string) (Harvest, boo
 }
 
 func (s *fakeStore) CreateHarvest(_ context.Context, htx string, h Harvest, record func(Harvest) error) (Harvest, error) {
+	if h.RfqID != "" {
+		for _, other := range s.harvests[htx] {
+			if other.RfqID == h.RfqID && other.PondCode == h.PondCode {
+				return Harvest{}, errors.New("unique violation: one lot per joint lot and pond")
+			}
+		}
+	}
 	n := 0
 	for _, other := range s.harvests[htx] {
 		if other.HarvestedOn.Equal(h.HarvestedOn) {
@@ -531,6 +545,211 @@ func (s *fakeStore) AddAdvisory(_ context.Context, htx string, a Advisory) error
 
 func (s *fakeStore) ListAdvisories(_ context.Context, htx string, limit int) ([]Advisory, error) {
 	return append([]Advisory(nil), s.advis[htx]...), s.fail("ListAdvisories")
+}
+
+func (s *fakeStore) newID() string {
+	s.nextID++
+	return fmt.Sprintf("00000000-0000-0000-0000-%012d", s.nextID)
+}
+
+func (s *fakeStore) CreateSchedule(_ context.Context, htx string, sc HarvestSchedule) (string, error) {
+	if err := s.fail("CreateSchedule"); err != nil {
+		return "", err
+	}
+	sc.ID, sc.Status = s.newID(), "PLANNED"
+	s.sched[htx] = append(s.sched[htx], sc)
+	return sc.ID, nil
+}
+
+func (s *fakeStore) ListSchedules(_ context.Context, htx string, limit int) ([]HarvestSchedule, error) {
+	out := append([]HarvestSchedule(nil), s.sched[htx]...)
+	for i := range out {
+		for rfq, ids := range s.rfqItems[htx] {
+			for _, id := range ids {
+				if id == out[i].ID {
+					out[i].RfqID = rfq
+				}
+			}
+		}
+	}
+	return out, s.fail("ListSchedules")
+}
+
+func (s *fakeStore) setSchedule(htx, id, from, to string) bool {
+	for i, sc := range s.sched[htx] {
+		if sc.ID == id && (from == "" || sc.Status == from) {
+			s.sched[htx][i].Status = to
+			return true
+		}
+	}
+	return false
+}
+
+func (s *fakeStore) CancelSchedule(_ context.Context, htx, id string) (bool, error) {
+	return s.setSchedule(htx, id, "PLANNED", "CANCELLED"), s.fail("CancelSchedule")
+}
+
+func (s *fakeStore) CreateRFQ(_ context.Context, htx string, rfq LotRFQ, ids []string) (string, error) {
+	for _, id := range ids {
+		ok := false
+		for _, sc := range s.sched[htx] {
+			ok = ok || (sc.ID == id && sc.Status == "PLANNED")
+		}
+		if !ok {
+			return "", errScheduleTaken
+		}
+	}
+	rfq.ID, rfq.Status = s.newID(), "OPEN"
+	s.rfqs[htx] = append(s.rfqs[htx], rfq)
+	if s.rfqItems[htx] == nil {
+		s.rfqItems[htx] = map[string][]string{}
+	}
+	for _, id := range ids {
+		s.setSchedule(htx, id, "PLANNED", "OFFERED")
+	}
+	s.rfqItems[htx][rfq.ID] = append([]string(nil), ids...)
+	return rfq.ID, s.fail("CreateRFQ")
+}
+
+func (s *fakeStore) ListRFQs(_ context.Context, htx string, limit int) ([]LotRFQ, error) {
+	return append([]LotRFQ(nil), s.rfqs[htx]...), s.fail("ListRFQs")
+}
+
+func (s *fakeStore) GetRFQ(_ context.Context, htx, id string) (LotRFQ, []HarvestSchedule, bool, error) {
+	for _, r := range s.rfqs[htx] {
+		if r.ID == id {
+			var items []HarvestSchedule
+			for _, sid := range s.rfqItems[htx][id] {
+				for _, sc := range s.sched[htx] {
+					if sc.ID == sid {
+						sc.RfqID = id
+						items = append(items, sc)
+					}
+				}
+			}
+			return r, items, true, nil
+		}
+	}
+	return LotRFQ{}, nil, false, s.fail("GetRFQ")
+}
+
+func (s *fakeStore) AddQuote(_ context.Context, htx string, q BuyerQuote) error {
+	q.ID = s.newID()
+	s.quotes[htx] = append(s.quotes[htx], q)
+	return s.fail("AddQuote")
+}
+
+func (s *fakeStore) ListQuotes(_ context.Context, htx, rfqID string) ([]BuyerQuote, error) {
+	var out []BuyerQuote
+	for _, q := range s.quotes[htx] {
+		if q.RfqID == rfqID {
+			out = append(out, q)
+		}
+	}
+	return out, s.fail("ListQuotes")
+}
+
+func (s *fakeStore) setRFQ(htx, id, from string, change func(*LotRFQ)) bool {
+	for i, r := range s.rfqs[htx] {
+		if r.ID == id && r.Status == from {
+			change(&s.rfqs[htx][i])
+			return true
+		}
+	}
+	return false
+}
+
+func (s *fakeStore) AwardRFQ(_ context.Context, htx, id, buyer string) (bool, error) {
+	return s.setRFQ(htx, id, "OPEN", func(r *LotRFQ) { r.Status, r.AwardedBuyer = "AWARDED", buyer }), s.fail("AwardRFQ")
+}
+
+func (s *fakeStore) CloseRFQ(_ context.Context, htx, id string, on time.Time) (bool, error) {
+	done := s.setRFQ(htx, id, "AWARDED", func(r *LotRFQ) { r.Status, r.ClosedOn = "CLOSED", &on })
+	if done {
+		for _, sid := range s.rfqItems[htx][id] {
+			s.setSchedule(htx, sid, "", "SOLD")
+		}
+	}
+	return done, s.fail("CloseRFQ")
+}
+
+func (s *fakeStore) AddTicket(_ context.Context, htx string, t WeighTicket) (string, error) {
+	t.ID, t.Status = s.newID(), "OPEN"
+	s.tickets[htx] = append(s.tickets[htx], t)
+	return t.ID, s.fail("AddTicket")
+}
+
+func (s *fakeStore) ListTickets(_ context.Context, htx, rfqID string) ([]WeighTicket, error) {
+	var out []WeighTicket
+	for _, t := range s.tickets[htx] {
+		if t.RfqID == rfqID {
+			out = append(out, t)
+		}
+	}
+	return out, s.fail("ListTickets")
+}
+
+func (s *fakeStore) findTicket(htx string, match func(WeighTicket) bool) (int, bool) {
+	for i, t := range s.tickets[htx] {
+		if match(t) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func (s *fakeStore) GetTicket(_ context.Context, htx, id string) (WeighTicket, bool, error) {
+	i, ok := s.findTicket(htx, func(t WeighTicket) bool { return t.ID == id })
+	if !ok {
+		return WeighTicket{}, false, nil
+	}
+	return s.tickets[htx][i], true, nil
+}
+
+func (s *fakeStore) GetTicketByToken(_ context.Context, htx, token string) (WeighTicket, bool, error) {
+	i, ok := s.findTicket(htx, func(t WeighTicket) bool { return t.BuyerToken == token })
+	if !ok {
+		return WeighTicket{}, false, nil
+	}
+	return s.tickets[htx][i], true, nil
+}
+
+func (s *fakeStore) ConfirmMember(_ context.Context, htx, id, by string, onBehalf bool, at time.Time) (bool, error) {
+	i, ok := s.findTicket(htx, func(t WeighTicket) bool { return t.ID == id && t.Status == "OPEN" && t.MemberConfirmedAt == nil })
+	if ok {
+		t := &s.tickets[htx][i]
+		t.MemberConfirmedAt, t.MemberConfirmedBy, t.MemberOnBehalf = &at, by, onBehalf
+	}
+	return ok, nil
+}
+
+func (s *fakeStore) ConfirmBuyer(_ context.Context, htx, token string, at time.Time) (bool, error) {
+	i, ok := s.findTicket(htx, func(t WeighTicket) bool {
+		return t.BuyerToken == token && t.Status == "OPEN" && t.BuyerConfirmedAt == nil
+	})
+	if ok {
+		s.tickets[htx][i].BuyerConfirmedAt = &at
+	}
+	return ok, nil
+}
+
+func (s *fakeStore) VoidTicket(_ context.Context, htx, id string) (bool, error) {
+	i, ok := s.findTicket(htx, func(t WeighTicket) bool {
+		return t.ID == id && t.Status == "OPEN" && (t.MemberConfirmedAt == nil || t.BuyerConfirmedAt == nil)
+	})
+	if ok {
+		s.tickets[htx][i].Status = "VOID"
+	}
+	return ok, nil
+}
+
+func (s *fakeStore) HasRFQHarvest(_ context.Context, htx, rfqID, pondCode string) (bool, error) {
+	for _, h := range s.harvests[htx] {
+		if h.RfqID == rfqID && h.PondCode == pondCode {
+			return true, nil
+		}
+	}
+	return false, s.fail("HasRFQHarvest")
 }
 
 // fakeCore records what the plugin asks of the core and answers from fields the test sets.

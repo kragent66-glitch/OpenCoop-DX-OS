@@ -451,3 +451,106 @@ func TestPGPondHealth(t *testing.T) {
 		t.Errorf("advisories = %+v", adv)
 	}
 }
+
+func TestPGHarvestSales(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	suffix := time.Now().Format("150405.000")
+	a, b := "PLA"+suffix[:6]+suffix[7:], "PLB"+suffix[:6]+suffix[7:]
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(store.SavePond(ctx, a, Pond{Code: "A1", Name: "Ao 1"}))
+	check(store.SavePond(ctx, a, Pond{Code: "A2", Name: "Ao 2"}))
+	s1, err := store.CreateSchedule(ctx, a, HarvestSchedule{PondCode: "A1", PlannedOn: day(2026, 12, 10), ExpectedG: 500000, ExpectedSize: 50, CreatedByName: "n"})
+	check(err)
+	s2, err := store.CreateSchedule(ctx, a, HarvestSchedule{PondCode: "A2", PlannedOn: day(2026, 12, 10), ExpectedG: 400000, ExpectedSize: 60, CreatedByName: "n"})
+	check(err)
+	s3, err := store.CreateSchedule(ctx, a, HarvestSchedule{PondCode: "A2", PlannedOn: day(2026, 12, 20), ExpectedG: 1, ExpectedSize: 60, CreatedByName: "n"})
+	check(err)
+	if ok, _ := store.CancelSchedule(ctx, a, s3); !ok {
+		t.Error("cancel")
+	}
+	if _, err := store.CreateRFQ(ctx, a, LotRFQ{Title: "x", HarvestOn: day(2026, 12, 10), CreatedByName: "n"}, []string{s1, s3}); !errors.Is(err, errScheduleTaken) {
+		t.Fatalf("a cancelled schedule was offered: %v", err)
+	}
+	if list, _ := store.ListRFQs(ctx, a, 10); len(list) != 0 {
+		t.Fatal("the failed lot was kept")
+	}
+	rfq, err := store.CreateRFQ(ctx, a, LotRFQ{Title: "Lô K1", HarvestOn: day(2026, 12, 10), CreatedByName: "n"}, []string{s1, s2})
+	check(err)
+	if _, err := store.CreateRFQ(ctx, a, LotRFQ{Title: "y", HarvestOn: day(2026, 12, 10), CreatedByName: "n"}, []string{s1}); !errors.Is(err, errScheduleTaken) {
+		t.Errorf("a schedule was offered twice: %v", err)
+	}
+	got, items, ok, err := store.GetRFQ(ctx, a, rfq)
+	if err != nil || !ok || got.Status != "OPEN" || len(items) != 2 || items[0].Status != "OFFERED" {
+		t.Fatalf("rfq = %+v %+v %v %v", got, items, ok, err)
+	}
+	if _, _, ok, _ := store.GetRFQ(ctx, b, rfq); ok {
+		t.Error("another cooperative reads the lot")
+	}
+	check(store.AddQuote(ctx, a, BuyerQuote{RfqID: rfq, BuyerName: "Tư", SizeFrom: 40, SizeTo: 60, PriceVNDPerKg: 185000, CreatedByName: "n"}))
+	if err := store.AddQuote(ctx, a, BuyerQuote{RfqID: rfq, BuyerName: "Tư", SizeFrom: 60, SizeTo: 40, PriceVNDPerKg: 1, CreatedByName: "n"}); err == nil {
+		t.Error("an upside-down band passed the CHECK")
+	}
+	if q, _ := store.ListQuotes(ctx, a, rfq); len(q) != 1 || q[0].PriceVNDPerKg != 185000 {
+		t.Errorf("quotes = %+v", q)
+	}
+	if ok, _ := store.AwardRFQ(ctx, a, rfq, "Tư"); !ok {
+		t.Fatal("award")
+	}
+	if ok, _ := store.AwardRFQ(ctx, a, rfq, "Năm"); ok {
+		t.Error("awarded twice")
+	}
+	ticket := WeighTicket{RfqID: rfq, PondCode: "A1", GrossG: 250500, IcePctX10: 50, NetG: 237975, SizePerKg: 52, PriceVNDPerKg: 185000, AmountVND: 44025375, BuyerName: "Tư", BuyerToken: "tok" + suffix, WeighedByName: "n"}
+	tid, err := store.AddTicket(ctx, a, ticket)
+	check(err)
+	bad := ticket
+	bad.BuyerToken, bad.NetG = "tok2"+suffix, 300000 // more than gross
+	if _, err := store.AddTicket(ctx, a, bad); err == nil {
+		t.Error("net over gross passed the CHECK")
+	}
+	if tk, ok, _ := store.GetTicketByToken(ctx, a, ticket.BuyerToken); !ok || tk.ID != tid || tk.AmountVND != 44025375 {
+		t.Errorf("by token = %+v", tk)
+	}
+	if _, ok, _ := store.GetTicketByToken(ctx, b, ticket.BuyerToken); ok {
+		t.Error("the token works for another cooperative")
+	}
+	now := time.Now()
+	if ok, _ := store.ConfirmMember(ctx, a, tid, "Hộ Ba", false, now); !ok {
+		t.Error("member confirm")
+	}
+	if ok, _ := store.ConfirmMember(ctx, a, tid, "x", true, now); ok {
+		t.Error("member confirmed twice")
+	}
+	if ok, _ := store.ConfirmBuyer(ctx, a, ticket.BuyerToken, now); !ok {
+		t.Error("buyer confirm")
+	}
+	if ok, _ := store.VoidTicket(ctx, a, tid); ok {
+		t.Error("a ticket confirmed by both sides was voided")
+	}
+	list, err := store.ListTickets(ctx, a, rfq)
+	if err != nil || len(list) != 1 || list[0].MemberConfirmedAt == nil || list[0].BuyerConfirmedAt == nil {
+		t.Fatalf("tickets = %+v, %v", list, err)
+	}
+	h, err := store.CreateHarvest(ctx, a, Harvest{PondCode: "A1", HarvestedOn: day(2026, 12, 10), WeightKg: 237.975, SizePerKg: 52, RfqID: rfq}, func(Harvest) error { return nil })
+	check(err)
+	if has, _ := store.HasRFQHarvest(ctx, a, rfq, "A1"); !has {
+		t.Error("HasRFQHarvest")
+	}
+	if has, _ := store.HasRFQHarvest(ctx, a, rfq, "A2"); has {
+		t.Error("HasRFQHarvest of A2")
+	}
+	_ = h
+	if ok, err := store.CloseRFQ(ctx, a, rfq, day(2026, 12, 10)); err != nil || !ok {
+		t.Fatalf("close = %v, %v", ok, err)
+	}
+	if _, items, _, _ := store.GetRFQ(ctx, a, rfq); items[0].Status != "SOLD" || items[1].Status != "SOLD" {
+		t.Errorf("schedules after close = %+v", items)
+	}
+	if ok, _ := store.CloseRFQ(ctx, a, rfq, day(2026, 12, 10)); ok {
+		t.Error("closed twice")
+	}
+}
