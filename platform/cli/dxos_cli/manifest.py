@@ -21,6 +21,8 @@ _CORE_RE = re.compile(r"^>=(\d+)\.(\d+)\.(\d+)$")
 NEW_KEYS_CORE = (1, 27, 0)
 # The core that reads `pack`: a cooperative without that industry pack does not see the app.
 PACK_CORE = (1, 29, 0)
+# The core that has the events service (POST /api/internal/apps/core/events).
+EVENTS_CORE = (1, 32, 0)
 N8N_ID_MAX = 36  # workflow_entity.id is varchar(36) in n8n
 ENTITY_KEYS = ("id", "type", "name")  # a sensor of these names would overwrite the NGSI-LD entity's own key
 GENERATED_ID_RE = re.compile(r"^gen-[a-z0-9-]{3,30}$")
@@ -255,13 +257,14 @@ def _dashboard_errors(data: dict, routes: dict) -> list[str]:
 
 
 def _new_key_errors(data: dict) -> list[str]:
-    """Rules for the keys added in 1.27.0 (requires.services, ...) and 1.29.0 (pack): each needs its core, and no generated app may use them."""
+    """Rules for the keys added in 1.27.0 (requires.services, ...), 1.29.0 (pack) and 1.32.0 (the events service): each needs its core, and no generated app may use them."""
     requires = data.get("requires") if isinstance(data.get("requires"), dict) else {}
     agent = data.get("agent") if isinstance(data.get("agent"), dict) else {}
     used = [(key, floor) for key, present, floor in (
         ("requires.services", "services" in requires, NEW_KEYS_CORE), ("telemetry", "telemetry" in data, NEW_KEYS_CORE),
         ("workflows", "workflows" in data, NEW_KEYS_CORE), ("agent.workers", "workers" in agent, NEW_KEYS_CORE),
-        ("dashboards", "dashboards" in data, NEW_KEYS_CORE), ("pack", "pack" in data, PACK_CORE)) if present]
+        ("dashboards", "dashboards" in data, NEW_KEYS_CORE), ("pack", "pack" in data, PACK_CORE),
+        ("requires.services events", "events" in (requires.get("services") if isinstance(requires.get("services"), list) else []), EVENTS_CORE)) if present]
     if not used:
         return []
     core = requires.get("core")

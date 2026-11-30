@@ -3,6 +3,7 @@
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import type { SprayEntry } from '@/domain/journal/blocking-sprays'
 import { WITHDRAWAL_EXCLUDED_STATUSES } from '@/domain/journal/withdrawal-status'
 import type {
@@ -119,6 +120,13 @@ function unitOf(tx: Prisma.TransactionClient): TicketUnit {
           client_id: ticket.client_id,
         },
         include: INCLUDE,
+      })
+      // Same transaction as the ticket: the event exists exactly when the ticket does.
+      await emitEvent(tx, {
+        topic: 'tea.leaf_ticket.created',
+        htxProfileId: ticket.htx_profile_id,
+        subject: row.id,
+        payload: { ticket_id: row.id, household_id: row.household_id, parcel_id: row.parcel_id, grade_id: row.grade_id },
       })
       return view(row)
     },

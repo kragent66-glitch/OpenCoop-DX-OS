@@ -71,6 +71,8 @@ jobs:
             context: ./platform/telegram
           - service: zalo
             context: ./platform/zalo
+          - service: outbox
+            context: ./platform/outbox
     steps:
       - uses: actions/checkout@v4
 
@@ -142,6 +144,7 @@ jobs:
           - \`${prefix}-agent:${VERSION}\`
           - \`${prefix}-telegram:${VERSION}\`
           - \`${prefix}-zalo:${VERSION}\`
+          - \`${prefix}-outbox:${VERSION}\`
 
           ## Deploy
 

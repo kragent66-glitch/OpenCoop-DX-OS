@@ -654,3 +654,47 @@ def test_shrimp_seed_says_how_to_turn_the_agent_on_only_when_it_is_off_and_never
     (tmp_path / "on").mkdir()
     run, _ = run_seed_shrimp(tmp_path / "on", "DXOS_MQTT_DEVICES=TC:aaa\n", agent_on=True)
     assert "agent enable" not in run.stdout
+
+
+# --- the event box smoke (v2 phase 2, task 5) ----------------------------------------------------------------------------------------
+
+SMOKE_OUTBOX = ROOT / "platform" / "tests" / "smoke-outbox.sh"
+
+
+def test_outbox_smoke_parses_is_executable_and_covers_the_brief():
+    assert subprocess.run(["bash", "-n", str(SMOKE_OUTBOX)], capture_output=True, text=True).returncode == 0
+    assert SMOKE_OUTBOX.stat().st_mode & 0o111
+    text = code_of(SMOKE_OUTBOX)
+    for needle in ("./dxos events subscribe", "./dxos events list", "tea.leaf_ticket.created", "core.outbox_failures",
+                   "platform.system_alerts", "/api/internal/agent/events", "/api/internal/agent/events/ack",
+                   "DXOS_OUTBOX_ALLOWED_HOSTS", "--no-deps --force-recreate dxos-outbox", "docker rm -f -v", "docker stop", "docker start",
+                   "'$EVIL'", "reject_status\": 422", "attempts = 3", "stub_outbox.py", "AGENT_WAS_ENABLED_TC", "SAVED_CURSORS", "AGENTS_TOUCHED"):
+        assert needle in text, needle
+    assert "trap cleanup EXIT" in text and 'DXOS_OUTBOX_ALLOWED_HOSTS="" ' in text  # the default list comes back on every exit path
+    # The state to restore is saved before anything can fail (before the trap, the stub and the first call), not at step 8.
+    assert text.index("SAVED_CURSORS=") < text.index("trap cleanup EXIT") < text.index("kc_wait")
+    assert text.index("SAVED_CURSORS=") < text.index("AGENTS_TOUCHED=1")
+    assert "set -x" not in text
+
+
+def test_outbox_smoke_households_have_distinct_phones_that_no_other_script_uses():
+    """households.phone is unique across cooperatives: the TC and the LB household of the smoke must not share one (CI failed on that)."""
+    import re
+
+    text = code_of(SMOKE_OUTBOX)
+    phones = re.findall(r"\[(?:tc|lb)\]=(0\d{9})", text)
+    assert len(phones) == 2 and len(set(phones)) == 2, phones
+    assert "'${PHONE[$low]}'" in text and "0900000098" not in text  # the insert uses the table, no literal left over
+    others = "".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "platform").rglob("*")) if p.suffix in {".sh", ".sql", ".py"} and p != SMOKE_OUTBOX and p.name != "test_smoke_scripts.py")
+    others += (ROOT / "apps" / "web" / "prisma" / "seed.ts").read_text(encoding="utf-8")
+    for phone in phones:
+        assert phone not in others, phone
+
+
+def test_outbox_smoke_runs_in_the_platform_smoke_job_after_the_web_starts_and_is_not_part_of_the_agentic_smoke():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    job = ci.split("\n  platform-smoke:", 1)[1].split("\n  browser-core:", 1)[0]
+    assert job.index("run: make web-up") < job.index("run: bash platform/tests/smoke-outbox.sh")
+    assert "smoke-outbox.sh" not in (ROOT / "platform" / "tests" / "smoke-agentic.sh").read_text(encoding="utf-8")
+    units = ci.split("\n  platform-units:", 1)[1].split("\n  platform-smoke:", 1)[0]
+    assert "cd platform/outbox && go vet ./... && go test ./..." in units and "platform/outbox/go.sum" in units

@@ -10,7 +10,11 @@ import { PrismaNotificationRepository } from '@/infrastructure/db/notification/p
 import { PrismaJournalRepository } from '@/infrastructure/db/journal/PrismaJournalRepository'
 import { sseEmitter, SSE_EVENTS } from '@/lib/sse-emitter'
 
+jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn().mockResolvedValue('tok') }))
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
+// The event of each notification is covered by outbox-producers/notification.test.ts.
+jest.mock('@/infrastructure/db/outbox/emit-event', () => ({ emitEvent: jest.fn() }))
+jest.mock('@/infrastructure/db/outbox/emit-notification-created', () => ({ emitNotificationsCreated: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({
   prisma: {
     htxProfile: { findUnique: jest.fn() },
@@ -33,9 +37,17 @@ const scoped = {
   ],
 }
 
-function signIn(htxCode: string | null) {
-  mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'officer', htxCode } })
+function signIn(htxCode: string | null, role = 'officer') {
+  mock(auth).mockResolvedValue({ user: { id: 'u1', role, htxCode } })
 }
+
+// The list of every role but the accountant is read through the gateway.
+const coreFetch = jest.fn()
+const coreRequest = () => {
+  const [, init] = coreFetch.mock.calls[0]
+  return { role: init.headers['x-hasura-role'], body: JSON.parse(init.body) }
+}
+const coreRow = { id: 'n1', type: 'SYSTEM', title: 't', body: 'b', recipient_id: null, household_id: null, sender_id: null, is_read: false, deep_link_url: null, tts_text: null, created_at: '2026-07-20T01:02:03' }
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -45,24 +57,39 @@ beforeEach(() => {
   mock(prisma.notification.findMany).mockResolvedValue([])
   mock(prisma.notification.create).mockResolvedValue({ recipient_id: null })
   mock(prisma.$transaction).mockImplementation(async (run) => run(prisma))
+  coreFetch.mockImplementation(async () => new Response(JSON.stringify({ data: { notifications: [] } })))
+  global.fetch = coreFetch as unknown as typeof fetch
 })
 
 const list = () => getNotifications(new Request('http://localhost/api/notifications?limit=5'), {})
 
 describe('reading notifications', () => {
-  test('the list holds the user rows and the broadcasts of the caller HTX only', async () => {
+  test('the list is read through the gateway as the role, and Hasura keeps the user rows and the broadcasts of the caller HTX', async () => {
     signIn('TC')
     expect((await list()).status).toBe(200)
-    expect(mock(prisma.notification.findMany).mock.calls[0][0].where).toEqual(scoped)
+    expect(coreRequest().role).toBe('officer')
+    expect(coreRequest().body.variables).toEqual({ where: {}, limit: 5 })
+    expect(prisma.notification.findMany).not.toHaveBeenCalled()
   })
 
-  test('the unread count comes from the scoped rows', async () => {
+  test('the unread count comes from the rows the gateway returned', async () => {
     signIn('TC')
-    mock(prisma.notification.findMany).mockResolvedValue([
-      { id: 'n1', title: 't', body: 'b', type: 'SYSTEM', is_read: false, created_at: new Date() },
-      { id: 'n2', title: 't', body: 'b', type: 'SYSTEM', is_read: true, created_at: new Date() },
-    ])
+    coreFetch.mockImplementation(async () => new Response(JSON.stringify({ data: { notifications: [coreRow, { ...coreRow, id: 'n2', is_read: true }] } })))
     expect((await (await list()).json()).data.unreadCount).toBe(1)
+  })
+
+  test('a filter that names no notification type is a 400 before any gateway call', async () => {
+    signIn('TC')
+    const response = await getNotifications(new Request('http://localhost/api/notifications?filter=nonsense'), {})
+    expect(response.status).toBe(400)
+    expect(coreFetch).not.toHaveBeenCalled()
+  })
+
+  test('a gateway that cannot answer is a 503 and the rows are never read from Prisma', async () => {
+    signIn('TC')
+    coreFetch.mockImplementation(async () => new Response('{}', { status: 502 }))
+    expect((await list()).status).toBe(503)
+    expect(prisma.notification.findMany).not.toHaveBeenCalled()
   })
 
   test('a caller without an HTX gets 403 NO_HTX and no rows are read', async () => {
@@ -81,7 +108,8 @@ describe('reading notifications', () => {
       expect(response.status).toBe(200)
       sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { broadcast: true })
       await new Promise((resolve) => setImmediate(resolve))
-      expect(mock(prisma.notification.findMany).mock.calls[0][0].where).toEqual({ ...scoped, is_read: false })
+      // The same rule as the list of the gateway roles: own rows or broadcasts of the cooperative, never the n8n row with no owner.
+      expect(mock(prisma.notification.findMany).mock.calls[0][0].where).toEqual({ OR: scoped.OR.slice(0, 2), is_read: false })
     } finally {
       abort.abort()
     }
@@ -116,8 +144,9 @@ describe('which null-recipient rows a user can see', () => {
     )
   }
 
+  // The accountant is the one role still read through Prisma, so it pins this where clause.
   async function seenBy(htxCode: string) {
-    signIn(htxCode)
+    signIn(htxCode, 'accountant')
     const { data } = await (await list()).json()
     return { ids: data.notifications.map((n: { id: string }) => n.id), unreadCount: data.unreadCount }
   }
@@ -150,9 +179,49 @@ describe('which null-recipient rows a user can see', () => {
   })
 })
 
+describe('what the live stream pushes to the bell', () => {
+  type Row = { id: string; type: string; recipient_id: string | null; htx_profile_id: string | null; sender_id: string | null }
+  const row = (id: string, htx_profile_id: string | null, type = 'SYSTEM'): Row => ({ id, type, recipient_id: null, htx_profile_id, sender_id: null })
+
+  // Applies the real where clause to the rows; returns the ids the stream pushed after one event ('' when nothing was pushed).
+  async function pushedTo(role: string, rows: Row[]) {
+    mock(auth).mockResolvedValue({ user: { id: 'u1', role, htxCode: 'TC' } })
+    mock(prisma.notification.findMany).mockImplementation(async ({ where }: { where: { OR: Record<string, unknown>[] } }) =>
+      rows
+        .filter((r) => where.OR.some((clause) => Object.entries(clause).every(([key, value]) => r[key as keyof Row] === value)))
+        .map((r) => ({ ...r, title: 't', body: 'b', is_read: false, created_at: new Date() }))
+    )
+    const abort = new AbortController()
+    const response = await stream(new Request('http://localhost/api/notifications/stream', { signal: abort.signal }), {})
+    const reader = response.body!.getReader()
+    try {
+      await reader.read() // the "connected" event
+      sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { broadcast: true })
+      const chunk = await Promise.race([reader.read(), new Promise<null>((resolve) => setTimeout(() => resolve(null), 50))])
+      return chunk && chunk.value ? (/"id":"([^"]+)"/.exec(new TextDecoder().decode(chunk.value))?.[1] ?? '') : ''
+    } finally {
+      abort.abort()
+    }
+  }
+
+  test.each(['farmer', 'officer', 'manager'])('an n8n SYSTEM row with no recipient and no cooperative is not pushed to a %s', async (role) => {
+    await expect(pushedTo(role, [row('n8n', null)])).resolves.toBe('')
+  })
+
+  test('a broadcast of another cooperative is not pushed, one of the own cooperative is', async () => {
+    await expect(pushedTo('manager', [row('lb-all', 'htx-lb', 'ANNOUNCEMENT')])).resolves.toBe('')
+    await expect(pushedTo('manager', [row('tc-all', 'htx-tc', 'ANNOUNCEMENT')])).resolves.toBe('tc-all')
+  })
+
+  test('the accountant keeps its current rule, like its list', async () => {
+    await expect(pushedTo('accountant', [row('n8n', null)])).resolves.toBe('n8n')
+  })
+})
+
 describe('writing broadcasts', () => {
   const repo = new PrismaNotificationRepository()
   const written = () => mock(prisma.notification.create).mock.calls[0][0].data
+  beforeEach(() => mock(prisma.$transaction).mockImplementation((run: (tx: typeof prisma) => unknown) => run(prisma)))
 
   test.each([
     ['disease report', () => repo.broadcastDiseaseReport('Hộ A', 'Rỉ sắt', 'P1')],

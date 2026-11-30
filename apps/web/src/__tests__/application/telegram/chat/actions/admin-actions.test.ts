@@ -121,14 +121,14 @@ describe('notification.announce', () => {
   it('broadcasts to every account of the cooperative once each', async () => {
     mockFakes.listUsers.mockImplementation(async (role: string) => [member(role === 'manager' ? 'm' : 'x', true, 1)])
     expect(await a().execute({ audience: 'all', text: 'Mai họp HTX' }, manager, deps, NOW)).toBe('Đã gửi thông báo tới 2 người.')
-    expect(mockFakes.broadcast).toHaveBeenCalledWith('Thông báo từ HTX', 'Mai họp HTX', 'manager-1', ['x', 'm'])
+    expect(mockFakes.broadcast).toHaveBeenCalledWith('Thông báo từ HTX', 'Mai họp HTX', 'manager-1', ['x', 'm'], { htxCode: 'TC' })
   })
 
   it('sends to one household account only', async () => {
     mockFakes.householdOne.mockResolvedValue({ keycloak_user_id: 'kc-1' })
     await a().execute({ audience: 'hh1', text: 'Hi' }, manager, deps, NOW)
     expect(mockFakes.householdOne).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'hh1', htx_profile_id: 'htx-tc' } }))
-    expect(mockFakes.broadcast).toHaveBeenCalledWith('Thông báo từ HTX', 'Hi', 'manager-1', ['kc-1'])
+    expect(mockFakes.broadcast).toHaveBeenCalledWith('Thông báo từ HTX', 'Hi', 'manager-1', ['kc-1'], { htxCode: 'TC' })
   })
 
   it("answers not found for another cooperative's household and sends nothing (Review Focus 1)", async () => {

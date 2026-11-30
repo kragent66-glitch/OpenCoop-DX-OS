@@ -10,6 +10,7 @@ import { ProfileForm } from '@/app/manager/profile/_components/ProfileForm'
 import { GetHtxProfileUseCase } from '@/application/useCases/GetHtxProfileUseCase'
 
 const findUnique = jest.fn()
+jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 jest.mock('@/auth', () => ({ auth: jest.fn().mockResolvedValue({ user: { id: 'u1', name: 'A', htxCode: 'XX' } }) }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn().mockResolvedValue({ htxCode: 'XX' }) }))
 jest.mock('next/navigation', () => ({
@@ -27,8 +28,8 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
 }))
 jest.mock('@/infrastructure/db/repositories/PrismaHtxProfileRepository', () => ({ PrismaHtxProfileRepository: jest.fn() }))
 jest.mock('@/application/useCases/GetHtxProfileUseCase', () => ({ GetHtxProfileUseCase: jest.fn() }))
-jest.mock('@/infrastructure/db/repositories/PrismaBulletinRepository', () => ({
-  PrismaBulletinRepository: jest.fn().mockImplementation(() => ({ getAllLatestBulletins: async () => [] })),
+jest.mock('@/infrastructure/core/gateway-bulletin-reader', () => ({
+  GatewayBulletinReader: jest.fn().mockImplementation(() => ({ getAllLatestBulletins: async () => [] })),
 }))
 jest.mock('@/components/features/telegram/TelegramLinkCard', () => ({ TelegramLinkCard: () => null }))
 jest.mock('@/components/features/farmer-web/SignOutButton', () => ({ SignOutButton: () => null }))
@@ -105,5 +106,20 @@ describe('manager cooperative profile', () => {
     ;(GetHtxProfileUseCase as jest.Mock).mockImplementation(() => ({ execute: jest.fn().mockResolvedValue(profile([...packs])) }))
     render(await HtxProfilePage())
     expect(screen.queryByText('training consent') !== null).toBe(shown)
+  })
+})
+
+describe('manager profile when the profile cannot be read', () => {
+  test('a gateway failure is an error for the error boundary, not the empty "no profile" page', async () => {
+    const { CoreUnavailableError } = jest.requireActual('@/domain/errors')
+    ;(GetHtxProfileUseCase as jest.Mock).mockImplementation(() => ({ execute: jest.fn().mockRejectedValue(new CoreUnavailableError()) }))
+    await expect(HtxProfilePage()).rejects.toBeInstanceOf(CoreUnavailableError)
+  })
+
+  test('a cooperative with no profile row still renders the empty state', async () => {
+    const { NotFoundError } = jest.requireActual('@/domain/errors')
+    ;(GetHtxProfileUseCase as jest.Mock).mockImplementation(() => ({ execute: jest.fn().mockRejectedValue(new NotFoundError('x')) }))
+    render(await HtxProfilePage())
+    expect(screen.getByText('Chưa có hồ sơ')).toBeInTheDocument()
   })
 })

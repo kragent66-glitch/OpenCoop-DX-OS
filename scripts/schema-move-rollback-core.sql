@@ -14,7 +14,9 @@
 --
 -- One transaction: it either does all of it or nothing. It fails loudly when the tables are not in core (it is meant to run
 -- once, after the migration) and refuses while schema app_tea holds tables: wave 2 (1.31.0) must be rolled back first,
--- because this script resets the whole search_path of the role. Schema core is left in place, empty.
+-- because this script resets the whole search_path of the role. Schema core is left in place and is not empty: the tables of the event box (core.outbox and its three siblings, made by
+-- init/15-core-outbox.sql, not by the migration) stay in it, with core.emit_event. They are harmless to 1.29 and 1.30 (nothing there
+-- reads them) and the next migrate and platform-init find them as they were.
 \set ON_ERROR_STOP on
 BEGIN;
 

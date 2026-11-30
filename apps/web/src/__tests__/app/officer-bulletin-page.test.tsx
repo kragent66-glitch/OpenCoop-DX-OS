@@ -4,8 +4,9 @@
 import { render, screen } from '@testing-library/react'
 import OfficerBulletinPage from '@/app/officer/bulletin/page'
 
+jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 jest.mock('@/auth', () => ({ auth: jest.fn().mockResolvedValue({ user: { htxCode: 'TC' } }) }))
-jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { bulletin: { findMany: jest.fn().mockResolvedValue([]) } } }))
+jest.mock('@/infrastructure/core/gateway-bulletin-reader', () => ({ GatewayBulletinReader: jest.fn().mockImplementation(() => ({ findRecent: async () => [] })) }))
 jest.mock('@/components/features/bulletin/WeatherSection', () => ({ WeatherSection: () => null }))
 jest.mock('@/components/features/bulletin/ListenBulletinButton', () => ({ ListenBulletinButton: () => null }))
 

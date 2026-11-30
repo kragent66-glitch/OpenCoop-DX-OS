@@ -6,6 +6,7 @@ import { auth } from '@/auth'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { GET as getNotifications, PUT as putNotifications } from '@/app/api/notifications/route'
 
+jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({
   prisma: { htxProfile: { findUnique: jest.fn() }, notification: { findMany: jest.fn(), updateMany: jest.fn() }, htxMembership: { upsert: jest.fn() } },

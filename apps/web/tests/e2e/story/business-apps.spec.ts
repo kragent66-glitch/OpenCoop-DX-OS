@@ -5,7 +5,8 @@
 // links smoke_farmer_tc to household hh_tc_1), `./dxos install miniapps/leaf-purchase` and `./dxos install miniapps/farm-supply`:
 //   E2E_CORE=1 E2E_BUSINESS_APPS=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/business-apps.spec.ts --project=chromium --no-deps
 // The tea-shop story is in app-store.spec.ts. Each run writes to its own date and round title, so it can run twice on one stack.
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 
 test.skip(!process.env.E2E_CORE, 'Needs the real stack: set E2E_CORE=1')

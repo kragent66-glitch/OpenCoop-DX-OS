@@ -141,6 +141,16 @@ class FakeHasuraGateway:
         del campaign
         return {"id": "campaign-1"}
 
+    def get_events(self, limit):
+        self.event_reads = getattr(self, "event_reads", 0) + 1
+        pending = [e for e in getattr(self, "events", []) if e["id"] > getattr(self, "event_cursor", 0)]
+        return {"events": pending[:limit], "cursor": getattr(self, "event_cursor", 0)}
+
+    def ack_events(self, last_id):
+        self.acked = getattr(self, "acked", []) + [last_id]
+        self.event_cursor = max(getattr(self, "event_cursor", 0), last_id)
+        return self.event_cursor
+
     def post_autopilot_tick(self):
         self.ticks = getattr(self, "ticks", 0) + 1
         return {"ran": 0, "failed": 0, "returned": 0, "stopped": None}
@@ -583,6 +593,102 @@ def test_cross_check_runs_once_a_day_with_its_thresholds_and_its_failure_stops_n
     monkeypatch.setattr(agent_main.cross_check, "run_cross_check", failing)
     agent_main.run_once(cfg, runtimes, now=t0 + timedelta(days=1))
     assert len(harvest_runs) == 2
+
+
+def _ticket_event(event_id: int) -> dict:
+    return {"id": event_id, "occurred_at": "2026-11-24T03:00:00.000Z", "topic": "tea.leaf_ticket.created", "subject": f"t{event_id}", "payload": {}}
+
+
+def test_a_leaf_ticket_event_runs_cross_check_at_once_and_is_acknowledged_after_it(monkeypatch, cooperative):
+    cfg, gateway = cooperative
+    gateway.events = [{"id": 3, "topic": "core.proposal.created", "payload": {}}, _ticket_event(4), _ticket_event(5)]
+    calls = []
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: calls.append(a[1]))
+    runtimes: dict = {}
+    t0 = datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc)
+
+    agent_main.run_once(cfg, runtimes, now=t0)  # first cycle: the daily run is due too
+    assert len(calls) == 1  # one for the events (not one per ticket); the daily run waits for the next cycle
+    assert gateway.acked == [5]
+    agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=1))
+    assert len(calls) == 2  # the daily run, now that no event asked for A13 in this cycle
+    agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=5))
+    assert len(calls) == 2 and gateway.acked == [5]  # nothing new: no run, nothing to acknowledge
+
+    gateway.events.append(_ticket_event(6))
+    agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=10))  # not the daily time: the event alone triggers it
+    assert len(calls) == 3 and gateway.acked == [5, 6]
+
+
+def test_other_events_are_acknowledged_without_a_cross_check(monkeypatch, cooperative):
+    cfg, gateway = cooperative
+    gateway.events = [{"id": 9, "topic": "core.notification.created", "payload": {}}]
+    calls = []
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: calls.append(a[1]))
+    runtimes: dict = {}
+    t0 = datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc)
+    agent_main.run_once(cfg, runtimes, now=t0)
+    assert len(calls) == 1  # the daily run only
+    assert gateway.acked == [9]
+
+
+def test_a_failed_cross_check_keeps_the_event_unacknowledged_for_the_next_cycle(monkeypatch, cooperative):
+    cfg, gateway = cooperative
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: None)
+    runtimes: dict = {}
+    t0 = datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc)
+    agent_main.run_once(cfg, runtimes, now=t0)  # the daily run happens, so only the event can trigger the next one
+    gateway.events = [_ticket_event(2)]
+    calls = []
+
+    def failing(*args, **kwargs):
+        del args, kwargs
+        calls.append(1)
+        raise RuntimeError("cross-check broke")
+
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", failing)
+    agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=5))
+    assert calls == [1] and getattr(gateway, "acked", []) == []
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: calls.append(2))
+    agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=10))
+    assert calls == [1, 2] and gateway.acked == [2]
+
+
+def test_a_failing_events_api_stops_nothing_else(monkeypatch, cooperative, caplog):
+    cfg, gateway = cooperative
+    gateway.entries = [_clean_entry("je_1")]
+
+    def broken(limit):
+        del limit
+        raise RuntimeError("events api down")
+
+    gateway.get_events = broken
+    harvest_runs = []
+    monkeypatch.setattr(agent_main.harvest_ready, "run_harvest_ready", lambda *a, **k: harvest_runs.append(a))
+    cross_runs = []
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: cross_runs.append(a))
+    agent_main.run_once(cfg, {}, now=datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc))
+    assert len(harvest_runs) == 1 and len(cross_runs) == 1  # the other agents and the daily cross-check still ran
+    assert "events api down" in caplog.text
+
+
+def test_the_page_is_acknowledged_at_its_last_event_which_is_not_always_the_highest_id(monkeypatch, cooperative):
+    cfg, gateway = cooperative
+    gateway.events = [_ticket_event(9), _ticket_event(7)]  # commit-safe order: a lower id can come after a higher one
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: None)
+    agent_main.run_once(cfg, {}, now=datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc))
+    assert gateway.acked == [7]
+
+
+def test_a_backlog_is_read_page_by_page_until_it_is_empty(monkeypatch, cooperative):
+    cfg, gateway = cooperative
+    gateway.events = [_ticket_event(i) for i in range(1, 251)]
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: None)
+    calls = []
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: calls.append(a[1]))
+    agent_main.run_once(cfg, {}, now=datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc))
+    assert gateway.acked == [100, 200, 250]
+    assert len(calls) == 1  # three pages with tickets, one run
 
 
 def test_once_cross_check_runs_a13_through_the_scheduled_call_without_the_schedule(monkeypatch, cooperative):

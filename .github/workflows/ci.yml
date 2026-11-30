@@ -214,6 +214,13 @@ jobs:
         working-directory: apps/web
         run: npx playwright install --with-deps chromium
 
+      # Needs no stack (E2E_BASE_URL skips the dev server): CI runs the spec files one by one, so this one would never run otherwise.
+      - name: Test the frame reload helper (ERR_NETWORK_CHANGED)
+        working-directory: apps/web
+        run: npx playwright test tests/e2e/helpers/network-changed.spec.ts --project=chromium --no-deps --reporter=list
+        env:
+          E2E_BASE_URL: http://localhost:1
+
       - name: Run Story 0.1 smoke
         working-directory: apps/web
         run: npm run test:e2e:story-0-1
@@ -337,7 +344,11 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.27'
-          cache-dependency-path: miniapps/shrimp-farm/go.sum
+          cache-dependency-path: |
+            miniapps/shrimp-farm/go.sum
+            platform/outbox/go.sum
+      - name: Outbox Unit Tests
+        run: cd platform/outbox && go vet ./... && go test ./...
       - name: Scanner Unit Tests
         run: cd platform/scanner && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
       - name: Dataops Unit Tests
@@ -438,6 +449,9 @@ jobs:
       - name: Agentic Smoke With Web
         # Platform Smoke runs before the web starts, so it skips the agent and Telegram web checks; run them now.
         run: bash platform/tests/smoke-agentic.sh
+      # Needs the web: tickets are written through it. Its own script, so the PASS count of the agentic smoke does not change.
+      - name: Outbox Smoke
+        run: bash platform/tests/smoke-outbox.sh
       - name: Docker Logs on Failure
         if: failure()
         run: |

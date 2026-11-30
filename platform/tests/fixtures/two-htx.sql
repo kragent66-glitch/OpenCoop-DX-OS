@@ -2,6 +2,8 @@
 -- SPDX-FileCopyrightText: 2026 OpenTea Developers
 -- Two HTXs (TC, LB) for row-level permission tests. Re-runnable: removes its own rows first.
 -- TC and LB may also hold the demo seed (npm run seed): the profiles are shared and kept, the rows below are the fixture's own.
+-- Rows of the gateway-read smoke that refer to the empty-code cooperative (an aborted run may leave them).
+delete from htx_memberships where id like 'mb_smoke_%';
 delete from households where id='hh_none_1';
 delete from htx_profiles where id='htx_none';
 delete from lot_parcels where id in ('lp_tc_1','lp_lb_1');

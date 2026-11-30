@@ -1,7 +1,7 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
-import { NotificationPort } from '@/domain/ports/notification-port';
+import type { NotificationListItem } from '@/domain/entities/notification';
 
 export interface NotificationDTO {
   id: string;
@@ -14,7 +14,9 @@ export interface NotificationDTO {
 }
 
 export class GetNotificationsUseCase {
-  constructor(private readonly notificationPort: NotificationPort) {}
+  constructor(private readonly notificationPort: {
+    getRecentByUserId(userId: string, htxProfileId: string, limit: number, filter?: string, operationalAlerts?: boolean): Promise<NotificationListItem[]>;
+  }) {}
 
   private getTone(type: string): 'green' | 'amber' | 'blue' | 'neutral' {
     switch (type) {
@@ -34,8 +36,8 @@ export class GetNotificationsUseCase {
     }
   }
 
-  async execute(userId: string, htxProfileId: string, limit: number, filter?: string): Promise<{ notifications: NotificationDTO[], unreadCount: number }> {
-    const rawNotifications = await this.notificationPort.getRecentByUserId(userId, htxProfileId, limit, filter);
+  async execute(userId: string, htxProfileId: string, limit: number, filter?: string, operationalAlerts?: boolean): Promise<{ notifications: NotificationDTO[], unreadCount: number }> {
+    const rawNotifications = await this.notificationPort.getRecentByUserId(userId, htxProfileId, limit, filter, operationalAlerts);
     const notifications = rawNotifications.map((n) => ({
       id: n.id,
       title: n.title,

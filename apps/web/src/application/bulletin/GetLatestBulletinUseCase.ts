@@ -5,7 +5,7 @@ import { IBulletinRepository, Bulletin } from '@/domain/repositories/IBulletinRe
 import { NotFoundError } from '@/domain/errors/NotFoundError'
 
 export class GetLatestBulletinUseCase {
-  constructor(private readonly bulletinRepo: IBulletinRepository) {}
+  constructor(private readonly bulletinRepo: Pick<IBulletinRepository, 'getLatestBulletin'>) {}
 
   async execute(commodity: string, htxCode: string): Promise<Bulletin> {
     const bulletin = await this.bulletinRepo.getLatestBulletin(commodity, htxCode)

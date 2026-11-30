@@ -67,7 +67,7 @@ export const notificationAnnounceAction: ChatAction<AnnouncePayload> = {
   },
   async execute(payload, user) {
     const recipients = await recipientsOf(user, payload.audience)
-    await new BroadcastAnnouncementUseCase(new PrismaNotificationRepository()).execute(ANNOUNCE_TITLE, payload.text, user.tenant.userId, recipients)
+    await new BroadcastAnnouncementUseCase(new PrismaNotificationRepository()).execute(ANNOUNCE_TITLE, payload.text, user.tenant.userId, recipients, { htxCode: user.tenant.htxCode })
     return `Đã gửi thông báo tới ${recipients.length} người.`
   },
 }

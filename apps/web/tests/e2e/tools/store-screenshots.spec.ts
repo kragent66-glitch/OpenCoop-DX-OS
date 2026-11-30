@@ -6,7 +6,8 @@
 // Needs a fresh stack after `npm run seed`, `make platform-smoke`, `./dxos worker` running, leaf-purchase, farm-supply and tea-tour installed with
 // `./dxos install`, and tea-shop installed for TC (from the App Store page). Run from apps/web:
 //   E2E_CORE=1 E2E_STORE_SHOTS=1 E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/tools/store-screenshots.spec.ts --project=chromium --no-deps
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { mkdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'

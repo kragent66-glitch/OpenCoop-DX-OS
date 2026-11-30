@@ -3,6 +3,7 @@
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import type { BatchFilter, BatchPort, BatchUnit } from '@/domain/processing/ports/BatchPort'
 import type { BatchDetail, BatchView } from '@/domain/processing/views'
 import { batchCode, batchTotals } from '@/domain/processing/batch-math'
@@ -120,8 +121,9 @@ function unitOf(tx: Tx): BatchUnit {
       return { ticketNetKg: tickets.map((t) => t.net_kg.toString()), outputKg: outputs.map((o) => o.kg.toString()) }
     },
     async finish(batchId, input) {
-      await tx.processingBatch.update({
+      const closed = await tx.processingBatch.update({
         where: { id: batchId },
+        select: { id: true, htx_profile_id: true, batch_code: true, out_of_band: true },
         data: {
           status: 'FINISHED',
           fresh_kg: input.freshKg.toFixed(1),
@@ -132,6 +134,13 @@ function unitOf(tx: Tx): BatchUnit {
           finished_by_id: input.userId,
           finished_at: input.at,
         },
+      })
+      // Same transaction as the status change: the event exists exactly when the batch is closed.
+      await emitEvent(tx, {
+        topic: 'tea.batch.closed',
+        htxProfileId: closed.htx_profile_id,
+        subject: closed.id,
+        payload: { batch_id: closed.id, batch_code: closed.batch_code, out_of_band: closed.out_of_band },
       })
     },
     async cancel(batchId, input) {

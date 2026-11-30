@@ -6,8 +6,8 @@ import Link from 'next/link'
 import { AiNote } from '@/components/ui/AiNote'
 import { BulletinCard } from '@/components/features/bulletin/BulletinCard'
 import { ListenBulletinButton } from '@/components/features/bulletin/ListenBulletinButton'
-import { auth } from '@/auth'
-import { prisma } from '@/infrastructure/db/prisma.client'
+import { CoreGatewayClient } from '@/infrastructure/core/core-gateway.client'
+import { GatewayBulletinReader } from '@/infrastructure/core/gateway-bulletin-reader'
 import { ArrowRight, ChevronUp } from 'lucide-react'
 import styles from '@/components/features/bulletin/bulletin.module.css'
 
@@ -46,12 +46,8 @@ export default async function OfficerBulletinPage({ searchParams }: OfficerBulle
   const selectedCategory = searchParams?.category || 'all'
 
   // Load bulletins from DB: published, and the cooperative's own or shared rows
-  const htxCode = (await auth())?.user?.htxCode ?? ''
-  const dbBulletins = await prisma.bulletin.findMany({
-    where: { status: 'published', OR: [{ htx_code: htxCode }, { htx_code: null }] },
-    orderBy: { created_at: 'desc' },
-    take: isViewAll ? 50 : 10,
-  })
+  // Hasura keeps to the published rows of the cooperative in the token and the shared ones.
+  const dbBulletins = await new GatewayBulletinReader(new CoreGatewayClient('officer')).findRecent(isViewAll ? 50 : 10)
 
   const realBulletins = dbBulletins.map((b) => {
     const sourcesArr = Array.isArray(b.sources_json) ? b.sources_json : []

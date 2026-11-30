@@ -7,10 +7,11 @@ import FarmerBulletinPage from '@/app/farmer/bulletin/page'
 
 const getAllLatestBulletins = jest.fn()
 
+jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 jest.mock('@/auth', () => ({ auth: jest.fn().mockResolvedValue({ user: { htxCode: 'TC' } }) }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: {} }))
-jest.mock('@/infrastructure/db/repositories/PrismaBulletinRepository', () => ({
-  PrismaBulletinRepository: jest.fn().mockImplementation(() => ({ getAllLatestBulletins })),
+jest.mock('@/infrastructure/core/gateway-bulletin-reader', () => ({
+  GatewayBulletinReader: jest.fn().mockImplementation(() => ({ getAllLatestBulletins })),
 }))
 jest.mock('@/components/features/bulletin/BulletinView', () => ({
   BulletinView: ({ bulletin }: { bulletin: { commodity: string } }) => <article>{bulletin.commodity}</article>,

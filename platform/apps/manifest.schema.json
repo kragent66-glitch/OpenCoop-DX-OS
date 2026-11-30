@@ -69,7 +69,7 @@
       "required": ["core"],
       "properties": {
         "core": { "type": "string", "pattern": "^>=\\d+\\.\\d+\\.\\d+$" },
-        "services": { "type": "array", "uniqueItems": true, "items": { "enum": ["audit", "files", "notify"] } }
+        "services": { "type": "array", "uniqueItems": true, "items": { "enum": ["audit", "events", "files", "notify"] } }
       }
     },
     "runtime": {

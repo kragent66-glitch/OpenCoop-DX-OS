@@ -40,7 +40,7 @@ describe('CoreAppNotifier.send', () => {
     })
     expect(inApp.notifyRecipients).toHaveBeenCalledWith(['u-1', 'u-2'], {
       type: 'SYSTEM', title: base.title, body: base.body, deepLinkUrl: base.link,
-    })
+    }, { htxCode: 'TC' })
     expect(telegram.userLinkRecipients).toHaveBeenCalledWith('TC', ['farmer', 'officer', 'accountant', 'manager'])
     expect(telegram.enqueue).toHaveBeenCalledWith([
       { htxCode: 'TC', chatId: '111', op: 'send', text: '[Trại tôm] Bể T1 cạn nước\nMực nước 12 cm.', purpose: 'report' },

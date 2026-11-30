@@ -141,6 +141,10 @@ CREATE TABLE IF NOT EXISTS platform.system_alerts (
   notified_at timestamptz
 );
 
+-- One owner for the list of sources. 'outbox' is dxos-outbox (an event given up on, a subscription refused).
+ALTER TABLE platform.system_alerts DROP CONSTRAINT IF EXISTS system_alerts_source_check;
+ALTER TABLE platform.system_alerts ADD CONSTRAINT system_alerts_source_check CHECK (source IN ('n8n', 'agent', 'web', 'outbox'));
+
 CREATE INDEX IF NOT EXISTS system_alerts_unnotified
   ON platform.system_alerts (created_at) WHERE notified_at IS NULL;
 

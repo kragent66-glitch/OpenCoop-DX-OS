@@ -10,7 +10,8 @@
 // App Store, best after tests/e2e/story/app-store.spec.ts and business-apps.spec.ts) it adds one screen per business app and role.
 // With E2E_HTX_DASHBOARD=installed (htx-dashboard installed and its readings seeded) it adds the seven pages of the dashboard.
 // The App Store screens (list, history tab, detail page of tea-shop) need no app installed, only a catalog-sync (make platform-up does it).
-import { test, expect, Page } from '@playwright/test'
+import { expect, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { DEMO_PASSWORD, SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 
 test.skip(!process.env.E2E_CORE, 'Needs the real stack: set E2E_CORE=1')
