@@ -62,6 +62,9 @@ type Core interface {
 	UploadFile(ctx context.Context, who Caller, filename, contentType string, data []byte) (string, error)
 	FileStatus(ctx context.Context, who Caller, key string) (string, error)
 	DownloadURL(ctx context.Context, who Caller, key string) (string, error)
+	RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error
+	AuditEvents(ctx context.Context, who Caller, subject string) (AuditResult, error)
+	Notify(ctx context.Context, who Caller, n Notification) error
 }
 
 // CoreClient calls the core through the gateway with the app's own key.
@@ -224,4 +227,51 @@ func (c *CoreClient) DownloadURL(ctx context.Context, who Caller, key string) (s
 	}
 	err := c.do(ctx, who, http.MethodPost, "/files/download-url", map[string]string{"key": key}, &answer)
 	return answer.DownloadURL, err
+}
+
+// AuditEvent is one event of the audit chain as the core returns it.
+type AuditEvent struct {
+	Op         string    `json:"op"`
+	Subject    string    `json:"subject"`
+	EventHash  string    `json:"event_hash"`
+	RecordedAt time.Time `json:"recorded_at"`
+}
+
+// AuditResult is the events of one subject, newest first, and the verdict on the chain.
+type AuditResult struct {
+	Events      []AuditEvent `json:"events"`
+	ChainIntact bool         `json:"chain_intact"`
+}
+
+// Notification is the body of POST /notifications; the app sets the audience and the channels.
+type Notification struct {
+	Roles []string
+	Title string
+	Body  string
+}
+
+// RecordAudit writes one event into the audit chain (SHA-256 linked); the core adds the cooperative and the source.
+func (c *CoreClient) RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error {
+	body := map[string]any{"op": op, "subject": subject, "details": details}
+	return c.do(ctx, who, http.MethodPost, "/audit/events", body, nil)
+}
+
+// AuditEvents reads back this app's events of one subject, newest first, with the verdict on the chain.
+func (c *CoreClient) AuditEvents(ctx context.Context, who Caller, subject string) (AuditResult, error) {
+	var answer struct {
+		Data AuditResult `json:"data"`
+	}
+	err := c.do(ctx, who, http.MethodGet, "/audit/events?"+url.Values{"subject": {subject}, "limit": {"20"}}.Encode(), nil, &answer)
+	return answer.Data, err
+}
+
+// Notify sends an in-app notification (and Telegram, where the person linked it) to roles of the cooperative.
+func (c *CoreClient) Notify(ctx context.Context, who Caller, n Notification) error {
+	body := map[string]any{
+		"audience": map[string]any{"roles": n.Roles},
+		"title_vi": n.Title,
+		"body_vi":  n.Body,
+		"channels": []string{"in_app", "telegram"},
+	}
+	return c.do(ctx, who, http.MethodPost, "/notifications", body, nil)
 }
