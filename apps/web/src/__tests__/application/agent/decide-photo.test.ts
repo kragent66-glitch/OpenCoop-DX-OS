@@ -95,4 +95,18 @@ describe('deciding a draft with a photo', () => {
     expect(repo.claim).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
   })
+
+  it('answers check_unavailable when the photo read stalls past 3 s', async () => {
+    jest.useFakeTimers()
+    try {
+      const { repo, execute, approve } = setup(() => new Promise(() => undefined))
+      const pending = approve()
+      await jest.advanceTimersByTimeAsync(3_001)
+      expect(await pending).toEqual({ outcome: 'check_unavailable' })
+      expect(repo.markStale).not.toHaveBeenCalled()
+      expect(execute).not.toHaveBeenCalled()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
 })

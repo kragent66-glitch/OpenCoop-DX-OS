@@ -8,6 +8,7 @@ import { buildPayloadSchema, fillPreview, payloadFields } from './app-action-sch
 import { PolicyCheckUnavailableError } from '@/domain/errors'
 import { isEvidenceStale } from '../actions/journal-evidence'
 
+const PHOTO_READ_TIMEOUT_MS = 3_000
 const PHOTO_STALE_VI = 'Ảnh đính kèm đã bị xoá, bị cách ly hoặc đã thay đổi.'
 
 export interface AgentActionManifest {
@@ -114,10 +115,15 @@ function toDefinition(appId: string, checksPath: string | null, action: AgentAct
     async isStale(_payload, evidence, ctx) {
       const files = (evidence?.rows ?? []).filter((row) => row.table === 'file')
       if (files.length === 0) return false
+      let timer: ReturnType<typeof setTimeout> | undefined
       try {
-        return (await isEvidenceStale({ ...evidence, rows: files }, ctx.htxCode, ctx.loaders)) ? PHOTO_STALE_VI : false
+        // The same 3 s as a plugin check: a stalled storage read is "could not check", not a hung decision.
+        const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('photo read timed out')), PHOTO_READ_TIMEOUT_MS) })
+        return (await Promise.race([isEvidenceStale({ ...evidence, rows: files }, ctx.htxCode, ctx.loaders), timeout])) ? PHOTO_STALE_VI : false
       } catch {
         throw new PolicyCheckUnavailableError('Chưa kiểm tra được ảnh đính kèm. Vui lòng thử lại sau.')
+      } finally {
+        clearTimeout(timer)
       }
     },
     async execute(payload, approver, ctx) {
