@@ -1,7 +1,7 @@
 {
   "id": "mattermost-push-wf",
   "name": "Mattermost Push Notifications",
-  "note": "Story 5.7: Push high-priority notifications to Mattermost channel (cron mỗi 1 phút). Webhook URL from n8n credentials — KHÔNG hardcode.",
+  "note": "Story 5.7: Push high-priority notifications to Mattermost channel. Webhook (outbox-notification) pushes the notification named by the event core.notification.created at once; the schedule (every 15 minutes) is the safety net for notifications written without an event. Webhook URL from n8n credentials — KHÔNG hardcode.",
   "nodes": [
     {
       "parameters": {
@@ -9,19 +9,59 @@
           "interval": [
             {
               "field": "minutes",
-              "minutesInterval": 1
+              "minutesInterval": 15
             }
           ]
         }
       },
       "id": "a1b2c3d4-1111-4aaa-bbbb-000000000001",
-      "name": "Cron Every 1 Minute",
+      "name": "Cron Every 15 Minutes",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
         0,
         0
       ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "outbox-notification",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "a1b2c3d4-9999-4aaa-bbbb-000000000009",
+      "name": "Webhook Notification Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "a1b2c3d4-9999-4aaa-bbbb-00000000a009"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, type, title, body, deep_link_url, created_at FROM notifications WHERE id = $1 AND pushed_to_mattermost = false AND type IN ('MARKET_ALERT', 'DISEASE_REPORT', 'HARVEST_APPROVED');",
+        "options": {
+          "queryReplacement": "={{ $json.body.subject }}"
+        }
+      },
+      "id": "a1b2c3d4-aaaa-4aaa-bbbb-00000000000a",
+      "name": "Read Notification of Event",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [
+        250,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "creds_postgres_new",
+          "name": "Postgres account"
+        }
+      }
     },
     {
       "parameters": {
@@ -162,17 +202,6 @@
     }
   ],
   "connections": {
-    "Cron Every 1 Minute": {
-      "main": [
-        [
-          {
-            "node": "Poll Unpushed Notifications",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Poll Unpushed Notifications": {
       "main": [
         [
@@ -222,6 +251,39 @@
         [
           {
             "node": "Log Error to Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cron Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Poll Unpushed Notifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Notification Event": {
+      "main": [
+        [
+          {
+            "node": "Read Notification of Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Notification of Event": {
+      "main": [
+        [
+          {
+            "node": "Has Notifications?",
             "type": "main",
             "index": 0
           }

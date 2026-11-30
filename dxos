@@ -17,7 +17,7 @@ ID_RE='^[a-z][a-z0-9-]{1,30}$'  # same as "id" in platform/apps/manifest.schema.
 HTX_RE='^[A-Z0-9_-]{1,20}$'
 
 usage() {
-  echo "Dùng: ./dxos install <dir> [--htx HTX[,HTX...]] | upgrade <dir> | remove <id> [--purge] | list | validate <dir>... | worker | builder [--once] | agent <enable|disable> <HTX> | staff <enable|disable> <HTX> | telegram <enable|disable> | zalo <enable|disable> | apps actor enable | para seed <HTX> [--dry-run] | demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]" >&2
+  echo "Dùng: ./dxos install <dir> [--htx HTX[,HTX...]] | upgrade <dir> | remove <id> [--purge] | list | validate <dir>... | worker | builder [--once] | agent <enable|disable> <HTX> | staff <enable|disable> <HTX> | telegram <enable|disable> | zalo <enable|disable> | events <subscribe|unsubscribe|list> | apps actor enable | para seed <HTX> [--dry-run] | demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]" >&2
   exit 2
 }
 
@@ -894,6 +894,16 @@ case "$cmd" in
       disable) cd "$ROOT"; zalo_disable ;;
       *) usage ;;
     esac ;;
+  events)
+    [ $# -ge 1 ] || usage
+    subcmd="$1"; shift
+    case "$subcmd" in
+      subscribe) [ $# -eq 3 ] || usage ;;
+      unsubscribe) [ $# -eq 1 ] || usage ;;
+      list) [ $# -eq 0 ] || usage ;;
+      *) usage ;;
+    esac
+    cd "$ROOT"; cli events "$subcmd" "$@" ;;
   apps)
     [ $# -eq 2 ] && [ "$1" = actor ] && [ "$2" = enable ] || usage
     cd "$ROOT"; apps_actor_enable ;;

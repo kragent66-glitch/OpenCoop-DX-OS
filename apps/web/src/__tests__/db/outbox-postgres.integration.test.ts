@@ -156,9 +156,9 @@ maybe('core.outbox and core.emit_event on a real Postgres', () => {
       SELECT table_name, column_name FROM information_schema.columns
       WHERE table_schema = 'core' AND table_name LIKE 'outbox%' ORDER BY table_name, ordinal_position`
     const by = (t: string) => cols.filter((c) => c.table_name === t).map((c) => c.column_name)
-    expect(by('outbox')).toEqual(['id', 'occurred_at', 'htx_code', 'topic', 'subject', 'payload'])
+    expect(by('outbox')).toEqual(['id', 'occurred_at', 'htx_code', 'topic', 'subject', 'payload', 'txid'])
     expect(by('outbox_subscriptions')).toEqual(['id', 'name', 'topic_pattern', 'target_url', 'enabled', 'created_at'])
-    expect(by('outbox_cursors')).toEqual(['consumer', 'last_id', 'attempts', 'next_attempt_at', 'last_error', 'updated_at'])
+    expect(by('outbox_cursors')).toEqual(['consumer', 'last_id', 'last_txid', 'attempts', 'next_attempt_at', 'last_error', 'updated_at'])
     expect(by('outbox_failures')).toEqual(['consumer', 'outbox_id', 'attempts', 'error_class', 'status_code', 'last_error', 'failed_at'])
   })
 })

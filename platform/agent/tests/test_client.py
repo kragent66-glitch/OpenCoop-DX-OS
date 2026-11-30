@@ -127,3 +127,16 @@ def test_every_internal_path_the_agent_calls_is_under_the_gateway_agent_prefix()
     paths = re.findall(r'"(/api/internal/[^"?{]*)', source)
     assert paths, "no internal paths found in client.py"
     assert [p for p in paths if not p.startswith("/api/internal/agent/")] == []
+
+
+def test_get_events_reads_one_page_and_ack_moves_the_cursor():
+    calls: list = []
+    reply = {"data": {"events": [{"id": 7, "topic": "tea.leaf_ticket.created"}], "cursor": 6}}
+    gateway = _gateway_with(reply, calls=calls)
+    assert gateway.get_events(25) == {"events": [{"id": 7, "topic": "tea.leaf_ticket.created"}], "cursor": 6}
+    assert calls == [("GET", "http://gateway/api/internal/agent/events?limit=25", None)]
+
+    calls.clear()
+    gateway = _gateway_with({"data": {"cursor": 7}}, calls=calls)
+    assert gateway.ack_events(7) == 7
+    assert calls == [("POST", "http://gateway/api/internal/agent/events/ack", {"last_id": 7})]

@@ -554,6 +554,37 @@ services:
     volumes:
       - dxos-agent-env:/run/dxos-agent
 
+  # Delivers the events of core.outbox to n8n and the web with the platform's retry rule (v2 phase 2). A core service:
+  # started by `make platform-up` and `make up-core`, never stopped by `make stop-extras`. Static Go binary in a scratch image.
+  dxos-outbox:
+    build: ../platform/outbox
+    image: opentea-dx-os/outbox:local
+    container_name: opentea-outbox
+    restart: always
+    mem_limit: 64m
+    read_only: true
+    tmpfs: ["/tmp:size=1m"]  # heartbeat file
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    cpus: "0.25"
+    environment:
+      DXOS_DB_URL: postgresql://${POSTGRES_USER:-agrimarket}:${POSTGRES_PASSWORD:-your_password_here}@postgres:5432/agrimarket
+      # Operator-only: the hosts a subscription may point at. The default is the spec's list; only the platform smoke widens it.
+      DXOS_OUTBOX_ALLOWED_HOSTS: ${DXOS_OUTBOX_ALLOWED_HOSTS:-n8n,web}
+      DXOS_OUTBOX_VERSION: ${OPENTEA_VERSION:-local}
+    healthcheck:
+      test: ["CMD", "/dxos-outbox", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - agrimarket-net
+
   dxos-telegram:
     build: ../platform/telegram
     image: opentea-dx-os/telegram:local
@@ -819,6 +850,8 @@ services:
     environment:
       DXOS_REPO_ROOT: /repo
       DXOS_DB_URL: postgresql://${POSTGRES_USER:-agrimarket}:${POSTGRES_PASSWORD:-your_password_here}@postgres:5432/agrimarket
+      # The same operator-only list as dxos-outbox: ./dxos events subscribe checks the target against it.
+      DXOS_OUTBOX_ALLOWED_HOSTS: ${DXOS_OUTBOX_ALLOWED_HOSTS:-n8n,web}
       # Same expression as the mount below, so the generated env_file path and the mount never disagree.
       DXOS_RUNTIME_SUBDIR: ${COMPOSE_PROJECT_NAME:-docker}
     volumes:

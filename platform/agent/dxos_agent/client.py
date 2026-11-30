@@ -338,6 +338,16 @@ class CoreGatewayClient:
         res = self._request_json("GET", "/api/internal/agent/staff/inputs")
         return dict(res.get("data") or {})
 
+    def get_events(self, limit: int) -> dict[str, Any]:
+        """One page of this cooperative's events after its server-side cursor: `{events, cursor}` (at most `limit`, 1 to 100)."""
+        res = self._request_json("GET", f"/api/internal/agent/events?limit={int(limit)}")
+        return dict(res.get("data") or {})
+
+    def ack_events(self, last_id: int) -> int:
+        """Move the cursor up to `last_id` (an id of an event just read); returns the cursor."""
+        res = self._request_json("POST", "/api/internal/agent/events/ack", {"last_id": int(last_id)})
+        return int((res.get("data") or {}).get("cursor", 0))
+
     def heartbeat(self, version: str, providers: Sequence[str]) -> None:
         """Tell the web this agent is alive and which LLM providers its keys allow (contract C3)."""
         self._request_json(

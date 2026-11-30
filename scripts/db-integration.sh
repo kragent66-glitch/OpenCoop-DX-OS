@@ -11,6 +11,8 @@
 # A full run (no path pattern) first proves both schema moves reversible: it snapshots the eight core and the twenty-eight tea
 # tables, applies scripts/schema-move-rollback-tea.sql, compares, applies scripts/schema-move-rollback-core.sql, compares,
 # migrates again, compares, and fails on any difference. It also proves the core rollback refuses while app_tea holds tables.
+# A full run also runs the Go store test of platform/outbox (OUTBOX_TEST_DB_URL) in a throwaway golang container that shares the
+# database container's network, and fails when one of its tests skipped.
 # The container binds 127.0.0.1 on a free port and is removed on every exit path. Needs docker and apps/web/node_modules.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,7 +28,7 @@ export POSTGRES_PASSWORD POSTGRES_USER=$USER_NAME POSTGRES_DB=$DB_NAME
 TMP_DIR=$(mktemp -d)
 
 # shellcheck disable=SC2329  # invoked by the EXIT trap
-cleanup() { docker rm -f -v "$NAME" >/dev/null 2>&1 || true; rm -rf "$TMP_DIR"; }
+cleanup() { docker rm -f -v "$NAME" "$NAME-go" >/dev/null 2>&1 || true; rm -rf "$TMP_DIR"; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
@@ -227,7 +229,23 @@ round_trip() {
   cd "$ROOT/apps/web"
 }
 
-[ "$patterns" = 1 ] || round_trip
+# The store of the dispatcher against the real tables. The golang image is the one the Go tests of the repo use; the module
+# cache lives in the container and goes with it, and the binary never touches the working tree (the test binary stays in /tmp).
+go_store_test() {
+  cd "$ROOT"
+  local out="$TMP_DIR/go-store.txt"
+  # The URL (it holds the throwaway password) goes to docker by name, not in argv; inside the shared network the port is 5432.
+  OUTBOX_TEST_DB_URL="postgresql://$USER_NAME:$POSTGRES_PASSWORD@127.0.0.1:5432/$DB_NAME" \
+  docker run --rm --name "$NAME-go" --network "container:$NAME" -v "$ROOT/platform/outbox:/src:ro" -w /src -e OUTBOX_TEST_DB_URL \
+    golang:1.27-alpine go test -count=1 -v -run PG ./... 2>&1 | tee "$out"
+  [ "${PIPESTATUS[0]}" = 0 ] || { echo "FAIL: the Go store test of platform/outbox failed" >&2; exit 1; }
+  if grep -q -e '--- SKIP' "$out" || ! grep -q -e '--- PASS: TestPG' "$out"; then
+    echo "FAIL: a Go store test skipped or none ran (is OUTBOX_TEST_DB_URL reaching it?)" >&2; exit 1
+  fi
+  cd "$ROOT/apps/web"
+}
+
+[ "$patterns" = 1 ] || { round_trip; go_store_test; }
 
 # Not exec: the trap must still remove the container.
 set +e
