@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
-  name: parcel_crop_cycles
-  schema: public
+  name: weather_cache
+  schema: app_tea
+configuration:
+  custom_name: weather_cache
 object_relationships:
   - name: parcel
     using:
@@ -25,10 +27,7 @@ select_permissions:
       columns:
         - id
         - parcel_id
-        - season
-        - sowed_at
-        - harvested_at
-        - estimated_harvest_date
-        - created_at
-      allow_aggregations: true
+        - recorded_at
+        - precipitation_mm
+        - forecast_json
       filter: {parcel: {household: {htx_profile: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}}}}

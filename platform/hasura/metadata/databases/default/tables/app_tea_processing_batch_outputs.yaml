@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: processing_batch_outputs
-  schema: public
+  schema: app_tea
+configuration:
+  custom_name: processing_batch_outputs
 object_relationships:
   - name: batch
     using:

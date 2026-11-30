@@ -1,31 +1,56 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
-  name: weather_cache
-  schema: public
+  name: journal_entries
+  schema: app_tea
+configuration:
+  custom_name: journal_entries
 object_relationships:
   - name: parcel
     using:
       foreign_key_constraint_on: parcel_id
+array_relationships:
+  - name: activities
+    using:
+      foreign_key_constraint_on:
+        column: journal_entry_id
+        table:
+          name: journal_activities
+          schema: app_tea
 select_permissions:
   - role: farmer
     permission:
       columns: '*'
+      allow_aggregations: true
       filter: {parcel: {household: {keycloak_user_id: {_eq: X-Hasura-User-Id}}}}
   - role: manager
     permission:
       columns: '*'
+      allow_aggregations: true
       filter: {parcel: {household: {htx_profile: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}}}}
   - role: officer
     permission:
       columns: '*'
+      allow_aggregations: true
       filter: {parcel: {household: {htx_profile: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}}}}
   - role: agent
     permission:
       columns:
         - id
         - parcel_id
-        - recorded_at
-        - precipitation_mm
-        - forecast_json
+        - cycle_id
+        - entry_date
+        - activity_type
+        - submitted_role
+        - status
+        - approved_at
+        - review_note
+        - notes
+        - weather_condition
+        - weather_temperature
+        - weather_precipitation
+        - weather_humidity
+        - created_at
+        - updated_at
+      allow_aggregations: true
       filter: {parcel: {household: {htx_profile: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}}}}

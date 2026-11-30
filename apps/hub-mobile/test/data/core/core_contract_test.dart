@@ -14,10 +14,10 @@ import 'package:hub_mobile/data/core/core_queries.dart';
 const _prismaPath = '../web/prisma/schema.prisma';
 const _metadataDir = '../../platform/hasura/metadata/databases/default/tables';
 
-/// Metadata file of a tracked table: `core_<table>.yaml` for a core table, `public_<table>.yaml` otherwise.
+/// Metadata file of a tracked table: `core_<table>.yaml` for a core table, `app_tea_<table>.yaml` otherwise.
 File _metadataFile(String table) {
   final core = File('$_metadataDir/core_$table.yaml');
-  return core.existsSync() ? core : File('$_metadataDir/public_$table.yaml');
+  return core.existsSync() ? core : File('$_metadataDir/app_tea_$table.yaml');
 }
 
 /// model name -> field name -> type name (without [] and ?).

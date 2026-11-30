@@ -19,7 +19,7 @@ array_relationships:
         column: htx_profile_id
         table:
           name: lots
-          schema: public
+          schema: app_tea
 select_permissions:
   - role: farmer
     permission:

@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: parcels
-  schema: public
+  schema: app_tea
+configuration:
+  custom_name: parcels
 object_relationships:
   - name: household
     using:
@@ -14,7 +16,7 @@ array_relationships:
         column: parcel_id
         table:
           name: parcel_crop_cycles
-          schema: public
+          schema: app_tea
 select_permissions:
   - role: farmer
     permission:

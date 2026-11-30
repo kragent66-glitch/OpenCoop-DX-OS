@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: lot_parcels
-  schema: public
+  schema: app_tea
+configuration:
+  custom_name: lot_parcels
 object_relationships:
   - name: lot
     using:
