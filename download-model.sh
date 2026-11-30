@@ -33,7 +33,7 @@ while read -r want path; do
   fi
   mkdir -p "$(dirname "$file")"
   echo "[DOWNLOAD] $path"
-  if ! curl -fsSL --retry 3 -o "$file.part" "$BASE_URL/$name"; then
+  if ! curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$file.part" "$BASE_URL/$name"; then
     rm -f "$file.part"; echo "[LỖI] không tải được $name từ $BASE_URL" >&2; failed=1; continue
   fi
   got="$(sha256_of "$file.part")"

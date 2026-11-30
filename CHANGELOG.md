@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Model download in CI:** `download-model.sh` retries every failed download (5 tries, 5 s apart, `--retry-all-errors`); GitHub release assets answered HTTP 618 several times on 2026-12-01 and failed whole CI jobs, which the old `--retry 3` did not retry.
+
 ### Added
 
 - **Intake on Telegram: plugin actions by sentence, user drafts, replies to the sender (v2.0 phase 3, task 5a):**
