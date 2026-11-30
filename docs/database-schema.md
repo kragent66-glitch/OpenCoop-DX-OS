@@ -11,6 +11,26 @@
 
 ---
 
+## Bố cục schema và cách viết SQL (từ v1.31.0)
+
+| Schema | Nằm trong | Có gì |
+| --- | --- | --- |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Tám bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`; cộng bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` (tạo bằng SQL, không có model) |
+| `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
+| `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
+| `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
+| `app_<id>` | `./dxos` khi cài một mini-app | Một schema và một role cho mỗi plugin |
+
+Cách viết SQL với bố cục này:
+
+- **SQL không ghi schema vẫn chạy** với role chủ của cơ sở dữ liệu (`agrimarket`), vì migration đặt cho role đó `search_path = "$user", public, core, app_tea`. Tên bảng không trùng nhau giữa ba schema (bộ `database-layout` kiểm), nên không có bảng nào che bảng khác. Role khác (role `app_<id>` của plugin) không thừa hưởng `search_path` này; Hasura và web kết nối bằng role chủ.
+- **File init và SQL của plugin viết có schema** (`core.households`, `app_tea.parcels`), như câu `INSERT` mới của n8n và smoke: cầu `search_path` chỉ để SQL cũ không phải sửa, và sẽ bỏ được khi mọi câu đã ghi tên đầy đủ.
+- **Không đặt `?schema=` vào `DATABASE_URL`.** Prisma ghim `search_path` về đúng một schema và mọi SQL thô sau đó không thấy bảng ở schema khác (web bỏ tham số này và cảnh báo).
+- **Prisma:** mọi `model` và `enum` mới phải có `@@schema("...")`; `datasource.schemas` liệt kê `public`, `core`, `app_tea`. Bảng tạo bằng SQL (như `core.outbox*`) không có model, nên `prisma migrate diff` muốn xoá chúng: bộ `database-layout` nêu tên bốn bảng đó là chênh lệch có chủ ý.
+- **Hasura:** bảng ngoài `public` mặc định lộ ra tên `<schema>_<bảng>`; mọi bảng đã dời khai `configuration.custom_name` bằng đúng tên cũ (`htx_profiles`, `parcels`, ...) nên truy vấn GraphQL của web, agent và plugin không đổi (`test_hasura_root_fields.py` ghim điều này).
+
+---
+
 ## ERD Overview
 
 ```mermaid

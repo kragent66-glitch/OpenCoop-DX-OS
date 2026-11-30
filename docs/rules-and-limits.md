@@ -123,6 +123,7 @@ KHÔNG trust client-side role claims — luôn verify từ Keycloak token server
 
 ### 2.x Hộp sự kiện (`dxos-outbox`, từ v1.32.0)
 - Lỗi tạm thời (lỗi mạng, hết giờ, `5xx`, `408`, `429`): thử lại sau 5 giây gấp đôi tới 5 phút, tối đa 12 lần. Lỗi vĩnh viễn (mọi `4xx` khác, kể cả 3xx vì không theo chuyển hướng): hai lần thử lại cách nhau 2 giây. Hết lượt: ghi `core.outbox_failures`, `platform.system_alerts` và đẩy con trỏ, trong một giao dịch.
+- Giới hạn của một sự kiện: chủ đề 2 đến 4 đoạn `^[a-z][a-z0-9_-]*$` (plugin phát 1 hoặc 2 đoạn, lõi thêm `app.<id>.`), `subject` 1 đến 200 ký tự, `payload` một đối tượng JSON tối đa 4096 byte (quá thì `core.emit_event` từ chối, mã `22023`); một plugin tối đa 300 sự kiện trong 60 phút cho mỗi HTX (vượt: 429 `RATE_LIMITED`).
 - Đích chỉ là `http://n8n/...` hoặc `http://web/...` trong mạng nội bộ (danh sách cho phép `DXOS_OUTBOX_ALLOWED_HOSTS`, chỉ người vận hành đổi); kiểm khi ghi đăng ký (CLI) và trước mỗi lần gửi. Thời hạn 10 giây mỗi yêu cầu. Giao ít nhất một lần, theo thứ tự `(txid, id)` cho mỗi đăng ký (chỉ đọc dòng của giao dịch đã kết thúc: `txid` nhỏ hơn giao dịch cũ nhất còn chạy).
 - `core.outbox` chưa có đường xoá hay giữ hạn (giới hạn đã biết); `NOTIFY` tuần tự hoá việc commit của các giao dịch có phát thông báo, không đáng kể ở khối lượng của một HTX.
 
