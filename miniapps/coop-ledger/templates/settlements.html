@@ -1,0 +1,35 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Quyết toán vụ</h1>
+<p>Thực lĩnh = tiền bán sản phẩm − nợ vay nội bộ đã xác nhận − lãi − phí dịch vụ. Phát hành xong phải trả trong 7 ngày. Thực lĩnh âm (mất vụ) là phần thành viên còn nợ: ứng dụng không xoá nợ, việc xử lý theo quy chế Đại hội.</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Thành viên</th><th>Vụ</th><th>Tiền bán</th><th>Nợ gốc</th><th>Lãi</th><th>Phí</th><th>Thực lĩnh</th><th>Trạng thái</th><th>Hạn trả</th><th></th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Thành viên">{{.Settlement.HouseholdName}}</td>
+<td data-label="Vụ">{{.Settlement.SeasonCode}}</td>
+<td data-label="Tiền bán">{{money .Settlement.SalesVND}}</td>
+<td data-label="Nợ gốc">{{money .Settlement.PrincipalVND}}</td>
+<td data-label="Lãi">{{money .Settlement.InterestVND}}</td>
+<td data-label="Phí">{{money .Settlement.ServiceFeeVND}}</td>
+<td data-label="Thực lĩnh">{{money .Settlement.NetVND}}{{if lt .Settlement.NetVND 0}} (thành viên còn nợ){{end}}</td>
+<td data-label="Trạng thái"><span class="pill">{{.State}}</span>{{if .Late}} <span class="pill">Quá 7 ngày</span>{{end}}</td>
+<td data-label="Hạn trả">{{if .Settlement.DueOn}}{{dayp .Settlement.DueOn}}{{end}}</td>
+<td data-label="">{{$id := .Settlement.ID}}<div class="actions">{{if eq .Settlement.Status "DRAFT"}}<form method="post" action="{{$.Action (printf "/settlements/%s/issue" $id)}}"><button type="submit">Phát hành</button></form><form method="post" action="{{$.Action (printf "/settlements/%s/void" $id)}}"><button type="submit" class="secondary">Huỷ nháp</button></form>{{else if eq .Settlement.Status "ISSUED"}}<form method="post" action="{{$.Action (printf "/settlements/%s/pay" $id)}}"><button type="submit" class="secondary">Đã trả</button></form>{{end}}</div></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có bảng quyết toán nào.</p>
+{{end}}<h2>Lập bảng quyết toán</h2>
+<p>Chép số từ lô bán chung (app nuôi tôm) và hợp đồng vay (app mua chung và cho vay). Khi lõi có hàng đợi sự kiện, các số này sẽ tự điền.</p>
+{{if .Known}}<form method="post" action="{{$.Action "/settlements"}}">
+<label>Thành viên <select name="household_id" required>{{range .Households}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+<label>Mã vụ <input name="season_code" maxlength="20" required placeholder="2027-V1"></label>
+<label>Tiền bán sản phẩm qua HTX (đồng) <input name="sales_vnd" inputmode="numeric" value="0"></label>
+<label>Nợ vay nội bộ đã xác nhận (đồng) <input name="principal_vnd" inputmode="numeric" value="0"></label>
+<label>Lãi (đồng) <input name="interest_vnd" inputmode="numeric" value="0"></label>
+<label>Phí dịch vụ (đồng) <input name="service_fee_vnd" inputmode="numeric" value="0"></label>
+<button type="submit">Lập bảng nháp</button>
+</form>
+{{else}}<p class="notice">Chưa đọc được danh sách nông hộ từ lõi.</p>
+{{end}}{{end}}{{end}}
