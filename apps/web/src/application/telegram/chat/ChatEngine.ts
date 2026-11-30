@@ -24,6 +24,7 @@ import type {
   ChatAction,
   ChatTool,
   ChatUser,
+  ExecuteMeta,
   Intent,
   PhotoStore,
   ToolName,
@@ -141,6 +142,18 @@ const withoutMeta = (state: Meta): Meta =>
 /** The action's payload: no meta keys, and a skipped step (stored as null so it is not asked again) left out. */
 const payloadOf = (state: Meta): Meta =>
   Object.fromEntries(Object.entries(state).filter(([key, value]) => !key.startsWith('__') && value !== null))
+
+/** What to say when a typed number is not accepted: the plugin's reason when it crossed the plugin's own bound, else the range. */
+function numberRefusal(step: { min: number; max: number; boundsReasonVi?: string; bound?: { min?: number; max?: number } }, value: number, decimal: boolean): string {
+  const { bound } = step
+  if (step.boundsReasonVi && bound && ((bound.min !== undefined && value < bound.min) || (bound.max !== undefined && value > bound.max))) return step.boundsReasonVi
+  const lowOpen = step.min === Number.NEGATIVE_INFINITY
+  const highOpen = step.max === Number.POSITIVE_INFINITY
+  if (lowOpen && highOpen) return TELEGRAM_TEXT.invalidAnyNumber
+  if (lowOpen) return TELEGRAM_TEXT.atMost(step.max)
+  if (highOpen) return TELEGRAM_TEXT.atLeast(step.min)
+  return decimal ? TELEGRAM_TEXT.invalidDecimal(step.min, step.max) : TELEGRAM_TEXT.invalidNumber(step.min, step.max)
+}
 
 const rowsOfTwo = <T>(items: T[]): T[][] => {
   const rows: T[][] = []
@@ -404,12 +417,13 @@ export class ChatEngine {
     switch (step.kind) {
       case 'text':
         if (text.length > step.maxLength) return only([send(chat, TELEGRAM_TEXT.tooLong(step.maxLength))])
+        if (step.minLength !== undefined && text.length < step.minLength) return only([send(chat, TELEGRAM_TEXT.tooShort(step.minLength))])
         state[step.slot] = text
         break
       case 'integer': {
         const value = /^-?\d+$/.test(text) ? Number(text) : NaN
         if (!(value >= step.min && value <= step.max)) {
-          return only([send(chat, step.boundsReasonVi ?? TELEGRAM_TEXT.invalidNumber(step.min, step.max))])
+          return only([send(chat, numberRefusal(step, value, false))])
         }
         state[step.slot] = value
         break
@@ -417,7 +431,7 @@ export class ChatEngine {
       case 'number': {
         const value = /^-?\d+([.,]\d{1,2})?$/.test(text) ? Number(text.replace(',', '.')) : NaN
         if (!(value >= step.min && value <= step.max)) {
-          return only([send(chat, step.boundsReasonVi ?? TELEGRAM_TEXT.invalidDecimal(step.min, step.max))])
+          return only([send(chat, numberRefusal(step, value, true))])
         }
         state[step.slot] = value
         break
@@ -517,10 +531,12 @@ export class ChatEngine {
       return callbackOnly([edit(chat, press.messageId, TELEGRAM_TEXT.executeFailed('Thiếu thông tin'))], '', true)
     }
     let line: string
+    let meta: ExecuteMeta | undefined
     try {
       const sourceRef = typeof row.state[SOURCE_KEY] === 'string' ? (row.state[SOURCE_KEY] as string) : undefined
-      line = await (sourceRef
-        ? action.execute(payload.data, user, { photos: this.deps.photos }, now, { sourceRef })
+      meta = sourceRef ? { sourceRef } : undefined
+      line = await (meta
+        ? action.execute(payload.data, user, { photos: this.deps.photos }, now, meta)
         : action.execute(payload.data, user, { photos: this.deps.photos }, now))
     } catch (err) {
       // Nothing was made from the photo, so it is an orphan (an executed action keeps its photo).
@@ -528,7 +544,7 @@ export class ChatEngine {
       const message = err instanceof DomainError ? err.message : SYSTEM_FAILURE_VI
       return callbackOnly([edit(chat, press.messageId, TELEGRAM_TEXT.executeFailed(message))], '', true)
     }
-    await this.deps.repo.auditEvent(user.tenant.userId, 'telegram.action.executed', user.tenant.htxCode, {
+    if (!meta?.skipAudit) await this.deps.repo.auditEvent(user.tenant.userId, 'telegram.action.executed', user.tenant.htxCode, {
       kind: action.name,
       htx_code: user.tenant.htxCode,
       channel: 'telegram',
@@ -635,7 +651,7 @@ export class ChatEngine {
     const state: Meta = {
       ...started.state,
       ...plugin.extra,
-      ...(plugin.sourceRef && { [SOURCE_KEY]: plugin.sourceRef }),
+      ...(plugin.sourceRef && action.prefill && { [SOURCE_KEY]: plugin.sourceRef }),
       ...(action.prefill && { [PREFILL_KEY]: prefilled }),
     }
     return this.promptFrom(user, action, state, 0, now, prefilled)
@@ -712,12 +728,14 @@ export class ChatEngine {
       return only([send(chat, TELEGRAM_TEXT.executeFailed('Thiếu thông tin'))])
     }
     const preview = await action.preview(payload.data, user)
+    const review = action.review ? await action.review(payload.data, user) : null
     const token = newToken()
-    const buttons: Buttons =
-      action.risk === 'high'
+    const buttons: Buttons = review?.blocked
+      ? [[this.button(token, 'cancel', TELEGRAM_BUTTON.cancel)]]
+      : action.risk === 'high'
         ? [[this.button(token, 'next', TELEGRAM_BUTTON.next), this.button(token, 'cancel', TELEGRAM_BUTTON.cancel)]]
         : [[this.button(token, 'ok', TELEGRAM_BUTTON.confirm), this.button(token, 'cancel', TELEGRAM_BUTTON.cancel)]]
-    const edit = editButton(action.name, payload.data, user.tenant.role)
+    const edit = review?.blocked ? null : editButton(action.name, payload.data, user.tenant.role)
     if (edit) buttons.push([edit])
 
     await this.deps.repo.setFlow({
@@ -729,7 +747,7 @@ export class ChatEngine {
       cardMessageId: null,
       expiresAt: new Date(now.getTime() + CARD_TTL_MS),
     })
-    const text = [action.titleVi, ...preview, TELEGRAM_TEXT.cardFooter].join('\n')
+    const text = [action.titleVi, ...preview, ...(review?.lines ?? []), review?.blocked ? TELEGRAM_TEXT.cardBlocked : TELEGRAM_TEXT.cardFooter].join('\n')
     return only([send(chat, text, buttons)])
   }
 

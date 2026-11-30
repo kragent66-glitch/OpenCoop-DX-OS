@@ -12,6 +12,9 @@ export interface SchemaStep {
   min?: number
   max?: number
   maxLength?: number
+  minLength?: number
+  /** The plugin's own limits for the field, apart from the schema's; `boundsReasonVi` explains a value outside them. */
+  bound?: { min?: number; max?: number }
   /** The plugin's reason when `guardrails.bounds` names this field; shown when a typed number is outside. */
   boundsReasonVi?: string
 }
@@ -26,7 +29,14 @@ function stepOf(definition: ActionDefinition, name: string, field: Field): Schem
   const base = { field: name, required: field.required }
   if (field.enum && field.type !== 'boolean') return { ...base, kind: 'choice', choices: field.enum as (string | number)[] }
   if (field.type === 'boolean') return { ...base, kind: 'boolean' }
-  if (field.type === 'string') return { ...base, kind: 'text', ...(field.maxLength !== undefined && { maxLength: field.maxLength }) }
+  if (field.type === 'string') {
+    return {
+      ...base,
+      kind: 'text',
+      ...(field.maxLength !== undefined && { maxLength: field.maxLength }),
+      ...(field.minLength !== undefined && { minLength: field.minLength }),
+    }
+  }
   const bound = definition.guardrails?.bounds[name]
   const min = tighter('max', field.minimum, bound?.min)
   const max = tighter('min', field.maximum, bound?.max)
@@ -35,7 +45,7 @@ function stepOf(definition: ActionDefinition, name: string, field: Field): Schem
     kind: field.type,
     ...(min !== undefined && { min }),
     ...(max !== undefined && { max }),
-    ...(bound && { boundsReasonVi: bound.reasonVi }),
+    ...(bound && { boundsReasonVi: bound.reasonVi, bound: { ...(bound.min !== undefined && { min: bound.min }), ...(bound.max !== undefined && { max: bound.max }) } }),
   }
 }
 

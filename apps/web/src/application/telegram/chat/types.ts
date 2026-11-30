@@ -133,14 +133,16 @@ export interface ChoiceStep extends StepBase {
 export interface TextStep extends StepBase {
   kind: 'text'
   maxLength: number
+  minLength?: number
 }
 
 export interface IntegerStep extends StepBase {
   kind: 'integer'
   min: number
   max: number
-  /** The plugin's reason, sent instead of the generic range text when a typed number is outside. */
+  /** The plugin's reason, sent instead of the generic range text when a typed number is outside `bound`. */
   boundsReasonVi?: string
+  bound?: { min?: number; max?: number }
 }
 
 /** A decimal answer with at most two decimals (a comma is accepted). */
@@ -149,6 +151,7 @@ export interface NumberStep extends StepBase {
   min: number
   max: number
   boundsReasonVi?: string
+  bound?: { min?: number; max?: number }
 }
 
 /** The engine stores the photo at `photoKey(user)` and puts that key in the slot. */
@@ -175,6 +178,8 @@ export interface ChatActionDeps {
 export interface ExecuteMeta {
   /** `telegram:<chat_id>:<message_id>` of the message that started the flow (plugin actions). */
   sourceRef?: string
+  /** The action sets it when nothing was done (a repeat), so the engine writes no "executed" audit event. */
+  skipAudit?: boolean
 }
 
 export interface ChatAction<P extends Record<string, unknown> = Record<string, unknown>> {
@@ -191,6 +196,8 @@ export interface ChatAction<P extends Record<string, unknown> = Record<string, u
    * Absent: the args are cut down to `args` hints, as for every built-in action.
    */
   prefill?(args: Record<string, unknown>): { slots: Record<string, unknown>; extra: Record<string, unknown> }
+  /** Reasons to show on the card before the sender confirms; `blocked` takes the confirm button away. */
+  review?(payload: P, user: ChatUser): Promise<{ lines: string[]; blocked: boolean }>
   /** Runs before the first step: initial state, or a reply that ends the flow (for example nothing to approve). */
   start?(user: ChatUser, now: Date): Promise<{ state: FlowState } | { replyVi: string }>
   steps: readonly FlowStep[]

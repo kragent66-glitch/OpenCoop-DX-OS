@@ -62,6 +62,13 @@ describe('ProposalReplyNotifier', () => {
     expect(inApp).toHaveBeenCalled()
   })
 
+  it('a proposal with no reply channel (MCP, web) is not answered at all', async () => {
+    const { links, inApp, notifier } = make(link)
+    await notifier.notify({ ...base, replyChannel: null }, 'rejected', 'x')
+    expect(links.enqueue).not.toHaveBeenCalled()
+    expect(inApp).not.toHaveBeenCalled()
+  })
+
   it('an agent proposal is never answered', async () => {
     const { links, inApp, notifier } = make(link)
     await notifier.notify({ ...base, origin: 'agent' }, 'executed', 'x')

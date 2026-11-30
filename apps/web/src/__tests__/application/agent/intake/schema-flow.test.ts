@@ -31,6 +31,13 @@ describe('buildSchemaSteps', () => {
     expect(steps.find((s) => s.field === 'feed_bags')?.boundsReasonVi).toBeUndefined()
   })
 
+  it('carries minLength into a text step and the bound itself next to the combined limits', async () => {
+    const definition = await feedingDefinition({ pondMinLength: 3 })
+    const steps = buildSchemaSteps(definition)
+    expect(steps.find((s) => s.field === 'pond_code')).toMatchObject({ minLength: 3, maxLength: 20 })
+    expect(steps.find((s) => s.field === 'amount_kg')?.bound).toEqual({ max: 200 })
+  })
+
   it('a bound tighter than the schema wins, a looser one does not widen it', async () => {
     const definition = await feedingDefinition()
     const tight = { ...definition, guardrails: { ...definition.guardrails!, bounds: { feed_bags: { max: 100, reasonVi: 'x' } } } }

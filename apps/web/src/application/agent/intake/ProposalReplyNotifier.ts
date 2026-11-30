@@ -20,7 +20,8 @@ export class ProposalReplyNotifier {
   constructor(private readonly deps: ProposalReplyDeps) {}
 
   async notify(proposal: Proposal, outcome: ReplyOutcome, detailVi = ''): Promise<void> {
-    if (proposal.origin !== 'user' || !proposal.requestedBy) return
+    // A draft from MCP or the web has no channel to answer on; the in-app notice is only for a link that is gone.
+    if (proposal.origin !== 'user' || !proposal.requestedBy || !proposal.replyChannel) return
     const text = outcome === 'expired' ? REPLY_TEXT.expired() : REPLY_TEXT[outcome](detailVi)
     // shortcut: Zalo has no outbox until the two-way Zalo task, so a Zalo draft is answered in the app for now.
     if (proposal.replyChannel === 'telegram') {

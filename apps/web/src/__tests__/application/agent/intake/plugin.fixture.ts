@@ -41,8 +41,30 @@ export const shrimpApp: AgentAppRecord = {
   },
 }
 
-export async function feedingDefinition() {
-  const catalog = new AppActionCatalog({ listAgentApps: async () => [shrimpApp], expireOrphaned: async () => 0 }, jest.fn(), 0)
+export interface FeedingOptions {
+  /** `aerated` becomes a required boolean. */
+  requireAerated?: boolean
+  money?: boolean
+  /** `pond_code` needs at least this many characters. */
+  pondMinLength?: number
+  /** `amount_kg` has no bound and no schema limit, so the step has no range at all. */
+  unbounded?: boolean
+}
+
+export async function feedingDefinition(options: FeedingOptions = {}) {
+  const base = shrimpApp.agent.actions[0]
+  const payload = JSON.parse(JSON.stringify(base.payload)) as { required: string[]; properties: Record<string, Record<string, unknown>> }
+  if (options.requireAerated) payload.required.push('aerated')
+  if (options.pondMinLength) payload.properties.pond_code.minLength = options.pondMinLength
+  if (options.unbounded) delete payload.properties.amount_kg.minimum
+  const action = {
+    ...base,
+    payload,
+    ...(options.money && { money: true }),
+    ...(options.unbounded && { guardrails: { checks: [] } }),
+  }
+  const app = { ...shrimpApp, agent: { ...shrimpApp.agent, actions: [action] } }
+  const catalog = new AppActionCatalog({ listAgentApps: async () => [app], expireOrphaned: async () => 0 }, jest.fn(), 0)
   await catalog.ensure()
   const definition = catalog.find(FEED_KIND, 'ST')
   if (!definition) throw new Error('fixture action missing')

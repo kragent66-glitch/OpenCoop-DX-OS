@@ -78,8 +78,8 @@ function pluginEntry(definition: ActionDefinition) {
       const description = definition.intake?.fields[name]?.descriptionVi
       return {
         name,
-        type: field.enum && field.type === 'string' ? 'enum' : field.type,
-        ...(field.enum && field.type === 'string' && { enum: field.enum }),
+        type: field.enum ? 'enum' : field.type,
+        ...(field.enum && { enum: field.enum }),
         ...(description && { description_vi: capped(description) }),
         required: field.required,
       }

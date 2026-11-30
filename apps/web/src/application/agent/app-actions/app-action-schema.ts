@@ -50,6 +50,7 @@ export interface PayloadField {
   minimum?: number
   maximum?: number
   maxLength?: number
+  minLength?: number
   schema: z.ZodTypeAny
 }
 
@@ -66,6 +67,7 @@ export function payloadFields(jsonSchema: unknown): Record<string, PayloadField>
       ...(typeof spec.minimum === 'number' && { minimum: spec.minimum }),
       ...(typeof spec.maximum === 'number' && { maximum: spec.maximum }),
       ...(typeof spec.maxLength === 'number' && { maxLength: spec.maxLength }),
+      ...(typeof spec.minLength === 'number' && { minLength: spec.minLength }),
       schema: propertySchema(name, spec),
     }
   }

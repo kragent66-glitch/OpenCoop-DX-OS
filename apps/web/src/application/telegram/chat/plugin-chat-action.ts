@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { evidenceDigest } from '@/domain/agent/evidence'
 import { PolicyBlockedError, ValidationError } from '@/domain/errors'
 import type { ActionDefinition } from '@/application/agent/action-catalog'
+import { evaluateProposalPolicy } from '@/application/agent/policy'
 import type { CreateUserDraftUseCase } from '@/application/agent/intake/CreateUserDraftUseCase'
 import { buildSchemaSteps, validateExtractedArgs, type SchemaStep } from '@/application/agent/intake/schema-flow'
 import type { AppActionKind, ChatAction, ChatRole, FlowStep } from './types'
@@ -13,9 +14,12 @@ export const DRAFT_SENT_VI = 'Đã gửi để duyệt'
 export const DRAFT_DEDUPED_VI = 'Tin nhắn này đã được gửi để duyệt trước đó.'
 const CHAT_ROLES: readonly string[] = ['farmer', 'officer', 'manager']
 const DEFAULT_TEXT_MAX = 500
-// A number with no limit still needs the range the engine prints when an answer is not a number.
-const NO_MIN = -1_000_000_000
-const NO_MAX = 1_000_000_000
+// A number with no limit has an open range; the engine then asks for "một số" without printing one.
+const NO_MIN = Number.NEGATIVE_INFINITY
+const NO_MAX = Number.POSITIVE_INFINITY
+const GONE_VI = 'Việc này không còn dùng được, bạn thử lại sau nhé.'
+const REVIEW_LINES_MAX = 3
+const REVIEW_LINE_MAX = 120
 
 export interface PluginChatActionDeps {
   drafts: Pick<CreateUserDraftUseCase, 'execute'>
@@ -40,9 +44,9 @@ function flowStep(step: SchemaStep, definition: ActionDefinition): FlowStep {
       }
     case 'integer':
     case 'number':
-      return { ...base, kind: step.kind, min: step.min ?? NO_MIN, max: step.max ?? NO_MAX, ...(step.boundsReasonVi && { boundsReasonVi: step.boundsReasonVi }) }
+      return { ...base, kind: step.kind, min: step.min ?? NO_MIN, max: step.max ?? NO_MAX, ...(step.boundsReasonVi && { boundsReasonVi: step.boundsReasonVi }), ...(step.bound && { bound: step.bound }) }
     case 'text':
-      return { ...base, kind: 'text', maxLength: step.maxLength ?? DEFAULT_TEXT_MAX }
+      return { ...base, kind: 'text', maxLength: step.maxLength ?? DEFAULT_TEXT_MAX, ...(step.minLength !== undefined && { minLength: step.minLength }) }
   }
 }
 
@@ -98,6 +102,15 @@ export function pluginChatAction(definition: ActionDefinition, deps: PluginChatA
     async preview(payload) {
       return definition.preview(payload)
     },
+    // The same rules the server applies on submit, without the plugin checks (they run when the draft is sent).
+    async review(payload, user) {
+      const result = await evaluateProposalPolicy(
+        { stage: 'create', definition, payload, origin: 'user', risk: definition.risk, requesterRole: user.tenant.role, requestedBy: user.tenant.userId, deciderId: null, actor: user.tenant },
+        { check: async () => { throw new Error('not run on the card') } }
+      )
+      const shown = result.verdicts.filter((v) => v.outcome !== 'allow').sort((a, b) => Number(b.outcome === 'block') - Number(a.outcome === 'block'))
+      return { lines: shown.slice(0, REVIEW_LINES_MAX).map((v) => v.reason_vi.slice(0, REVIEW_LINE_MAX)), blocked: shown.some((v) => v.outcome === 'block') }
+    },
     async execute(payload, user, _deps, now, meta) {
       try {
         const result = await deps.drafts.execute({
@@ -109,10 +122,13 @@ export function pluginChatAction(definition: ActionDefinition, deps: PluginChatA
           replyChannel: 'telegram',
           evidence: { rows: [], sha256: evidenceDigest([]) },
         })
+        if ('deduped' in result && meta) meta.skipAudit = true
         return 'deduped' in result ? DRAFT_DEDUPED_VI : DRAFT_SENT_VI
       } catch (err) {
         // The chat shows every reason of the block, not only the first one the error message carries.
         if (err instanceof PolicyBlockedError) throw new ValidationError(err.reasons.map((r) => r.reason_vi).join(' '))
+        // A bare code (UNKNOWN_KIND, INVALID_PAYLOAD) is for logs, not for a farmer.
+        if (err instanceof ValidationError && /^[A-Z_]+$/.test(err.message)) throw new ValidationError(GONE_VI)
         throw err
       }
     },

@@ -53,6 +53,13 @@ describe('A7 claim payload with plugin actions', () => {
     expect(entry.args.find((a: { name: string }) => a.name === 'amount_kg')?.description_vi).toHaveLength(120)
   })
 
+  it('sends the values of a numeric enum too', async () => {
+    const definition = await feedingDefinition()
+    const numeric = { ...definition, payloadFields: { ...definition.payloadFields, feed_bags: { type: 'integer' as const, required: false, enum: [1, 2, 5], schema: definition.payloadFields!.feed_bags.schema } } }
+    const [entry] = claimPayload([row('farmer')], [], [], '2026-12-01', { name: 'x', packs: [] }, [numeric]).requests[0].actions as any[]
+    expect(entry.args.find((a: { name: string }) => a.name === 'feed_bags')).toMatchObject({ type: 'enum', enum: [1, 2, 5] })
+  })
+
   it('keeps the existing lists untouched when there are no plugin actions', () => {
     const body = claimPayload([row('farmer')], [], [], '2026-12-01', { name: 'x', packs: [] })
     expect(body.requests[0].actions).toEqual([])
