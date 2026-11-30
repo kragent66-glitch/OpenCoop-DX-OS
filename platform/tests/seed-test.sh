@@ -76,6 +76,10 @@ counts() { # <htx_code>: households,parcels,cycles,journal entries,lots,disease 
 assert_eq "$(counts TC)" "3,5,6,5,1,1" "TC: 3 households, 5 parcels, 6 rounds, 5 journal entries, 1 lot, 1 disease report"
 assert_eq "$(counts LB)" "2,3,3,0,0,0" "LB: 2 households, 3 parcels, 3 rounds"
 assert_eq "$(sql -c "select count(*) from htx_profiles where htx_code = 'MD2'")" "0" "no MD2 rice cooperative"
+assert_eq "$(counts ST)" "0,0,0,0,0,0" "ST (shrimp) has no tea households, parcels, rounds, entries or lots"
+assert_eq "$(sql -c "select string_agg(htx_code || ':' || cardinality(enabled_packs)::text || ':' || coalesce(enabled_packs[1], ''), ',' order by htx_code) from htx_profiles where htx_code in ('TC', 'LB', 'ST')")" \
+  "LB:1:tea-core,ST:0:,TC:1:tea-core" "TC and LB keep the tea-core pack, and ST has no pack, after two seed runs"
+assert_eq "$(sql -c "select name || '|' || crop_types[1] from htx_profiles where htx_code = 'ST'")" "HTX Nuôi Tôm Sóc Trăng|Tôm thẻ chân trắng" "ST is HTX Nuôi Tôm Sóc Trăng and grows white-leg shrimp"
 assert_eq "$(sql -c "select count(*) from parcels x join households h on h.id = x.household_id join htx_profiles p on p.id = h.htx_profile_id
   where p.htx_code in ('TC', 'LB') and (x.crop_type not in ('Chè Trung du', 'Chè LDP1', 'Chè Kim Tuyên') or x.centroid_lat is null)")" "0" \
   "every TC and LB parcel grows a tea variety and has a centroid"
