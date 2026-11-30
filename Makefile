@@ -12,7 +12,7 @@ export DXOS_GATEWAY_FILE := ../$(RUNTIME)/gateway/apisix.yaml
 # keycloak on every platform-up. Without the attestation the same inputs give the same ID, so nothing is recreated.
 export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 
-.PHONY: demo-seed demo-base-seed demo-seed-shrimp demo-up builder-image gateway-sync web-up web-stop gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
+.PHONY: demo-seed demo-base-seed demo-seed-shrimp demo-seed-dragon-fruit demo-up builder-image gateway-sync web-up web-stop gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
 
 # APISIX mounts $(RUNTIME)/gateway/apisix.yaml; create it before any container starts, or Docker makes it a directory.
 gateway-sync:
@@ -82,9 +82,15 @@ demo-base-seed:
 demo-seed-shrimp: gateway-sync
 	bash platform/demo/seed-shrimp.sh
 
+# The dragon fruit cooperative BT: installs dragon-fruit for BT only, seeds the orchards, cycles, codes, prices and a sprayed fungicide of
+# spec section 5, and publishes 24 hours of cold room readings over MQTT (platform/demo/seed-dragon-fruit.sh). Creates BT when the database
+# has none, needs mosquitto and dxos-ingest up, and a BT device in DXOS_MQTT_DEVICES. Safe to repeat.
+demo-seed-dragon-fruit: gateway-sync
+	bash platform/demo/seed-dragon-fruit.sh
+
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
-# README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story and the ST shrimp demo. Prebuilt images only (the shrimp-farm app is built from
-# its source on this machine, like every app ./dxos installs).
+# README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story, the ST shrimp demo and the BT dragon fruit demo. Prebuilt images only (the shrimp-farm and dragon-fruit apps are built from
+# their source on this machine, like every app ./dxos installs).
 #   make demo-up OPENTEA_VERSION=1.29.0 [DEMO_PASSWORD=...]   (the shrimp step needs 1.29.0 or later: it relies on the core APIs and the web of that release)
 # docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.
 RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml
@@ -106,6 +112,7 @@ demo-up: gateway-sync
 	./dxos demo accounts $(if $(DEMO_PASSWORD),--password '$(DEMO_PASSWORD)')
 	$(MAKE) demo-seed
 	$(MAKE) demo-seed-shrimp
+	$(MAKE) demo-seed-dragon-fruit
 
 # Rebuild or start web (and the disease service) on the generated route file, so apisix is not recreated on the base one.
 web-up: gateway-sync
