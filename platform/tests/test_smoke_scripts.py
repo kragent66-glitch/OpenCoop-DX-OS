@@ -668,9 +668,12 @@ def test_outbox_smoke_parses_is_executable_and_covers_the_brief():
     for needle in ("./dxos events subscribe", "./dxos events list", "tea.leaf_ticket.created", "core.outbox_failures",
                    "platform.system_alerts", "/api/internal/agent/events", "/api/internal/agent/events/ack",
                    "DXOS_OUTBOX_ALLOWED_HOSTS", "--no-deps --force-recreate dxos-outbox", "docker rm -f -v", "docker stop", "docker start",
-                   "'$EVIL'", "reject_status\": 422", "attempts = 3", "stub_outbox.py", "AGENT_WAS_ENABLED_TC", "SAVED_CURSORS"):
+                   "'$EVIL'", "reject_status\": 422", "attempts = 3", "stub_outbox.py", "AGENT_WAS_ENABLED_TC", "SAVED_CURSORS", "AGENTS_TOUCHED"):
         assert needle in text, needle
     assert "trap cleanup EXIT" in text and 'DXOS_OUTBOX_ALLOWED_HOSTS="" ' in text  # the default list comes back on every exit path
+    # The state to restore is saved before anything can fail (before the trap, the stub and the first call), not at step 8.
+    assert text.index("SAVED_CURSORS=") < text.index("trap cleanup EXIT") < text.index("kc_wait")
+    assert text.index("SAVED_CURSORS=") < text.index("AGENTS_TOUCHED=1")
     assert "set -x" not in text
 
 

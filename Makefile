@@ -172,13 +172,15 @@ stt-measure:
 # Also subscribes n8n to the notification event (idempotent), but only once the new mattermost-push is imported and published:
 # before that n8n gives 404 for the webhook and every notification would end as a failure and an alert. The check asks the n8n CLI
 # (it runs nothing): the workflow is active and the stored copy has the webhook path outbox-notification (an old copy has none).
+# It reads what is stored, not what the running n8n registered: after publishing from the CLI, n8n must be restarted before the
+# webhook exists, which is why the hint says to restart it and then run this target again.
 # Without it the subscription is skipped, the schedule (every 15 minutes) still pushes, and the way to import it is printed.
 up-workflow: gateway-sync
 	$(COMPOSE) up -d --no-deps $(EXTRAS_WORKFLOW)
 	@i=0; until $(COMPOSE) exec -T n8n sh -c 'n8n list:workflow --active=true --onlyId | grep -qx mattermost-push-wf && n8n export:workflow --id=mattermost-push-wf | grep -q outbox-notification'; do \
 		i=$$((i+1)); \
 		if [ $$i -ge 10 ]; then \
-			echo "Workflow mattermost-push mới (có webhook outbox-notification) chưa được nhập và bật trong n8n nên chưa đăng ký n8n nhận sự kiện (Mattermost vẫn được đẩy theo lịch 15 phút). Nhập và bật: docker cp workflows/mattermost-push.json opentea-n8n:/tmp/ && docker exec opentea-n8n n8n import:workflow --input=/tmp/mattermost-push.json && docker exec opentea-n8n n8n publish:workflow --id=mattermost-push-wf, khởi động lại n8n, rồi chạy lại make up-workflow." >&2; \
+			echo "Workflow mattermost-push mới (có webhook outbox-notification) chưa được nhập và bật trong n8n nên chưa đăng ký n8n nhận sự kiện (Mattermost vẫn được đẩy theo lịch 15 phút). Nhập và bật: docker cp workflows/mattermost-push.json opentea-n8n:/tmp/ && docker exec opentea-n8n n8n import:workflow --input=/tmp/mattermost-push.json && docker exec opentea-n8n n8n publish:workflow --id=mattermost-push-wf. Sau khi bật bằng CLI phải khởi động lại n8n (docker compose -f docker/docker-compose.yml restart n8n) thì webhook mới được đăng ký; rồi chạy lại make up-workflow." >&2; \
 			exit 0; \
 		fi; \
 		sleep 3; \
