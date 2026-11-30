@@ -14,9 +14,9 @@ command -v jq >/dev/null || { echo "jq is required (brew/apt install jq)"; exit 
 # This smoke purges fixture data and removes mini-apps, so never run it on a stack where any listed app is really installed.
 # Checked before the EXIT trap below, which would otherwise remove them on the way out.
 LISTED=$(./dxos list) || { echo "./dxos list failed; apps-smoke did not start"; exit 1; }
-for id in tea-tour hello leaf-purchase tea-shop farm-supply custom-books htx-dashboard ocop-dossier; do
+for id in tea-tour hello leaf-purchase tea-shop farm-supply custom-books htx-dashboard ocop-dossier shrimp-farm; do
   if grep -qxF "$id" <<<"$(cut -f1 <<<"$LISTED")"; then
-    echo "apps-smoke xoá dữ liệu của tea-tour, hello, leaf-purchase, tea-shop, farm-supply, custom-books và ocop-dossier và gỡ htx-dashboard, nhưng stack này đang cài $id. Không chạy trên stack có dữ liệu thật;" \
+    echo "apps-smoke xoá dữ liệu của tea-tour, hello, leaf-purchase, tea-shop, farm-supply, custom-books, ocop-dossier và shrimp-farm và gỡ htx-dashboard, nhưng stack này đang cài $id. Không chạy trên stack có dữ liệu thật;" \
       "hãy chạy trên stack riêng (COMPOSE_PROJECT_NAME=dxos-clean make platform-up) hoặc gỡ $id trước." >&2
     exit 1
   fi
@@ -40,7 +40,7 @@ cleanup_store() {
 }
 
 # Whatever fails, leave no app behind (the registry, docker/runtime/<project> and the containers outlive this script).
-trap 'rc=$?; cleanup_store; ./dxos remove tea-tour --purge >/dev/null 2>&1 || true; ./dxos remove db-app --purge >/dev/null 2>&1 || true; ./dxos remove workflow-app --purge >/dev/null 2>&1 || true; ./dxos remove core-app --purge >/dev/null 2>&1 || true; ./dxos remove broken-health >/dev/null 2>&1 || true; ./dxos remove hello >/dev/null 2>&1 || true; ./dxos remove hello-node --purge >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; cleanup_store; ./dxos remove tea-tour --purge >/dev/null 2>&1 || true; ./dxos remove db-app --purge >/dev/null 2>&1 || true; ./dxos remove workflow-app --purge >/dev/null 2>&1 || true; ./dxos remove core-app --purge >/dev/null 2>&1 || true; ./dxos remove broken-health >/dev/null 2>&1 || true; ./dxos remove hello >/dev/null 2>&1 || true; ./dxos remove hello-node --purge >/dev/null 2>&1 || true; ./dxos remove shrimp-farm --purge >/dev/null 2>&1 || true; exit $rc' EXIT
 
 RUNTIME="docker/runtime/${COMPOSE_PROJECT_NAME:-docker}"  # per compose project (R13), as in the Makefile
 GW_FILE="$RUNTIME/gateway/apisix.yaml"
@@ -947,6 +947,96 @@ assert_eq "$(psql_app "select count(*) from pg_namespace where nspname='app_hell
 [ "$(hn_all_readings)" -ge "$READS_BEFORE" ] && [ "$(hn_all_audit)" -ge "$AUDIT_ALL_BEFORE" ] && pass "--purge deleted no row of telemetry.asset_readings or audit.events (R2)" || fail "--purge lost history rows"
 chain_ok "audit chain intact after --purge (R2)"
 wait_hook 404 "the webhook answers 404 after the last remove"
+
+echo "[shrimp-farm acceptance (spec 2026-11-30 phase 1, section 7)]"
+# The second industry on the same core: the plugin is installed for the shrimp cooperative ST only. The user-mode half (the manager adds a
+# pond, sees it listed, the menus and the dashboard) is the browser story apps/web/tests/e2e/story/shrimp-farm.spec.ts; the agent half
+# (pond-watch proposes, the manager approves, the notification) is covered by the Go tests and by no check on a live stack.
+SF_ENV="$RUNTIME/apps/shrimp-farm.env"
+SF="$COMPOSE -f $RUNTIME/apps/shrimp-farm.compose.yml"
+SF_AUDIT_SOURCE=app:shrimp-farm
+# The audit history outlives --purge, so a rerun counts only the rows of this run (those after the last event now).
+SF_AUDIT_FLOOR=$(psql_app "select coalesce(max(id), 0) from audit.events")
+sf_audit_rows() { psql_app "select count(*) from audit.events where source = '$SF_AUDIT_SOURCE' and id > $SF_AUDIT_FLOOR$1"; }
+SF_ST_PW=$(printf '%s' "$HN_DEVICES" | tr ',' '\n' | sed -n 's/^ST://p')  # HN_DEVICES: the device accounts read for hello-node above
+[ -n "$SF_ST_PW" ] || fail "DXOS_MQTT_DEVICES of docker/.env.local has no ST device"
+# The password goes to the broker's mosquitto_pub through the environment, not through a command line.
+sf_pub() { SF_PW="$SF_ST_PW" $COMPOSE exec -T -e SF_PW mosquitto sh -c 'exec mosquitto_pub -h localhost -u ST -P "$SF_PW" -q 1 -t "$1" -m "$2"' sh "$1" "$2"; }
+sf_reading_rows() { psql_app "select count(*) from telemetry.asset_readings where htx_code='ST' and asset_kind='pond' and asset_code='A1' and sensor='dissolved_oxygen' and ts = '$1'"; }
+# sf_publish_until <ts> <value> <msg>: the same wait as hn_publish_until (the ingest worker caches the asset kinds for 30 s).
+sf_publish_until() {
+  local rows="" _
+  for _ in $(seq 1 12); do
+    sf_pub htx/ST/pond/A1/dissolved_oxygen "{\"ts\":\"$1\",\"value\":$2}" || fail "ST publish failed"
+    sleep 5
+    rows="$(sf_reading_rows "$1")"
+    [ "$rows" = 1 ] && break
+  done
+  assert_eq "$rows" 1 "$3"
+}
+# sf_page <path>: prints the body and then the HTTP code on the last line, through the gateway, without a token.
+sf_page() { app_curl -s -w $'\n%{http_code}' "$APP_GW$1"; }
+
+# Cooperative ST exists before the install (the base seed of the CI job makes it), has no pack, and the tea cooperatives keep theirs.
+assert_eq "$(psql_app "select count(*) from htx_profiles where htx_code='ST' and cardinality(enabled_packs) = 0")" 1 "cooperative ST exists with no industry pack (item 1)"
+assert_eq "$(psql_app "select count(*) from htx_profiles where htx_code in ('TC','LB') and 'tea-core' = any(enabled_packs)")" 2 "TC and LB keep tea-core (item 5)"
+
+./dxos remove shrimp-farm --purge >/dev/null 2>&1 || true  # a fresh schema, whatever an earlier run left
+./dxos install miniapps/shrimp-farm --htx ST && pass "./dxos install miniapps/shrimp-farm --htx ST exits 0 (item 2)" || fail "./dxos install miniapps/shrimp-farm --htx ST"
+assert_eq "$(enabled_for shrimp-farm)" ST "shrimp-farm is enabled for ST only (item 2)"
+SF_CID=$(docker ps -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-docker}" --filter "label=com.docker.compose.service=app-shrimp-farm")
+[ -n "$SF_CID" ] || fail "app-shrimp-farm is not running"
+assert_eq "$(docker inspect -f '{{.State.Health.Status}}' "$SF_CID")" healthy "app-shrimp-farm is healthy by its own healthcheck (a scratch image: no shell)"
+# The general addition of this release: every app container knows the web's public address (only the name is checked, not the value).
+assert_eq "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SF_CID" | grep -c '^DXOS_PUBLIC_BASE_URL=http')" 1 "app-shrimp-farm has DXOS_PUBLIC_BASE_URL"
+SF_SECRET=$(sed -n 's/^DXOS_APP_GATEWAY_SECRET=//p' "$SF_ENV")  # compared and handed to curl on stdin, never printed
+[ -n "$SF_SECRET" ] || fail "shrimp-farm has no gateway secret in its env file"
+
+# seed-demo runs inside the container as an exec-form argv; a second run adds nothing.
+OUT=$($SF exec -T app-shrimp-farm /shrimp-farm seed-demo ST)
+grep -q 'seed-demo ST: ponds=3 feedings=42 harvests=2' <<<"$OUT" && pass "seed-demo ST registers 3 ponds, 42 feedings and 2 lots (item 2)" || fail "seed-demo ST printed: $OUT"
+OUT=$($SF exec -T app-shrimp-farm /shrimp-farm seed-demo ST)
+grep -q 'nothing added' <<<"$OUT" && pass "a second seed-demo ST adds nothing" || fail "second seed-demo ST printed: $OUT"
+assert_eq "$(psql_app "select count(*) from app_shrimp_farm.harvests where htx_code='ST'")" 2 "ST has 2 harvest lots"
+assert_eq "$(psql_app "select count(*) from app_shrimp_farm.ponds where htx_code <> 'ST'")" 0 "the app holds no pond of another cooperative"
+
+# The ponds were registered through the core in app mode.
+assert_eq "$(psql_app "select count(*) from telemetry.registered_assets where tenant_code='ST' and asset_kind='pond' and asset_code in ('A1','A2','B1')")" 3 "ponds A1, A2 and B1 are in telemetry.registered_assets for ST (item 2)"
+assert_eq "$(psql_app "select count(*) from telemetry.registered_assets where tenant_code <> 'ST' and asset_kind='pond'")" 0 "no pond is registered for another cooperative"
+
+# An MQTT reading of pond A1 lands in telemetry.asset_readings.
+SF_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+sf_publish_until "$SF_TS" 6.1 "htx/ST/pond/A1/dissolved_oxygen 6.1 gives one row in telemetry.asset_readings (item 2)"
+assert_eq "$(psql_app "select value from telemetry.asset_readings where htx_code='ST' and asset_kind='pond' and asset_code='A1' and sensor='dissolved_oxygen' and ts = '$SF_TS'")" 6.1 "the stored value is 6.1"
+
+# A harvest lot made by the seed has an audit event from the app, and the chain is whole.
+SF_LOT=$(psql_app "select lot_code from app_shrimp_farm.harvests where htx_code='ST' order by harvested_on desc limit 1")
+[[ "$SF_LOT" =~ ^ST-[0-9]{8}-[0-9]+$ ]] || fail "the seeded lot code is '$SF_LOT'"
+assert_eq "$(sf_audit_rows " and op = 'HARVEST_RECORDED' and row_id = 'lot:$SF_LOT' and new_data->>'htx_code' = 'ST'")" 1 "lot $SF_LOT has one audit event with source app:shrimp-farm (item 2)"
+assert_eq "$(sf_audit_rows "")" 2 "the two lots of the seed are the only app:shrimp-farm audit rows of this run"
+chain_ok "audit chain intact after the seed (item 2)"
+
+# The public trace page, through the gateway: the audit read of the core and the QR drawn from DXOS_PUBLIC_BASE_URL.
+SF_PAGE_PATH="/apps/shrimp-farm/public/ST/lot/$SF_LOT"
+wait_http 200 "the public trace page of $SF_LOT answers 200 (item 2)" -- "$APP_GW$SF_PAGE_PATH"
+SF_PAGE=$(sf_page "$SF_PAGE_PATH")
+grep -q 'Chuỗi kiểm toán còn nguyên' <<<"$SF_PAGE" && pass "the trace page says 'Chuỗi kiểm toán còn nguyên' (item 2)" || fail "trace page does not report an intact chain"
+grep -q '<svg' <<<"$SF_PAGE" && grep -q "href=\"http[^\"]*$SF_PAGE_PATH\"" <<<"$SF_PAGE" && pass "the trace page draws the QR code of its own public address" || fail "trace page has no QR code of its address"
+grep -q 'smoke_\|manager_st\|seed-demo\|Dữ liệu mẫu' <<<"$SF_PAGE" && fail "the trace page shows a name" || pass "the trace page shows no name"
+assert_app_http 404 "the lot of ST under the path of TC -> 404" -- "$APP_GW/apps/shrimp-farm/public/TC/lot/$SF_LOT"
+
+# Isolation: the app serves ST only, so app mode for TC (a cooperative it is not enabled for) is refused by the core.
+assert_eq "$(hn_code "$SF_SECRET" TC POST /audit/events '{"op":"HARVEST_RECORDED","subject":"lot:TC-20261130-1"}')" 403 "app mode with X-Dxos-Htx TC, a cooperative shrimp-farm is not enabled for -> 403 (item 6 of the plugin, R3)"
+assert_eq "$(hn_code "$SF_SECRET" TC PUT /assets/pond/A1 '{"name_vi":"Ao của TC","attributes":{}}')" 403 "app mode PUT /assets/pond for TC -> 403"
+assert_eq "$(sf_audit_rows "")" 2 "the refused calls wrote no audit row"
+
+# Remove with --purge: the app, its route and its schema go; the audit history stays.
+AUDIT_ALL_BEFORE=$(hn_all_audit)
+./dxos remove shrimp-farm --purge >/dev/null && pass "./dxos remove shrimp-farm --purge exits 0" || fail "./dxos remove shrimp-farm --purge"
+assert_eq "$(app_containers shrimp-farm)" 0 "app-shrimp-farm container removed"
+assert_eq "$(psql_app "select count(*) from pg_namespace where nspname='app_shrimp_farm'")" 0 "--purge dropped schema app_shrimp_farm"
+[ "$(hn_all_audit)" -ge "$AUDIT_ALL_BEFORE" ] && pass "--purge deleted no row of audit.events" || fail "--purge lost audit rows"
+chain_ok "audit chain intact after the shrimp-farm purge"
 
 echo "[store queue]"
 fresh_tokens
