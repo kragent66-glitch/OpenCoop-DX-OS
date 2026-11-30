@@ -45,7 +45,10 @@
 <td data-label="Thùng">{{.BoxCount}}{{if .BoxSpec}} × {{.BoxSpec}}{{end}}</td>
 <td data-label="Lô xuất">{{if .LotCode}}<a href="{{$.Href (printf "/intake/lots/%s/label" .LotCode)}}">{{.LotCode}}</a>{{else}}<form method="post" action="{{$.Action "/intake/lots"}}">
 <input type="hidden" name="batch_id" value="{{.ID}}">
-<label>Mã kho lạnh <input name="cold_room_code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"></label>
+<label>Kho lạnh <select name="cold_room_code">
+<option value="">Không ghi</option>
+{{range $.Data.ColdRooms}}<option value="{{.Code}}">{{.Code}} – {{.Name}}</option>
+{{end}}</select></label>
 <button type="submit">Kiểm mã số và tạo lô</button>
 </form>{{end}}</td>
 </tr>
