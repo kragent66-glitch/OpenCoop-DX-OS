@@ -56,8 +56,12 @@ test.describe('shrimp-farm installed for ST', () => {
     await expect(sidebar(manager)).not.toContainText(NO_TEA)
     await expect(sidebar(manager)).toContainText('HTX Nuôi Tôm Sóc Trăng')
     // The dashboard is the neutral one: the cards come from the app, and no word of tea is on the page.
+    // The cards are read once on the server and a slow first answer is cached as a failure for 5 s, so reload until they show (bounded).
     const cards = manager.getByTestId('app-cards')
-    await expect(cards).toBeVisible()
+    await expect(async () => {
+      await manager.reload()
+      await expect(cards).toBeVisible({ timeout: 5_000 })
+    }).toPass({ timeout: 45_000 })
     await expect(cards).toContainText('Ao đang nuôi')
     await expect(manager.locator('main')).not.toContainText(NO_TEA)
     await expectNoOverflow(manager)
