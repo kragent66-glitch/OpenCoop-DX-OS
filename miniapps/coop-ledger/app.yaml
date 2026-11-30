@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: coop-ledger
+name: Sổ cái và quyết toán HTX
+description: Sổ cái tách giao dịch nội bộ và bên ngoài, quyết toán vụ cho từng thành viên, phân phối thu nhập cuối năm theo mức độ sử dụng dịch vụ; dùng cho mọi HTX.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.27.0", services: [audit] }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+  healthcheck: ["CMD", "/coop-ledger", "healthcheck"]
+database:
+  migrations: migrations
+routes:
+  protected:
+    /postings: [manager, accountant]
+    /settlements: [manager, accountant]
+    /supervisors: [manager]
+    /distributions: [manager, accountant, officer, farmer]
+    /mine: [farmer]
+menu:
+  - { label: Sổ cái HTX, path: /postings, roles: [manager, accountant] }
+  - { label: Quyết toán vụ, path: /settlements, roles: [manager, accountant] }
+  - { label: Phân phối thu nhập, path: /distributions, roles: [manager, accountant] }
+  - { label: Ban kiểm soát, path: /supervisors, roles: [manager] }
+  - { label: Quyết toán và lợi ích, path: /mine, roles: [farmer] }
+store:
+  category: members
+  icon: scale
+  about: |
+    Ứng dụng dùng chung cho mọi HTX, không gắn ngành. Sổ cái ghi mọi khoản thu chi, tách giao dịch nội bộ (với thành viên) và bên ngoài, kèm giá trị sử dụng dịch vụ của từng thành viên; chứng từ không ghi trùng, bút toán không sửa.
+
+    Quyết toán vụ: thực lĩnh bằng tiền bán sản phẩm trừ nợ vay nội bộ, lãi và phí dịch vụ; phát hành xong phải trả trong 7 ngày; thực lĩnh âm (mất vụ) là phần thành viên còn nợ, ứng dụng không xoá nợ.
+
+    Phân phối thu nhập cuối năm (Điều 86 Luật HTX 2023 theo cách đặc tả đọc, chưa được xác nhận): trích quỹ từ kết quả nội bộ, chia phần còn lại theo mức độ sử dụng dịch vụ, khớp đến từng đồng; kết quả bên ngoài không chia. Ban kiểm soát kiểm tra (không phải người lập, không phải trưởng HTX), trưởng HTX ghi số biên bản Đại hội duyệt; thành viên xem phiếu lợi ích của hộ mình.
+
+    Hiện số liệu ghi tay; khi lõi có hàng đợi sự kiện, lô bán chung và khoản giải ngân sẽ tự vào sổ.
+  data:
+    - Sổ cái (ngày, nội bộ hay bên ngoài, loại, thành viên, số tiền, giá trị sử dụng dịch vụ, chứng từ)
+    - Quyết toán vụ (thành viên, vụ, tiền bán, nợ gốc, lãi, phí, thực lĩnh, hạn trả)
+    - Ban kiểm soát (thành viên được chỉ định)
+    - Phân phối thu nhập (năm, kết quả, trích quỹ, phần chia từng thành viên, người kiểm tra, biên bản Đại hội)
+  personal_data: Tên thành viên trên bút toán, bảng quyết toán và phiếu lợi ích; mã tài khoản của thành viên Ban kiểm soát; tên người lập và người kiểm tra. Thành viên chỉ xem quyết toán và phiếu lợi ích của hộ mình.
+  core_reads:
+    - Danh sách nông hộ của HTX qua Hasura, bằng token của người dùng
+    - Ghi sự kiện phát hành quyết toán và Đại hội duyệt phân phối vào chuỗi kiểm toán
