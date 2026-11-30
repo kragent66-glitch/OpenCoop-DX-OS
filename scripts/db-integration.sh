@@ -234,8 +234,9 @@ round_trip() {
 go_store_test() {
   cd "$ROOT"
   local out="$TMP_DIR/go-store.txt"
-  docker run --rm --name "$NAME-go" --network "container:$NAME" -v "$ROOT/platform/outbox:/src:ro" -w /src \
-    -e OUTBOX_TEST_DB_URL="postgresql://$USER_NAME:$POSTGRES_PASSWORD@127.0.0.1:5432/$DB_NAME" -e GOFLAGS=-mod=mod -e GOTMPDIR=/tmp \
+  # The URL (it holds the throwaway password) goes to docker by name, not in argv; inside the shared network the port is 5432.
+  OUTBOX_TEST_DB_URL="postgresql://$USER_NAME:$POSTGRES_PASSWORD@127.0.0.1:5432/$DB_NAME" \
+  docker run --rm --name "$NAME-go" --network "container:$NAME" -v "$ROOT/platform/outbox:/src:ro" -w /src -e OUTBOX_TEST_DB_URL \
     golang:1.27-alpine go test -count=1 -v -run PG ./... 2>&1 | tee "$out"
   [ "${PIPESTATUS[0]}" = 0 ] || { echo "FAIL: the Go store test of platform/outbox failed" >&2; exit 1; }
   if grep -q -e '--- SKIP' "$out" || ! grep -q -e '--- PASS: TestPG' "$out"; then
