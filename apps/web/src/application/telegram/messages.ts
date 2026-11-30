@@ -81,6 +81,7 @@ export const TELEGRAM_TEXT = {
   expectText: 'Bước này cần nhắn chữ.',
   expectPhoto: 'Bước này cần một ảnh.',
   invalidNumber: (min: number, max: number) => `Nhập một số nguyên từ ${min} đến ${max}.`,
+  invalidDecimal: (min: number, max: number) => `Nhập một số từ ${min} đến ${max}, tối đa hai chữ số thập phân.`,
   tooLong: (max: number) => `Tối đa ${max} ký tự.`,
   noMatch: 'Không có trong danh sách. Bạn nhập lại nhé.',
   photoTooLarge: 'Ảnh lớn hơn 5 MB. Bạn gửi ảnh nhỏ hơn nhé.',

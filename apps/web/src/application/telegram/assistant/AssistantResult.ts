@@ -70,7 +70,7 @@ export class AssistantResultUseCase {
     const link = await this.deps.links.activeUserLinkByTelegramUser(row.telegramUserId)
     const user = link ? await this.deps.users.resolve(link) : null
     const replies: OutboxReply[] = user
-      ? await this.deps.engine.applyIntent(user, intent, now)
+      ? await this.deps.engine.applyIntent(user, intent, now, `telegram:${row.chatId}:${row.messageId ?? row.id}`)
       : [{ op: 'send', chat_id: Number(row.chatId), text: TELEGRAM_TEXT.noPermission('Trợ lý Telegram') }]
     await this.deps.enqueue(replies.map((reply) => toOutboxInsert(htxCode, reply)))
     return 'ok'

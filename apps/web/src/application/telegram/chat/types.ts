@@ -107,6 +107,8 @@ export const ACTION_NAMES = [
   'parcel.delete',
 ] as const
 export type ActionName = (typeof ACTION_NAMES)[number]
+/** A plugin action reached by sentence only: `app.<app id>.<action>`. */
+export type AppActionKind = `app.${string}`
 
 export interface Choice {
   value: string
@@ -137,6 +139,16 @@ export interface IntegerStep extends StepBase {
   kind: 'integer'
   min: number
   max: number
+  /** The plugin's reason, sent instead of the generic range text when a typed number is outside. */
+  boundsReasonVi?: string
+}
+
+/** A decimal answer with at most two decimals (a comma is accepted). */
+export interface NumberStep extends StepBase {
+  kind: 'number'
+  min: number
+  max: number
+  boundsReasonVi?: string
 }
 
 /** The engine stores the photo at `photoKey(user)` and puts that key in the slot. */
@@ -146,7 +158,7 @@ export interface PhotoStep extends StepBase {
   photoKey(user: ChatUser): string
 }
 
-export type FlowStep = ChoiceStep | TextStep | IntegerStep | PhotoStep
+export type FlowStep = ChoiceStep | TextStep | IntegerStep | NumberStep | PhotoStep
 
 export interface PhotoStore {
   put(key: string, bytes: Buffer, mimeType: 'image/jpeg' | 'image/png'): Promise<void>
@@ -159,8 +171,14 @@ export interface ChatActionDeps {
   photos: PhotoStore
 }
 
+/** What the engine knows about the flow when it runs the action. */
+export interface ExecuteMeta {
+  /** `telegram:<chat_id>:<message_id>` of the message that started the flow (plugin actions). */
+  sourceRef?: string
+}
+
 export interface ChatAction<P extends Record<string, unknown> = Record<string, unknown>> {
-  name: ActionName
+  name: ActionName | AppActionKind
   pack?: ChatPack
   titleVi: string
   risk: Risk
@@ -168,6 +186,11 @@ export interface ChatAction<P extends Record<string, unknown> = Record<string, u
   /** `METHOD /api/...` rows of the chat-confirm group that this action performs. */
   routes: readonly string[]
   args: readonly ArgHint[]
+  /**
+   * What an intent's args fill: `slots` answer steps, `extra` goes straight into the flow state (fields with no step).
+   * Absent: the args are cut down to `args` hints, as for every built-in action.
+   */
+  prefill?(args: Record<string, unknown>): { slots: Record<string, unknown>; extra: Record<string, unknown> }
   /** Runs before the first step: initial state, or a reply that ends the flow (for example nothing to approve). */
   start?(user: ChatUser, now: Date): Promise<{ state: FlowState } | { replyVi: string }>
   steps: readonly FlowStep[]
@@ -177,7 +200,7 @@ export interface ChatAction<P extends Record<string, unknown> = Record<string, u
   consequenceVi: string | null
   preview(payload: P, user: ChatUser): Promise<string[]>
   /** The same use case as the route, as the user. Returns the line that replaces the card text. */
-  execute(payload: P, user: ChatUser, deps: ChatActionDeps, now: Date): Promise<string>
+  execute(payload: P, user: ChatUser, deps: ChatActionDeps, now: Date, meta?: ExecuteMeta): Promise<string>
 }
 
 /** What A7 returns for a sentence (C7). The web validates names and arguments before acting on it. */

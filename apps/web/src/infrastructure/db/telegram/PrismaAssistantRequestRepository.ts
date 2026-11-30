@@ -23,11 +23,12 @@ type RequestDbRow = {
   status: AssistantRequestStatus
   created_at: Date
   run_id: string | null
+  message_id: string | null
 }
 
 // Prisma.raw: a plain string inside a $queryRaw template is sent as a bound value, not as SQL.
 const REQUEST_COLUMNS = Prisma.raw(`id::text AS id, htx_code, telegram_user_id::text AS telegram_user_id,
-  chat_id::text AS chat_id, user_id, role, text, status, created_at, run_id::text AS run_id`)
+  chat_id::text AS chat_id, user_id, role, text, status, created_at, run_id::text AS run_id, message_id::text AS message_id`)
 
 function mapRequest(r: RequestDbRow): AssistantRequestRow {
   return {
@@ -41,6 +42,7 @@ function mapRequest(r: RequestDbRow): AssistantRequestRow {
     status: r.status,
     createdAt: r.created_at,
     runId: r.run_id,
+    messageId: r.message_id,
   }
 }
 
@@ -48,9 +50,9 @@ function mapRequest(r: RequestDbRow): AssistantRequestRow {
 export class PrismaAssistantRequestRepository implements AssistantRequestRepository {
   async create(request: NewAssistantRequest): Promise<string> {
     const rows = await prisma.$queryRaw<{ id: string }[]>`
-      INSERT INTO platform.assistant_requests (htx_code, telegram_user_id, chat_id, user_id, role, text)
+      INSERT INTO platform.assistant_requests (htx_code, telegram_user_id, chat_id, user_id, role, text, message_id)
       VALUES (${request.htxCode}, ${request.telegramUserId}::bigint, ${request.chatId}::bigint, ${request.userId},
-              ${request.role}, ${request.text})
+              ${request.role}, ${request.text}, ${request.messageId ?? null}::bigint)
       RETURNING id::text AS id
     `
     return rows[0].id
