@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -65,6 +66,10 @@ type Core interface {
 	RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error
 	AuditEvents(ctx context.Context, who Caller, subject string) (AuditResult, error)
 	Notify(ctx context.Context, who Caller, n Notification) error
+	RegisterColdRoom(ctx context.Context, who Caller, code, name string) error
+	RetireColdRoom(ctx context.Context, who Caller, code string) error
+	LatestColdRooms(ctx context.Context, who Caller) (map[string]ColdLatest, error)
+	ColdRoomReadings(ctx context.Context, who Caller, code, sensor string, since time.Time, limit int) ([]Reading, error)
 }
 
 // CoreClient calls the core through the gateway with the app's own key.
@@ -274,4 +279,112 @@ func (c *CoreClient) Notify(ctx context.Context, who Caller, n Notification) err
 		"channels": []string{"in_app", "telegram"},
 	}
 	return c.do(ctx, who, http.MethodPost, "/notifications", body, nil)
+}
+
+// The cold rooms of part 4: each one is an entity of kind cold_room of the core (app.yaml, telemetry.asset_types),
+// so its sensors publish htx/<HTX>/cold_room/<code>/<sensor> over MQTT.
+
+const (
+	coldRoomKind    = "cold_room"
+	coldRoomNGSI    = "AgriWarehouse"
+	sensorTemp      = "temperature"
+	sensorHumidity  = "humidity"
+	maxColdReadings = 1000
+)
+
+var errInvalidColdRoomCode = errors.New("invalid cold room code")
+
+// Reading is one sensor value of a cold room.
+type Reading struct {
+	Sensor string    `json:"sensor"`
+	TS     time.Time `json:"ts"`
+	Value  float64   `json:"value"`
+}
+
+// Sample is one reading and the moment it was taken.
+type Sample struct {
+	Value float64
+	At    time.Time
+}
+
+// ColdLatest holds the newest reading of each sensor of a cold room; nil means no reading yet.
+type ColdLatest struct {
+	Temperature *Sample
+	Humidity    *Sample
+}
+
+func coldRoomPath(code string) (string, error) {
+	if !ValidCode(code) {
+		return "", errInvalidColdRoomCode
+	}
+	return "/assets/" + coldRoomKind + "/" + url.PathEscape(code), nil
+}
+
+// RegisterColdRoom makes the cold room an entity of the core, so its sensors can publish over MQTT.
+func (c *CoreClient) RegisterColdRoom(ctx context.Context, who Caller, code, name string) error {
+	path, err := coldRoomPath(code)
+	if err != nil {
+		return err
+	}
+	return c.do(ctx, who, http.MethodPut, path, map[string]any{"name_vi": name, "attributes": map[string]any{}}, nil)
+}
+
+// RetireColdRoom stops the entity; the core keeps its readings.
+func (c *CoreClient) RetireColdRoom(ctx context.Context, who Caller, code string) error {
+	path, err := coldRoomPath(code)
+	if err != nil {
+		return err
+	}
+	err = c.do(ctx, who, http.MethodDelete, path, nil, nil)
+	var failure *CoreError
+	if errors.As(err, &failure) && failure.Status == http.StatusNotFound {
+		return nil // it was never registered, nothing to stop
+	}
+	return err
+}
+
+// LatestColdRooms returns the newest temperature and humidity of every active cold room, keyed by code (NGSI-LD, one call).
+func (c *CoreClient) LatestColdRooms(ctx context.Context, who Caller) (map[string]ColdLatest, error) {
+	type property struct {
+		Value      *float64  `json:"value"`
+		ObservedAt time.Time `json:"observedAt"`
+	}
+	var entities []struct {
+		ID       string    `json:"id"` // urn:ngsi-ld:<type>:<htx>:<code>
+		Temp     *property `json:"temperature"`
+		Humidity *property `json:"humidity"`
+	}
+	if err := c.do(ctx, who, http.MethodGet, "/ngsi-ld/entities?type="+coldRoomNGSI, nil, &entities); err != nil {
+		return nil, err
+	}
+	value := func(p *property) *Sample {
+		if p == nil || p.Value == nil {
+			return nil
+		}
+		return &Sample{Value: *p.Value, At: p.ObservedAt}
+	}
+	latest := make(map[string]ColdLatest, len(entities))
+	for _, e := range entities {
+		latest[e.ID[strings.LastIndex(e.ID, ":")+1:]] = ColdLatest{Temperature: value(e.Temp), Humidity: value(e.Humidity)}
+	}
+	return latest, nil
+}
+
+// ColdRoomReadings returns the readings of one sensor since the given time, newest first.
+func (c *CoreClient) ColdRoomReadings(ctx context.Context, who Caller, code, sensor string, since time.Time, limit int) ([]Reading, error) {
+	path, err := coldRoomPath(code)
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{"sensor": {sensor}, "from": {since.UTC().Format(time.RFC3339)}}
+	if limit > 0 {
+		query.Set("limit", strconv.Itoa(limit))
+	}
+	var answer struct {
+		Readings []Reading `json:"readings"`
+	}
+	if err := c.do(ctx, who, http.MethodGet, path+"/readings?"+query.Encode(), nil, &answer); err != nil {
+		return nil, err
+	}
+	return answer.Readings, nil
 }
