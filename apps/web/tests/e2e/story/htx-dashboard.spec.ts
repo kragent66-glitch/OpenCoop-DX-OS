@@ -9,7 +9,8 @@
 //   E2E_CORE=1 E2E_HTX_DASHBOARD=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/htx-dashboard.spec.ts --project=chromium --no-deps
 // The figures are those of the seed: TC-A1's newest soil moisture is 47,3 and 40 readings of it lie in the last 10 days; the rainfall sensor
 // of TC-B2 has been silent for 24 hours. The spec never installs or removes the app: CI and the operator run ./dxos around it.
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, downloadCsv, expectFrameUrl, expectNoOverflow, printAndGoBack } from '../helpers/app-kit'
 

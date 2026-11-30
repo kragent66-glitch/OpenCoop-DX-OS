@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **CI stability (browser stories):** a mini-app frame whose document request Chromium aborts with `net::ERR_NETWORK_CHANGED` (a host interface changed while Docker started or stopped a container) is loaded again once; no Playwright retry is enabled and no assertion or timeout is loosened. The helper `apps/web/tests/e2e/helpers/network-changed.ts` is attached through the shared `test` that the frame-opening specs import.
+
 ## [1.31.0] - 2026-11-30
 
 ### Added

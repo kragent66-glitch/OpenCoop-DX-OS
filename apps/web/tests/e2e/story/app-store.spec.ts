@@ -5,7 +5,8 @@
 // `./dxos worker` running. tea-shop must not be installed when it starts; it is installed for TC when it ends:
 //   E2E_CORE=1 E2E_APP_STORE=1 E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/app-store.spec.ts --project=chromium --no-deps
 // The spec drives the worker through the page only: it never runs ./dxos itself.
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 
 test.skip(!process.env.E2E_CORE || !process.env.E2E_APP_STORE, 'Needs the real stack and ./dxos worker: set E2E_CORE=1 and E2E_APP_STORE=1')
