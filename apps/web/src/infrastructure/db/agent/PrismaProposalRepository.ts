@@ -18,6 +18,7 @@ import type {
   Risk,
 } from '@/domain/agent/proposal'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
 
 type ProposalRow = {
@@ -157,6 +158,13 @@ export class PrismaProposalRepository implements ProposalRepository {
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.created', ${id}, ${JSON.stringify(details)}::jsonb)
       `
+      // Ids and classification only: not the payload, the reason or the evidence.
+      await emitEvent(tx, {
+        topic: 'core.proposal.created',
+        htxCode: input.htxCode,
+        subject: id,
+        payload: { proposal_id: id, kind: input.kind, agent: input.agent, risk: input.risk, origin: input.origin },
+      })
       return { id }
     })
   }
@@ -278,6 +286,12 @@ export class PrismaProposalRepository implements ProposalRepository {
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.approved', ${id}, ${JSON.stringify(details)}::jsonb)
       `
+      await emitEvent(tx, {
+        topic: 'core.proposal.decided',
+        htxCode,
+        subject: id,
+        payload: { proposal_id: id, kind: row.kind, agent: row.agent, risk: row.risk, decision: 'approved', channel: decision.channel },
+      })
       return mapProposal(row)
     })
   }
@@ -316,6 +330,12 @@ export class PrismaProposalRepository implements ProposalRepository {
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.rejected', ${id}, ${JSON.stringify(details)}::jsonb)
       `
+      await emitEvent(tx, {
+        topic: 'core.proposal.decided',
+        htxCode,
+        subject: id,
+        payload: { proposal_id: id, kind: row.kind, agent: row.agent, risk: row.risk, decision: 'rejected', channel: decision.channel },
+      })
       return mapProposal(row)
     })
   }
