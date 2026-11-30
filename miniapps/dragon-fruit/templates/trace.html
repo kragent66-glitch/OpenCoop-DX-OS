@@ -10,7 +10,7 @@
 <tr><th>Cơ sở đóng gói</th><td data-label="Cơ sở đóng gói">{{if .Facility.Code}}{{.Facility.Code}}{{if .Facility.HasCert}} (có chứng nhận){{end}}{{else}}Không có{{end}}</td></tr>
 <tr><th>Ngày đóng gói</th><td data-label="Ngày đóng gói">{{day .Lot.PackedOn}}</td></tr>
 <tr><th>Khối lượng</th><td data-label="Khối lượng">{{number .Lot.KgOut}} kg</td></tr>
-<tr><th>Kho lạnh</th><td data-label="Kho lạnh">{{if .Lot.ColdRoomCode}}{{.Lot.ColdRoomCode}}{{else}}Không ghi{{end}}</td></tr>
+<tr><th>Kho lạnh</th><td data-label="Kho lạnh">{{if .Lot.ColdRoomCode}}{{.Lot.ColdRoomCode}}{{with $.Data.Temps}}{{if .Count}}: {{number .Min}} đến {{number .Max}} °C ({{.Count}} số đo từ ngày đóng gói){{else}}: chưa có số đo{{end}}{{end}}{{else}}Không ghi{{end}}</td></tr>
 </tbody>
 </table>
 <h2>Đợt hoa</h2>
