@@ -4,10 +4,11 @@ apiVersion: dxos/v1
 id: tea-tour
 name: Đặt tour đồi chè
 description: Mở tour tham quan đồi chè, nhận đặt chỗ và phân công người dẫn.
-version: 0.2.0
+version: 0.2.1
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.10.0" }
+requires: { core: ">=1.29.0" }
+pack: tea-core
 runtime:
   build: .
   port: 8080
