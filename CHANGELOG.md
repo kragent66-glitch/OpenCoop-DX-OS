@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.34.0] - 2026-12-01
+
 ### Added
 
 - **Manifest v2 and actor contract v2 (v2.0 phase 3, task 1; the contract the next tasks build on, nothing new runs yet):**
