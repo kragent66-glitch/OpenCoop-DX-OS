@@ -43,6 +43,32 @@ async function putContent(request: Request, context: { params: Promise<{ appId: 
   return NextResponse.json({ key, size_bytes: bytes.byteLength, status: 'pending' }, { status: 201 })
 }
 
+/**
+ * `GET /files/content?key=`: the bytes of a clean file, for a plugin that hands a file to its user. The plugin's pages
+ * are served under `/apps/<id>/` and the web refuses a redirect elsewhere, so the presigned URL of
+ * `POST /files/download-url` cannot be used from a page; the plugin streams these bytes back itself. Only a clean file
+ * is served (409 `FILE_NOT_CLEAN` while pending or quarantined); the 10 MB cap of `PUT` holds here too.
+ */
+async function getContent(request: Request, context: { params: Promise<{ appId: string }> }) {
+  const { appId } = await context.params
+  const caller = await requireAppCaller(request, appId, 'files')
+  const key = requireKey(new URL(request.url).searchParams.get('key'))
+  assertOwnFileKey(caller, key)
+  const content = await files.readCleanContent(key, MAX_APP_FILE_CONTENT_BYTES)
+  if (content === 'not_clean') throw new ConflictError('FILE_NOT_CLEAN', 'File has not been scanned clean')
+  if (content === 'too_large') return tooLarge()
+  const type = isAppFileType(content.contentType) ? content.contentType : 'application/octet-stream'
+  return new NextResponse(new Uint8Array(content.bytes), {
+    status: 200,
+    headers: {
+      'content-type': type,
+      'content-length': String(content.bytes.byteLength),
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'private, no-store',
+    },
+  })
+}
+
 function tooLarge() {
   return NextResponse.json(
     { error: { code: 'FILE_TOO_LARGE', message: `The body is over ${MAX_APP_FILE_CONTENT_BYTES} bytes` } },
@@ -51,3 +77,4 @@ function tooLarge() {
 }
 
 export const PUT = withErrorHandler(putContent)
+export const GET = withErrorHandler(getContent)

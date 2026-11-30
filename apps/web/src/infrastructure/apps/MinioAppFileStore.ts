@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { AppFileScanStatus, AppFileStore } from '@/domain/apps/ports/AppFileStore'
+import type { AppFileContent, AppFileScanStatus, AppFileStore } from '@/domain/apps/ports/AppFileStore'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
 
@@ -24,7 +24,10 @@ export class MinioAppFileStore implements AppFileStore {
    * from the bucket: no object plus a non-clean newest row is `quarantined`; no object and no row is `pending`.
    */
   async scanStatus(key: string): Promise<AppFileScanStatus> {
-    const object = await this.documents.statDocument(key)
+    return this.verdict(key, await this.documents.statDocument(key))
+  }
+
+  private async verdict(key: string, object: { etag: string; lastModified: Date } | null): Promise<AppFileScanStatus> {
     if (object === null) {
       const newest = await prisma.$queryRaw<{ status: string | null }[]>`
         SELECT status FROM audit.file_scans WHERE bucket = ${BUCKET} AND key = ${key}
@@ -48,5 +51,19 @@ export class MinioAppFileStore implements AppFileStore {
 
   putContent(key: string, bytes: Uint8Array, contentType: string): Promise<void> {
     return this.documents.uploadDocument(key, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), contentType)
+  }
+
+  /**
+   * The verdict is taken for the etag stat sees, and the etag is read again after the download: bytes put through a
+   * still-live upload URL between the two are never served as the clean file.
+   */
+  async readCleanContent(key: string, maxBytes: number): Promise<AppFileContent | 'not_clean' | 'too_large'> {
+    const before = await this.documents.statDocument(key)
+    if (before === null || (await this.verdict(key, before)) !== 'clean') return 'not_clean'
+    if (before.size > maxBytes) return 'too_large'
+    const bytes = await this.documents.downloadDocument(key)
+    const after = await this.documents.statDocument(key)
+    if (after === null || after.etag !== before.etag) return 'not_clean'
+    return { bytes, contentType: before.contentType }
   }
 }

@@ -75,3 +75,38 @@ describe('MinioAppFileStore.exists and putContent', () => {
     expect(type).toBe('image/png')
   })
 })
+
+describe('MinioAppFileStore.readCleanContent', () => {
+  const download = jest.fn()
+  const reader = () => new MinioAppFileStore({ statDocument: stat, downloadDocument: download } as never)
+  const object = { etag: 'e1', lastModified: modified, size: 3, contentType: 'image/png' }
+
+  beforeEach(() => {
+    stat.mockResolvedValue(object)
+    download.mockResolvedValue(Buffer.from([1, 2, 3]))
+    mockQuery.mockResolvedValue([{ status: 'clean', uploaded_at: new Date(modified) }])
+  })
+
+  it('returns the bytes and stored type of the clean object', async () => {
+    const got = await reader().readCleanContent('k', 10)
+    expect(got).toEqual({ bytes: Buffer.from([1, 2, 3]), contentType: 'image/png' })
+  })
+
+  it('not_clean without reading when the object is pending or missing', async () => {
+    mockQuery.mockResolvedValue([])
+    expect(await reader().readCleanContent('k', 10)).toBe('not_clean')
+    stat.mockResolvedValue(null)
+    expect(await reader().readCleanContent('k', 10)).toBe('not_clean')
+    expect(download).not.toHaveBeenCalled()
+  })
+
+  it('too_large without reading when the object is over the cap', async () => {
+    expect(await reader().readCleanContent('k', 2)).toBe('too_large')
+    expect(download).not.toHaveBeenCalled()
+  })
+
+  it('not_clean when the object was replaced during the read (another etag after the download)', async () => {
+    stat.mockResolvedValueOnce(object).mockResolvedValueOnce({ ...object, etag: 'e2' })
+    expect(await reader().readCleanContent('k', 10)).toBe('not_clean')
+  })
+})

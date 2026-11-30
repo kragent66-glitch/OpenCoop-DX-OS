@@ -13,4 +13,14 @@ export interface AppFileStore {
   exists(key: string): Promise<boolean>
   /** Writes the bytes under the key; the scanner picks the new object up like one put through an upload URL. */
   putContent(key: string, bytes: Uint8Array, contentType: string): Promise<void>
+  /**
+   * The bytes and stored type of an object judged clean, read only while it stays the object that was scanned:
+   * `not_clean` when it is missing, pending, quarantined or replaced during the read; `too_large` over `maxBytes`.
+   */
+  readCleanContent(key: string, maxBytes: number): Promise<AppFileContent | 'not_clean' | 'too_large'>
+}
+
+export interface AppFileContent {
+  bytes: Uint8Array
+  contentType: string
 }
