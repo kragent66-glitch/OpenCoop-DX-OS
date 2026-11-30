@@ -55,6 +55,24 @@ func TestDrugLineSetsTheWithdrawalAndTheRedLockRefusesTheLot(t *testing.T) {
 	mustStatus(t, do(server, "POST", "/harvests", managerST, url.Values{"pond_code": {"A2"}, "harvested_on": {"2026-11-30"}, "weight_kg": {"500"}, "size_per_kg": {"50"}}), 303)
 }
 
+func TestAHarvestCannotBeDatedBackIntoTheWithdrawal(t *testing.T) {
+	server, store, _ := healthFixture(t)
+	until := day(2026, 11, 28) // over by today (30 Nov)
+	p := store.ponds["ST"]["A1"]
+	p.WithdrawalUntil = &until
+	store.ponds["ST"]["A1"] = p
+	form := func(on string) url.Values {
+		return url.Values{"pond_code": {"A1"}, "harvested_on": {on}, "weight_kg": {"500"}, "size_per_kg": {"50"}}
+	}
+	rec := do(server, "POST", "/harvests", managerST, form("2026-11-28"))
+	mustStatus(t, rec, 409)
+	contains(t, rec, "Khoá đỏ", "28/11/2026")
+	if len(store.harvests["ST"]) != 0 {
+		t.Fatal("a harvest was dated back into the withdrawal")
+	}
+	mustStatus(t, do(server, "POST", "/harvests", managerST, form("2026-11-29")), 303)
+}
+
 func TestCorrectingTheDrugLineLiftsTheWithdrawal(t *testing.T) {
 	server, store, _ := healthFixture(t)
 	mustStatus(t, do(server, "POST", "/pond-log", officerST, eventForm("A1", EventDrug, "D1", "2026-11-28")), 303)

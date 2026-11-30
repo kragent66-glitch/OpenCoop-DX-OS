@@ -340,6 +340,11 @@ func (s *Server) addLot(w http.ResponseWriter, r *http.Request, c Claims) {
 	}
 	rfq.HarvestOn = harvestOn
 	id, err := s.store.CreateRFQ(r.Context(), c.Htx, rfq, ids)
+	var locked *redLockError
+	if errors.As(err, &locked) { // Triple Red-Lock, the point of offering: a drug was written after the schedule
+		bad(http.StatusConflict, redLockText(Pond{Code: locked.Pond, WithdrawalUntil: &locked.Until})+" Chưa được chào bán vào ngày thu của lô.")
+		return
+	}
 	if errors.Is(err, errScheduleTaken) {
 		bad(http.StatusConflict, "Một lịch thu đã chọn không còn ở trạng thái đã báo thu (đã chào bán ở lô khác hoặc đã huỷ).")
 		return
@@ -771,20 +776,21 @@ func (s *Server) closeLot(w http.ResponseWriter, r *http.Request, c Claims) {
 		return
 	}
 	today := vietnamDay(s.cfg.Now())
+	harvestedOn := rfq.HarvestOn
+	if harvestedOn.After(today) {
+		harvestedOn = today
+	}
 	for _, code := range order {
 		pond, _, err := s.store.GetPond(ctx, c.Htx, code)
 		if err != nil {
 			s.serverError(w, "get pond", err)
 			return
 		}
-		if inWithdrawal(pond, today) { // Triple Red-Lock, the point of closing
+		// Triple Red-Lock, the point of closing: neither today nor the day the lot is dated may be inside the withdrawal.
+		if inWithdrawal(pond, harvestedOn) || inWithdrawal(pond, today) {
 			bad(http.StatusConflict, redLockText(pond)+" Chưa được đóng lô bán.")
 			return
 		}
-	}
-	harvestedOn := rfq.HarvestOn
-	if harvestedOn.After(today) {
-		harvestedOn = today
 	}
 	for _, code := range order {
 		done, err := s.store.HasRFQHarvest(ctx, c.Htx, rfq.ID, code)

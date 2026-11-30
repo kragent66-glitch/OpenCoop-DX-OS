@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWeightsPricesAndPercentagesAreWholeNumbers(t *testing.T) {
@@ -283,4 +284,44 @@ func TestTicketQRPageDrawsTheBuyersAddress(t *testing.T) {
 	mustStatus(t, rec, 200)
 	contains(t, rec, "<svg", "/public/ST/ticket/"+tk.BuyerToken, "100 kg")
 	mustStatus(t, do(server, "GET", "/lots/"+lot+"/tickets/"+tk.ID+"/qr", farmerST, nil), 403)
+}
+
+func TestRedLockRefusesOfferingAPondDruggedAfterItsSchedule(t *testing.T) {
+	server, store, _ := salesFixture(t)
+	mustStatus(t, do(server, "POST", "/harvest-schedules", officerST, scheduleForm("A1", "2026-12-10")), 303)
+	mustStatus(t, do(server, "POST", "/harvest-schedules", officerST, scheduleForm("A2", "2026-12-10")), 303)
+	until := day(2026, 12, 10)
+	p := store.ponds["ST"]["A1"]
+	p.WithdrawalUntil = &until // a drug was written after the schedule
+	store.ponds["ST"]["A1"] = p
+	ids := []string{store.sched["ST"][0].ID, store.sched["ST"][1].ID}
+	rec := do(server, "POST", "/lots", officerST, url.Values{"title": {"Lô K1"}, "harvest_on": {"2026-12-10"}, "schedule_id": ids})
+	mustStatus(t, rec, 409)
+	contains(t, rec, "Khoá đỏ", "ao A1", "10/12/2026", "Chưa được chào bán")
+	if len(store.rfqs["ST"]) != 0 || store.sched["ST"][0].Status != "PLANNED" || store.sched["ST"][1].Status != "PLANNED" {
+		t.Fatal("a lot was offered with a pond inside its withdrawal")
+	}
+	// The day after the withdrawal the lot may be offered.
+	mustStatus(t, do(server, "POST", "/lots", officerST, url.Values{"title": {"Lô K1"}, "harvest_on": {"2026-12-11"}, "schedule_id": ids}), 303)
+}
+
+func TestRedLockRefusesClosingALotDatedInsideTheWithdrawal(t *testing.T) {
+	server, store, _ := salesFixture(t)
+	lot := awardedLot(t, server, store) // dated 10 Dec
+	mustStatus(t, do(server, "POST", "/lots/"+lot+"/tickets", officerST, ticketForm("A1", "100", "0", "50")), 303)
+	tk := store.tickets["ST"][0]
+	mustStatus(t, do(server, "POST", "/lots/"+lot+"/tickets/"+tk.ID+"/confirm", officerST, url.Values{}), 303)
+	mustStatus(t, do(server, "POST", "/public/ST/ticket/"+tk.BuyerToken, "", url.Values{}), 303)
+	// Closed on 12 Dec, after the withdrawal ended on 10 Dec, but the lot is dated 10 Dec, inside it.
+	until := day(2026, 12, 10)
+	p := store.ponds["ST"]["A1"]
+	p.WithdrawalUntil = &until
+	store.ponds["ST"]["A1"] = p
+	server.cfg.Now = func() time.Time { return day(2026, 12, 12).Add(3 * time.Hour) }
+	rec := do(server, "POST", "/lots/"+lot+"/close", officerST, url.Values{})
+	mustStatus(t, rec, 409)
+	contains(t, rec, "Khoá đỏ", "Chưa được đóng lô bán")
+	if len(store.harvests["ST"]) != 0 {
+		t.Error("a lot dated inside the withdrawal was closed")
+	}
 }

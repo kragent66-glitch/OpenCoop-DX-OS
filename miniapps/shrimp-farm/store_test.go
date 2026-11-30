@@ -14,7 +14,7 @@ import (
 // There is no database in the unit tests, so the SQL is checked as text: every statement is a constant,
 // takes its values as $n parameters, and is bound to the cooperative in $1.
 func TestEveryStatementIsParameterisedAndFilteredByCooperative(t *testing.T) {
-	if len(allSQL) != 74 {
+	if len(allSQL) != 75 {
 		t.Fatalf("allSQL lists %d statements; add every new statement to it", len(allSQL))
 	}
 	bound := regexp.MustCompile(`(?i)\bhtx_code = \$1\b`)

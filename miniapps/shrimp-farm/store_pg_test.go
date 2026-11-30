@@ -479,6 +479,19 @@ func TestPGHarvestSales(t *testing.T) {
 	if list, _ := store.ListRFQs(ctx, a, 10); len(list) != 0 {
 		t.Fatal("the failed lot was kept")
 	}
+	// Triple Red-Lock at offering: a drug written after the schedule keeps A1 inside its withdrawal on the lot's day.
+	_, err = store.pool.Exec(ctx, `UPDATE ponds SET withdrawal_until = $3::date WHERE htx_code = $1 AND code = $2`, a, "A1", "2026-12-10")
+	check(err)
+	var locked *redLockError
+	if _, err := store.CreateRFQ(ctx, a, LotRFQ{Title: "z", HarvestOn: day(2026, 12, 10), CreatedByName: "n"}, []string{s2, s1}); !errors.As(err, &locked) ||
+		locked.Pond != "A1" || !locked.Until.Equal(day(2026, 12, 10)) {
+		t.Fatalf("a pond inside its withdrawal was offered: %v", err)
+	}
+	if list, _ := store.ListRFQs(ctx, a, 10); len(list) != 0 {
+		t.Fatal("the refused lot was kept")
+	}
+	_, err = store.pool.Exec(ctx, `UPDATE ponds SET withdrawal_until = $3::date WHERE htx_code = $1 AND code = $2`, a, "A1", "2026-12-09")
+	check(err)
 	rfq, err := store.CreateRFQ(ctx, a, LotRFQ{Title: "Lô K1", HarvestOn: day(2026, 12, 10), CreatedByName: "n"}, []string{s1, s2})
 	check(err)
 	if _, err := store.CreateRFQ(ctx, a, LotRFQ{Title: "y", HarvestOn: day(2026, 12, 10), CreatedByName: "n"}, []string{s1}); !errors.Is(err, errScheduleTaken) {

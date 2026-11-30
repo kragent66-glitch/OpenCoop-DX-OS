@@ -591,6 +591,13 @@ func (s *fakeStore) CancelSchedule(_ context.Context, htx, id string) (bool, err
 
 func (s *fakeStore) CreateRFQ(_ context.Context, htx string, rfq LotRFQ, ids []string) (string, error) {
 	for _, id := range ids {
+		for _, sc := range s.sched[htx] {
+			if p := s.ponds[htx][sc.PondCode]; sc.ID == id && inWithdrawal(p, rfq.HarvestOn) {
+				return "", &redLockError{Pond: p.Code, Until: *p.WithdrawalUntil}
+			}
+		}
+	}
+	for _, id := range ids {
 		ok := false
 		for _, sc := range s.sched[htx] {
 			ok = ok || (sc.ID == id && sc.Status == "PLANNED")

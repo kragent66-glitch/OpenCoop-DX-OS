@@ -259,6 +259,14 @@ type WeighTicket struct {
 // errScheduleTaken: a schedule of the new joint lot is no longer PLANNED (offered in another lot, sold or cancelled).
 var errScheduleTaken = errors.New("a schedule is no longer planned")
 
+// redLockError: a pond of the new joint lot is inside its drug withdrawal on the lot's harvest day (Triple Red-Lock).
+type redLockError struct {
+	Pond  string
+	Until time.Time
+}
+
+func (e *redLockError) Error() string { return "pond " + e.Pond + " is inside its drug withdrawal" }
+
 // errNoCanal: the pond has no canal route, so its water intake cannot be checked against the other ponds.
 var errNoCanal = errors.New("the pond has no canal route")
 
@@ -361,7 +369,9 @@ type Store interface {
 	CreateSchedule(ctx context.Context, htx string, sc HarvestSchedule) (string, error)
 	ListSchedules(ctx context.Context, htx string, limit int) ([]HarvestSchedule, error)
 	CancelSchedule(ctx context.Context, htx, id string) (bool, error) // only a PLANNED one
-	// CreateRFQ saves the joint lot with its schedules and marks them OFFERED, all or nothing: errScheduleTaken when one
+	// CreateRFQ saves the joint lot with its schedules and marks them OFFERED, all or nothing: *redLockError when the pond
+	// of one is inside its drug withdrawal on the lot's harvest day (its row is locked, so a drug line written at the same
+	// time waits for this lot or is seen by it), errScheduleTaken when one
 	// is not PLANNED any more.
 	CreateRFQ(ctx context.Context, htx string, rfq LotRFQ, scheduleIDs []string) (string, error)
 	ListRFQs(ctx context.Context, htx string, limit int) ([]LotRFQ, error)
@@ -493,11 +503,15 @@ WHERE s.htx_code = $1 ORDER BY s.planned_on DESC, s.pond_code LIMIT $2`
 	sqlCancelSchedule = `UPDATE harvest_schedules SET status = 'CANCELLED' WHERE htx_code = $1 AND id = $2::uuid AND status = 'PLANNED'`
 	sqlCreateRFQ      = `INSERT INTO lot_rfqs (htx_code, title, harvest_on, created_by_name) VALUES ($1, $2, $3::date, $4) RETURNING id::text`
 	sqlOfferSchedule  = `UPDATE harvest_schedules SET status = 'OFFERED' WHERE htx_code = $1 AND id = $2::uuid AND status = 'PLANNED'`
-	sqlAddRFQItem     = `INSERT INTO lot_rfq_items (htx_code, rfq_id, schedule_id) VALUES ($1, $2::uuid, $3::uuid)`
-	rfqColumns        = `id::text, title, harvest_on, status, awarded_buyer, created_by_name, closed_on`
-	sqlListRFQs       = `SELECT ` + rfqColumns + ` FROM lot_rfqs WHERE htx_code = $1 ORDER BY harvest_on DESC, created_at DESC LIMIT $2`
-	sqlGetRFQ         = `SELECT ` + rfqColumns + ` FROM lot_rfqs WHERE htx_code = $1 AND id = $2::uuid`
-	sqlRFQSchedules   = `SELECT s.id::text, s.pond_code, s.planned_on, s.expected_g, s.expected_size, s.status, s.created_by_name, i.rfq_id::text
+	// FOR SHARE of the pond: AddPondEvent takes it FOR UPDATE before it sets withdrawal_until again.
+	sqlLockSchedulePond = `SELECT p.code, p.withdrawal_until FROM harvest_schedules s
+JOIN ponds p ON p.htx_code = s.htx_code AND p.code = s.pond_code
+WHERE s.htx_code = $1 AND s.id = $2::uuid FOR SHARE OF p`
+	sqlAddRFQItem   = `INSERT INTO lot_rfq_items (htx_code, rfq_id, schedule_id) VALUES ($1, $2::uuid, $3::uuid)`
+	rfqColumns      = `id::text, title, harvest_on, status, awarded_buyer, created_by_name, closed_on`
+	sqlListRFQs     = `SELECT ` + rfqColumns + ` FROM lot_rfqs WHERE htx_code = $1 ORDER BY harvest_on DESC, created_at DESC LIMIT $2`
+	sqlGetRFQ       = `SELECT ` + rfqColumns + ` FROM lot_rfqs WHERE htx_code = $1 AND id = $2::uuid`
+	sqlRFQSchedules = `SELECT s.id::text, s.pond_code, s.planned_on, s.expected_g, s.expected_size, s.status, s.created_by_name, i.rfq_id::text
 FROM lot_rfq_items i JOIN harvest_schedules s ON s.htx_code = i.htx_code AND s.id = i.schedule_id
 WHERE i.htx_code = $1 AND i.rfq_id = $2::uuid ORDER BY s.pond_code`
 	sqlAddQuote = `INSERT INTO buyer_quotes (htx_code, rfq_id, buyer_name, buyer_phone, size_from, size_to, price_vnd_per_kg, created_by_name)
@@ -565,7 +579,7 @@ var allSQL = []string{
 	sqlListDrugs, sqlGetDrug, sqlSaveDrug, sqlLockPond, sqlAddPondEvent, sqlSetWithdrawal, sqlListPondEvents, sqlGetPondEvent,
 	sqlCreateIncident, sqlLockDisease, sqlListIncidents, sqlGetIncident, sqlCloseIncident, sqlUnlockDisease,
 	sqlAddAdvisory, sqlSetCanalIntake, sqlListAdvisories,
-	sqlCreateSchedule, sqlListSchedules, sqlCancelSchedule, sqlCreateRFQ, sqlOfferSchedule, sqlAddRFQItem, sqlListRFQs, sqlGetRFQ,
+	sqlCreateSchedule, sqlListSchedules, sqlCancelSchedule, sqlCreateRFQ, sqlOfferSchedule, sqlLockSchedulePond, sqlAddRFQItem, sqlListRFQs, sqlGetRFQ,
 	sqlRFQSchedules, sqlAddQuote, sqlListQuotes, sqlAwardRFQ, sqlCloseRFQ, sqlSellSchedules, sqlAddTicket, sqlListTickets,
 	sqlGetTicket, sqlGetTicketByToken, sqlConfirmMember, sqlConfirmBuyer, sqlVoidTicket, sqlHasRFQHarvest,
 }
@@ -1160,6 +1174,18 @@ func (s *PgStore) CreateRFQ(ctx context.Context, htx string, rfq LotRFQ, schedul
 		return "", err
 	}
 	for _, sid := range scheduleIDs {
+		var pond string
+		var until *time.Time
+		err := tx.QueryRow(ctx, sqlLockSchedulePond, htx, sid).Scan(&pond, &until)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", errScheduleTaken
+		}
+		if err != nil {
+			return "", err
+		}
+		if until != nil && !rfq.HarvestOn.After(*until) {
+			return "", &redLockError{Pond: pond, Until: *until}
+		}
 		// The update takes the row lock, so two lots offering the same schedule at once cannot both succeed.
 		tag, err := tx.Exec(ctx, sqlOfferSchedule, htx, sid)
 		if err != nil {

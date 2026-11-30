@@ -90,7 +90,7 @@ Trang ao có thêm: hình thức nuôi (`THAM_CANH` hoặc `QCCT`), tuyến kên
 
 ## Bán chung từ 0.5.0 (spec 2026-11-30, Q7)
 
-- Khoá đỏ giờ đủ ba điểm: xếp lịch thu (ngày thu trong thời gian ngưng thuốc), lập phiếu cân và đóng lô (hôm nay còn trong thời gian ngưng thuốc). Lô tạo ở trang Thu hoạch cũng theo điểm đóng lô.
+- Khoá đỏ giờ đủ ba điểm: xếp lịch thu (ngày thu trong thời gian ngưng thuốc), lập phiếu cân (hôm nay còn trong thời gian ngưng thuốc) và đóng lô (hôm nay **hoặc** ngày thu ghi trên lô còn trong thời gian ngưng thuốc, nên không nhập lùi ngày thu vào khoảng ngưng thuốc được). Lô tạo ở trang Thu hoạch cũng theo điểm đóng lô. Gom lịch thành lô bán chung cũng kiểm lại: ao được ghi thuốc sau khi báo thu mà ngày thu của lô còn trong thời gian ngưng thuốc thì không chào bán được (409). Lúc gom, app khoá dòng ao (`FOR SHARE`), nên dòng thuốc ghi cùng lúc phải chờ.
 - Thương lái không có tài khoản trong hệ thống: họ xác nhận bằng địa chỉ riêng của phiếu (mở được với ai có địa chỉ, nên chỉ đưa tại bờ ao). Xã viên xác nhận bằng tài khoản của mình; khi hộ không có tài khoản, cán bộ xác nhận hộ và phiếu ghi rõ điều đó.
 - Giao diện là khung chức năng; màn hình phiếu cân trên điện thoại chờ thiết kế.
 
