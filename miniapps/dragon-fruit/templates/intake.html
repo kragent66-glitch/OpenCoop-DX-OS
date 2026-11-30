@@ -37,7 +37,7 @@
 <td data-label="Khối lượng (kg)">{{number .WeightKg}}</td>
 <td data-label="Đơn giá">{{vnd .UnitPriceVND}}</td>
 <td data-label="Thành tiền">{{vnd .AmountVND}}</td>
-<td data-label="Trạng thái">{{if .Voided}}<span class="pill neutral">Đã hủy: {{.VoidReason}}</span>{{else}}<span class="pill">Đã qua kiểm cách ly</span>
+<td data-label="Trạng thái">{{if .Voided}}<span class="pill neutral">Đã hủy: {{.VoidReason}}</span>{{else if .InBatch}}<span class="pill">Đã vào mẻ đóng gói</span>{{else}}<span class="pill">Đã qua kiểm cách ly</span>
 <form method="post" action="{{$.Action (printf "/intake/tickets/%s/void" .ID)}}">
 <label>Lý do hủy <input name="reason" maxlength="200" required></label>
 <button type="submit" class="secondary">Hủy phiếu</button>
