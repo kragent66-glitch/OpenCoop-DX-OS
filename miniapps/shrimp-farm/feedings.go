@@ -249,6 +249,9 @@ func (s *Server) editFeeding(w http.ResponseWriter, r *http.Request, c Claims) {
 const (
 	maxActionFeedChars = 60 // the manifest's feed_type maxLength
 	msgNoRequester     = "Thiếu người ghi nhật ký."
+	// The bound of the manifest (guardrails.bounds.amount_kg): the web enforces it, the app checks it again.
+	maxFeedingBoundKg   = 200
+	msgFeedingOverBound = "Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg."
 )
 
 // pondInactiveText is what both the check and the action say when the pond cannot take a feeding line.
@@ -307,6 +310,10 @@ func (s *Server) recordFeeding(w http.ResponseWriter, r *http.Request, c Claims)
 	}
 	if feed == "" || utf8.RuneCountInString(feed) > maxActionFeedChars || amountErr != nil || amount < 1 || amount > maxFeedingKg || !ValidPondCode(body.PondCode) {
 		messageVI(w, http.StatusBadRequest, "Thiếu hoặc sai mã ao, loại thức ăn hoặc số kg.")
+		return
+	}
+	if amount > maxFeedingBoundKg {
+		messageVI(w, http.StatusBadRequest, msgFeedingOverBound)
 		return
 	}
 	active, err := s.pondIsActive(r, c.Htx, body.PondCode)

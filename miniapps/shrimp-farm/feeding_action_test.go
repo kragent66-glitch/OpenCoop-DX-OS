@@ -4,6 +4,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -78,7 +79,7 @@ func TestRecordFeedingRevalidatesThePayload(t *testing.T) {
 		`{"pond_code":"A1","feed_type":"x","amount_kg":0}`,
 		`{"pond_code":"A1","feed_type":"x","amount_kg":1.5}`,
 		`{"pond_code":"A1","feed_type":"x","amount_kg":"12"}`,
-		`{"pond_code":"A1","feed_type":"x","amount_kg":100001}`,
+		`{"pond_code":"A1","feed_type":"x","amount_kg":100001}`, `{"pond_code":"A1","feed_type":"x","amount_kg":99999999999999999999}`,
 		`{"pond_code":"a/b","feed_type":"x","amount_kg":1}`,
 		`not json`,
 	} {
@@ -86,7 +87,7 @@ func TestRecordFeedingRevalidatesThePayload(t *testing.T) {
 		mustStatus(t, rec, 400)
 		contains(t, rec, "message_vi")
 	}
-	mustStatus(t, feedingAction(server, `{"pond_code":"A1","feed_type":"`+strings.Repeat("ă", 60)+`","amount_kg":100000}`, true, "2026-12-01T03:00:00Z"), 200)
+	mustStatus(t, feedingAction(server, `{"pond_code":"A1","feed_type":"`+strings.Repeat("ă", 60)+`","amount_kg":200}`, true, "2026-12-01T03:00:00Z"), 200)
 	if len(store.feedings["ST"]) != 1 {
 		t.Errorf("feedings = %d, want only the valid one", len(store.feedings["ST"]))
 	}
@@ -135,6 +136,25 @@ func TestPondActiveCheckAnswersOkOrTheReason(t *testing.T) {
 		"X-Dxos-Acting-Sub", "u9", "X-Dxos-Acting-Role", "farmer", "X-Dxos-Acting-Htx", "ST"), http.StatusNotFound)
 	store.failOn = "GetPond"
 	mustStatus(t, checkRequest(server, "?pond_code=A1", "farmer"), http.StatusInternalServerError)
+}
+
+func TestRecordFeedingRefusesAnAmountOverTheBound(t *testing.T) {
+	server, store, _ := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
+	rec := feedingAction(server, `{"pond_code":"A1","feed_type":"x","amount_kg":201}`, true, "2026-12-01T03:00:00Z")
+	mustStatus(t, rec, 400)
+	contains(t, rec, "Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg.")
+	mustStatus(t, feedingAction(server, `{"pond_code":"A1","feed_type":"x","amount_kg":200}`, true, "2026-12-01T03:00:00Z"), 200)
+	if len(store.feedings["ST"]) != 1 {
+		t.Errorf("feedings = %d, want only the 200 kg line", len(store.feedings["ST"]))
+	}
+	manifest, err := os.ReadFile("app.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("amount_kg: { max: %d, reason_vi: %q }", maxFeedingBoundKg, msgFeedingOverBound); !strings.Contains(string(manifest), want) {
+		t.Errorf("app.yaml lacks %q", want)
+	}
 }
 
 func TestFeedingConstantsMatchTheManifest(t *testing.T) {
