@@ -73,10 +73,13 @@ maybe('database layout on a real Postgres', () => {
     expect(dup).toEqual([])
   })
 
-  // After wave 2 schema public keeps only enum types, the two *_refuse_change functions and the migration history.
+  // After wave 2 schema public keeps only enum types, the two *_refuse_change functions and the migration history
+  // (plus tables an extension owns, such as postgis spatial_ref_sys).
   it('leaves no table in public besides _prisma_migrations', async () => {
     const left = await rows<{ table: string }>(
-      `SELECT tablename AS "table" FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations' ORDER BY 1`)
+      `SELECT t.tablename AS "table" FROM pg_tables t WHERE t.schemaname = 'public' AND t.tablename <> '_prisma_migrations'
+          AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.deptype = 'e'
+                            AND d.objid = (quote_ident(t.schemaname) || '.' || quote_ident(t.tablename))::regclass) ORDER BY 1`)
     expect(left).toEqual([])
   })
 
