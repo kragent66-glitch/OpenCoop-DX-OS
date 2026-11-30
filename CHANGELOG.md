@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Zalo inbound: signed webhook seam, replay and duplicate guard, one-time link codes, image relay (v2.0 phase 3, task 6a):**
+  - `POST /api/public/zalo/webhook` (public; APISIX route `zalo-webhook`: 120 requests per 60 s per source IP, 64 KB body cap, also enforced in the web with `413`). Order of answers: 413, 503 `ZALO_INBOUND_NOT_VERIFIED`, 401 (bad signature, timestamp more than 5 minutes off), then `200 {}` for every accepted, duplicate or ignored event. One `msg_id` is one row in `platform.zalo_inbound`; rows older than 7 days are deleted on each insert.
+  - **Not confirmed from Zalo's official documentation:** the signature formula and header, the event JSON shapes and the image hosts (the `developers.zalo.me` pages render with JavaScript and could not be read automatically; a third-party formula was deliberately not used). Everything else is built behind one function, `verifyAndParseZaloEvent`, which refuses every request with `503 ZALO_INBOUND_NOT_VERIFIED` until the formula is read from the official page. `ZALO_MEDIA_HOSTS` stays empty for the same reason, so no image is downloaded yet.
+  - Linking: `POST|DELETE /api/zalo/link`, `GET /api/zalo/link/status`, a "Kết nối Zalo" card on the three profile pages. A 96-bit code (the Telegram generator), valid 10 minutes, single use, hash only; a text equal to a live code links the sender; an unlinked sender gets the instructions. Text of a linked sender reaches a no-op `ZaloIntake` seam (task 6b connects the chat).
+  - Relay `dxos-zalo`: `GET /api/internal/zalo/media/pending` and `POST /api/internal/zalo/media`; `media.py` downloads only from the host list, at most 5 MB, JPEG or PNG by magic bytes, no redirect to another host; the stub image host serves a PNG, a JPEG, a GIF and an over-size JPEG.
+  - Database (additive, `10-zalo.sql`, `09-telegram.sql`): `zalo_links` (audited), `zalo_link_codes`, `zalo_inbound`, `zalo_conversations`; `zalo_credentials.app_id` and `webhook_secret_enc` (set with `PUT /api/platform/zalo/credentials`, the key is never returned); `assistant_requests.channel` and `zalo_user_id` with `telegram_user_id` and `chat_id` now nullable under a CHECK that keeps exactly one identity per channel.
+  - Operator: inbound needs a public HTTPS URL forwarded to APISIX port 9080 and the webhook key and app id set by the platform admin; run `make gateway-sync` for the new route.
+
 ## [1.36.0] - 2026-12-01
 
 ### Added
