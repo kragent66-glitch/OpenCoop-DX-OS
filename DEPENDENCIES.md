@@ -41,6 +41,7 @@ along with their licenses, to ensure full transparency and license compliance.
 | [focus-trap-react](https://github.com/focus-trap/focus-trap-react) | ^12.0.3 | MIT | Accessible focus trapping |
 | [idb-keyval](https://github.com/nicolo-ribaudo/idb-keyval) | ^6.3.0 | Apache-2.0 | IndexedDB key-value store |
 | [@ducanh2912/next-pwa](https://github.com/nicolo-ribaudo/next-pwa) | ^10.2.9 | MIT | Progressive Web App support |
+| [Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) font (Regular, Medium, SemiBold, Bold), bundled in `apps/web/src/app/fonts` as woff2 (converted from the hub-mobile TTF files, no subsetting) | 1.002 | OFL-1.1 | Web typeface, loaded by `next/font/local`; licence text in `apps/web/src/app/fonts/OFL.txt` |
 
 ### Development Dependencies
 

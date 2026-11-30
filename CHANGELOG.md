@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The web loads Be Vietnam Pro from files in the image:** `apps/web` uses `next/font/local` with woff2 files in `apps/web/src/app/fonts`, so `next build` no longer downloads Google Fonts (a DNS miss on `fonts.googleapis.com` failed `make web-up`).
+
 ## [1.32.0] - 2026-11-30
 
 ### Added
