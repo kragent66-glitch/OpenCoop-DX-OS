@@ -98,6 +98,16 @@ func TestPGLedgerSettlementsAndDistribution(t *testing.T) {
 	if ok, _ := store.PaySettlement(ctx, a, sid, day(2026, 12, 3)); !ok {
 		t.Error("pay")
 	}
+	owed := Settlement{HouseholdID: "hh2", HouseholdName: "Hộ Hai", SeasonCode: "V1", SalesVND: 10, PrincipalVND: 40, CreatedByName: "n"}
+	owed.NetVND = SettlementNet(10, 40, 0, 0)
+	oid, err := store.CreateSettlement(ctx, a, owed)
+	check(err)
+	if ok, _ := store.IssueSettlement(ctx, a, oid, on); !ok {
+		t.Fatal("issue the owed settlement")
+	}
+	if ok, _ := store.PaySettlement(ctx, a, oid, on); ok {
+		t.Error("a negative settlement was marked paid")
+	}
 
 	check(store.AddSupervisor(ctx, a, Supervisor{UserID: "u5", HouseholdName: "Hộ Kiểm Soát", NamedByName: "n"}))
 	check(store.AddSupervisor(ctx, a, Supervisor{UserID: "u5", HouseholdName: "Hộ Kiểm Soát", NamedByName: "n"})) // twice is once

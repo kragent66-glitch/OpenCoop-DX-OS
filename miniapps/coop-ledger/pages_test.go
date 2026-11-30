@@ -84,6 +84,13 @@ func TestALostSeasonStaysOwed(t *testing.T) {
 		t.Errorf("net = %d", st.NetVND)
 	}
 	contains(t, do(server, "GET", "/settlements", managerST, nil), "-30.000.000 đ", "thành viên còn nợ")
+	id := store.settlements["ST"][0].ID
+	mustStatus(t, do(server, "POST", "/settlements/"+id+"/issue", accountantST, url.Values{}), 303)
+	lacks(t, do(server, "GET", "/settlements", managerST, nil), ">Đã trả</button>") // no button for a debt
+	mustStatus(t, do(server, "POST", "/settlements/"+id+"/pay", accountantST, url.Values{}), 409)
+	if st := store.settlements["ST"][0]; st.Status != "ISSUED" || st.PaidOn != nil {
+		t.Errorf("a debt was marked paid: %+v", st)
+	}
 }
 
 // distributionYear posts a year: internal 100 M (hh1 used 300 M of services, hh2 100 M), external 50 M.

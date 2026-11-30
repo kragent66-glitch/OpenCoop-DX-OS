@@ -305,7 +305,11 @@ func (s *Server) stepSettlement(w http.ResponseWriter, r *http.Request, c Claims
 		return
 	}
 	if !done {
-		s.settlementsPage(w, r, c, http.StatusConflict, "Bảng quyết toán không ở bước cho phép việc này.")
+		message := "Bảng quyết toán không ở bước cho phép việc này."
+		if step == "pay" {
+			message += " Bảng có thực lĩnh âm là thành viên còn nợ, không đánh dấu đã trả."
+		}
+		s.settlementsPage(w, r, c, http.StatusConflict, message)
 		return
 	}
 	s.redirect(w, r, "/settlements")

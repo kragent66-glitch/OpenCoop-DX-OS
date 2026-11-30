@@ -141,8 +141,9 @@ issued_on, due_on, paid_on, created_by_name`
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id::text`
 	sqlListSettlements = `SELECT ` + settlementColumns + ` FROM settlements WHERE htx_code = $1 ORDER BY created_at DESC LIMIT $2`
 	sqlIssueSettlement = `UPDATE settlements SET status = 'ISSUED', issued_on = $3::date, due_on = $3::date + 7 WHERE htx_code = $1 AND id = $2::uuid AND status = 'DRAFT'`
-	sqlPaySettlement   = `UPDATE settlements SET status = 'PAID', paid_on = $3::date WHERE htx_code = $1 AND id = $2::uuid AND status = 'ISSUED'`
-	sqlVoidSettlement  = `UPDATE settlements SET status = 'VOID' WHERE htx_code = $1 AND id = $2::uuid AND status = 'DRAFT'`
+	// A negative net is a debt of the member (spec Q8): it stays ISSUED, never marked paid.
+	sqlPaySettlement  = `UPDATE settlements SET status = 'PAID', paid_on = $3::date WHERE htx_code = $1 AND id = $2::uuid AND status = 'ISSUED' AND net_vnd >= 0`
+	sqlVoidSettlement = `UPDATE settlements SET status = 'VOID' WHERE htx_code = $1 AND id = $2::uuid AND status = 'DRAFT'`
 
 	sqlListSupervisors  = `SELECT user_id, household_name, named_by_name FROM supervisors WHERE htx_code = $1 ORDER BY household_name`
 	sqlAddSupervisor    = `INSERT INTO supervisors (htx_code, user_id, household_name, named_by_name) VALUES ($1, $2, $3, $4) ON CONFLICT (htx_code, user_id) DO NOTHING`

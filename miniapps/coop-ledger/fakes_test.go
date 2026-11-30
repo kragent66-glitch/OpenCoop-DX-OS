@@ -130,6 +130,11 @@ func (s *fakeStore) IssueSettlement(_ context.Context, htx, id string, on time.T
 }
 
 func (s *fakeStore) PaySettlement(_ context.Context, htx, id string, on time.Time) (bool, error) {
+	for _, st := range s.settlements[htx] {
+		if st.ID == id && st.NetVND < 0 {
+			return false, nil // as the SQL: AND net_vnd >= 0
+		}
+	}
 	return s.stepSettlement(htx, id, "ISSUED", func(st *Settlement) { st.Status, st.PaidOn = "PAID", &on }), nil
 }
 
