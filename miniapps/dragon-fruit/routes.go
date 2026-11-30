@@ -6,10 +6,11 @@ package main
 import "net/http"
 
 // pageNames are the page templates; each is parsed together with layout.html.
-var pageNames = []string{"message", "markets", "codes", "orchards", "orchard"}
+var pageNames = []string{"message", "markets", "codes", "orchards", "orchard", "pesticides", "logs", "prices", "intake"}
 
 // routes registers every route of the app. The prefixes follow the roles of app.yaml: /manage for the manager and
-// the officer, /field for them and the farmer, /dashboards for the overview cards.
+// the officer, /field for them and the farmer, /intake for the weighing desk (manager and officer), /dashboards for
+// the overview cards.
 func (s *Server) routes(mux *http.ServeMux) {
 	office := []string{"manager", "officer"}
 	farm := []string{"manager", "officer", "farmer"}
@@ -35,6 +36,19 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /manage/orchards/{code}/cycles/{cycle}/advance", s.protected(userRoute, office, s.advanceCycle))
 	mux.HandleFunc("POST /manage/orchards/{code}/certificate", s.protected(userRoute, office, s.uploadCertificate("vietgap")))
 	mux.HandleFunc("GET /manage/orchards/{code}/certificate", s.protected(userRoute, office, s.downloadCertificate("vietgap")))
+
+	mux.HandleFunc("GET /manage/pesticides", s.protected(userRoute, office, s.listPesticides))
+	mux.HandleFunc("POST /manage/pesticides", s.protected(userRoute, office, s.savePesticide))
+	mux.HandleFunc("POST /manage/pesticides/{id}/phis", s.protected(userRoute, office, s.setPHI))
+	mux.HandleFunc("GET /field/logs", s.protected(userRoute, farm, s.listLogs))
+	mux.HandleFunc("POST /field/logs", s.protected(userRoute, farm, s.addLog))
+	mux.HandleFunc("GET /field/logs/{id}/correct", s.protected(userRoute, farm, s.showCorrection))
+	mux.HandleFunc("GET /manage/prices", s.protected(userRoute, office, s.listPrices))
+	mux.HandleFunc("POST /manage/prices", s.protected(userRoute, office, s.savePrice))
+	mux.HandleFunc("POST /manage/grades/defaults", s.protected(userRoute, office, s.addDefaultGrades))
+	mux.HandleFunc("GET /intake/tickets", s.protected(userRoute, office, s.listTickets))
+	mux.HandleFunc("POST /intake/tickets", s.protected(userRoute, office, s.createTicket))
+	mux.HandleFunc("POST /intake/tickets/{id}/void", s.protected(userRoute, office, s.voidTicket))
 
 	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
 }
