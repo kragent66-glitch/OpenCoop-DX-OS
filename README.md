@@ -451,6 +451,9 @@ $COMPOSE restart hasura apisix         # nạp metadata của bản cũ
 Lùi về 1.32.x trên loại A hoặc B: `make stop-extras` đã bỏ đăng ký n8n (`n8n-notifications`) và `make platform-up` / `make demo-up` của 1.32.0 không đăng ký lại, nên Mattermost chỉ đẩy theo lịch 15 phút; chạy `make up-workflow` (sau khi nó kiểm n8n) để n8n nhận lại `core.notification.created`. Một lùi xuống dưới 1.32.0 (1.31.x, 1.30.x, 1.29.x) còn để n8n giữ bản `mattermost-push` của 1.32.0 (webhook và lịch 15 phút); muốn đẩy mỗi phút như cũ, nhập lại `workflows/mattermost-push.json` của bản cũ. Loại C (gói phát hành, không có `make` và `./dxos`) chưa từng có đăng ký nào, và `make up-workflow` không có ở đó: sau khi đã nhập `mattermost-push` mới, bật nó bằng CLI của n8n và khởi động lại n8n, chạy từ thư mục gói (cùng tên, mẫu và đích với `make up-workflow`; `dxos-cli` không có image phát hành nên compose dựng nó từ `platform/cli` của gói):
 
 ```bash
+# thư mục của gói đang chạy (ví dụ opentea-dx-os-1.33.0)
+export OPENTEA_VERSION=1.33.0          # số phiên bản của gói này; tệp release bắt buộc biến này
+COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE --profile tools build --quiet dxos-cli && $COMPOSE --profile tools run --rm -T dxos-cli events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification
 ```
 
