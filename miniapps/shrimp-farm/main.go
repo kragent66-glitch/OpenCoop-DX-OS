@@ -122,6 +122,12 @@ var demoHatcheries = []Hatchery{
 	{Code: "CM02", Name: "Trại giống Cà Mau", Address: "Xã Tân Thành, TP Cà Mau"},
 }
 
+// demoDrugs are sample entries, marked as such: the real catalogue and its withdrawal days come from the fisheries office.
+var demoDrugs = []Drug{
+	{Code: "MAU-A", Name: "Thuốc mẫu A (Mẫu)", ActiveIngredient: "Hoạt chất mẫu", WithdrawalDays: 7, Approved: true},
+	{Code: "MAU-B", Name: "Thuốc mẫu B (Mẫu)", ActiveIngredient: "Hoạt chất mẫu", WithdrawalDays: 14},
+}
+
 var demoPonds = []Pond{
 	{Code: "A1", Name: "Ao nuôi 1", AreaM2: 1200, CanalCode: "K1", FarmingMode: ModeIntensive},
 	{Code: "A2", Name: "Ao nuôi 2", AreaM2: 1500, CanalCode: "K1", FarmingMode: ModeIntensive},
@@ -146,6 +152,11 @@ func seedDemo(ctx context.Context, store Store, core Core, htx string, now time.
 	for _, h := range demoHatcheries {
 		if err := store.SaveHatchery(ctx, htx, h); err != nil {
 			return "", fmt.Errorf("save hatchery %s: %w", h.Code, err)
+		}
+	}
+	for _, d := range demoDrugs {
+		if err := store.SaveDrug(ctx, htx, d); err != nil {
+			return "", fmt.Errorf("save drug %s: %w", d.Code, err)
 		}
 	}
 	for _, pond := range demoPonds {

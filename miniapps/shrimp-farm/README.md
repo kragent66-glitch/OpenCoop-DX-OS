@@ -17,10 +17,12 @@ miniapps/shrimp-farm/
 ├── ponds.go feedings.go harvests.go trace.go worker.go qr.go
 ├── canals.go plans.go       # tuyến kênh và lịch thả giống (0.2.0)
 ├── seed.go                  # trại giống, giấy kiểm dịch, lô giống và chốt Seed Gate (0.3.0)
+├── health.go                # danh mục thuốc, nhật ký ao, báo bệnh, khuyến cáo tuyến kênh (0.4.0)
 ├── templates/*.html         # html/template, tiếng Việt
 ├── migrations/001_init.sql  # ponds, feedings, harvests (mọi bảng có htx_code)
 ├── migrations/002_canals_and_plans.sql  # canal_routes, cột mới của ponds, crop_plans (0.2.0)
 ├── migrations/003_seed_batches.sql      # hatcheries, quarantine_certs, seed_batches (0.3.0)
+├── migrations/004_pond_health.sql       # aquaculture_drugs, pond_events, disease_incidents, water_advisories (0.4.0)
 └── *_test.go                # go test ./...
 ```
 
@@ -34,6 +36,10 @@ miniapps/shrimp-farm/
 | `/hatcheries` | trưởng HTX, cán bộ | Trại giống: mã, tên, địa chỉ, số giấy phép, đã duyệt chưa, số lô và tỉ lệ sống trung bình của các lô đã ghi kết quả. **Chỉ trưởng HTX duyệt được trại**; cán bộ sửa thì giữ nguyên trạng thái duyệt, trại mới bắt đầu ở "chưa duyệt" |
 | `/certificates` | trưởng HTX, cán bộ | Giấy kiểm dịch: chọn trại đã duyệt, số giấy, ngày cấp (trong vòng một năm), ảnh JPEG/PNG/WebP hoặc PDF tối đa 10 MB (loại tệp xét theo byte, không theo tên). App gửi tệp lên kho tệp của lõi (`POST /files` rồi `PUT /files/content`), lõi quét virus. Danh sách hỏi lõi kết quả quét của từng giấy (Đang quét, Sạch, Bị cách ly); giấy đã sạch có nút "Mở tệp" (lõi cấp địa chỉ tải tạm thời) |
 | `/seed-batches` | cả ba vai xem; trưởng HTX và cán bộ nhập và ghi tỉ lệ sống | Lô giống: ao đang nuôi, lịch thả đang xếp của chính ao đó (tuỳ chọn), trại đã duyệt, giấy kiểm dịch của đúng trại đó, ngày thả (từ 60 ngày trước tới hôm nay), số giống, cỡ, SPF. **Seed Gate:** khi lưu, app hỏi lõi kết quả quét của giấy ngay lúc đó; chỉ `clean` mới lưu, `pending` và `quarantined` là 422, lõi không trả lời là 502. Cuối vụ ghi tỉ lệ sống (0 đến 100, nhận dấu phẩy) để chấm điểm trại |
+| `/drugs` | trưởng HTX, cán bộ | Danh mục thuốc: tên, hoạt chất, số ngày ngưng thuốc (0 đến 365). Chỉ trưởng HTX duyệt; chỉ thuốc đã duyệt ghi được vào nhật ký ao |
+| `/pond-log` | cả ba vai; nông hộ chỉ thấy và ghi ao của hộ mình | Nhật ký ao: bón vôi, chế phẩm, lấy nước, xả nước, dùng thuốc, việc khác; ngày từ 7 ngày trước tới hôm nay. Dòng không sửa được, chỉ thêm một dòng đính chính (nút "Đính chính" ở mỗi dòng). Cán bộ ghi cho ao có hộ thì dòng được đánh dấu "ghi hộ". **Dùng thuốc** giữ số ngày ngưng thuốc của thuốc lúc ghi; ngày hết ngưng thuốc của ao được tính lại từ mọi dòng thuốc chưa bị đính chính (ngày dùng cộng số ngày, lấy ngày muộn nhất). **Biosecurity Gate:** ao có báo bệnh chưa đóng không ghi được "xả nước" (409); ao trên tuyến đang "Chặn do dịch" không ghi được "lấy nước" (409) |
+| `/incidents` | cả ba vai báo; nông hộ chỉ thấy báo bệnh ao của hộ mình; trưởng HTX và cán bộ đóng | Báo tôm bất thường: dấu hiệu, bệnh nghi ngờ, đã khai báo thú y chưa, tối đa 3 ảnh JPEG/PNG/WebP (mỗi ảnh 10 MB, gửi lên kho tệp của lõi). Lưu báo bệnh khoá xả nước của ao (`disease_lock`) tới khi mọi báo bệnh mở của ao được đóng. Thông báo: trưởng HTX và cán bộ nhận tên ao và dấu hiệu; hộ của các ao khác trên cùng tuyến nhận cảnh báo **không nêu tên ao hay tên hộ** |
+| `POST /advisories` | trưởng HTX, cán bộ (form ở trang Tuyến kênh) | Khuyến cáo theo tuyến (thường từ kết quả quan trắc của Chi cục): tình trạng lấy nước mới, nội dung, nguồn. Lưu xong đổi tình trạng lấy nước của tuyến và báo cho mọi hộ có ao trên tuyến |
 | `/feedings` | cả ba vai | Nhật ký cho ăn. Sửa tại chỗ chỉ trong ngày ghi (giờ Việt Nam); sau đó chỉ thêm dòng đính chính. Nông hộ chỉ sửa hoặc đính chính dòng của mình |
 | `/harvests` | trưởng HTX, cán bộ | Tạo lô `<HTX>-<YYYYMMDD>-<n>` (n đếm từ 1 theo HTX và ngày thu). Mỗi lô ghi `HARVEST_RECORDED` vào chuỗi kiểm toán, chủ thể `lot:<mã lô>`. Lưu xong quay về danh sách, nơi lô mới có đường dẫn "Trang công khai" |
 | `/public/<HTX>/lot/<mã lô>` | công khai | Trang truy xuất: ao, ngày thu, khối lượng, cho ăn 30 ngày trước, mã băm sự kiện, "Chuỗi kiểm toán còn nguyên" hoặc "có vấn đề", mã QR. Không hiện tên người, không hiện tên ao |
@@ -68,6 +74,14 @@ Trang ao có thêm: hình thức nuôi (`THAM_CANH` hoặc `QCCT`), tuyến kên
 - Khoá ngoại của `seed_batches` tới giấy kiểm dịch, lịch thả, trại và ao đều mang `htx_code`, nên một lô không thể trỏ sang dữ liệu của HTX khác dù app có lỗi.
 - Form tải giấy là form duy nhất nhận tệp: chỉ `POST /certificates` được thân tới 10 MB + 64 KB, mọi route khác vẫn 16 KB.
 
+## Sức khoẻ ao từ 0.4.0 (spec 2026-11-30, Q4 đến Q6)
+
+- **Khoá đỏ, điểm đóng lô:** ao còn trong thời gian ngưng thuốc (hôm nay chưa qua `withdrawal_until`) không tạo được lô thu hoạch (409). Hai điểm còn lại của khoá đỏ (xếp lịch thu, lập phiếu cân) đến cùng lịch thu và phiếu cân ở bản sau.
+- **Tài khoản hộ trên ao:** khi trưởng HTX hoặc cán bộ gắn hộ cho ao, app chép mã tài khoản của hộ (`household_user_id`). Cảnh báo trên tuyến dùng các mã này, nên báo bệnh của nông hộ (token chỉ đọc được hộ mình) vẫn tới được các hộ khác. Mã chỉ đổi khi gắn lại hộ.
+- Báo bệnh vẫn được lưu và ao vẫn bị khoá khi thông báo không gửi được; trang báo rõ "chưa gửi được thông báo". Ảnh không tải lên được thì không lưu báo bệnh nào.
+- Danh mục thuốc trong dữ liệu mẫu là thuốc **Mẫu** (tên có chữ "Mẫu"); danh mục thật và số ngày ngưng thuốc phải lấy từ cơ quan thú y, thuỷ sản.
+- Chưa làm (spec mục 4, phần agent): worker nhắc mốc giám sát 20 đến 45 và 60 đến 65 ngày sau thả, và nhắc ao sắp tới lịch thu mà còn ngưng thuốc.
+
 ## Cấu hình
 
 | Biến | Ý nghĩa |
@@ -83,7 +97,7 @@ Trang ao có thêm: hình thức nuôi (`THAM_CANH` hoặc `QCCT`), tuyến kên
 
 ## Dữ liệu mẫu
 
-`shrimp-farm seed-demo <HTX>` (chạy trong container của app qua `exec` dạng mảng, vì image không có shell; `make demo-seed-shrimp` gọi nó) lưu hai trại giống `BL01` (đã duyệt) và `CM02` (chưa duyệt), hai tuyến kênh `K1` (ao `A1`, `A2`) và `K2` (ao `B1`), đăng ký ba ao `A1`, `A2`, `B1` qua lõi ở chế độ app, thêm nhật ký cho ăn 14 ngày và hai lô thu hoạch (mỗi lô có sự kiện kiểm toán), rồi in một dòng tóm tắt. Chạy lại không thêm gì khi HTX đã có nhật ký hoặc lô. Nó không gửi số đo MQTT.
+`shrimp-farm seed-demo <HTX>` (chạy trong container của app qua `exec` dạng mảng, vì image không có shell; `make demo-seed-shrimp` gọi nó) lưu hai thuốc mẫu `MAU-A` (đã duyệt, 7 ngày) và `MAU-B` (chưa duyệt), hai trại giống `BL01` (đã duyệt) và `CM02` (chưa duyệt), hai tuyến kênh `K1` (ao `A1`, `A2`) và `K2` (ao `B1`), đăng ký ba ao `A1`, `A2`, `B1` qua lõi ở chế độ app, thêm nhật ký cho ăn 14 ngày và hai lô thu hoạch (mỗi lô có sự kiện kiểm toán), rồi in một dòng tóm tắt. Chạy lại không thêm gì khi HTX đã có nhật ký hoặc lô. Nó không gửi số đo MQTT.
 
 ## Kiểm thử
 
