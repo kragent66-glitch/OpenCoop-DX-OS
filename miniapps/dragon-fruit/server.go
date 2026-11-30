@@ -56,7 +56,8 @@ type Server struct {
 	core  Core
 	cfg   Config
 	pages map[string]*template.Template
-	audit *auditCache // the audit verdict of a lot, kept for a minute so anonymous views do not each cost a core call
+	audit *ttlCache[AuditResult] // the audit verdict of a lot, kept for a minute so anonymous views do not each cost a core call
+	temps *ttlCache[TempRange]   // the cold room temperatures of a lot, kept the same way
 }
 
 // NewServer parses the page templates and returns the server.
@@ -74,7 +75,8 @@ func NewServer(store Store, core Core, cfg Config) *Server {
 	for _, name := range pageNames {
 		pages[name] = template.Must(template.New("layout.html").Funcs(templateFuncs).ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html"))
 	}
-	return &Server{store: store, core: core, cfg: cfg, pages: pages, audit: newAuditCache(cfg.Now, auditCacheTTL, auditCacheMax)}
+	return &Server{store: store, core: core, cfg: cfg, pages: pages, audit: newTTLCache[AuditResult](cfg.Now, auditCacheTTL, auditCacheMax),
+		temps: newTTLCache[TempRange](cfg.Now, auditCacheTTL, auditCacheMax)}
 }
 
 // isUpload reports whether the request is one of the certificate uploads, the only multipart bodies of the app.

@@ -22,37 +22,39 @@ const (
 	auditCacheMax = 500
 )
 
-// auditCache keeps the audit answer of a lot for a short time. An anonymous view would otherwise cost one core call,
+// ttlCache keeps an answer of the core about a lot for a short time (the audit verdict, the cold room temperatures). An
+// anonymous view would otherwise cost core calls,
 // and the core allows an app 300 calls a minute for everything it does. It drops the oldest entry past its bound.
-type auditCache struct {
+type ttlCache[T any] struct {
 	mu      sync.Mutex
 	now     func() time.Time
 	ttl     time.Duration
 	max     int
-	entries map[string]auditEntry
+	entries map[string]ttlEntry[T]
 	order   []string // keys, oldest first
 }
 
-type auditEntry struct {
-	result AuditResult
+type ttlEntry[T any] struct {
+	result T
 	at     time.Time
 }
 
-func newAuditCache(now func() time.Time, ttl time.Duration, max int) *auditCache {
-	return &auditCache{now: now, ttl: ttl, max: max, entries: map[string]auditEntry{}}
+func newTTLCache[T any](now func() time.Time, ttl time.Duration, max int) *ttlCache[T] {
+	return &ttlCache[T]{now: now, ttl: ttl, max: max, entries: map[string]ttlEntry[T]{}}
 }
 
-func (c *auditCache) get(key string) (AuditResult, bool) {
+func (c *ttlCache[T]) get(key string) (T, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entries[key]
 	if !ok || c.now().Sub(entry.at) >= c.ttl {
-		return AuditResult{}, false
+		var zero T
+		return zero, false
 	}
 	return entry.result, true
 }
 
-func (c *auditCache) put(key string, result AuditResult) {
+func (c *ttlCache[T]) put(key string, result T) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, exists := c.entries[key]; exists {
@@ -63,7 +65,7 @@ func (c *auditCache) put(key string, result AuditResult) {
 			}
 		}
 	}
-	c.entries[key] = auditEntry{result: result, at: c.now()}
+	c.entries[key] = ttlEntry[T]{result: result, at: c.now()}
 	c.order = append(c.order, key)
 	for len(c.order) > c.max {
 		delete(c.entries, c.order[0])
@@ -86,6 +88,7 @@ type TracePage struct {
 	Chain     string
 	QR        template.HTML
 	QRURL     string
+	Temps     *TempRange // the cold room temperatures since packing, nil when the lot names no room or the core did not answer
 }
 
 // traceLot is the public page of a lot (spec, section 3.5): growing-area codes, flowering cycles, harvest dates, the
@@ -128,6 +131,7 @@ func (s *Server) traceLot(w http.ResponseWriter, r *http.Request) {
 	} else {
 		page.Chain, page.EventHash = chainOf(result)
 	}
+	page.Temps = s.lotTemps(r, htx, lot)
 	if address := TraceURL(s.cfg.PublicBaseURL, htx, token); address != "" {
 		if svg, err := QRCodeSVG(address); err == nil {
 			page.QR, page.QRURL = template.HTML(svg), address // #nosec: the SVG is drawn here from booleans, no input text is in it
@@ -147,4 +151,25 @@ func chainOf(result AuditResult) (verdict, hash string) {
 		}
 	}
 	return chainNoEvent, ""
+}
+
+// lotTemps reads the temperatures of the lot's cold room from the day it was packed (spec, section 3.5), in app mode,
+// kept for a minute like the audit verdict. nil when the lot names no room or the core did not answer.
+func (s *Server) lotTemps(r *http.Request, htx string, lot ExportLot) *TempRange {
+	if lot.ColdRoomCode == "" {
+		return nil
+	}
+	key := htx + "/" + lot.LotCode
+	if cached, ok := s.temps.get(key); ok {
+		return &cached
+	}
+	since := time.Date(lot.PackedOn.Year(), lot.PackedOn.Month(), lot.PackedOn.Day(), 0, 0, 0, 0, vietnam)
+	readings, err := s.core.ColdRoomReadings(r.Context(), Caller{Htx: htx}, lot.ColdRoomCode, sensorTemp, since, maxColdReadings)
+	if err != nil {
+		s.logf("cold room readings of %s: %v", lot.LotCode, err)
+		return nil
+	}
+	temps := rangeOf(readings)
+	s.temps.put(key, temps)
+	return &temps
 }
