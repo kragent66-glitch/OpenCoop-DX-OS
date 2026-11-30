@@ -3,9 +3,10 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 # Autonomous mode (M12, low risk only since Phase 3) for TC. The mode is turned on directly in SQL, a smoke shortcut: the
 # enable route needs a fresh browser login (auth_time), which a bash smoke cannot hold. Then, through the internal proposals
-# route: a low notice runs on the next tick with channel autopilot; a medium tightening settings change gets no run_at and is
-# not shadow-eligible (the mode runs low risk only); /dung from the linked manager stops the mode and clears every pending
-# run_at; a loosening settings change never gets a run_at (test 31). Sourced by smoke-agentic.sh after smoke-staff.sh and
+# route: a low notice runs on the next tick with channel autopilot; with the agent stopped, a low notice blocked through the web
+# does not run when the tick is called by hand; a medium tightening settings change gets no run_at and is not shadow-eligible
+# (the mode runs low risk only); /dung from the linked manager stops the mode and clears the run_at of a pending low notice;
+# a loosening settings change never gets a run_at (test 31). Sourced by smoke-agentic.sh after smoke-staff.sh and
 # smoke-mcp.sh, which left the owner linked, the relay up and the agent running; it does not run on its own. It adds no PASS
 # line to make platform-smoke, so smoke-apps.sh keeps its count.
 
@@ -26,7 +27,7 @@ M12_NONE="00000000-0000-0000-0000-000000000000"
 # The route checks the digest of the evidence rows: for no rows it is sha256 of the canonical JSON "[]".
 M12_EMPTY_EVIDENCE="$(python3 -c 'import hashlib; print(hashlib.sha256(b"[]").hexdigest())')"
 # One subject per proposal: the 24-hour dedupe of the route judges duplicates by kind and subjects.
-M12_SUBJECTS="array['m12-notice-tc','harvest-ready.harvest_window_days','field-watch.heat_c','field-watch.heavy_rain_mm','m12-probation']"
+M12_SUBJECTS="array['m12-notice-tc','m12-block-tc','m12-dung-tc','harvest-ready.harvest_window_days','field-watch.heat_c','field-watch.heavy_rain_mm','m12-probation']"
 M12_ROWS="select id from platform.agent_proposals where htx_code='TC' and subject_ids && $M12_SUBJECTS"
 
 # Restores what this smoke changed: the mode (the row is removed, so TC is back to off), its proposals and their messages,
@@ -59,6 +60,20 @@ fetch("http://apisix:9081/api/internal/agent/proposals", {
 }
 
 M12_AT=$(client_token TC)
+
+# Calls the tick by hand, as the agent does, and prints its answer. Defined above its first use.
+m12_tick() {
+  $COMPOSE exec -T web node -e '
+fetch("http://apisix:9081/api/internal/agent/autopilot/tick", {
+  method: "POST",
+  headers: { Authorization: "Bearer " + process.argv[1], "Content-Type": "application/json" },
+  body: "{}",
+}).then(async (res) => {
+  const text = await res.text();
+  if (res.status !== 200) { console.error(res.status, text); process.exit(1); }
+  console.log(text);
+}).catch((err) => { console.error(err); process.exit(1); });' "$M12_AT"
+}
 [ -n "$M12_AT" ] || fail "agent token for TC is empty (autopilot smoke)"
 M12_SUB="$(python3 -c 'import base64, json, sys; p = sys.argv[1].split(".")[1]; p += "=" * (-len(p) % 4); print(json.loads(base64.urlsafe_b64decode(p))["sub"])' "$(user_token smoke_manager_tc)")"
 
@@ -93,25 +108,43 @@ wait_psql "select status || ':' || coalesce(decision_channel, '') from platform.
   || fail "the low notice was not executed with channel autopilot within 120 s (does dxos-agent post the tick?)"
 pass "a low notice runs on the next tick, executed with channel autopilot"
 
-# 2. A medium tightening settings change is for a person: no run_at, not shadow-eligible, and it stays proposed.
+# 2. A low notice blocked through the web before the tick does not run. The agent is stopped so that no tick of its own runs
+# between the creation and the block (a low proposal is due at once); the smoke calls the tick by hand afterwards.
+$COMPOSE stop dxos-agent >/dev/null
+M12_BLOCKED=$(m12_post field-watch notification.internal "$(jq -nc \
+  '{template: "sensor_silent", slots: {parcel_code: "P-TC-002", sensor: "soil_moisture", hours: 9}, subjects: ["m12-block-tc"]}')") \
+  || fail "the notice to block was not accepted by the internal proposals route (autopilot smoke)"
+assert_eq "$(psql_app "select (run_at is not null)::text || ':' || status from platform.agent_proposals where id='$M12_BLOCKED'")" "true:proposed" \
+  "a low notice is due at once (run_at set) and waits for the tick"
+case "$(web_status_as smoke_manager_tc TC "/api/agent/proposals/$M12_BLOCKED/block" POST body)" in
+  '200 '*'"outcome":"blocked"'*) pass "the web's block route answers blocked" ;;
+  *) fail "POST /api/agent/proposals/<id>/block did not answer 200 blocked" ;;
+esac
+assert_eq "$(psql_app "select (blocked_by is not null)::text || ':' || (run_at is null)::text || ':' || status from platform.agent_proposals where id='$M12_BLOCKED'")" \
+  "true:true:proposed" "the block sets blocked_by, clears run_at and leaves the proposal proposed"
+m12_tick >/dev/null || fail "the tick called by hand did not answer 200 (autopilot smoke)"
+assert_eq "$(psql_app "select status || ':' || coalesce(decision_channel, '') from platform.agent_proposals where id='$M12_BLOCKED'")" "proposed:" \
+  "the blocked notice did not run on the tick"
+
+# A medium tightening settings change is for a person: no run_at, not shadow-eligible, and it stays proposed.
 M12_MEDIUM=$(m12_post improvement agent.settings.update '{"agent": "harvest-ready", "thresholds": {"harvest_window_days": 5}}') \
   || fail "the tightening settings change was not accepted by the internal proposals route (autopilot smoke)"
 assert_eq "$(psql_app "select (run_at is null)::text || ':' || coalesce(shadow_auto::text, 'null') || ':' || status from platform.agent_proposals where id='$M12_MEDIUM'")" \
   "true:false:proposed" "a medium proposal gets no run_at, is not shadow-eligible and stays proposed (low risk only)"
 
-# 3. A loosening change never gets a run_at (test 31); a second tightening one waits, to be returned by /dung.
+# 3. A loosening change never gets a run_at (test 31).
 M12_LOOSE=$(m12_post improvement agent.settings.update '{"agent": "field-watch", "thresholds": {"heavy_rain_mm": 20}}') \
   || fail "the loosening settings change was not accepted by the internal proposals route (autopilot smoke)"
 assert_eq "$(psql_app "select (run_at is null)::text || ':' || coalesce(shadow_auto::text, 'null') from platform.agent_proposals where id='$M12_LOOSE'")" \
   "true:false" "test 31: a loosening settings change gets no run_at and is not shadow-eligible"
-# heat_c, a key no other smoke proposes: the improvement smoke's silent_hours proposal stays (its improvement row keeps
-# it) and would dedupe this one for 168 hours.
-M12_PENDING=$(m12_post improvement agent.settings.update '{"agent": "field-watch", "thresholds": {"heat_c": 33}}') \
-  || fail "the second tightening settings change was not accepted by the internal proposals route (autopilot smoke)"
-assert_eq "$(psql_app "select (run_at is null)::text from platform.agent_proposals where id='$M12_PENDING'")" "true" \
-  "a second tightening change gets no run_at either"
+# 4. /dung from the linked manager stops the mode and returns every pending window to normal approval (test 21). The agent is
+# still stopped, so the low notice created now keeps its run_at until /dung clears it.
+M12_PENDING=$(m12_post field-watch notification.internal "$(jq -nc \
+  '{template: "sensor_silent", slots: {parcel_code: "P-TC-002", sensor: "soil_moisture", hours: 10}, subjects: ["m12-dung-tc"]}')") \
+  || fail "the notice for /dung was not accepted by the internal proposals route (autopilot smoke)"
+assert_eq "$(psql_app "select (run_at is not null)::text from platform.agent_proposals where id='$M12_PENDING'")" "true" \
+  "a pending low notice has a run_at before /dung"
 
-# 4. /dung from the linked manager stops the mode and returns every pending window to normal approval (test 21).
 M12_STOP_TEXT="Đã dừng tự vận hành. Các việc đang chờ chuyển về chờ duyệt."
 n=$(tg_count "$TG_OWNER" "$M12_STOP_TEXT")
 tg_text "$TG_OWNER" "/dung"
@@ -122,7 +155,10 @@ assert_eq "$(psql_app "select enabled::text || ':' || coalesce(stop_reason, '') 
 # Pending means still proposed: the notice that already ran keeps its run_claimed_at.
 assert_eq "$(psql_app "select count(*) from platform.agent_proposals where htx_code='TC' and status = 'proposed' and (run_at is not null or run_claimed_at is not null)")" "0" \
   "every pending run_at of TC is cleared by the stop"
-assert_eq "$(psql_app "select status from platform.agent_proposals where id='$M12_PENDING'")" "proposed" "the pending proposal is back to normal approval"
+assert_eq "$(psql_app "select status || ':' || (run_at is null)::text from platform.agent_proposals where id='$M12_PENDING'")" "proposed:true" "the pending proposal is back to normal approval"
 
 # The probation history served this section only.
 psql_app "delete from platform.agent_proposals where htx_code='TC' and subject_ids && array['m12-probation']" >/dev/null
+
+# The agent ran before this section (the staff and MCP smokes leave it up); the sections after it need it.
+$COMPOSE up -d --no-deps dxos-agent >/dev/null

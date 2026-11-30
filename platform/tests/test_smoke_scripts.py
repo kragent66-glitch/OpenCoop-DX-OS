@@ -283,6 +283,10 @@ def test_autopilot_smoke_runs_low_risk_only_and_signs_nothing():
     text = (TESTS / "smoke-autopilot.sh").read_text(encoding="utf-8")
     # Phase 3: a medium proposal gets no window, so there is no Chặn button to press any more (the block route has its own unit test).
     assert "m12_block_data_for" not in text and "Sẽ tự chạy lúc" not in text
+    # The block and the tick by hand: the agent is stopped, the proposal blocked through the web and then called by tick.
+    for needle in ("$COMPOSE stop dxos-agent", "/block\" POST body", "m12_tick", "true:true:proposed", "up -d --no-deps dxos-agent"):
+        assert needle in text, needle
+    assert text.index("m12_tick() {") < text.index("m12_tick >/dev/null")  # defined above its first use
     for needle in ("/api/internal/agent/proposals", "/dung", "true:false:proposed",
                    "executed:autopilot", "test 31", "Đã dừng tự vận hành. Các việc đang chờ chuyển về chờ duyệt."):
         assert needle in text, needle
@@ -665,8 +669,10 @@ def test_nolabs_smoke_is_the_last_step_of_the_platform_smoke_job_and_restores_th
     script = TESTS / "smoke-nolabs.sh"
     assert script.stat().st_mode & 0o111
     text = script.read_text(encoding="utf-8")
-    for needle in ('restart_web ""', "/api/agent/autopilot", "/api/agent/app-requests", "/api/mcp/tools", "trap restore_web EXIT", "LABS_BEFORE"):
+    for needle in ('restart_web ""', "/api/agent/autopilot", "/api/agent/app-requests", "/api/mcp/tools", "trap restore_web EXIT", "LABS_BEFORE", "web_status_as", "chưa mở"):
         assert needle in text, needle
+    # The user API is asked of the web with a session cookie: the gateway has no route for it and a bearer token is not read.
+    assert "$GATEWAY" not in text and "Authorization: Bearer" not in text
     assert text.index('LABS_BEFORE="${DXOS_LABS-}"') < text.index("source docker/.env.local")  # read before the env file can change it
     assert "smoke-nolabs.sh" not in (TESTS / "smoke-agentic.sh").read_text(encoding="utf-8")
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
