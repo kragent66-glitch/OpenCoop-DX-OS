@@ -169,16 +169,16 @@ stt-measure:
 		DXOS_STT_MODEL=$$model $(COMPOSE) run --rm -T --no-deps -e DXOS_STT_MODEL=$$model -v "$$(cd "$(DIR)" && pwd):/recordings:ro" --entrypoint python dxos-telegram -m dxos_telegram.stt_measure /recordings || exit 1; \
 	done; $(COMPOSE) up -d --no-deps --force-recreate dxos-stt
 
-# Also subscribes n8n to the notification event (idempotent), but only once the webhook of mattermost-push answers: n8n gives 404
-# until the workflow is imported and published, and every notification would then end as a failure and an alert. Without the
-# webhook the subscription is skipped, the schedule (every 15 minutes) still pushes, and the way to import it is printed.
-# The probe sends a subject that matches no notification, so it pushes nothing.
+# Also subscribes n8n to the notification event (idempotent), but only once the new mattermost-push is imported and published:
+# before that n8n gives 404 for the webhook and every notification would end as a failure and an alert. The check asks the n8n CLI
+# (it runs nothing): the workflow is active and the stored copy has the webhook path outbox-notification (an old copy has none).
+# Without it the subscription is skipped, the schedule (every 15 minutes) still pushes, and the way to import it is printed.
 up-workflow: gateway-sync
 	$(COMPOSE) up -d --no-deps $(EXTRAS_WORKFLOW)
-	@i=0; until $(COMPOSE) exec -T n8n wget -q -O /tmp/outbox-probe --header 'Content-Type: application/json' --post-data '{"subject":"probe"}' http://localhost:5678/webhook/outbox-notification ; do \
+	@i=0; until $(COMPOSE) exec -T n8n sh -c 'n8n list:workflow --active=true --onlyId | grep -qx mattermost-push-wf && n8n export:workflow --id=mattermost-push-wf | grep -q outbox-notification'; do \
 		i=$$((i+1)); \
-		if [ $$i -ge 20 ]; then \
-			echo "Webhook outbox-notification của n8n chưa chạy nên chưa đăng ký n8n nhận sự kiện (Mattermost vẫn được đẩy theo lịch 15 phút). Nhập và bật workflow: docker cp workflows/mattermost-push.json opentea-n8n:/tmp/ && docker exec opentea-n8n n8n import:workflow --input=/tmp/mattermost-push.json && docker exec opentea-n8n n8n publish:workflow --id=mattermost-push-wf, khởi động lại n8n, rồi chạy lại make up-workflow." >&2; \
+		if [ $$i -ge 10 ]; then \
+			echo "Workflow mattermost-push mới (có webhook outbox-notification) chưa được nhập và bật trong n8n nên chưa đăng ký n8n nhận sự kiện (Mattermost vẫn được đẩy theo lịch 15 phút). Nhập và bật: docker cp workflows/mattermost-push.json opentea-n8n:/tmp/ && docker exec opentea-n8n n8n import:workflow --input=/tmp/mattermost-push.json && docker exec opentea-n8n n8n publish:workflow --id=mattermost-push-wf, khởi động lại n8n, rồi chạy lại make up-workflow." >&2; \
 			exit 0; \
 		fi; \
 		sleep 3; \

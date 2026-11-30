@@ -622,8 +622,10 @@ def test_up_workflow_subscribes_n8n_and_stop_extras_removes_the_subscription():
     subscribe = "./dxos events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification"
     recipe = makefile.split("\nup-workflow:", 1)[1].split("\n\n", 1)[0]
     assert subscribe in recipe
-    # Only after the webhook answers: n8n says 404 until mattermost-push is imported and published.
-    assert recipe.index("--post-data") < recipe.index(subscribe) and "/webhook/outbox-notification ; do" in recipe
+    # Only once the new mattermost-push is imported and published: n8n says 404 for the webhook until then.
+    assert recipe.index("list:workflow --active=true --onlyId") < recipe.index(subscribe)
+    assert "export:workflow --id=mattermost-push-wf | grep -q outbox-notification" in recipe  # an old active copy has no webhook
+    assert "--post-data" not in recipe  # the check never calls the webhook, so it never runs the workflow
     assert "mattermost-push.json" in recipe and "exit 0" in recipe  # skipped with instructions, never an error
     assert "\t-./dxos events unsubscribe n8n-notifications\n" in makefile.split("\nstop-extras:", 1)[1].split("\n\n", 1)[0]
 
