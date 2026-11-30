@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: disease_reports
-  schema: public
+  schema: app_tea
+configuration:
+  custom_name: disease_reports
 object_relationships:
   - name: household
     using:

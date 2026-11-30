@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
-  name: input_items
-  schema: public
+  name: fresh_leaf_tickets
+  schema: app_tea
+configuration:
+  custom_name: fresh_leaf_tickets
 object_relationships:
   - name: htx_profile
     using:
@@ -12,8 +14,11 @@ select_permissions:
     permission:
       columns:
         - id
-        - kind
-        - pesticide_product_id
-        - active
+        - household_id
+        - parcel_id
+        - cycle_id
+        - weighed_at
+        - net_kg
+        - status
       allow_aggregations: true
       filter: {htx_profile: {'_and': [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}}

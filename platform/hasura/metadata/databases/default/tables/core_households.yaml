@@ -16,7 +16,7 @@ array_relationships:
         column: household_id
         table:
           name: parcels
-          schema: public
+          schema: app_tea
 select_permissions:
   - role: farmer
     permission:

@@ -47,7 +47,9 @@
         300
       ],
       "credentials": {
-        "postgres": { "id": "creds_postgres_new", "name": "Postgres account"
+        "postgres": {
+          "id": "creds_postgres_new",
+          "name": "Postgres account"
         }
       }
     },
@@ -81,31 +83,11 @@
     },
     {
       "parameters": {
-        "operation": "upsert",
-        "schema": {
-          "__rl": true,
-          "mode": "list",
-          "value": "public"
-        },
-        "table": {
-          "__rl": true,
-          "mode": "list",
-          "value": "weather_cache"
-        },
-        "columns": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "parcel_id": "={{ $('Split In Batches').item.json.id }}",
-            "recorded_at": "={{ $json.current.time }}",
-            "condition": "={{ $json.current.weather_code.toString() }}",
-            "temperature_c": "={{ $json.current.temperature_2m }}",
-            "precipitation_mm": "={{ $json.current.precipitation }}",
-            "humidity_pct": "={{ $json.current.relative_humidity_2m }}",
-            "forecast_json": "={{ JSON.stringify($json.daily) }}"
-          }
-        },
-        "updateKey": "parcel_id,recorded_at",
-        "options": {}
+        "operation": "executeQuery",
+        "query": "INSERT INTO weather_cache (parcel_id, recorded_at, condition, temperature_c, precipitation_mm, humidity_pct, forecast_json) VALUES ($1, $2::timestamp, $3, $4::float8, $5::float8, $6::float8, $7::jsonb) ON CONFLICT (parcel_id, recorded_at) DO UPDATE SET condition = EXCLUDED.condition, temperature_c = EXCLUDED.temperature_c, precipitation_mm = EXCLUDED.precipitation_mm, humidity_pct = EXCLUDED.humidity_pct, forecast_json = EXCLUDED.forecast_json;",
+        "options": {
+          "queryReplacement": "={{ [ $('Split In Batches').item.json.id, $json.current.time, $json.current.weather_code.toString(), $json.current.temperature_2m, $json.current.precipitation, $json.current.relative_humidity_2m, JSON.stringify($json.daily) ] }}"
+        }
       },
       "id": "upsert-weather",
       "name": "Upsert Weather",
@@ -116,7 +98,9 @@
         300
       ],
       "credentials": {
-        "postgres": { "id": "creds_postgres_new", "name": "Postgres account"
+        "postgres": {
+          "id": "creds_postgres_new",
+          "name": "Postgres account"
         }
       }
     },
@@ -145,7 +129,9 @@
         -200
       ],
       "credentials": {
-        "postgres": { "id": "creds_postgres_new", "name": "Postgres account"
+        "postgres": {
+          "id": "creds_postgres_new",
+          "name": "Postgres account"
         }
       }
     }

@@ -3,11 +3,11 @@
 **ORM:** Prisma 5.x · **DB:** PostgreSQL 16 (PostGIS + pgvector) · **Schema file:** `apps/web/prisma/schema.prisma`
 
 > [!IMPORTANT]
-> **Nguồn sự thật thực thi:** `apps/web/prisma/schema.prisma` (các schema `public` và `core`) và `platform/postgres/init/*.sql` (các schema `audit`, `telemetry`, `platform`), cộng với các schema `app_<id>` của Mini-app Tầng 3.
-> Từ v1.24.0 các bảng `public` dưới đây khớp từng cột với `schema.prisma` (tên bảng theo `@@map`, tên cột theo tên trường, kiểu theo Postgres mà Prisma sinh); `python3 scripts/check-schema-doc.py` kiểm tên bảng và cột trong CI. **Từ v1.30.0 tám bảng lõi (`htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`) nằm ở schema `core`** (migration `20261130110000_core_schema`, chỉ đổi schema, không chép dòng nào); mỗi mục bảng ghi schema của nó bằng dòng `**Schema:**`, mục không ghi là `public`, và `check-schema-doc.py` đối chiếu dòng đó với `@@schema`. Enum, hai hàm trigger chỉ-ghi-thêm và `_prisma_migrations` vẫn ở `public`. Role chủ có `search_path = "$user", public, core, app_tea` nên SQL không ghi schema vẫn tìm thấy bảng; `DATABASE_URL` không được mang `?schema=`. Đường lùi: `scripts/schema-move-rollback-core.sql`. **Người dùng nằm ở Keycloak, không có bảng `users`**: các cột `*_by_id`, `recipient_id`, `user_id`, `keycloak_user_id` giữ Keycloak ID dạng chuỗi và không có khoá ngoại. Các sai lệch còn lại so với thiết kế gốc xem `DEV-010` trong [deviation-register.md](./deviation-register.md) và lộ trình hợp nhất trong [product-roadmap.md](./product-roadmap.md).
+> **Nguồn sự thật thực thi:** `apps/web/prisma/schema.prisma` (các schema `public`, `core` và `app_tea`) và `platform/postgres/init/*.sql` (các schema `audit`, `telemetry`, `platform`), cộng với các schema `app_<id>` của Mini-app Tầng 3.
+> Từ v1.24.0 các bảng `public` dưới đây khớp từng cột với `schema.prisma` (tên bảng theo `@@map`, tên cột theo tên trường, kiểu theo Postgres mà Prisma sinh); `python3 scripts/check-schema-doc.py` kiểm tên bảng và cột trong CI. **Từ v1.30.0 tám bảng lõi (`htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`) nằm ở schema `core`** (migration `20261130110000_core_schema`, chỉ đổi schema, không chép dòng nào); mỗi mục bảng ghi schema của nó bằng dòng `**Schema:**`, mục không ghi là `public`, và `check-schema-doc.py` đối chiếu dòng đó với `@@schema`. **Từ v1.31.0 hai mươi tám bảng chè (mọi bảng ghi `**Schema:** `app_tea`` dưới đây) nằm ở schema `app_tea`** (migration `20261130120000_app_tea_schema`, cũng chỉ đổi schema). Sau đó `public` chỉ còn enum, hai hàm trigger chỉ-ghi-thêm, `_prisma_migrations` và những gì extension PostGIS tạo ở đó (bảng `spatial_ref_sys`, kiểu và hàm của nó). Role chủ có `search_path = "$user", public, core, app_tea` nên SQL không ghi schema vẫn tìm thấy bảng; `DATABASE_URL` không được mang `?schema=`. Đường lùi: `scripts/schema-move-rollback-tea.sql` (v1.31.0), rồi `scripts/schema-move-rollback-core.sql` (v1.30.0). **Người dùng nằm ở Keycloak, không có bảng `users`**: các cột `*_by_id`, `recipient_id`, `user_id`, `keycloak_user_id` giữ Keycloak ID dạng chuỗi và không có khoá ngoại. Các sai lệch còn lại so với thiết kế gốc xem `DEV-010` trong [deviation-register.md](./deviation-register.md) và lộ trình hợp nhất trong [product-roadmap.md](./product-roadmap.md).
 
 > **Rule:** n8n is the ONLY writer to `market_data`, `weather_cache`, `bulletins`, `fx_rates` tables.
-> All other core tables (`public` and `core`) are written by Next.js API routes via Prisma (and protected by `audit.events` hash-chain triggers).
+> All other core tables (`core` and `app_tea`) are written by Next.js API routes via Prisma (and protected by `audit.events` hash-chain triggers).
 
 ---
 
@@ -113,6 +113,7 @@ Nông hộ thành viên HTX.
 ---
 
 ### `parcels`
+**Schema:** `app_tea`
 Thửa đất (nương chè). Mỗi hộ có nhiều thửa.
 
 | Column | Type | Constraints | Description |
@@ -135,6 +136,7 @@ Thửa đất (nương chè). Mỗi hộ có nhiều thửa.
 ---
 
 ### `parcel_crop_cycles`
+**Schema:** `app_tea`
 Một dòng là một **lứa hái** của nương chè (hái 7 đến 9 lứa mỗi năm). `journal_entries.cycle_id`, `lot_parcels.cycle_id` và `fresh_leaf_tickets.cycle_id` trỏ tới bảng này.
 
 | Column | Type | Constraints | Description |
@@ -150,6 +152,7 @@ Một dòng là một **lứa hái** của nương chè (hái 7 đến 9 lứa m
 ---
 
 ### `journal_entries`
+**Schema:** `app_tea`
 Nhật ký canh tác: mỗi dòng một hoạt động của một thửa. Nông dân hoặc cán bộ ghi, cán bộ duyệt.
 
 | Column | Type | Constraints | Description |
@@ -183,6 +186,7 @@ Nhật ký canh tác: mỗi dòng một hoạt động của một thửa. Nông
 ---
 
 ### `journal_activities`
+**Schema:** `app_tea`
 Chi tiết của một nhật ký (phun thuốc, bón phân, hái...). Kiểu hoạt động nằm ở `journal_entries.activity_type`, enum `ActivityType` = `SOWING`, `FERTILIZING`, `SPRAYING`, `IRRIGATION`, `HARVEST`, `PRUNING`, `OTHER`; `PRUNING` (Đốn chè) thêm bằng migration riêng `20261128120000_activity_pruning` vì giá trị enum mới không dùng được trong giao dịch đã thêm nó.
 
 | Column | Type | Constraints | Description |
@@ -201,6 +205,7 @@ Chi tiết của một nhật ký (phun thuốc, bón phân, hái...). Kiểu ho
 ---
 
 ### `lots`
+**Schema:** `app_tea`
 Lô hàng, đơn vị QR truy xuất nguồn gốc. Quan hệ ngược: `lot_parcels`, `lot_batch_sources`, `lot_certificates`, `sales_order_lines`.
 
 | Column | Type | Constraints | Description |
@@ -233,6 +238,7 @@ Lô hàng, đơn vị QR truy xuất nguồn gốc. Quan hệ ngược: `lot_par
 ---
 
 ### `lot_parcels`
+**Schema:** `app_tea`
 Bảng nối: thửa nào thuộc lô nào (M-M).
 
 | Column | Type | Constraints | Description |
@@ -247,6 +253,7 @@ Bảng nối: thửa nào thuộc lô nào (M-M).
 ---
 
 ### `partners`
+**Schema:** `app_tea`
 Đối tác nông nghiệp (bản đồ đối tác).
 
 | Column | Type | Constraints | Description |
@@ -292,6 +299,7 @@ Thông báo (chuông web, phát chung, đẩy Mattermost). Người dùng nằm 
 ---
 
 ### `disease_reports`
+**Schema:** `app_tea`
 Báo cáo sâu bệnh của nông dân kèm ảnh, kết quả AI và xác nhận của cán bộ.
 
 | Column | Type | Constraints | Description |
@@ -323,6 +331,7 @@ Báo cáo sâu bệnh của nông dân kèm ảnh, kết quả AI và xác nhậ
 ---
 
 ### `disease_labels`
+**Schema:** `app_tea`
 Danh mục nhãn duy nhất cho sâu bệnh chè (`20261128180000_disease_labels`, GĐ4-B). Cán bộ chọn nhãn từ đây khi duyệt; mô hình chè huấn luyện theo các mã này. Ghi bởi migration; có trigger kiểm toán `dxos_audit_row` (cũng nằm trong `03-audit-triggers.sql`).
 
 | Column | Type | Constraints | Description |
@@ -358,6 +367,7 @@ Dữ liệu thị trường thô từ API ngoài. *(chỉ n8n ghi)*
 ---
 
 ### `weather_cache`
+**Schema:** `app_tea`
 Cache thời tiết theo thửa (Open-Meteo, mỗi giờ). *(chỉ n8n ghi)*
 
 | Column | Type | Constraints | Description |
@@ -434,6 +444,7 @@ Các bảng dưới đây thêm bởi năm migration `apps/web/prisma/migrations
 **Trigger kiểm toán.** Cả sáu bảng mới có trigger `dxos_audit_row` (`AFTER INSERT OR UPDATE OR DELETE`, hàm `audit.capture_row()`): `platform/postgres/init/03-audit-triggers.sql` cài cho cơ sở dữ liệu mới, còn mỗi migration tạo trigger cho cơ sở dữ liệu đang chạy (bỏ qua khi chưa có schema `audit`). Cột bảng cũ thêm ở GĐ1 nằm trong bảng đã có trigger.
 
 #### `pesticide_products`
+**Schema:** `app_tea`
 Danh mục thuốc BVTV dùng chung mọi HTX (`20261128120100`). Ghi bởi migration (20 dòng khởi đầu) và `platform_admin` (`PUT /api/platform/pesticides/[id]`). Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -450,6 +461,7 @@ Danh mục thuốc BVTV dùng chung mọi HTX (`20261128120100`). Ghi bởi migr
 | created_at, updated_at | TIMESTAMP(3) | NOT NULL | |
 
 #### `htx_pesticide_labels`
+**Schema:** `app_tea`
 Số ngày cách ly theo nhãn thật mà một HTX đã đối chiếu; thay mức sàn mặc định cho HTX đó (`20261128120100`). Ghi bởi `officer`, `manager`. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -480,6 +492,7 @@ Các vai của một người trong một HTX (`20261128130000`). Keycloak là n
 **Index:** khoá duy nhất `(keycloak_user_id, htx_profile_id)`; `htx_profile_id`.
 
 #### `leaf_grades`
+**Schema:** `app_tea`
 Phẩm cấp búp tươi của từng HTX (`20261128140000`). Ghi bởi `manager`. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -494,6 +507,7 @@ Phẩm cấp búp tươi của từng HTX (`20261128140000`). Ghi bởi `manager
 **Index:** khoá duy nhất `(htx_profile_id, name)`.
 
 #### `daily_leaf_prices`
+**Schema:** `app_tea`
 Một giá mỗi phẩm cấp mỗi ngày giờ Việt Nam (`20261128140000`). Ghi bởi `manager` (`PUT /api/leaf-prices/today`). Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -510,6 +524,7 @@ Một giá mỗi phẩm cấp mỗi ngày giờ Việt Nam (`20261128140000`). G
 **Index:** khoá duy nhất `(grade_id, price_date)`; `(htx_profile_id, price_date)`.
 
 #### `fresh_leaf_tickets`
+**Schema:** `app_tea`
 Phiếu cân búp tươi; ghi một lần, không sửa (sai thì huỷ và cân lại) (`20261128140000`). Ghi bởi `accountant`, `manager`. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -544,6 +559,7 @@ Thêm bởi migration `20261128150000_member_ledger`, cùng ba cột ngân hàng
 **Trigger.** Cả năm bảng có trigger kiểm toán `dxos_audit_row` (`audit.capture_row()`), cài bởi `03-audit-triggers.sql` cho cơ sở dữ liệu mới và bởi migration cho cơ sở dữ liệu đang chạy (bỏ qua khi chưa có schema `audit`). Riêng `member_ledger_entries` còn có trigger **chỉ thêm**: `member_ledger_entries_append_only` (`BEFORE UPDATE OR DELETE`, theo dòng) và `member_ledger_entries_no_truncate` (`BEFORE TRUNCATE`) cùng gọi `public.member_ledger_entries_refuse_change()`, hàm này ném lỗi `restrict_violation`; sửa sai bằng dòng `ADJUSTMENT` mới.
 
 #### `input_items`
+**Schema:** `app_tea`
 Danh mục vật tư của HTX. Ghi bởi `manager`, `accountant`. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -561,6 +577,7 @@ Danh mục vật tư của HTX. Ghi bởi `manager`, `accountant`. Trigger kiể
 **Index:** khoá duy nhất `(htx_profile_id, name)`.
 
 #### `input_advances`
+**Schema:** `app_tea`
 Phiếu ứng vật tư; ghi một lần, sai thì huỷ và ghi lại. Ghi bởi `accountant`, `manager`. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -584,6 +601,7 @@ Phiếu ứng vật tư; ghi một lần, sai thì huỷ và ghi lại. Ghi bở
 **Index:** khoá duy nhất `(created_by_id, client_id)`; `(htx_profile_id, advanced_on)`; `household_id`.
 
 #### `settlement_periods`
+**Schema:** `app_tea`
 Kỳ quyết toán của HTX. Ghi bởi `accountant`, `manager` (tạo) và `manager` (chốt). Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -601,6 +619,7 @@ Kỳ quyết toán của HTX. Ghi bởi `accountant`, `manager` (tạo) và `man
 **Index:** khoá duy nhất `code`; `(htx_profile_id, date_from)`. Tính liền nhau của các kỳ và một kỳ `DRAFT` mỗi HTX do ứng dụng giữ dưới khoá tư vấn, không có ràng buộc cơ sở dữ liệu.
 
 #### `member_settlements`
+**Schema:** `app_tea`
 Một dòng cho mỗi hộ trong mỗi kỳ đã chốt. Ghi lúc chốt (`manager`); `paid_*` ghi lúc chi trả. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -621,6 +640,7 @@ Một dòng cho mỗi hộ trong mỗi kỳ đã chốt. Ghi lúc chốt (`manag
 **Index:** khoá duy nhất `(period_id, household_id)`; `household_id`.
 
 #### `member_ledger_entries`
+**Schema:** `app_tea`
 Sổ cái xã viên, **chỉ thêm** (xem trigger ở trên). Dương là HTX nợ hộ, âm là hộ nợ HTX. Ghi lúc chốt kỳ (`LEAF_CREDIT`, `INPUT_DEBIT`), chi trả (`PAYOUT`) và điều chỉnh (`ADJUSTMENT`). Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -645,6 +665,7 @@ Thêm bởi hai migration `20261128160000_processing_batches` và `2026112816010
 **Trigger kiểm toán.** Cả năm bảng mới có trigger `dxos_audit_row` (`audit.capture_row()`), cài bởi `03-audit-triggers.sql` cho cơ sở dữ liệu mới và bởi migration cho cơ sở dữ liệu đang chạy (bỏ qua khi chưa có schema `audit`). Các giao dịch mẻ, chứng nhận và đóng lô đặt `dxos.actor`. `lot_certificates` có `id` riêng (cùng khoá duy nhất `(lot_id, certificate_id)`) để dòng kiểm toán có khoá hàng, vì `audit.capture_row()` lấy khoá hàng từ cột `id`.
 
 #### `processing_batches`
+**Schema:** `app_tea`
 Mẻ sao sấy. Ghi bởi `officer`, `manager`. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -667,6 +688,7 @@ Mẻ sao sấy. Ghi bởi `officer`, `manager`. Trigger kiểm toán: có.
 **Index:** khoá duy nhất `batch_code`; `(htx_profile_id, processed_on)`; `fresh_leaf_tickets(processing_batch_id)`.
 
 #### `processing_batch_outputs`
+**Schema:** `app_tea`
 Sản lượng chè khô theo hạng của một mẻ. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -679,6 +701,7 @@ Sản lượng chè khô theo hạng của một mẻ. Trigger kiểm toán: có
 **Index:** khoá duy nhất `(batch_id, grade)`.
 
 #### `lot_batch_sources`
+**Schema:** `app_tea`
 Phần kg của một lô lấy từ một dòng sản lượng. Tồn của dòng = `kg` − tổng `lot_batch_sources.kg`. Ghi lúc đóng lô. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -691,6 +714,7 @@ Phần kg của một lô lấy từ một dòng sản lượng. Tồn của dò
 **Index:** khoá duy nhất `(lot_id, output_id)`; `output_id`.
 
 #### `htx_certificates`
+**Schema:** `app_tea`
 Chứng nhận của HTX kèm tệp. Không xoá; thu hồi bằng `revoked_at`. Ghi bởi `officer`, `manager` (thu hồi: `manager`). Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -712,6 +736,7 @@ Chứng nhận của HTX kèm tệp. Không xoá; thu hồi bằng `revoked_at`.
 **Index:** `(htx_profile_id, expires_on)`. Trạng thái `VALID`, `EXPIRED`, `REVOKED` tính lúc đọc, không có cột.
 
 #### `lot_certificates`
+**Schema:** `app_tea`
 Chứng nhận gắn vào lô lúc xuất QR. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -729,6 +754,7 @@ Thêm bởi migration `20261128170000_sales`. Enum mới: `SalesKind` (`WHOLESAL
 **Trigger.** Cả ba bảng có trigger kiểm toán `dxos_audit_row` (`audit.capture_row()`), cài bởi `03-audit-triggers.sql` cho cơ sở dữ liệu mới và bởi migration cho cơ sở dữ liệu đang chạy (bỏ qua khi chưa có schema `audit`); các giao dịch bán hàng đặt `dxos.actor`. `sales_payments` còn có trigger **chỉ thêm**: `sales_payments_append_only` (`BEFORE UPDATE OR DELETE`, theo dòng) và `sales_payments_no_truncate` (`BEFORE TRUNCATE`) cùng gọi `public.sales_payments_refuse_change()`, hàm này ném lỗi `restrict_violation`. Khoản thu sai không sửa được; đơn đã có khoản thu không huỷ được (do ứng dụng giữ).
 
 #### `sales_orders`
+**Schema:** `app_tea`
 Đơn bán sỉ (lõi) và đơn lẻ (mini-app). Ghi bởi `manager`, `accountant` (huỷ: `manager`) và, qua Core Action API, bởi token của `manager`. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -753,6 +779,7 @@ Thêm bởi migration `20261128170000_sales`. Enum mới: `SalesKind` (`WHOLESAL
 **CHECK:** `sales_orders_due_check` (`due_on` rỗng hoặc không trước `ordered_on`); `sales_orders_kind_check` (`WHOLESALE` thì có `partner_id`; `RETAIL` thì `due_on` rỗng). **Index:** khoá duy nhất `order_no`; khoá duy nhất `(htx_profile_id, source, external_ref)` (nhiều dòng `external_ref` rỗng vẫn hợp lệ); `(htx_profile_id, ordered_on)`; `(htx_profile_id, kind, status, due_on)`; `partner_id`.
 
 #### `sales_order_lines`
+**Schema:** `app_tea`
 Một dòng bán một lô. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
@@ -768,6 +795,7 @@ Một dòng bán một lô. Trigger kiểm toán: có.
 **CHECK:** `sales_order_lines_packs_check` (`pack_count` và `pack_net_g` cùng rỗng, hoặc cùng lớn hơn 0 và `net_g = pack_count × pack_net_g`). **Index:** `order_id`; `lot_id`. Tồn của lô = sức chứa − tổng `net_g` của các dòng thuộc đơn `CONFIRMED` (mục 3.28 của [rules-and-limits.md](./rules-and-limits.md)).
 
 #### `sales_payments`
+**Schema:** `app_tea`
 Khoản thu của đơn; **chỉ thêm** (xem trigger ở trên). Ghi bởi `manager`, `accountant`. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |

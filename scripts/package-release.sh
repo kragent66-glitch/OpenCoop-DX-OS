@@ -35,6 +35,7 @@ BUNDLE_PATHS=(
   platform
   apps/web/prisma
   scripts/schema-move-rollback-core.sql
+  scripts/schema-move-rollback-tea.sql
 )
 
 mkdir -p "$OUT_DIR"

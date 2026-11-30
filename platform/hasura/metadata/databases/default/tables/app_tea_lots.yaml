@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: lots
-  schema: public
+  schema: app_tea
+configuration:
+  custom_name: lots
 object_relationships:
   - name: htx_profile
     using:
@@ -14,7 +16,7 @@ array_relationships:
         column: lot_id
         table:
           name: lot_parcels
-          schema: public
+          schema: app_tea
 select_permissions:
   - role: farmer
     permission:

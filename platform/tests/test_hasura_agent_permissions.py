@@ -93,10 +93,10 @@ def test_agent_reads_stay_in_its_cooperative():
 def test_field_disease_harvest_and_bulletin_reads_match_the_contract():
     permissions = agent_permissions()
     for key, columns in EXPECTED_COLUMNS.items():
-        perm_key = key if "." in key else f"{'core' if key in CORE_TABLES else 'public'}.{key}"
+        perm_key = key if "." in key else f"{'core' if key in CORE_TABLES else 'app_tea'}.{key}"
         assert set(permissions[perm_key]["columns"]) == columns, key
     assert permissions["telemetry.sensor_daily"]["columns"] == "*"
-    assert permissions["public.weather_cache"]["filter"] == PARCEL_FILTER
+    assert permissions["app_tea.weather_cache"]["filter"] == PARCEL_FILTER
     assert permissions["telemetry.sensor_readings"]["filter"] == COOPERATIVE_FILTER
     assert permissions["telemetry.sensor_daily"]["filter"] == COOPERATIVE_FILTER
 
@@ -110,7 +110,7 @@ def test_htx_profiles_expose_the_industry_packs_and_nothing_personal():
 def test_phase_tables_expose_exact_columns_without_money_and_stay_in_the_cooperative():
     permissions = agent_permissions()
     for table, columns in PHASE_COLUMNS.items():
-        perm = permissions[f"public.{table}"]
+        perm = permissions[f"app_tea.{table}"]
         assert set(perm["columns"]) == columns, table
         assert not MONEY_COLUMNS & set(perm["columns"]), table
         assert perm["filter"] == PHASE_FILTERS[table], table

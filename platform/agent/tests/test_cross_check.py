@@ -275,9 +275,9 @@ def test_every_field_the_cross_check_agent_reads_is_open_to_the_agent_role():
         return set(columns)
 
     queries = {
-        "input_advances": (cross_check.ADVANCES_QUERY, "public_input_advances.yaml"),
-        "input_items": (cross_check.ITEMS_QUERY, "public_input_items.yaml"),
-        "fresh_leaf_tickets": (cross_check.TICKETS_QUERY, "public_fresh_leaf_tickets.yaml"),
+        "input_advances": (cross_check.ADVANCES_QUERY, "app_tea_input_advances.yaml"),
+        "input_items": (cross_check.ITEMS_QUERY, "app_tea_input_items.yaml"),
+        "fresh_leaf_tickets": (cross_check.TICKETS_QUERY, "app_tea_fresh_leaf_tickets.yaml"),
         "platform_agent_proposals": (cross_check.ALERTED_QUERY, "platform_agent_proposals.yaml"),
     }
     keywords = {"where", "order_by", "limit", "offset", "asc", "desc", "true", "false"}
