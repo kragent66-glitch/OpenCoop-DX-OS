@@ -300,7 +300,7 @@ Token màu nằm trên `:root`. Màu tối nằm trong `@media (prefers-color-sc
 
 ## Typography
 
-Một họ chữ: **Be Vietnam Pro** (tải qua `next/font/google`, biến `--font-be-vietnam`, có bộ ký tự tiếng Việt), dự phòng `system-ui`. Chữ số dạng bảng dùng `JetBrains Mono` cho mã lô và mã thửa. Cỡ chữ thân 15px; vai trò nông hộ (`[data-role="farmer"]`) tăng lên 17px để đọc ngoài trời trên điện thoại. Tiêu đề đậm 600–700, không viết hoa toàn bộ trừ nhãn nhỏ.
+Một họ chữ: **Be Vietnam Pro** (tải từ file woff2 trong repo qua `next/font/local`, biến `--font-be-vietnam`, có bộ ký tự tiếng Việt), dự phòng `system-ui`. Chữ số dạng bảng dùng `JetBrains Mono` cho mã lô và mã thửa. Cỡ chữ thân 15px; vai trò nông hộ (`[data-role="farmer"]`) tăng lên 17px để đọc ngoài trời trên điện thoại. Tiêu đề đậm 600–700, không viết hoa toàn bộ trừ nhãn nhỏ.
 
 ## Layout
 

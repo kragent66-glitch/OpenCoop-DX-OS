@@ -41,6 +41,7 @@ along with their licenses, to ensure full transparency and license compliance.
 | [focus-trap-react](https://github.com/focus-trap/focus-trap-react) | ^12.0.3 | MIT | Accessible focus trapping |
 | [idb-keyval](https://github.com/nicolo-ribaudo/idb-keyval) | ^6.3.0 | Apache-2.0 | IndexedDB key-value store |
 | [@ducanh2912/next-pwa](https://github.com/nicolo-ribaudo/next-pwa) | ^10.2.9 | MIT | Progressive Web App support |
+| [Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) font (Regular, Medium, SemiBold, Bold), bundled in `apps/web/src/app/fonts` as woff2 (converted from the hub-mobile TTF files, no subsetting) | 1.002 | OFL-1.1 | Web typeface, loaded by `next/font/local`; licence text in `apps/web/src/app/fonts/OFL.txt` |
 
 ### Development Dependencies
 
@@ -223,6 +224,7 @@ All versions are pinned exactly in `pubspec.yaml`; `pubspec.lock` pins the trans
 | [http_parser](https://pub.dev/packages/http_parser) | 4.1.2 | BSD-3-Clause | Media type of the leaf photo in the multipart upload; already a transitive package of `http`, now pinned as a direct one (Dart project authors) |
 | [http](https://pub.dev/packages/http) | 1.6.0 | BSD-3-Clause | HTTP client of `HttpHubRepository` (GraphQL calls to the core through the gateway); tests use its `MockClient` (pulls `http_parser` 4.1.2 and `typed_data` 1.4.0, BSD-3-Clause) |
 | [Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) font (Regular, Medium, SemiBold, Bold), bundled in `apps/hub-mobile/assets/fonts` | 1.002 (Google Fonts `ofl/bevietnampro`, fetched 2026-11-17) | OFL-1.1 | The sans-serif of the whole app; license text in `assets/fonts/OFL.txt` |
+| [Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) font (Regular, Medium, SemiBold, Bold), bundled in `docker/keycloak/themes/agrimarket/login/resources/fonts` | 1.002 (version in the font's name table) | OFL-1.1 | Typeface of the Keycloak sign-in page, loaded from the theme's own files; license text in `resources/fonts/OFL.txt` |
 | [flutter_localizations](https://api.flutter.dev/flutter/flutter_localizations/flutter_localizations-library.html) (Flutter SDK) | 3.41.7 | BSD-3-Clause | Vietnamese labels of the built-in widgets (the date picker of the booking screen). Pulls [intl](https://pub.dev/packages/intl) 0.20.2 (BSD-3-Clause) |
 
 ### Dev Dependencies

@@ -59,6 +59,7 @@ def test_notifications_are_own_rows_or_broadcasts_of_the_own_cooperative():
     assert perms["farmer"]["allow_aggregations"] is True, "the unread badge counts rows"
 
 
+# The same house guard as HTX: a token with no htx_code must not match a bulletin whose htx_code is empty.
 def test_bulletins_stay_published_rows_of_the_cooperative_or_shared():
     perms = permissions(table("bulletins"))
     assert set(perms) == {"farmer", "manager", "officer"}
@@ -66,6 +67,6 @@ def test_bulletins_stay_published_rows_of_the_cooperative_or_shared():
         assert perm["filter"] == {
             "_and": [
                 {"status": {"_eq": "published"}},
-                {"_or": [{"htx_code": {"_is_null": True}}, {"htx_code": {"_eq": "X-Hasura-Htx-Code"}}]},
+                {"_or": [{"htx_code": {"_is_null": True}}, {"_and": [{"htx_code": {"_eq": "X-Hasura-Htx-Code"}}, {"htx_code": {"_neq": ""}}]}]},
             ]
         }, role

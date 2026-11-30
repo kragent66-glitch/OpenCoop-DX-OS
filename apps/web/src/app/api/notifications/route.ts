@@ -17,8 +17,10 @@ import { withErrorHandler } from '@/lib/api/withErrorHandler'
 const notificationRepo = new PrismaNotificationRepository()
 const markNotificationReadUseCase = new MarkNotificationReadUseCase(notificationRepo)
 
+const MAX_LIMIT = 100
+
 const getQuerySchema = z.object({
-  limit: z.coerce.number().min(1).default(5).catch(5),
+  limit: z.coerce.number().min(1).transform((value) => Math.min(value, MAX_LIMIT)).default(5).catch(5),
   filter: z.string().optional()
 })
 
@@ -32,7 +34,7 @@ async function getNotifications(req: Request) {
   const { userId, htxProfileId, role } = await requireTenant()
 
   const { searchParams } = new URL(req.url)
-  const validationResult = getQuerySchema.safeParse({ limit: searchParams.get('limit'), filter: searchParams.get('filter') })
+  const validationResult = getQuerySchema.safeParse({ limit: searchParams.get('limit') ?? undefined, filter: searchParams.get('filter') ?? undefined }) // a missing param is null; zod's optional() takes undefined only
   const limit = validationResult.success ? validationResult.data.limit : 5
   const filter = validationResult.success ? validationResult.data.filter : undefined
   // The type is an enum in the database: a name that is none of them is the caller's mistake, not an outage.
