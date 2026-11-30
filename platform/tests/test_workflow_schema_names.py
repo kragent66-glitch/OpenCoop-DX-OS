@@ -34,12 +34,42 @@ def test_the_list_of_moved_tables_is_read_from_the_schema_file():
     assert len(moved_tables()) == 36
 
 
-def test_no_postgres_node_sets_a_schema():
-    bad = [f"{f}: {n['name']}" for f, n in postgres_nodes() if "schema" in n.get("parameters", {})]
-    assert bad == []
+def _table_value(params):
+    table = params.get("table")
+    return table.get("value") if isinstance(table, dict) else table
 
 
-def test_no_postgres_query_names_a_schema_before_a_moved_table():
-    pattern = re.compile(r'\b(public|core|app_tea)\s*\.\s*"?(' + "|".join(moved_tables()) + r')\b')
-    bad = [f"{f}: {n['name']}" for f, n in postgres_nodes() if pattern.search(n.get("parameters", {}).get("query", ""))]
-    assert bad == []
+def problems(file, node):
+    """Why a Postgres node pins a schema or targets a moved table in a way that breaks when it moves (empty when fine)."""
+    params, found = node.get("parameters", {}), []
+    moved = moved_tables()
+    if "schema" in params:
+        found.append("sets a schema")
+    # A table operation (insert, update, upsert, deleteTable, select) addresses schema.table through the node: on a moved table
+    # it targets public when the schema is omitted, so only executeQuery with unqualified SQL may touch these tables.
+    if params.get("operation", "executeQuery") != "executeQuery" and _table_value(params) in moved:
+        found.append(f"table operation {params.get('operation')} on a moved table")
+    pattern = r'"?\b(public|core|app_tea)"?\s*\.\s*"?(' + "|".join(moved) + r')\b'
+    if re.search(pattern, params.get("query", "")):
+        found.append("query names a schema before a moved table")
+    return [f"{file}: {node.get('name')}: {m}" for m in found]
+
+
+def test_no_postgres_node_pins_a_schema_or_uses_a_table_operation_on_a_moved_table():
+    assert [m for f, n in postgres_nodes() for m in problems(f, n)] == []
+
+
+def _node(**params):
+    return {"name": "fixture", "type": "n8n-nodes-base.postgres", "parameters": params}
+
+
+def test_a_table_operation_on_a_moved_table_without_schema_is_caught():
+    node = _node(operation="insert", table={"__rl": True, "mode": "list", "value": "weather_cache"})
+    assert problems("x.json", node)
+    assert not problems("x.json", _node(operation="insert", table={"value": "some_plugin_table"}))
+
+
+def test_a_quoted_schema_in_query_text_is_caught():
+    for query in ('SELECT * FROM "public"."weather_cache"', 'SELECT 1 FROM "app_tea".lots', "SELECT 1 FROM core.households h", "select 1 from public . parcels"):
+        assert problems("x.json", _node(operation="executeQuery", query=query)), query
+    assert not problems("x.json", _node(operation="executeQuery", query="SELECT 1 FROM weather_cache"))

@@ -378,9 +378,10 @@ Mỗi khối dưới đây đặt `PREV` ở dòng đầu rồi suy mọi lệnh
 
 ```bash
 # thư mục gốc của bản clone (bản 1.31.0)
-PREV=1.30.0   # hoặc bản 1.29.x bạn đã chạy trước đây (ví dụ 1.29.0): bản muốn quay về
+PREV=1.30.0   # hoặc 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
 (
 set -e
+git rev-parse -q --verify "refs/tags/v$PREV" >/dev/null || { echo "Không có tag v$PREV: đặt PREV đúng phiên bản, ví dụ 1.29.0" >&2; false; }
 make web-stop
 make stop-extras          # dừng cả n8n; web-stop chỉ dừng web
 docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql
@@ -398,9 +399,10 @@ make web-up
 
 ```bash
 # thư mục gốc của bản clone (bản 1.31.0)
-PREV=1.30.0   # hoặc bản 1.29.x bạn đã chạy trước đây (ví dụ 1.29.0): bản muốn quay về
+PREV=1.30.0   # hoặc 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
 (
 set -e
+git rev-parse -q --verify "refs/tags/v$PREV" >/dev/null || { echo "Không có tag v$PREV: đặt PREV đúng phiên bản, ví dụ 1.29.0" >&2; false; }
 make web-stop
 make stop-extras
 docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql
@@ -417,7 +419,7 @@ docker restart opentea-hasura opentea-apisix   # demo-up của 1.29.0 không kh�
 
 ```bash
 # thư mục của gói 1.31.0
-PREV=1.30.0   # hoặc bản 1.29.x bạn đã chạy trước đây (ví dụ 1.29.0): bản muốn quay về
+PREV=1.30.0   # hoặc 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
 (
 set -e
 [ -d "../opentea-dx-os-$PREV" ] || { echo "Không thấy ../opentea-dx-os-$PREV: giải nén gói $PREV cạnh gói này trước" >&2; false; }
