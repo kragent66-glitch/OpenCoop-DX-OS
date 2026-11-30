@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The web loads Be Vietnam Pro from files in the image:** `apps/web` uses `next/font/local` with woff2 files in `apps/web/src/app/fonts`, so `next build` no longer downloads Google Fonts (a DNS miss on `fonts.googleapis.com` failed `make web-up`).
 
+### Fixed
+
+- **Keycloak login font:** the sign-in page loads Be Vietnam Pro from the theme's own `resources/fonts` files, with no request to Google Fonts.
+
 ### Upgrade notes
 
 - **Release bundle (kind C) has no `make up-workflow`,** so n8n was never subscribed there since 1.32.0 and Mattermost pushes only every 15 minutes. After importing and publishing the new `mattermost-push` and restarting n8n, run from the bundle folder: `$COMPOSE --profile tools build --quiet dxos-cli && $COMPOSE --profile tools run --rm -T dxos-cli events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification` (README, "Lùi về bản trước", has the check to make first). A rollback below 1.32.0 leaves the 1.32.0 copy of `mattermost-push` in n8n; re-import the older file to get the one-minute push back.
