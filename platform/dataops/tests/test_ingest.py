@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -50,6 +51,10 @@ class FakeDb:
             self.rejects.append(params)
             return FakeCursor(1)
         raise AssertionError(sql)
+
+    @contextmanager
+    def transaction(self):
+        yield
 
     def close(self):
         self.closed = True
@@ -340,3 +345,126 @@ def test_a_plot_message_is_stored_while_a_malformed_kind_row_exists(env):
     worker.on_message(FakeClient(env.log), None, msg(topic="htx/TC/broken/T1/level", mid=8))
     assert len(env.store) == 1
     assert [e[0] for e in env.log].count("ack") == 2 and env.rejects[-1][2] == "unknown_kind"
+
+
+# --- threshold events (spec 4.4) ------------------------------------------------------------------------------------
+
+POND = "htx/ST/pond/A1/dissolved_oxygen"
+POND_KINDS = {"pond": {"dissolved_oxygen": (0, 20, {"below": 4}), "water_level": (0, 5, {"above": 4.5, "below": 0.5})}}
+
+
+def pond_body(value, at=NOW):
+    return f'{{"ts":"{at.isoformat()}","value":{value}}}'.encode()
+
+
+class AlertDb(GenericDb):
+    """GenericDb plus telemetry.alert_state and core.emit_event, with savepoints that undo what they wrapped."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, parcels=(("ST", "pond", "A1"),), **kw)
+        self.alerts, self.events, self.emit_fails = {}, [], False
+
+    @contextmanager
+    def transaction(self):
+        saved = (dict(self.alerts), list(self.events), dict(self.readings))
+        try:
+            yield
+        except Exception:
+            self.alerts, self.events, self.readings = saved
+            raise
+
+    def execute(self, sql, params=()):
+        if "INSERT INTO telemetry.alert_state" in sql:
+            key, stamp, now = params[:5], params[5], params[6]
+            last = self.alerts.get(key)
+            if last is not None and last > now - timedelta(minutes=15):
+                return FakeCursor(0)
+            self.alerts[key] = stamp
+            return FakeCursor(1, row=(1,))
+        if "core.emit_event" in sql:
+            assert "'telemetry.reading.threshold_crossed'" in sql
+            if self.emit_fails:
+                raise RuntimeError("emit down")
+            self.events.append(params)
+            return FakeCursor(1, row=(1,))
+        return super().execute(sql, params)
+
+
+def test_a_reading_below_its_alert_emits_one_event_with_the_payload_of_the_spec():
+    db = AlertDb([], {}, [])
+    assert handle_message(db, POND, pond_body(3.2), NOW, POND_KINDS) == "stored"
+    [(htx, subject, payload)] = db.events
+    assert (htx, subject) == ("ST", "pond:A1")
+    assert payload.obj == {"asset_type": "pond", "asset_code": "A1", "sensor": "dissolved_oxygen", "value": 3.2,
+                           "bound": 4.0, "direction": "below", "reading_at": NOW.isoformat()}
+
+
+def test_a_reading_at_the_bound_or_inside_emits_nothing():
+    db = AlertDb([], {}, [])
+    handle_message(db, POND, pond_body(4), NOW, POND_KINDS)
+    handle_message(db, POND, pond_body(9), NOW + timedelta(seconds=1), POND_KINDS)
+    assert db.events == []
+
+
+def test_a_sensor_without_an_alert_never_emits():
+    db = AlertDb([], {}, [])
+    kinds = {"pond": {"dissolved_oxygen": (0, 20)}}
+    handle_message(db, POND, pond_body(0.1), NOW, kinds)
+    assert db.events == [] and db.alerts == {}
+
+
+def test_a_second_low_reading_5_minutes_later_emits_nothing_and_one_16_minutes_later_emits_again():
+    db = AlertDb([], {}, [])
+    handle_message(db, POND, pond_body(3.2), NOW, POND_KINDS)
+    later = NOW + timedelta(minutes=5)
+    assert handle_message(db, POND, pond_body(3.1, later), later, POND_KINDS) == "stored"
+    assert len(db.events) == 1
+    later = NOW + timedelta(minutes=16)
+    handle_message(db, POND, pond_body(3.0, later), later, POND_KINDS)
+    assert len(db.events) == 2
+
+
+def test_above_and_below_debounce_separately():
+    db = AlertDb([], {}, [])
+    topic = "htx/ST/pond/A1/water_level"
+    handle_message(db, topic, pond_body(0.2), NOW, POND_KINDS)
+    at = NOW + timedelta(minutes=1)
+    handle_message(db, topic, pond_body(4.9, at), at, POND_KINDS)
+    assert [e[2].obj["direction"] for e in db.events] == ["below", "above"]
+
+
+def test_a_failing_emit_keeps_the_reading_and_writes_event_failed_and_the_debounce_is_not_spent():
+    db = AlertDb([], {}, [])
+    db.emit_fails = True
+    assert handle_message(db, POND, pond_body(3.2), NOW, POND_KINDS) == "stored"
+    assert list(db.readings.values()) == [3.2]
+    assert db.rejects[-1][2:] == ("event_failed", "ST") and db.alerts == {}  # the savepoint undid the alert_state row
+    db.emit_fails = False
+    later = NOW + timedelta(minutes=1)
+    handle_message(db, POND, pond_body(3.1, later), later, POND_KINDS)
+    assert len(db.events) == 1
+
+
+def test_a_duplicate_reading_emits_nothing():
+    db = AlertDb([], {}, [])
+    handle_message(db, POND, pond_body(3.2), NOW, POND_KINDS)
+    db.alerts.clear()  # even with a free debounce slot
+    assert handle_message(db, POND, pond_body(3.2), NOW, POND_KINDS) == "duplicate"
+    assert len(db.events) == 1
+
+
+def test_the_kind_cache_carries_the_alert_and_keeps_two_value_bounds_without_one():
+    rows = (("pond", [{"name": "dissolved_oxygen", "unit": "mg/L", "min": 0, "max": 20, "alert": {"below": 4}},
+                      {"name": "ph", "unit": "pH", "min": 0, "max": 14}]),)
+    cache = KindCache(lambda: AlertDb([], {}, [], kinds=rows), Clock())
+    assert cache() == {"pond": {"dissolved_oxygen": (0.0, 20.0, {"below": 4.0}), "ph": (0.0, 14.0)}}
+
+
+def test_a_malformed_alert_drops_only_that_sensor_and_logs_it(caplog):
+    good = {"name": "ph", "unit": "pH", "min": 0, "max": 14}
+    rows = (("pond", [good, {"name": "x", "unit": "u", "min": 0, "max": 1, "alert": {"below": "low"}},
+                      {"name": "y", "unit": "u", "min": 0, "max": 1, "alert": [1]}]),)
+    with caplog.at_level("WARNING"):
+        assert KindCache(lambda: AlertDb([], {}, [], kinds=rows), Clock())() == {"pond": {"ph": (0.0, 14.0)}}
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("'x'" in m and "'pond'" in m for m in messages) and any("'y'" in m for m in messages)

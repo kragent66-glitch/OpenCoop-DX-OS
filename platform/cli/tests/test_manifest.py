@@ -878,9 +878,17 @@ def test_a_generated_app_may_use_none_of_the_new_keys(valid):
     assert any("generated" in e and "alert" in e for e in errors(alert, core=EVENT_FLOOR))
 
 
-def test_shrimp_farm_0_1_0_stays_valid():
+def test_shrimp_farm_stays_valid():
+    # 0.2.0 needs core 1.35.0 (its `on` and `alert` keys); the manifest is read from the file, so a YAML 1.1 `on:` key counts too.
     root = Path(__file__).resolve().parents[3]
-    assert errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.33.0") == []
+    assert errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.35.0") == []
+
+
+def test_an_unquoted_on_key_of_a_worker_is_read_as_on_not_as_true(tmp_path):
+    # YAML 1.1 reads a bare `on:` as the boolean True; the loader gives the worker its `on` back.
+    (tmp_path / "app.yaml").write_text("agent:\n  workers:\n    - { name: w, path: /agent/w, on: [telemetry.reading.threshold_crossed] }\n", encoding="utf-8")
+    [worker] = load_manifest(tmp_path)["agent"]["workers"]
+    assert worker == {"name": "w", "path": "/agent/w", "on": ["telemetry.reading.threshold_crossed"]}
 
 
 def test_checks_path_may_not_end_with_a_slash(valid):

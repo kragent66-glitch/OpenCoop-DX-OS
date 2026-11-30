@@ -78,3 +78,15 @@ BEGIN
 END $$;
 
 ALTER VIEW telemetry.registered_assets OWNER TO agrimarket;
+
+-- Debounce of threshold events (Phase 3, spec 4.4): at most one event per asset, sensor and direction in 15 minutes.
+-- Written by dxos-ingest in the same transaction as the reading. Changes all the time, so no audit trigger.
+CREATE TABLE IF NOT EXISTS telemetry.alert_state (
+  htx_code        text        NOT NULL,
+  asset_type      text        NOT NULL,
+  asset_code      text        NOT NULL,
+  sensor          text        NOT NULL,
+  direction       text        NOT NULL CHECK (direction IN ('below', 'above')),
+  last_emitted_at timestamptz NOT NULL,
+  PRIMARY KEY (htx_code, asset_type, asset_code, sensor, direction)
+);

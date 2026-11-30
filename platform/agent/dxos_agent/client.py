@@ -15,6 +15,7 @@ log = logging.getLogger("dxos_agent")
 
 
 AUTOPILOT_TICK_TIMEOUT_SECONDS = 30.0
+WORKER_EVENT_TIMEOUT_SECONDS = 10.0  # a worker called for an event answers within this, or the call fails and a failed run is recorded
 
 
 @dataclass(frozen=True)
@@ -325,6 +326,12 @@ class CoreGatewayClient:
     def get_app_suggestions(self, app_id: str, path: str) -> list[Any]:
         """GET an app's suggestions path through the gateway with this cooperative's agent token (contract C2)."""
         return list(self._request_json("GET", f"/apps/{app_id}{path}").get("suggestions") or [])
+
+    def get_app_worker(self, app_id: str, path: str, params: Mapping[str, Any]) -> list[Any]:
+        """GET an app's worker for one event: `?event_id=&topic=&subject=`, answered in the suggestions shape, 10 s at most."""
+        query = urllib.parse.urlencode(params)
+        res = self._request_json("GET", f"/apps/{app_id}{path}?{query}", timeout_seconds=WORKER_EVENT_TIMEOUT_SECONDS)
+        return list(res.get("suggestions") or [])
 
     def get_strategy_inputs(self, season: str) -> dict[str, Any]:
         """The figures A11 reads for one quarter (contract C3 of M11); the `data` object of the answer."""

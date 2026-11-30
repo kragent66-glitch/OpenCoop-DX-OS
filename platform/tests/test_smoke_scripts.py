@@ -621,6 +621,16 @@ def test_app_actions_smoke_drives_the_shrimp_chain_and_cleans_it_up():
     assert "M9S_WAS_INSTALLED" in cleanup and "M9S_AGENT_WAS" in cleanup and "created_at >= '$M9_T0'" in cleanup  # restores only what it changed
 
 
+def test_app_actions_smoke_waits_for_a_proposal_of_an_event_run_for_a_pond_that_was_never_scheduled():
+    text = code_of(TESTS / "smoke-app-actions.sh")
+    event = text[text.index("htx/ST/pond/A1/dissolved_oxygen"):]
+    assert text.rindex("Ao B1 thiếu oxy") < text.index("htx/ST/pond/A1/dissolved_oxygen")  # after the B1 checks: no proposal of another pond is asserted there
+    assert ":3.2}" in event
+    assert "r.trigger = 'event'" in event and "p.payload->>'pond_code'='A1'" in event and '"1" 45' in event  # 45 tries of 2 s: 90 s
+    assert "delete from telemetry.alert_state where htx_code='ST'" in text
+    assert "outbox rows" in event and "alert_state" in event and "agent_runs" in event  # a timeout prints its diagnosis  # a rerun within 15 minutes is not debounced
+
+
 def test_shrimp_seed_counts_only_the_hour_grid_when_it_decides_to_publish():
     text = code_of(SEED_SHRIMP)
     stored = text[text.index("stored() {"):text.index("stored_now() {")]

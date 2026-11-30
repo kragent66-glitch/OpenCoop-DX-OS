@@ -498,6 +498,14 @@ def test_the_registered_assets_view_is_made_before_and_after_the_tea_tables():
     assert "DELETE FROM" not in sql.upper() and "DROP TABLE" not in sql.upper() and "TRUNCATE" not in sql.upper()
 
 
+def test_the_debounce_table_of_threshold_events_is_in_the_init_script_without_an_audit_trigger():
+    sql = (ROOT / "platform/postgres/init/13-registered-assets.sql").read_text(encoding="utf-8")
+    table = sql[sql.index("CREATE TABLE IF NOT EXISTS telemetry.alert_state"):]
+    assert "direction       text        NOT NULL CHECK (direction IN ('below', 'above'))" in table
+    assert "PRIMARY KEY (htx_code, asset_type, asset_code, sensor, direction)" in table
+    assert "last_emitted_at timestamptz NOT NULL" in table and "TRIGGER" not in table.upper()
+
+
 def test_demo_up_starts_a_release_in_the_readme_order_then_the_demo():
     # One command for a stage demo from the published images (README "Bản phát hành"), never from a source build.
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")

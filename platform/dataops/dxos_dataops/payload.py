@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Mapping
 
 # Inclusive valid ranges per sensor (spec section 4.2).
 SENSORS: dict[str, tuple[float, float]] = {
@@ -38,10 +39,12 @@ class Reading:
     ts: datetime
     value: float
     kind: str = "plot"  # "batch": parcel_code holds the processing batch code; any other kind: the plugin asset code
+    alert: Mapping[str, float] | None = None  # the sensor's declared {below?, above?}; only plugin kinds can have one
 
 
-# kind -> sensor -> (min, max), the declarations of telemetry.asset_kinds (spec 4.4).
-Kinds = dict[str, dict[str, tuple[float, float]]]
+# kind -> sensor -> (min, max), or (min, max, alert) when the sensor declares an alert: the declarations of
+# telemetry.asset_kinds (spec 4.4, 4.4 of Phase 3). Readers of the range use indexes 0 and 1 only.
+Kinds = dict[str, dict[str, tuple]]
 
 
 def parse_message(topic: str, payload: bytes, now: datetime, kinds: Kinds | None = None) -> Reading:
@@ -85,4 +88,4 @@ def parse_message(topic: str, payload: bytes, now: datetime, kinds: Kinds | None
         raise Rejected("unknown_sensor", htx)
     if not bounds[0] <= value <= bounds[1]:  # false for NaN
         raise Rejected("out_of_range", htx)
-    return Reading(htx, parcel, sensor, ts, float(value), kind)
+    return Reading(htx, parcel, sensor, ts, float(value), kind, bounds[2] if len(bounds) > 2 else None)
