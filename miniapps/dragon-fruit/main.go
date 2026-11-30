@@ -32,11 +32,13 @@ func main() {
 	}
 }
 
-// run picks the command: no argument serves, "healthcheck" is the Docker check.
+// run picks the command: no argument serves, "healthcheck" is the Docker check, "seed-demo <HTX>" fills the demo data.
 func run(args []string) error {
 	switch {
 	case len(args) == 1 && args[0] == "healthcheck":
 		return healthcheck()
+	case len(args) == 2 && args[0] == "seed-demo":
+		return runSeed(args[1])
 	case len(args) == 0:
 		return serve()
 	default:
@@ -44,7 +46,7 @@ func run(args []string) error {
 	}
 }
 
-const usage = "usage: dragon-fruit [healthcheck]"
+const usage = "usage: dragon-fruit [healthcheck | seed-demo <HTX>]"
 
 // healthcheck is the Docker health check: the image has no shell, so the binary asks its own /healthz.
 func healthcheck() error {
@@ -105,4 +107,22 @@ func parsePublicBase(raw string) (string, error) {
 		return "", errors.New("it must be an absolute http or https origin such as https://opentea.example.com")
 	}
 	return u.Scheme + "://" + u.Host, nil
+}
+
+// runSeed is `dragon-fruit seed-demo <HTX>`: it fills the plugin's own tables for the demo and registers the cold room
+// in the core in app mode. It prints one summary line. The image has no shell, so it runs as an exec-form argv.
+func runSeed(htx string) error {
+	ctx := context.Background()
+	store, err := NewPgStore(ctx, os.Getenv("DXOS_APP_DB_URL"), dbSchema)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	core := NewCoreClient(os.Getenv("DXOS_CORE_INTERNAL_URL"), os.Getenv("DXOS_APP_GATEWAY_SECRET"))
+	summary, err := seedDemo(ctx, store, core, htx, time.Now())
+	if err != nil {
+		return err
+	}
+	fmt.Println(summary)
+	return nil
 }
