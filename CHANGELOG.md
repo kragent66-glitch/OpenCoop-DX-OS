@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `self_approval` also applies to proposals created through MCP (`origin = user`): a requester cannot approve their own medium, high, `money` or `food_safety` proposal. Proposals without a `reply_channel` (MCP, web) get no result notice.
 
+### Fixed
+
+- **Model download in CI:** `download-model.sh` retries every failed download (5 tries, 5 s apart, `--retry-all-errors`); GitHub release assets answered HTTP 618 several times on 2026-12-01 and failed whole CI jobs, which the old `--retry 3` did not retry.
+
 ### Upgrade notes
 
 - **Run the init scripts before the new web starts.** `make platform-up` / `make demo-up` apply `platform/postgres/init/09-telegram.sql`. The web selects `assistant_requests.message_id` and `photo_key`, so until the columns exist every A7 claim fails. The change is additive (two nullable columns and a wider `role` CHECK); to roll back, return to the previous image and leave the columns in place.
