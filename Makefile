@@ -58,7 +58,7 @@ platform-up: gateway-sync
 apps-recreate:
 	@for flag in $(RUNTIME)/apps/*.recreate; do \
 		[ -e "$$flag" ] || continue; id="$$(basename "$$flag" .recreate)"; \
-		AUTH_URL="$${AUTH_URL:-$$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$$($(COMPOSE) ps -q web | head -n 1)" 2>/dev/null | sed -n 's/^AUTH_URL=//p' | head -n 1)}" \
+		AUTH_URL="$${AUTH_URL:-$$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$$($(COMPOSE) ps -aq web | head -n 1)" 2>/dev/null | sed -n 's/^AUTH_URL=//p' | head -n 1)}" \
 		$(COMPOSE) -f $(RUNTIME)/apps/$$id.compose.yml up -d --build --force-recreate --no-deps --wait app-$$id && rm -f "$$flag" || exit 1; \
 	done
 
