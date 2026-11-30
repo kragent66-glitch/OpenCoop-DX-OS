@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.34.0] - 2026-12-01
+
 ### Added
 
 - **Manifest v2 and actor contract v2 (v2.0 phase 3, task 1; the contract the next tasks build on, nothing new runs yet):**
@@ -16,6 +18,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - App kit: `read_claims(authorization, headers, check=False)` and `Claims.requested_by`; with `check=True` any role of the manifest may act. The ten vendored copies are synced. `shrimp-farm`: `checkRoute` and `Claims.RequestedBy` with the same rules.
 - **Review fixes:** `agent.checks_path` may not end with `/` (schema, CLI; gateway and client also strip it); a generated check uri may not equal another agent path; an empty `guardrails` block needs the 1.34.0 floor; sync's actor/check exemption matches the exact route id; the app kit refuses a malformed `%` escape in the requester name like the Go helper.
 - **Changed tests (forced):** the `ACTING` header lists in `platform/cli/tests/test_gateway.py` and `platform/tests/test_app_gateway_routes.py` now hold the seven headers the gateway removes; the three `readClaims` calls in `miniapps/shrimp-farm/server_test.go` pass the route kind.
+- **Policy layer (v2.0 phase 3, task 2):**
+  - `apps/web/src/application/agent/policy/`: `evaluateProposalPolicy` (`rbac`, `food_safety`, `money`, `bounds`, `plugin_checks`, `self_approval`; no LLM), `isBatchEligible` and `policyDigest`. It runs when a proposal is created (`CreateProposalUseCase`; the plugin check only for a user draft) and again inside `DecideProposalUseCase` for every channel (web, Telegram, batch, campaign, tick), after the stale check and before the claim: a block answers `409 POLICY_BLOCKED` (or `409 SELF_APPROVAL`), a clean `ok: false` of a plugin check makes the proposal `stale` with the app's reason, and a check that gives no clean answer answers `503 POLICY_CHECK_UNAVAILABLE` and leaves the proposal `proposed`. At creation a block is `400 POLICY_BLOCKED` with `reasons` and nothing is created. A rejection is never judged. `self_approval` always allows until the draft lane turns it on.
+  - `foodSafety: true` on `harvest.approve` and `journal.approve`.
+  - A plugin action with `food_safety: true` is `autonomy: never`, like `money`, and `autoEligibility` refuses any `foodSafety` or `money` kind and any stored `require_human` verdict, so none of them auto-runs under the labs autopilot.
+  - `platform.agent_proposals` gains `policy`, `reply_channel`, `source_ref` (unique per cooperative), `requested_by_name` and `requested_by_role` (all nullable); the verdicts and their digest are stored at creation, and the audit events of the approval and the execution carry `policy: {rules, digest}`. A proposal made before 1.34.0 has `policy` NULL and is read as having no verdicts.
+  - `GET /api/agent/proposals` items gain `policy`, `batchEligible`, `foodSafety`, `money`, `requestedByName`, `requestedByRole`, `replyChannel`, `runAt`; new `GET /api/agent/proposals/[id]` and `POST /api/agent/proposals/batch-decision` (at most 50 ids of one kind, decided one by one through the same use case within 25 s; the results say `not_found`, `not_eligible`, `not_processed` and the policy outcomes per id).
+  - Telegram: the card shows one line per stored `require_human` verdict; the three new outcomes have their own texts. The autopilot tick hands a policy block back to a person; for a check that did not answer it frees the claim (the window stays), so the next tick tries again. A refused decision no longer moves a draft campaign to `partial`.
+  - Tests: unit tests for every rule and stage, the decide order, a check error never marking a proposal stale, `isBatchEligible`, the campaign and batch use cases, the three routes, and `agent-proposal-policy-postgres.integration.test.ts` (columns, index, stale reason and audit details on a real Postgres; `db-integration.sh` sets `PROPOSAL_POLICY_TEST_DATABASE_URL`).
+
+### Changed
+
+- **"Duyệt cả chiến dịch" narrowed on purpose:** an item that is not batch-eligible (`money`, `food_safety` such as `journal.approve`, or a stored `require_human` verdict) is no longer decided by it. It stays `proposed`, is counted in the new `waitingSingle`, and the campaign becomes `partial` when `waitingHigh + forwarded + waitingSingle > 0`. An item the policy refuses at decision time is counted there too, not as failed. The Telegram result line adds the count.
+- **Changed tests (forced):** `campaign-decisions.test.ts` (the results carry `waitingSingle`; its `journal.approve` item now waits one by one, and the officer case uses a low `notification.internal` item so it still pins the forwarding), the `campaign-panel.test.tsx` result fixture (type only) and the web route table of `application/telegram/coverage.ts` (the two new routes).
+
+### Upgrade notes
+
+- **New columns arrive with the usual init run:** `make platform-up` / `make demo-up` run `platform-init` (`08-agent.sql`) twice; the five nullable columns and the unique index `agent_proposals_source_ref` are added idempotently. There is no migration, no new service and no manual step. Open proposals keep their `policy` NULL and decide as before.
+- **"Duyệt cả chiến dịch" now leaves `money` and `food_safety` items for one-by-one decisions** (`waitingSingle`; in a campaign this includes `journal.approve`, which used to run from it). Tell managers who relied on it.
+- **Plugin keys of 1.34.0:** an app may now declare `editable`, `food_safety`, `guardrails.bounds`, `guardrails.checks` and `agent.checks_path` with `requires.core >= 1.34.0`. A plugin that touches pesticides, harvest or withdrawal must declare `food_safety: true`: the core cannot check it. A check answers `{ok: boolean}` within 3 s; anything else is "could not check" (503), never a pass. `./dxos sync` / `make platform-up` write the `-check-` gateway routes.
+- **Rolling back to 1.33.x needs no script:** the old web ignores the new columns (README, "Lùi về bản trước", `PREV=1.33.0`). Do not set `DXOS_LABS` after the rollback. The path from 1.29.0 is in `docs/dev-setup.md`, section "Nâng cấp từ 1.29.0 lên 1.34.0".
 
 ## [1.33.0] - 2026-12-01
 

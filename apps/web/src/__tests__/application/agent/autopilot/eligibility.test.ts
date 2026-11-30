@@ -28,6 +28,20 @@ function check(kind: string, payload: Record<string, unknown> = {}, config = nor
   return autoEligibility({ origin, payload, evidence }, getAction(kind)!, config)
 }
 
+describe('autoEligibility defence in depth (G3)', () => {
+  const plain = { ...getAction('notification.internal')!, autonomy: 'auto' as const }
+  const proposal = { origin: 'agent' as const, payload: {}, evidence: emptyEvidence }
+  it('refuses a foodSafety kind even when it declares autonomy auto', () => {
+    expect(autoEligibility(proposal, { ...plain, foodSafety: true }, normal)).toEqual({ eligible: false, reason: 'never' })
+  })
+  it('refuses a stored require_human verdict and allows allow-only or NULL policies', () => {
+    const policy = (outcome: 'allow' | 'require_human') => ({ verdicts: [{ rule: 'money' as const, outcome, reason_vi: 'x' }], evaluated_at: 'e', digest: 'd' })
+    expect(autoEligibility({ ...proposal, policy: policy('require_human') }, plain, normal)).toEqual({ eligible: false, reason: 'require_human' })
+    expect(autoEligibility({ ...proposal, policy: policy('allow') }, plain, normal).eligible).toBe(true)
+    expect(autoEligibility({ ...proposal, policy: null }, plain, normal).eligible).toBe(true)
+  })
+})
+
 describe('autoEligibility', () => {
   test('the catalogue holds exactly the known kinds (test 19)', () => {
     expect(Object.keys(ACTION_CATALOG).sort()).toEqual([

@@ -83,6 +83,9 @@ class FakeAutopilot implements AutopilotRepository {
     row.proposal.runAt = null
     row.claimed = false
   }
+  async releaseClaim(_htx: string, id: string) {
+    this.rows.get(id)!.claimed = false
+  }
   async block(_htx: string, id: string, userId: string) {
     const row = this.rows.get(id)
     if (!row) return 'not_found' as const
@@ -361,6 +364,28 @@ describe('RunAutopilotTickUseCase', () => {
         .mockResolvedValueOnce({ outcome: 'stale' })
         .mockResolvedValueOnce({ outcome: 'expired' })
       expect(await tick.execute(HTX)).toEqual({ ran: 0, failed: 2, returned: 1, stopped: null })
+    })
+
+    test('a policy block goes back to a person; a check that did not answer is neither a run nor a failure', async () => {
+      const { fake, tick, decide } = setup()
+      fake.add()
+      fake.add()
+      decide
+        .mockResolvedValueOnce({ outcome: 'policy_blocked', reasons: [{ rule: 'bounds', reason_vi: 'x' }] })
+        .mockResolvedValueOnce({ outcome: 'check_unavailable' })
+      expect(await tick.execute(HTX)).toEqual({ ran: 0, failed: 0, returned: 1, stopped: null })
+    })
+
+    test('an unanswered check frees the claim and keeps the window, so the next tick tries again', async () => {
+      const { fake, tick, decide } = setup()
+      const id = fake.add()
+      decide.mockResolvedValueOnce({ outcome: 'check_unavailable' })
+      await tick.execute(HTX)
+      const row = fake.rows.get(id)!
+      expect(row.claimed).toBe(false)
+      expect(row.proposal.runAt).not.toBeNull()
+      decide.mockResolvedValueOnce({ outcome: 'executed', result: {} })
+      expect(await tick.execute(HTX)).toMatchObject({ ran: 1 })
     })
 
     test('a proposal someone else decided first is neither a run nor a failure', async () => {

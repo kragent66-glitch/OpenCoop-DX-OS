@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import type { StoredPolicy, PolicyRule } from '@/domain/agent/policy'
 import type { DecisionChannel, Evidence, Origin, Proposal, ProposalStatus, Risk } from '../proposal'
 
 export interface CreateProposalRecord {
@@ -22,6 +23,11 @@ export interface CreateProposalRecord {
   /** M12: would this run on its own (recorded in either mode), and when the tick may run it (mode on only). */
   shadowAuto?: boolean
   runAt?: Date | null
+  policy?: StoredPolicy | null
+  requestedByName?: string | null
+  requestedByRole?: Proposal['requestedByRole']
+  sourceRef?: string | null
+  replyChannel?: Proposal['replyChannel']
 }
 
 export interface ProposalFilter {
@@ -41,6 +47,8 @@ export interface ProposalDecisionRecord {
   editedPayload: Record<string, unknown> | null
   /** M12: an auto-run acts as `autopilot:<agent>`; `enabledBy` names the manager who turned the mode on. */
   autopilot?: { actor: string; enabledBy: string }
+  /** The rules and digest of the evaluation made at decision time, recorded in the audit details of the claim. */
+  policy?: { rules: PolicyRule[]; digest: string }
 }
 
 /** Who acted and on what, recorded in the audit details of an execution outcome. */
@@ -51,6 +59,7 @@ export interface ExecutionAuditMeta {
   agent?: string
   kind?: string
   subjectIds?: string[]
+  policy?: { rules: PolicyRule[]; digest: string }
 }
 
 export interface ProposalRepository {
@@ -61,7 +70,11 @@ export interface ProposalRepository {
   findById(htxCode: string, id: string): Promise<Proposal | null>
   claim(htxCode: string, id: string, decision: ProposalDecisionRecord): Promise<Proposal | null>
   markRejected(htxCode: string, id: string, decision: ProposalDecisionRecord): Promise<Proposal | null>
-  markStale(htxCode: string, id: string, meta?: Pick<ExecutionAuditMeta, 'actorId' | 'autopilot'>): Promise<boolean>
+  markStale(
+    htxCode: string,
+    id: string,
+    meta?: Pick<ExecutionAuditMeta, 'actorId' | 'autopilot'> & { reasonVi?: string }
+  ): Promise<boolean>
   markExpired(htxCode: string, id: string, meta?: Pick<ExecutionAuditMeta, 'actorId' | 'autopilot'>): Promise<boolean>
   markExecuted(id: string, result: Record<string, unknown>, meta?: ExecutionAuditMeta): Promise<void>
   markFailed(id: string, error: string, meta?: ExecutionAuditMeta): Promise<void>

@@ -125,6 +125,20 @@ describe('AppActionCatalog', () => {
     expect(autoEligibility(proposal, money, { unlockedKinds: [money.kind] }).eligible).toBe(false)
   })
 
+  it('makes a food_safety action never autonomous, even at medium risk (G3)', async () => {
+    const food: AgentAppRecord = {
+      ...teaShop,
+      appId: 'shrimp',
+      agent: { actions: [{ name: 'spray.log', title_vi: 'Phun', risk: 'medium', approver_roles: ['manager'], food_safety: true, path: '/s', payload: { type: 'object', properties: {} } }] },
+    }
+    const { catalog } = setup([food])
+    await catalog.ensure()
+    const def = catalog.find('app.shrimp.spray.log', 'TC')!
+    expect(def.autonomy).toBe('never')
+    const proposal = { origin: 'agent' as const, payload: {}, evidence: { rows: [], sha256: '' } }
+    expect(autoEligibility(proposal, def, { unlockedKinds: [def.kind] }).eligible).toBe(false)
+  })
+
   it('resolves only for a cooperative the app is enabled for; "*" means every cooperative', async () => {
     const { catalog } = setup([teaShop, { ...teaShop, appId: 'all-shop', htxCodes: ['*'] }])
     await catalog.ensure()

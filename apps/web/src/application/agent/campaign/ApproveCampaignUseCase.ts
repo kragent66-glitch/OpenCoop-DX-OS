@@ -8,8 +8,11 @@ import { NotFoundError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 import { logger } from '@/lib/logger'
 import { ensureAppActions, getAction, type ApproverRole } from '../action-catalog'
+import { isBatchEligible } from '../policy'
 import type { DecideProposalInput, DecideProposalOutcome } from '../DecideProposalUseCase'
 import { CampaignClosedError } from './campaign-errors'
+
+const POLICY_WAITING = new Set(['policy_blocked', 'self_approval', 'check_unavailable'])
 
 export const OPEN_CAMPAIGN_STATUSES: readonly CampaignStatus[] = ['draft', 'partial']
 
@@ -19,6 +22,8 @@ const SYNC_OUTCOMES = new Set(['executed', 'failed', 'rejected', 'stale', 'expir
 export interface ApproveCampaignResult {
   executed: number
   waitingHigh: number
+  /** Items of a kind that is decided one by one (money, food safety, a stored `require_human` verdict). */
+  waitingSingle: number
   forwarded: number
   failed: number
   alreadyDecided: number
@@ -34,7 +39,7 @@ export interface ApproveCampaignDeps {
 
 /**
  * Approve all (contract C7): runs every item the approver may decide through DecideProposalUseCase.
- * `high` items wait for their own confirmation; items of other kinds are forwarded. One item never stops the rest.
+ * `high` items and items that are not batch-eligible wait for their own confirmation; items of other kinds are forwarded. One item never stops the rest.
  */
 export class ApproveCampaignUseCase {
   constructor(private readonly deps: ApproveCampaignDeps) {}
@@ -50,7 +55,7 @@ export class ApproveCampaignUseCase {
     if (!campaign) throw new NotFoundError('Không tìm thấy chiến dịch')
     if (!OPEN_CAMPAIGN_STATUSES.includes(campaign.status)) throw new CampaignClosedError()
 
-    const result: ApproveCampaignResult = { executed: 0, waitingHigh: 0, forwarded: 0, failed: 0, alreadyDecided: 0 }
+    const result: ApproveCampaignResult = { executed: 0, waitingHigh: 0, waitingSingle: 0, forwarded: 0, failed: 0, alreadyDecided: 0 }
     const items = await this.deps.campaigns.items(tenant.htxCode, campaignId)
     await ensureAppActions(items.map((item) => item.kind))
     for (const item of items) {
@@ -72,10 +77,14 @@ export class ApproveCampaignUseCase {
         await this.forward(tenant.htxCode, item.proposalId)
         continue
       }
+      if (!isBatchEligible(definition, item)) {
+        result.waitingSingle += 1
+        continue
+      }
       await this.approveItem(item.proposalId, tenant, userName, channel, now, result)
     }
 
-    const status: CampaignStatus = result.waitingHigh === 0 && result.forwarded === 0 ? 'approved' : 'partial'
+    const status: CampaignStatus = result.waitingHigh + result.forwarded + result.waitingSingle === 0 ? 'approved' : 'partial'
     const moved = await this.deps.campaigns.setStatus(tenant.htxCode, campaignId, {
       to: status,
       from: OPEN_CAMPAIGN_STATUSES,
@@ -98,6 +107,8 @@ export class ApproveCampaignUseCase {
       const outcome = await this.deps.decide({ proposalId, tenant, userName, decision: 'approve', channel, now })
       if (outcome.outcome === 'executed') result.executed += 1
       else if (outcome.outcome === 'already_decided') result.alreadyDecided += 1
+      // Refused by the policy: the proposal stays open for a person.
+      else if (POLICY_WAITING.has(outcome.outcome)) result.waitingSingle += 1
       else result.failed += 1
       if (SYNC_OUTCOMES.has(outcome.outcome)) await this.sync(tenant.htxCode, proposalId)
     } catch (err) {

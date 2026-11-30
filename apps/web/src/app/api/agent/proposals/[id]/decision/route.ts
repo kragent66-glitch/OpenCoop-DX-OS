@@ -68,8 +68,26 @@ async function postProposalDecision(request: Request, context: unknown) {
 
   if (outcome.outcome === 'stale') {
     return NextResponse.json(
-      { error: { code: 'PROPOSAL_STALE', message: 'Dữ liệu nguồn đã thay đổi sau khi đề xuất được tạo.' } },
+      { error: { code: 'PROPOSAL_STALE', message: outcome.reasonVi ?? 'Dữ liệu nguồn đã thay đổi sau khi đề xuất được tạo.' } },
       { status: 409 }
+    )
+  }
+  if (outcome.outcome === 'policy_blocked') {
+    return NextResponse.json(
+      { error: { code: 'POLICY_BLOCKED', message: outcome.reasons[0]?.reason_vi ?? 'Chính sách không cho phép duyệt việc này.', reasons: outcome.reasons } },
+      { status: 409 }
+    )
+  }
+  if (outcome.outcome === 'self_approval') {
+    return NextResponse.json(
+      { error: { code: 'SELF_APPROVAL', message: 'Bạn không thể tự duyệt việc do chính bạn gửi.' } },
+      { status: 409 }
+    )
+  }
+  if (outcome.outcome === 'check_unavailable') {
+    return NextResponse.json(
+      { error: { code: 'POLICY_CHECK_UNAVAILABLE', message: 'Chưa kiểm tra được với ứng dụng. Vui lòng thử lại sau.' } },
+      { status: 503 }
     )
   }
   if (outcome.outcome === 'expired') {

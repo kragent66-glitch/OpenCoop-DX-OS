@@ -36,6 +36,8 @@ export interface AutopilotRepository {
   claimDue(htxCode: string, limit: number): Promise<DueProposal[]>
   /** Returns a claimed or windowed proposal to normal approval (clears `run_at` and `run_claimed_at`). */
   clearWindow(htxCode: string, proposalId: string): Promise<void>
+  /** Keeps the window but frees the tick claim, so the next tick tries the proposal again. */
+  releaseClaim(htxCode: string, proposalId: string): Promise<void>
   /** Chặn: only while the proposal is open, has a window and is not claimed by the tick yet. */
   block(htxCode: string, proposalId: string, userId: string): Promise<BlockOutcome>
   dayCounts(htxCode: string, dayStart: Date, now: Date): Promise<AutopilotDayCounts>

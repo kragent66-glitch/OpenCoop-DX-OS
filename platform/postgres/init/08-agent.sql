@@ -185,6 +185,16 @@ ALTER TABLE platform.agent_proposals ADD CONSTRAINT agent_proposals_decision_cha
 CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON platform.autopilot
   FOR EACH ROW EXECUTE FUNCTION audit.capture_row();
 
+-- Policy layer and drafts (v2 phase 3): the verdicts stored at creation, the sender of a draft and where to answer.
+-- The row audit trigger of the table already covers these columns.
+ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS policy jsonb NULL;
+ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS reply_channel text NULL CHECK (reply_channel IN ('telegram', 'zalo'));
+ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS source_ref text NULL;
+ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS requested_by_name text NULL;
+ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS requested_by_role text NULL CHECK (requested_by_role IN ('farmer', 'officer', 'manager', 'accountant'));
+CREATE UNIQUE INDEX IF NOT EXISTS agent_proposals_source_ref
+  ON platform.agent_proposals (htx_code, source_ref) WHERE source_ref IS NOT NULL;
+
 -- Mini-app factory (M13): a manager's request for an app, its builds, and the files a build keeps. One open request per cooperative.
 CREATE TABLE IF NOT EXISTS platform.app_build_requests (
   id                uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
