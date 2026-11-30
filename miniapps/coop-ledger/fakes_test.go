@@ -124,7 +124,13 @@ func (s *fakeStore) stepSettlement(htx, id, from string, change func(*Settlement
 	return false
 }
 
-func (s *fakeStore) IssueSettlement(_ context.Context, htx, id string, on time.Time) (bool, error) {
+func (s *fakeStore) IssueSettlement(_ context.Context, htx, id string, on time.Time, record func() error) (bool, error) {
+	if !s.stepSettlement(htx, id, "DRAFT", func(*Settlement) {}) {
+		return false, nil
+	}
+	if err := record(); err != nil {
+		return false, err // as the rollback: nothing changed
+	}
 	due := on.AddDate(0, 0, 7)
 	return s.stepSettlement(htx, id, "DRAFT", func(st *Settlement) { st.Status, st.IssuedOn, st.DueOn = "ISSUED", &on, &due }), nil
 }
@@ -218,7 +224,13 @@ func (s *fakeStore) CheckDistribution(_ context.Context, htx, id, sub, name stri
 		}), nil
 }
 
-func (s *fakeStore) ApproveDistribution(_ context.Context, htx, id, ref string, on time.Time) (bool, error) {
+func (s *fakeStore) ApproveDistribution(_ context.Context, htx, id, ref string, on time.Time, record func() error) (bool, error) {
+	if !s.stepDist(htx, id, "CHECKED", func(Distribution) bool { return true }, func(*Distribution) {}) {
+		return false, nil
+	}
+	if err := record(); err != nil {
+		return false, err // as the rollback: nothing changed
+	}
 	return s.stepDist(htx, id, "CHECKED", func(Distribution) bool { return true },
 		func(d *Distribution) { d.Status, d.AssemblyRef, d.ApprovedOn = "APPROVED", ref, &on }), nil
 }

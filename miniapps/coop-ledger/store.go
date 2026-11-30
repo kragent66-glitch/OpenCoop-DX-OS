@@ -104,9 +104,11 @@ type Store interface {
 	CreateSettlement(ctx context.Context, htx string, s Settlement) (string, error) // errDuplicate: one per household and season
 	ListSettlements(ctx context.Context, htx string, limit int) ([]Settlement, error)
 	// SetSettlement moves a settlement from one state to the next; false when it is not in the state "from".
-	IssueSettlement(ctx context.Context, htx, id string, on time.Time) (bool, error) // DRAFT to ISSUED, due seven days later
-	PaySettlement(ctx context.Context, htx, id string, on time.Time) (bool, error)   // ISSUED to PAID
-	VoidSettlement(ctx context.Context, htx, id string) (bool, error)                // DRAFT to VOID
+	// IssueSettlement: DRAFT to ISSUED, due seven days later. record (the audit event) runs inside the transaction before
+	// the commit; its error rolls the issue back and is returned.
+	IssueSettlement(ctx context.Context, htx, id string, on time.Time, record func() error) (bool, error)
+	PaySettlement(ctx context.Context, htx, id string, on time.Time) (bool, error) // ISSUED to PAID
+	VoidSettlement(ctx context.Context, htx, id string) (bool, error)              // DRAFT to VOID
 
 	ListSupervisors(ctx context.Context, htx string) ([]Supervisor, error)
 	AddSupervisor(ctx context.Context, htx string, s Supervisor) error
@@ -117,8 +119,9 @@ type Store interface {
 	ListDistributions(ctx context.Context, htx string) ([]Distribution, error)
 	GetDistribution(ctx context.Context, htx, id string) (Distribution, []Line, bool, error)
 	CheckDistribution(ctx context.Context, htx, id, sub, name string, at time.Time) (bool, error) // DRAFT to CHECKED, not by the preparer
-	ApproveDistribution(ctx context.Context, htx, id, ref string, on time.Time) (bool, error)     // CHECKED to APPROVED
-	DiscardDistribution(ctx context.Context, htx, id string) (bool, error)                        // a DRAFT only
+	// ApproveDistribution: CHECKED to APPROVED, with record (the audit event) inside the transaction as for IssueSettlement.
+	ApproveDistribution(ctx context.Context, htx, id, ref string, on time.Time, record func() error) (bool, error)
+	DiscardDistribution(ctx context.Context, htx, id string) (bool, error) // a DRAFT only
 	// ApprovedLines are the lines of approved distributions for the given households: a member's benefit slips.
 	ApprovedLines(ctx context.Context, htx string, households []string) ([]Line, error)
 }
@@ -269,8 +272,26 @@ func (s *PgStore) exec(ctx context.Context, sql string, args ...any) (bool, erro
 	return tag.RowsAffected() == 1, err
 }
 
-func (s *PgStore) IssueSettlement(ctx context.Context, htx, id string, on time.Time) (bool, error) {
-	return s.exec(ctx, sqlIssueSettlement, htx, id, on.Format(dateLayout))
+// execRecorded runs one state change and the audit event of it in one transaction: the change is kept only when record
+// succeeded (the pattern of ConfirmDelivery in coop-finance).
+func (s *PgStore) execRecorded(ctx context.Context, record func() error, sql string, args ...any) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, sql, args...)
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	if err := record(); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+func (s *PgStore) IssueSettlement(ctx context.Context, htx, id string, on time.Time, record func() error) (bool, error) {
+	return s.execRecorded(ctx, record, sqlIssueSettlement, htx, id, on.Format(dateLayout))
 }
 
 func (s *PgStore) PaySettlement(ctx context.Context, htx, id string, on time.Time) (bool, error) {
@@ -365,8 +386,8 @@ func (s *PgStore) CheckDistribution(ctx context.Context, htx, id, sub, name stri
 	return s.exec(ctx, sqlCheckDistribution, htx, id, sub, name, at)
 }
 
-func (s *PgStore) ApproveDistribution(ctx context.Context, htx, id, ref string, on time.Time) (bool, error) {
-	return s.exec(ctx, sqlApproveDistribution, htx, id, ref, on.Format(dateLayout))
+func (s *PgStore) ApproveDistribution(ctx context.Context, htx, id, ref string, on time.Time, record func() error) (bool, error) {
+	return s.execRecorded(ctx, record, sqlApproveDistribution, htx, id, ref, on.Format(dateLayout))
 }
 
 func (s *PgStore) DiscardDistribution(ctx context.Context, htx, id string) (bool, error) {

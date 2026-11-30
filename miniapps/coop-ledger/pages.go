@@ -283,21 +283,24 @@ func (s *Server) stepSettlement(w http.ResponseWriter, r *http.Request, c Claims
 	}
 	today := vietnamDay(s.cfg.Now())
 	var done bool
-	var err error
+	var err, auditErr error
 	switch step {
 	case "issue":
-		done, err = s.store.IssueSettlement(r.Context(), c.Htx, id, today)
-		if done && err == nil {
-			if aerr := s.core.RecordAudit(r.Context(), userCaller(r), auditOpSettlement, "settlement:"+id, map[string]any{"issued_on": today.Format(dateLayout)}); aerr != nil {
-				s.logf("settlement audit: %v", aerr) // the settlement stands; the audit chain misses this event (logged)
-			}
-		}
+		done, err = s.store.IssueSettlement(r.Context(), c.Htx, id, today, func() error {
+			auditErr = s.core.RecordAudit(r.Context(), userCaller(r), auditOpSettlement, "settlement:"+id, map[string]any{"issued_on": today.Format(dateLayout)})
+			return auditErr
+		})
 	case "pay":
 		done, err = s.store.PaySettlement(r.Context(), c.Htx, id, today)
 	case "void":
 		done, err = s.store.VoidSettlement(r.Context(), c.Htx, id)
 	default:
 		http.NotFound(w, r)
+		return
+	}
+	if auditErr != nil {
+		s.logf("settlement not issued, the audit event failed: %v", auditErr)
+		s.settlementsPage(w, r, c, http.StatusBadGateway, "Chưa ghi được vào chuỗi kiểm toán nên chưa phát hành. Thử lại sau.")
 		return
 	}
 	if err != nil {
@@ -566,7 +569,17 @@ func (s *Server) approveDistribution(w http.ResponseWriter, r *http.Request, c C
 		s.distributionPage(w, r, c, http.StatusUnprocessableEntity, "Nhập số biên bản Đại hội và ngày Đại hội duyệt (không sau hôm nay, không trước năm tài chính).")
 		return
 	}
-	done, err := s.store.ApproveDistribution(r.Context(), c.Htx, d.ID, ref, on)
+	var auditErr error
+	done, err := s.store.ApproveDistribution(r.Context(), c.Htx, d.ID, ref, on, func() error {
+		auditErr = s.core.RecordAudit(r.Context(), userCaller(r), auditOpApproved, "distribution:"+d.ID,
+			map[string]any{"fiscal_year": d.FiscalYear, "distributable_vnd": d.DistributableVND, "assembly_ref": ref})
+		return auditErr
+	})
+	if auditErr != nil {
+		s.logf("distribution not approved, the audit event failed: %v", auditErr)
+		s.distributionPage(w, r, c, http.StatusBadGateway, "Chưa ghi được vào chuỗi kiểm toán nên chưa ghi Đại hội duyệt. Thử lại sau.")
+		return
+	}
 	if err != nil {
 		s.serverError(w, "approve distribution", err)
 		return
@@ -574,10 +587,6 @@ func (s *Server) approveDistribution(w http.ResponseWriter, r *http.Request, c C
 	if !done {
 		s.distributionPage(w, r, c, http.StatusConflict, "Bảng phải được Ban kiểm soát kiểm tra trước khi ghi Đại hội duyệt.")
 		return
-	}
-	if err := s.core.RecordAudit(r.Context(), userCaller(r), auditOpApproved, "distribution:"+d.ID,
-		map[string]any{"fiscal_year": d.FiscalYear, "distributable_vnd": d.DistributableVND, "assembly_ref": ref}); err != nil {
-		s.logf("distribution audit: %v", err)
 	}
 	s.redirect(w, r, "/distributions/"+d.ID)
 }

@@ -82,10 +82,17 @@ func TestPGLedgerSettlementsAndDistribution(t *testing.T) {
 	if ok, _ := store.PaySettlement(ctx, a, sid, on); ok {
 		t.Error("paid before issued")
 	}
-	if ok, _ := store.IssueSettlement(ctx, b, sid, on); ok {
+	if ok, _ := store.IssueSettlement(ctx, b, sid, on, noAudit); ok {
 		t.Error("another cooperative issued it")
 	}
-	if ok, _ := store.IssueSettlement(ctx, a, sid, day(2026, 11, 30)); !ok {
+	auditDown := func() error { return errors.New("audit down") }
+	if ok, err := store.IssueSettlement(ctx, a, sid, day(2026, 11, 30), auditDown); ok || err == nil {
+		t.Errorf("issued although the audit failed: %v %v", ok, err)
+	}
+	if list, _ := store.ListSettlements(ctx, a, 5); list[0].Status != "DRAFT" || list[0].DueOn != nil {
+		t.Errorf("the failed issue was kept: %+v", list[0])
+	}
+	if ok, _ := store.IssueSettlement(ctx, a, sid, day(2026, 11, 30), noAudit); !ok {
 		t.Fatal("issue")
 	}
 	list, _ := store.ListSettlements(ctx, a, 5)
@@ -102,7 +109,7 @@ func TestPGLedgerSettlementsAndDistribution(t *testing.T) {
 	owed.NetVND = SettlementNet(10, 40, 0, 0)
 	oid, err := store.CreateSettlement(ctx, a, owed)
 	check(err)
-	if ok, _ := store.IssueSettlement(ctx, a, oid, on); !ok {
+	if ok, _ := store.IssueSettlement(ctx, a, oid, on, noAudit); !ok {
 		t.Fatal("issue the owed settlement")
 	}
 	if ok, _ := store.PaySettlement(ctx, a, oid, on); ok {
@@ -123,7 +130,7 @@ func TestPGLedgerSettlementsAndDistribution(t *testing.T) {
 	if ok, _ := store.CheckDistribution(ctx, a, id, "u4", "Kế toán", time.Now()); ok {
 		t.Error("the preparer checked their own distribution")
 	}
-	if ok, _ := store.ApproveDistribution(ctx, a, id, "BB-1", on); ok {
+	if ok, _ := store.ApproveDistribution(ctx, a, id, "BB-1", on, noAudit); ok {
 		t.Error("approved before the check")
 	}
 	if ok, _ := store.CheckDistribution(ctx, a, id, "u5", "Kiểm soát", time.Now()); !ok {
@@ -132,7 +139,13 @@ func TestPGLedgerSettlementsAndDistribution(t *testing.T) {
 	if ok, _ := store.DiscardDistribution(ctx, a, id); ok {
 		t.Error("a checked distribution was discarded")
 	}
-	if ok, _ := store.ApproveDistribution(ctx, a, id, "BB-1", day(2026, 11, 30)); !ok {
+	if ok, err := store.ApproveDistribution(ctx, a, id, "BB-1", day(2026, 11, 30), func() error { return errors.New("audit down") }); ok || err == nil {
+		t.Errorf("approved although the audit failed: %v %v", ok, err)
+	}
+	if got, _, _, _ := store.GetDistribution(ctx, a, id); got.Status != "CHECKED" || got.AssemblyRef != "" {
+		t.Errorf("the failed approval was kept: %+v", got)
+	}
+	if ok, _ := store.ApproveDistribution(ctx, a, id, "BB-1", day(2026, 11, 30), noAudit); !ok {
 		t.Fatal("approve")
 	}
 	got, lines, ok, err := store.GetDistribution(ctx, a, id)
@@ -147,3 +160,5 @@ func TestPGLedgerSettlementsAndDistribution(t *testing.T) {
 		t.Error("another cooperative reads the slips")
 	}
 }
+
+func noAudit() error { return nil }

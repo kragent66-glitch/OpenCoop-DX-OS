@@ -128,6 +128,12 @@ func TestDistributionPreparedCheckedByTheBoardApprovedByTheAssembly(t *testing.T
 	mustStatus(t, do(server, "POST", "/distributions/"+d.ID+"/check", boardST, url.Values{}), 303)
 	mustStatus(t, do(server, "POST", "/distributions/"+d.ID+"/discard", accountantST, url.Values{}), 409) // checked, not a draft
 	mustStatus(t, do(server, "POST", "/distributions/"+d.ID+"/approve", accountantST, approve), 403)
+	core.failAudit = errNoCore // the approval waits for its audit event
+	mustStatus(t, do(server, "POST", "/distributions/"+d.ID+"/approve", managerST, approve), 502)
+	if d := store.distributions["ST"][0]; d.Status != "CHECKED" || d.AssemblyRef != "" {
+		t.Fatalf("approved without its audit event: %+v", d)
+	}
+	core.failAudit = nil
 	mustStatus(t, do(server, "POST", "/distributions/"+d.ID+"/approve", managerST, approve), 303)
 	if d := store.distributions["ST"][0]; d.Status != "APPROVED" || d.AssemblyRef != "BB-01/2027" || d.CheckedByName != "Kiem Soat Vien" {
 		t.Errorf("distribution = %+v", d)
@@ -198,5 +204,23 @@ func TestOnlyAPositiveNetIsLate(t *testing.T) {
 	page := do(server, "GET", "/settlements", managerST, nil)
 	if strings.Count(page.Body.String(), "Quá 7 ngày") != 1 {
 		t.Error("the shortfall (the member owes) is marked late as if the cooperative had to pay it")
+	}
+}
+
+func TestIssuingWaitsForTheAuditEvent(t *testing.T) {
+	server, store, core := ledgerFixture(t)
+	mustStatus(t, do(server, "POST", "/settlements", accountantST, url.Values{"household_id": {"hh1"}, "season_code": {"V1"}, "sales_vnd": {"1000"}}), 303)
+	id := store.settlements["ST"][0].ID
+	core.failAudit = errNoCore
+	rec := do(server, "POST", "/settlements/"+id+"/issue", accountantST, url.Values{})
+	mustStatus(t, rec, 502)
+	contains(t, rec, "chuỗi kiểm toán")
+	if st := store.settlements["ST"][0]; st.Status != "DRAFT" || st.DueOn != nil {
+		t.Fatalf("issued without its audit event: %+v", st)
+	}
+	core.failAudit = nil
+	mustStatus(t, do(server, "POST", "/settlements/"+id+"/issue", accountantST, url.Values{}), 303)
+	if st := store.settlements["ST"][0]; st.Status != "ISSUED" || len(core.audits) != 1 {
+		t.Errorf("settlement = %+v, audits = %d", st, len(core.audits))
 	}
 }
