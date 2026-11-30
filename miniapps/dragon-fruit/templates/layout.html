@@ -1,0 +1,28 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "layout"}}<!doctype html>
+<html lang="vi"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/dxos-app.css">
+<style>
+/* The dragon fruit palette of spec section 1.4, as edges and marks only, so the text keeps the shared theme's contrast
+   in light and dark mode: white flesh #A3155A, red flesh #8E1446, yellow skin #F2C230, ready to harvest #3F7A1F,
+   a blocking gate #C2410C (always with an icon, so it never reads as the pink of the fruit). */
+.variety-white { box-shadow: inset 6px 0 #A3155A; }
+.variety-red { box-shadow: inset 6px 0 #8E1446; }
+.variety-yellow { box-shadow: inset 6px 0 #F2C230; }
+.ready { box-shadow: inset 6px 0 #3F7A1F; }
+.gate { border-left: 6px solid #C2410C; padding-left: 0.75rem; }
+</style>
+</head>
+<body>
+<main>
+{{if .Error}}<p class="error{{if .Blocked}} gate{{end}}" role="alert">{{if .Blocked}}⛔ {{end}}{{.Error}}</p>
+{{end}}{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>
+{{end}}{{template "content" .}}
+</main>
+</body>
+</html>{{end}}
