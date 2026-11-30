@@ -9,7 +9,7 @@ import type {
   ProposalFilter,
   ProposalRepository,
 } from '@/domain/agent/ports/ProposalRepository'
-import type { StoredPolicy } from '@/application/agent/policy/types'
+import type { StoredPolicy } from '@/domain/agent/policy'
 import type {
   DecisionChannel,
   Evidence,

@@ -156,4 +156,23 @@ describe('decide with the policy layer', () => {
     expect(mockCheck).not.toHaveBeenCalled()
     expect(repo.markRejected).toHaveBeenCalled()
   })
+
+  it('a refused decision does not move a draft campaign, a decided one does', async () => {
+    const campaigns = { itemOfDraftCampaign: jest.fn(async () => ({ id: 'c1' })), setStatus: jest.fn(async () => true) }
+    const p = proposal()
+    const repo = {
+      findById: jest.fn(async () => p), claim: jest.fn(async () => ({ ...p, status: 'approved' as const })), markRejected: jest.fn(),
+      markStale: jest.fn(async () => true), markExpired: jest.fn(), markExecuted: jest.fn(async () => undefined), markFailed: jest.fn(),
+    }
+    const useCase = new DecideProposalUseCase(repo as never, undefined, jest.fn(async () => ({})), campaigns as never)
+    const decide = (extra: object = {}) => useCase.execute({ proposalId: p.id, tenant: manager, userName: 'T', decision: 'approve', channel: 'web', ...extra })
+
+    expect((await decide({ editedPayload: { amount_kg: 250 } })).outcome).toBe('policy_blocked')
+    mockCheck.mockRejectedValueOnce(new AppCheckUnavailableError())
+    expect((await decide()).outcome).toBe('check_unavailable')
+    expect(campaigns.setStatus).not.toHaveBeenCalled()
+
+    expect((await decide()).outcome).toBe('executed')
+    expect(campaigns.setStatus).toHaveBeenCalledTimes(1)
+  })
 })

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { proposalText, TELEGRAM_TEXT } from '@/application/telegram/messages'
+import { capAlert, proposalText, TELEGRAM_TEXT } from '@/application/telegram/messages'
 import type { Proposal } from '@/domain/agent/proposal'
 
 const base = {
@@ -32,5 +32,20 @@ describe('campaignApproved text', () => {
   it('mentions the one-by-one items only when there are some', () => {
     expect(TELEGRAM_TEXT.campaignApproved(counts)).not.toContain('từng cái')
     expect(TELEGRAM_TEXT.campaignApproved({ ...counts, waitingSingle: 2 })).toContain('2 việc cần duyệt từng cái')
+  })
+})
+
+describe('alert texts', () => {
+  it('capAlert leaves a short text and cuts a long one at a word boundary with an ellipsis, within 200 characters', () => {
+    expect(capAlert('ngắn')).toBe('ngắn')
+    const long = TELEGRAM_TEXT.policyBlocked(['từ '.repeat(100)])
+    expect(long.length).toBeLessThanOrEqual(200)
+    expect(long.endsWith('…')).toBe(true)
+    expect(long.endsWith(' …')).toBe(false)
+    expect(capAlert('x'.repeat(300)).length).toBe(200)
+  })
+  it('the stale text carries the plugin reason', () => {
+    expect(TELEGRAM_TEXT.staleWith('Ao A1 đã ngừng nuôi.')).toContain('Ao A1 đã ngừng nuôi.')
+    expect(TELEGRAM_TEXT.staleWith('y'.repeat(400)).length).toBeLessThanOrEqual(200)
   })
 })

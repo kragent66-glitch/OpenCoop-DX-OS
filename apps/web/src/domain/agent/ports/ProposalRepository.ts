@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { StoredPolicy, PolicyRule } from '@/application/agent/policy/types'
+import type { StoredPolicy, PolicyRule } from '@/domain/agent/policy'
 import type { DecisionChannel, Evidence, Origin, Proposal, ProposalStatus, Risk } from '../proposal'
 
 export interface CreateProposalRecord {

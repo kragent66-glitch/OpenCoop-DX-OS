@@ -58,7 +58,8 @@ export class DecideProposalUseCase {
 
   async execute(input: DecideProposalInput): Promise<DecideProposalOutcome> {
     const outcome = await this.decide(input)
-    if (outcome.outcome !== 'already_decided') {
+    // A refused decision (the policy said no, nothing was decided) moves neither the campaign nor an improvement.
+    if (!['already_decided', 'policy_blocked', 'self_approval', 'check_unavailable'].includes(outcome.outcome)) {
       await this.markCampaignPartial(input.tenant.htxCode, input.proposalId)
       await this.settleImprovement(input, outcome)
     }

@@ -82,7 +82,7 @@ function toDefinition(appId: string, checksPath: string | null, action: AgentAct
     risk: action.risk,
     approverRoles: action.approver_roles,
     origins: action.origins ?? ['agent'],
-    autonomy: action.money === true ? 'never' : 'auto',
+    autonomy: action.money === true || action.food_safety === true ? 'never' : 'auto',
     money: action.money === true,
     foodSafety: action.food_safety === true,
     ...(action.starters && { starters: action.starters }),

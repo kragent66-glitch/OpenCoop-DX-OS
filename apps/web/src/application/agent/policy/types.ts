@@ -6,26 +6,9 @@ import type { Tenant } from '@/lib/api/tenant'
 import type { ActionDefinition, StarterRole } from '../action-catalog'
 import type { AppCheckCall, AppCheckResult } from '../app-actions/apps-actor-client'
 
-export type PolicyRule = 'rbac' | 'food_safety' | 'money' | 'bounds' | 'plugin_checks' | 'self_approval'
-export type PolicyOutcome = 'allow' | 'require_human' | 'block'
+import type { PolicyOutcome, PolicyReason, PolicyRule, PolicyVerdict, StoredPolicy } from '@/domain/agent/policy'
 
-export interface PolicyVerdict {
-  rule: PolicyRule
-  outcome: PolicyOutcome
-  reason_vi: string
-}
-
-/** What a proposal row keeps of its creation-time evaluation; `digest` hashes `verdicts` only. */
-export interface StoredPolicy {
-  verdicts: PolicyVerdict[]
-  evaluated_at: string
-  digest: string
-}
-
-export interface PolicyReason {
-  rule: PolicyRule
-  reason_vi: string
-}
+export type { PolicyOutcome, PolicyReason, PolicyRule, PolicyVerdict, StoredPolicy }
 
 export interface PolicyInput {
   stage: 'create' | 'decide'

@@ -18,12 +18,13 @@ M7_PARCEL="pc_smoke_m7_tc_1"  # a fresh TC parcel: no crop cycle, no journal and
 M7_DAY_SQL="(now() at time zone 'Asia/Ho_Chi_Minh')::date"  # the campaign day is the Vietnam calendar day
 M7_NONE="00000000-0000-0000-0000-000000000000"
 M7_NOTICE=""
+M7_NOTICE2=""
 M7_HARVEST=""
 
 # Restores what this smoke changed: the campaigns of the run, its proposals and their messages, the notices of the run and
 # the fresh parcel. The agent itself is left to llm_cleanup, which recreates it without the test overrides and stops it.
 campaign_cleanup() {
-  local rows="select id from platform.agent_proposals where id in ('${M7_NOTICE:-$M7_NONE}','${M7_HARVEST:-$M7_NONE}') or subject_ids && array['$M7_PARCEL']"
+  local rows="select id from platform.agent_proposals where id in ('${M7_NOTICE:-$M7_NONE}','${M7_HARVEST:-$M7_NONE}','${M7_NOTICE2:-$M7_NONE}') or subject_ids && array['$M7_PARCEL']"
   psql_app "delete from platform.telegram_outbox where proposal_id in ($rows) or (chat_id=$TG_OWNER and created_at >= '$M7_T0')" >/dev/null 2>&1 || true
   psql_app "delete from platform.telegram_conversations where proposal_id in ($rows)" >/dev/null 2>&1 || true
   psql_app "delete from platform.campaigns where htx_code in ('TC','LB') and created_at >= '$M7_T0'" >/dev/null 2>&1 || true
@@ -85,13 +86,19 @@ M7_NOTICE=$(m7_post field-watch notification.internal "$M7_NOTICE_PAYLOAD" "$(m7
 M7_HARVEST=$(m7_post harvest-ready harvest.approve "$(jq -nc --arg parcel "$M7_PARCEL" '{parcel_id: $parcel}')" \
   "$(m7_evidence "[{\"table\":\"parcels\",\"id\":\"$M7_PARCEL\",\"sha256\":\"m7-smoke-parcel\"}]")") \
   || fail "the harvest proposal was not accepted by the internal proposals route (campaign smoke)"
-[ -n "$M7_NOTICE" ] && [ -n "$M7_HARVEST" ] || fail "campaign smoke seeds have no proposal ids"
+# A second low notice whose stored policy says a person must decide (1.34.0): approve-all must leave it proposed.
+M7_RUN2=$(python3 -c 'import uuid; print(uuid.uuid4())')
+M7_NOTICE2=$(m7_post field-watch notification.internal "$(jq -nc --arg subject "sensor_silent:m7b-$M7_RUN2" \
+  '{template: "sensor_silent", slots: {parcel_code: "P-TC-002", sensor: "soil_moisture", hours: 9}, subjects: [$subject]}')" "$(m7_evidence '[]')") \
+  || fail "the second internal notice was not accepted by the internal proposals route (campaign smoke)"
+psql_app "update platform.agent_proposals set policy = '{\"verdicts\":[{\"rule\":\"money\",\"outcome\":\"require_human\",\"reason_vi\":\"x\"}],\"evaluated_at\":\"2026-12-01T00:00:00Z\",\"digest\":\"x\"}'::jsonb where id = '$M7_NOTICE2'" >/dev/null
+[ -n "$M7_NOTICE" ] && [ -n "$M7_HARVEST" ] && [ -n "$M7_NOTICE2" ] || fail "campaign smoke seeds have no proposal ids"
 
 # The agent starts with the stub as its provider; its first cycle files today's campaign (A9 at 06:00 and on start).
 llm_stub up
 ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
-wait_psql "select count(*) from platform.campaign_items i join platform.campaigns c on c.id = i.campaign_id where c.htx_code='TC' and c.day = $M7_DAY_SQL and i.proposal_id in ('$M7_NOTICE','$M7_HARVEST')" "2" 90 \
+wait_psql "select count(*) from platform.campaign_items i join platform.campaigns c on c.id = i.campaign_id where c.htx_code='TC' and c.day = $M7_DAY_SQL and i.proposal_id in ('$M7_NOTICE','$M7_HARVEST','$M7_NOTICE2')" "3" 90 \
   || fail "no TC campaign for today with both proposals within 180 s"
 pass "A9 files today's TC campaign with the notice and the harvest"
 
@@ -131,3 +138,10 @@ assert_eq "$(psql_app "select status from platform.agent_proposals where id='$M7
 wait_psql "select status from platform.campaigns where htx_code='TC' and day = $M7_DAY_SQL" "partial" 30 \
   || fail "the campaign did not become partial after approve-all"
 pass "the TC campaign is partial after approve-all"
+assert_eq "$(python3 -c '
+import re, sys
+match = re.search(r"(\d+) việc cần duyệt từng cái", sys.argv[1])
+print("ok" if match and int(match.group(1)) >= 1 else "bad")' "$M7_RESULT")" "ok" \
+  "1.34.0: the approve-all result counts the item with a stored require_human verdict as one-by-one (got: $M7_RESULT)"
+assert_eq "$(psql_app "select status from platform.agent_proposals where id='$M7_NOTICE2'")" "proposed" \
+  "1.34.0: the notice with a stored require_human verdict stays proposed after approve-all"

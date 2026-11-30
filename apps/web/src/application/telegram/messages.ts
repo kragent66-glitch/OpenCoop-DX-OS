@@ -20,6 +20,14 @@ export function formatIsoDate(iso: string): string {
   return `${day}/${month}/${year}`
 }
 
+/** Telegram refuses an alert text over 200 characters: cut at a word boundary and end with an ellipsis. */
+export function capAlert(text: string, max = 200): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max - 1)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`
+}
+
 function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`
 }
@@ -46,8 +54,9 @@ export const TELEGRAM_TEXT = {
   failedExecution: 'Đã duyệt nhưng thực hiện lỗi. Xem chi tiết trên web.',
   rejected: 'Đã từ chối đề xuất.',
   stale: 'Dữ liệu nguồn đã thay đổi, đề xuất không còn hiệu lực.',
+  staleWith: (reasonVi: string) => capAlert(`Đề xuất không còn hiệu lực: ${reasonVi}`),
   expired: 'Đề xuất đã hết hạn.',
-  policyBlocked: (reasons: string[]) => `Chưa duyệt được: ${reasons.join(' ')}`,
+  policyBlocked: (reasons: string[]) => capAlert(`Chưa duyệt được: ${reasons.join(' ')}`),
   selfApproval: 'Bạn không thể tự duyệt việc do chính bạn gửi.',
   checkUnavailable: 'Chưa kiểm tra được với ứng dụng. Vui lòng thử lại sau.',
   alreadyDecided: (by: string | null) => `Đề xuất đã được ${by ?? 'người khác'} xử lý.`,

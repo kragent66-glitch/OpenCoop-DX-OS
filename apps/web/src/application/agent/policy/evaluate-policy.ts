@@ -22,7 +22,7 @@ function ruleVerdicts(input: PolicyInput): PolicyVerdict[] {
     verdicts.push(
       permitted
         ? allow('rbac', 'Vai của người gửi được phép tạo bản nháp này.')
-        : { rule: 'rbac', outcome: 'block', reason_vi: 'Vai của bạn không được phép tạo việc này.' }
+        : { rule: 'rbac', outcome: 'block', reason_vi: 'Vai của người gửi không được phép tạo việc này.' }
     )
   }
   if (definition.foodSafety) {

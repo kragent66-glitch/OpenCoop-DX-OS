@@ -4,6 +4,7 @@
 import { SETTING_KEYS, type ThresholdSetting } from '@/application/agent/actions/agent-settings-update.action'
 import type { ActionDefinition } from '@/application/agent/action-catalog'
 import type { Evidence, Origin } from '@/domain/agent/proposal'
+import type { StoredPolicy } from '@/domain/agent/policy'
 
 export interface EligibilityConfig {
   unlockedKinds: readonly string[]
@@ -13,6 +14,8 @@ export interface EligibilityProposal {
   origin: Origin
   payload: Record<string, unknown>
   evidence: Evidence
+  /** The verdicts stored at creation; a `require_human` one means a person decides. */
+  policy?: StoredPolicy | null
 }
 
 export interface Eligibility {
@@ -70,6 +73,9 @@ export function autoEligibility(
 ): Eligibility {
   if (proposal.origin !== 'agent') return { eligible: false, reason: 'origin_user' }
   if (definition.autonomy === 'never') return { eligible: false, reason: 'never' }
+  // Defence in depth (G3): food safety and a stored human-only verdict never auto-run, whatever the kind declares.
+  if (definition.foodSafety || definition.money) return { eligible: false, reason: 'never' }
+  if (proposal.policy?.verdicts.some((v) => v.outcome === 'require_human')) return { eligible: false, reason: 'require_human' }
   if (definition.autonomy === 'unlockable' && !config.unlockedKinds.includes(definition.kind)) {
     return { eligible: false, reason: 'not_unlocked' }
   }

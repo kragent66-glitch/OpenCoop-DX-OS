@@ -641,7 +641,7 @@ export class TelegramUpdateHandler {
       case 'rejected':
         return { text: TELEGRAM_TEXT.rejected, showAlert: false }
       case 'stale':
-        return { text: TELEGRAM_TEXT.stale, showAlert: true }
+        return { text: outcome.reasonVi ? TELEGRAM_TEXT.staleWith(outcome.reasonVi) : TELEGRAM_TEXT.stale, showAlert: true }
       case 'expired':
         return { text: TELEGRAM_TEXT.expired, showAlert: true }
       case 'policy_blocked':

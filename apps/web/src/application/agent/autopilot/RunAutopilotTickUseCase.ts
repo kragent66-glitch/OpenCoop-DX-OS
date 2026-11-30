@@ -180,7 +180,10 @@ export class RunAutopilotTickUseCase {
 
     if (outcome.outcome === 'already_decided') return 'skipped'
     // The policy refused it: a block is for a person to see, a check that did not answer is tried again on the next tick.
-    if (outcome.outcome === 'check_unavailable') return 'skipped'
+    if (outcome.outcome === 'check_unavailable') {
+      await this.deps.autopilot.releaseClaim(htxCode, proposalId)
+      return 'skipped'
+    }
     if (outcome.outcome === 'policy_blocked' || outcome.outcome === 'self_approval') return this.giveBack(htxCode, proposalId)
     await this.deps.notifier.decided(htxCode, proposalId).catch((err) =>
       console.error('[AutopilotTick] could not sync the proposal message', proposalId, err)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { PolicyReason } from '@/application/agent/policy/types'
+import type { PolicyReason } from '@/domain/agent/policy'
 import { ValidationError } from './ValidationError'
 
 /** A draft the policy refuses at creation: answered 400 with the reasons. */

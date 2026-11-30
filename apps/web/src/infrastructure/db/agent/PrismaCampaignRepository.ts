@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client'
 import type { CampaignRepository, CampaignOutcome, CreateCampaignRecord, CampaignDecider } from '@/domain/agent/ports/CampaignRepository'
 import type { Campaign, CampaignGoal, CampaignItem, CampaignStatus } from '@/domain/agent/campaign'
 import type { ProposalStatus, Risk } from '@/domain/agent/proposal'
-import type { StoredPolicy } from '@/application/agent/policy/types'
+import type { StoredPolicy } from '@/domain/agent/policy'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 type CampaignRow = {

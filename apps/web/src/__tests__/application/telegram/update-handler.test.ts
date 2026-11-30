@@ -243,6 +243,13 @@ describe('TelegramUpdateHandler', () => {
     expect(notifier.syncDecision).toHaveBeenCalledWith('TC', PROPOSAL_ID)
   })
 
+  test('a stale outcome with a plugin reason shows that reason in the alert', async () => {
+    const { handler, repo } = build({ outcome: { outcome: 'stale', reasonVi: 'Ao A1 đã ngừng nuôi.' } as never })
+    await linkManager(handler, repo)
+    const res = await handler.handle(callback(approveData))
+    expect(res.answer_callback).toEqual({ text: TELEGRAM_TEXT.staleWith('Ao A1 đã ngừng nuôi.'), show_alert: true })
+  })
+
   test.each([
     [{ outcome: 'policy_blocked', reasons: [{ rule: 'bounds', reason_vi: 'Quá ngưỡng.' }] }, TELEGRAM_TEXT.policyBlocked(['Quá ngưỡng.'])],
     [{ outcome: 'self_approval' }, TELEGRAM_TEXT.selfApproval],

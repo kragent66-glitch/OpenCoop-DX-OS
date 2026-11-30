@@ -355,7 +355,7 @@ OLD=../opentea-dx-os-1.33.0            # thư mục của bản đang chạy (1.
 cp "$OLD/docker/.env.local" docker/.env.local   # secret mà compose đọc (--env-file và env_file); giữ nguyên tệp cũ, không bao giờ bắt đầu từ tệp .example khi nâng cấp
 cp "$OLD/.env.local" .env.local                 # không tệp compose nào đọc tệp này; chỉ để giữ bản của gói cũ, bỏ qua nếu gói cũ không có
 bash download-model.sh                 # model không nằm trong gói
-export OPENTEA_VERSION=1.33.0
+export OPENTEA_VERSION=1.34.0
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE stop web n8n                  # web cũ không được chạy khi migrate
 $COMPOSE pull web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo

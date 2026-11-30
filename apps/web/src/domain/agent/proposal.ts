@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { StoredPolicy } from '@/application/agent/policy/types'
+import type { StoredPolicy } from '@/domain/agent/policy'
 
 export type ProposalStatus =
   | 'proposed'

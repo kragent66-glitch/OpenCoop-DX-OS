@@ -124,7 +124,7 @@ export class CreateProposalUseCase {
 
     const policy = await this.evaluatePolicy(input, definition, parsedPayload.data as Record<string, unknown>, now)
 
-    const candidate = { origin: input.origin, payload: parsedPayload.data as Record<string, unknown>, evidence: input.evidence }
+    const candidate = { origin: input.origin, payload: parsedPayload.data as Record<string, unknown>, evidence: input.evidence, policy }
     const runAt = await this.windowEnd(input.htxCode, candidate, definition, now)
 
     return this.repo.create({
