@@ -276,6 +276,15 @@ def test_sync_stores_block_requires_core_and_has_database(root, conn):
     assert row == ({"category": "tourism"}, ">=1.0.0", True)
 
 
+def test_sync_stores_the_pack_of_an_app_and_null_without_one(root, conn):
+    store.sync_catalog(conn, root / "miniapps", "1.29.0")
+    assert conn.execute("SELECT pack FROM platform.app_catalog WHERE id = 'tea-tour'").fetchone() == (None,)
+    app = root / "miniapps" / "tea-tour" / "app.yaml"
+    app.write_text(app.read_text().replace('>=1.0.0', '>=1.29.0') + "pack: tea-core\n")
+    store.sync_catalog(conn, root / "miniapps", "1.29.0")
+    assert conn.execute("SELECT pack FROM platform.app_catalog WHERE id = 'tea-tour'").fetchone() == ("tea-core",)
+
+
 def test_sync_screenshots_positions_resync_and_cascade(root, conn, capsys):
     app = add_store(root, [("a.png", "Một"), ("bad.png", "Hỏng"), ("c.png", "Ba")])
     (app / "bad.png").write_text("not an image")

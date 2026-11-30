@@ -9,6 +9,7 @@ Mini-app là một dịch vụ riêng (container, schema Postgres, route gateway
 Các app mẫu trong repo:
 - [`miniapps/hello`](../miniapps/hello/README.md): khoảng 80 dòng Python, chỉ dùng thư viện chuẩn, không có database. Nên đọc trước.
 - [`miniapps/hello-node`](../miniapps/hello-node/README.md): viết bằng Node.js (chỉ thư viện chuẩn, không có npm), dùng `runtime.healthcheck` và vai `accountant`. Từ 0.2.0 cũng là plugin nghiệm thu của giao thức lõi (§10): đăng ký bể và ghi kiểm toán qua dịch vụ lõi, loại thực thể `sample_tank` nhận số đo MQTT, một workflow n8n. Mẫu cho app không dùng Python.
+- [`miniapps/shrimp-farm`](../miniapps/shrimp-farm/README.md): plugin Go đầu tiên và mẫu cho ngành thứ hai (nuôi tôm): chỉ dùng hợp đồng plugin, ao đăng ký làm thực thể `pond` của lõi, số đo MQTT, nhật ký cho ăn, lô thu hoạch ghi vào chuỗi kiểm toán kèm trang truy xuất công khai và mã QR, worker `pond-watch` đề xuất báo oxy thấp. Không khai `pack`, nên bật theo HTX (`./dxos install miniapps/shrimp-farm --htx ST`).
 - [`miniapps/hub-mobile`](../miniapps/hub-mobile/README.md): trang tải app OpenTea trên điện thoại (APK Android, thêm bản web vào màn hình chính trên iPhone); chỉ hiển thị liên kết, không lưu dữ liệu.
 - [`miniapps/tea-tour`](../miniapps/tea-tour/): FastAPI và Jinja2, có database, route công khai và route theo vai trò.
 - Ba app nghiệp vụ cùng khuôn với `tea-tour` (mỗi app có README riêng): [`miniapps/leaf-purchase`](../miniapps/leaf-purchase/README.md) (thu mua búp tươi, route theo ba vai trò, đọc nông hộ qua Hasura bằng token của người gọi), [`miniapps/tea-shop`](../miniapps/tea-shop/README.md) (cửa hàng, đặt hàng công khai, tồn kho; từ 0.4.0 bán gói chè từ lô thật của HTX và xác nhận đơn qua lõi, xem "Ghi vào lõi" ở mục 3) và [`miniapps/farm-supply`](../miniapps/farm-supply/README.md) (đợt mua chung vật tư).
@@ -59,7 +60,7 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `version` | có | SemVer, ví dụ `0.1.0` |
 | `license` | có | thuộc danh sách OSI của CLI: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` |
 | `publisher` | có | 1–80 ký tự |
-| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.28.0`) |
+| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.29.0`) |
 | `requires.services` | không | (từ v1.27.0) tập con không trùng của `audit`, `files`, `notify`: dịch vụ lõi app được gọi (xem "Dịch vụ lõi cho app" dưới đây). App khai khoá này phải khai `requires.core: ">=1.27.0"`; app do AI sinh ra (`generated: true`) không được khai |
 | `runtime.build` / `runtime.image` | đúng một trong hai | `build`: thư mục tương đối trong thư mục app (thường là `.`). `image`: phải ghim digest, dạng `<ref>@sha256:<64 ký tự hex>` |
 | `runtime.port` | có | 1–65535, cổng app nghe trong container |
@@ -72,6 +73,7 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `feed` | không | đường dẫn (cùng quy tắc với route) mà app trả danh sách app con của người gọi; phải nằm dưới một tiền tố trong `routes.protected`. Xem mục dưới. App khai `feed` nên khai `requires.core: ">=1.12.0"` |
 | `agent` | không | khối cho lớp AI: đường dẫn gợi ý và các hành động agent được đề xuất; xem mục "Khối `agent`" dưới. App khai `agent` nên khai `requires.core` từ phiên bản có M9 |
 | `generated` | không | `true` cho app do AI sinh ra (M13). App `generated: true` không được khai `agent.actions` |
+| `pack` | không | (từ v1.29.0) mã gói ngành của app, khớp `^[a-z][a-z0-9-]{1,30}$` (hiện có `tea-core`). App có `pack` chỉ hiện với HTX có gói đó trong `htx_profiles.enabled_packs`: menu, thẻ trang tổng quan, Kho ứng dụng, cổng `/apps/<id>/` (kể cả trang công khai) và hành động của agent đều theo quy tắc này; HTX chưa có hồ sơ thì chỉ thấy app không có `pack`. App không khai `pack` là trung tính và chạy như cũ. Phải khai `requires.core: ">=1.29.0"`; app `generated: true` không được khai |
 | `menu[]` | không | `label` (1–60 ký tự), `path` (đường dẫn trong app), `roles` (ít nhất một) |
 | `store` | không | thông tin cho trang chi tiết trong cửa hàng; mọi khoá đều tuỳ chọn, khoá lạ bị từ chối (bảng dưới). App khai `store` nên khai `requires.core: ">=1.10.0"` |
 
@@ -251,7 +253,7 @@ Bước `workflows` (bước cuối của `prepare` và `upgrade-prepare`) chu�
 
 #### Bảng số liệu của plugin (`dashboards`)
 
-Khai báo thẻ số liệu của app để màn hình Tổng quan hiển thị ở giai đoạn sau. Hiện `./dxos validate` chỉ kiểm khai báo và manifest đã cài lưu nó; chưa có gì hiển thị. Cần `requires.core: ">=1.27.0"`.
+Khai báo thẻ số liệu của app để màn hình Tổng quan hiển thị. `./dxos validate` kiểm khai báo, manifest đã cài lưu nó, và từ lõi 1.29.0 màn hình Tổng quan của từng vai trò gọi `path` rồi hiện thẻ (xem dưới). Cần `requires.core: ">=1.27.0"`.
 
 ```yaml
 dashboards:                                  # 1-6 mục
@@ -262,6 +264,8 @@ dashboards:                                  # 1-6 mục
 ```
 
 Hợp đồng phản hồi (chốt ngay để plugin không phải sửa khi giao diện có): `GET /apps/<id><path>` kèm token người dùng trả `{"cards": [{"label_vi", "value", "unit", "status", "href"}]}`, tối đa 12 thẻ. `label_vi` 1–40 ký tự; `value` là số hoặc chuỗi tối đa 20 ký tự; `unit` tùy chọn, tối đa 16 ký tự; `status` là `ok`, `warn` hoặc `alert` (mặc định `ok`); `href` tùy chọn, là đường dẫn trong app.
+
+**Nơi thẻ hiện (từ lõi 1.29.0).** Với mỗi app đã bật cho HTX và khai `dashboards` cho vai trò của người xem, trang Tổng quan gọi `GET /apps/<id><path>` bằng token của người dùng (cùng đường đi và cùng giới hạn với `feed`): chờ tối đa 1,5 giây, đọc tối đa 64 KB, nhớ kết quả tốt 15 giây và lỗi 5 giây cho mỗi (app, đường dẫn, HTX, vai trò). Lõi kiểm từng thẻ theo hợp đồng trên; thẻ sai khuôn (nhãn hay giá trị quá dài, đơn vị quá dài, `href` tuyệt đối hoặc chứa `..`) bị bỏ riêng thẻ đó, quá 12 thẻ thì bỏ phần dư, `status` lạ thành `ok`; app trả chậm, lỗi hay sai khuôn thì chỉ mất thẻ của chính nó, trang vẫn hiện. Mọi chữ hiện dạng văn bản thuần; thẻ chỉ là liên kết khi có `href`, và `href` mở trang của app trong khung (`/<vai>/apps/<id><href>`). HTX không có gói `tea-core` thấy trang Tổng quan trung tính (lời chào, tên HTX, thông báo, thời tiết, thẻ của app); HTX có `tea-core` giữ nguyên Tổng quan chè và thấy khối thẻ ở cuối khi có thẻ. Câu trả lời được nhớ 15 giây và hiện cho mọi người cùng HTX và cùng vai trò, nên thẻ không được phụ thuộc vào từng người dùng. Thẻ có `href` chỉ là liên kết khi app có mục menu cho vai trò đó; không thì thẻ hiện không có liên kết.
 
 ## 3. Đăng nhập, claim và ranh giới tin cậy
 
@@ -578,6 +582,7 @@ Lệnh kết thúc bằng mã 0 khi `GET http://127.0.0.1:8080/healthz` trả 2x
 - Route cần đăng nhập (`routes.protected`) có thêm `Authorization: Bearer <access token>`; plugin chỉ giải mã claim (`sub`, `name`, `htx_code`, `realm_access.roles`), không kiểm chữ ký. Route công khai (`routes.public`) không có `Authorization` và không có HTX: dữ liệu vào là không tin cậy.
 - Header tới plugin chỉ gồm `content-type`, `accept`, `content-length`, `authorization`. Không cookie. Header phản hồi về trình duyệt chỉ giữ `content-type`, `location` (chỉ về chính app) và `content-disposition: attachment`. Không script trong trang (CSP `script-src 'none'`); form gửi POST rồi trả 303.
 - Mọi link và form trong trang ghi đủ tiền tố `/apps/<id>`; giữ `?theme=light|dark` nếu có.
+- `DXOS_PUBLIC_BASE_URL` (từ v1.29.0, mọi plugin): địa chỉ công khai của web (gốc `http` hoặc `https`, ví dụ `https://opentea.example.com`), để plugin dựng đường dẫn tuyệt đối, như mã QR của một trang công khai (`shrimp-farm` vẽ QR trang truy xuất lô bằng nó). `./dxos` ghi vào tệp compose của app một dòng `environment` để compose lấy giá trị từ `AUTH_URL` (mặc định `http://localhost:3000`): `./dxos` (khi cài, nâng cấp) và `make apps-recreate` lấy đúng `AUTH_URL` của container web đang chạy, nên địa chỉ công khai của bản phát hành (đặt qua `--env-file`) tới được app dù hai lệnh đó không đọc tệp env. Không có bí mật nào được chép và không có tệp env mới. Plugin phải chịu được biến rỗng hoặc sai (bỏ tính năng cần nó, không sập). App đã cài trước v1.29.0 nhận biến ở lần `make gateway-sync` hoặc `make platform-up` kế tiếp: lệnh ghi thêm `environment` vào tệp compose của app và đánh dấu tạo lại container, rồi `make apps-recreate` (có trong `make platform-up`) tạo lại; `./dxos upgrade <app>` cũng ghi lại tệp compose.
 
 **4. Plugin gọi lõi.** `POST/GET/PUT/DELETE ${DXOS_CORE_INTERNAL_URL}/api/internal/apps/core/<đường dẫn>` (mặc định `http://apisix:9081`), JSON hai chiều, chờ tối đa 5 giây, không theo chuyển hướng. Luôn gửi `X-Dxos-App-Gateway: <DXOS_APP_GATEWAY_SECRET>`: khoá này nói cho gateway biết plugin nào đang gọi (gateway viết lại đường dẫn thành `/api/internal/app-core/<id>/...`, plugin không tự khai mình được). Chọn **đúng một** trong hai chế độ:
 
@@ -687,3 +692,7 @@ func main() {
 	_ = http.ListenAndServe(":8080", mux)
 }
 ```
+
+**Gói ngành (`pack`, từ v1.29.0).** Plugin dành cho một ngành khai `pack: <mã gói>` ở cấp cao nhất của manifest (ví dụ `shrimp-farm` không khai, vì nó giới hạn bằng `./dxos install --htx ST`; các app chè khai `pack: tea-core`). Nền tảng chỉ cho HTX có gói đó thấy và dùng app; app không khai `pack` dùng được cho mọi HTX đã bật nó. Gói là phạm vi sản phẩm chứ không phải lớp bảo mật: kiểm tra `htx_code` của app vẫn giữ nguyên.
+
+**Cài lại để có hiệu lực trên bản đã cài.** Web đọc `pack` từ manifest đã cài (`platform.installed_apps.manifest`), mà chỉ `./dxos install` và `./dxos upgrade` mới ghi lại cột đó; `make platform-up`, `make demo-up`, `make apps-recreate` và `make gateway-sync` không cài lại hay nâng cấp app. Sau khi lên v1.29.0, người vận hành chạy `./dxos upgrade miniapps/<app>` cho `leaf-purchase`, `tea-cupping`, `tea-shop`, `tea-tour`, `workshop-hygiene`, `htx-dashboard`, `ocop-dossier` (và mọi app chè khác đã cài); cho tới lúc đó các app ấy vẫn chạy như app không có gói với mọi HTX đã bật chúng, dù Kho ứng dụng đã ẩn chúng khỏi HTX không có gói. Không có mã nào tự ghi lại manifest đã cài. `shrimp-farm` không khai `pack` và không cần bước này.

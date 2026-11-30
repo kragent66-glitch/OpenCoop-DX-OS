@@ -191,9 +191,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
               {role === 'farmer' && (
                 <>
-                  <Link href="/farmer/handbook" className={styles.popupItem} onClick={() => setProfileOpen(false)}>
-                    <CircleHelp size={17} aria-hidden="true" />Hướng dẫn sử dụng
-                  </Link>
+                  {navItems.some((item) => item.pack === 'tea-core') && (
+                    <Link href="/farmer/handbook" className={styles.popupItem} onClick={() => setProfileOpen(false)}>
+                      <CircleHelp size={17} aria-hidden="true" />Hướng dẫn sử dụng
+                    </Link>
+                  )}
                   <button type="button" className={styles.popupItem} disabled title="Chưa có số điện thoại cán bộ">
                     <Phone size={17} aria-hidden="true" />Gọi cán bộ kỹ thuật
                   </button>

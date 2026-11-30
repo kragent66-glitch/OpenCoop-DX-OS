@@ -46,6 +46,17 @@ describe('PrismaAppStoreRepository', () => {
     expect(queryRaw.mock.calls.slice(1).map(call => call.slice(1))).toEqual([["T'C"], ["T'C"], ["T'C"]])
   })
 
+  test('snapshot offers an app of a pack only to a cooperative that has the pack', async () => {
+    queryRaw.mockResolvedValue([])
+    await new PrismaAppStoreRepository().snapshot('ST')
+    const catalog = sql(queryRaw.mock.calls[0])
+    expect(catalog).toContain('c.pack IS NULL')
+    expect(catalog).toContain('htx_profiles')
+    expect(catalog).toContain('c.pack = ANY(p.enabled_packs)')
+    expect(catalog).toContain('c.owner_htx IS NULL OR c.owner_htx =')
+    expect(queryRaw.mock.calls[0].slice(1)).toEqual(['ST', 'ST'])
+  })
+
   test('workerAlive is true for a recent heartbeat or a request running for under 15 minutes', async () => {
     queryRaw.mockResolvedValueOnce([{ alive: true }]).mockResolvedValueOnce([{ alive: false }])
     const repo = new PrismaAppStoreRepository()

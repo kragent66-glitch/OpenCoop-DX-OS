@@ -88,3 +88,8 @@ export async function ensureAppActions(kinds?: string | readonly string[]): Prom
   const list = kinds === undefined ? undefined : typeof kinds === 'string' ? [kinds] : kinds
   if (list === undefined || list.some((kind) => kind.startsWith('app.'))) await appActionCatalog.ensure()
 }
+
+/** After a miss for an `app.` kind: the CLI installs apps in another process, so reload when the entries are older than 5 s. */
+export async function ensureAppActionsFresh(): Promise<void> {
+  await appActionCatalog.ensure(5_000)
+}

@@ -31,7 +31,15 @@ cli() {
 }
 # Tells the store which phase a worker install is in; never lets a reporting failure fail the install.
 progress() { [ -z "${DXOS_JOB:-}" ] || cli worker-progress "$DXOS_JOB" "$1" >/dev/null 2>&1 || true; }
-app() { local id="$1"; shift; compose -f "$RUNTIME/apps/$id.compose.yml" "$@"; }
+# The AUTH_URL the running web has: the app compose files interpolate ${AUTH_URL:-...} for DXOS_PUBLIC_BASE_URL, and this command has not
+# the env file the web's value may come from. Asking the web container gives the same address without reading or passing any env file
+# (nothing else compose resolves changes). Empty when the web is not running: the compose default then applies.
+web_auth_url() {
+  local cid
+  cid="$(docker compose -f docker/docker-compose.yml ps -q web 2>/dev/null | head -n 1)" || return 0
+  [ -z "$cid" ] || docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$cid" 2>/dev/null | sed -n 's/^AUTH_URL=//p' | head -n 1
+}
+app() { local id="$1"; shift; AUTH_URL="${AUTH_URL:-$(web_auth_url)}" compose -f "$RUNTIME/apps/$id.compose.yml" "$@"; }
 # Found by compose labels, so this also works for an orphan whose compose file is gone.
 app_containers() {  # <id> [docker ps options]
   local id="$1"; shift
@@ -746,9 +754,11 @@ print(f"Kế hoạch: {len(plan)} tệp" if dry else f"Xong: chép {sent}, bỏ 
 PY
 }
 
-# The five stage-demo accounts of cooperative TC (docker/keycloak/realm-agrimarket.json). `demo accounts` touches only these names, so it
-# can never edit a real person's account. The ids of officer_tc and farmer_tc are fixed in the realm because the seed links the farmer's household to them.
-DEMO_USERS="platform_admin manager_tc accountant_tc officer_tc farmer_tc"
+# The five stage-demo accounts of cooperative TC (docker/keycloak/realm-agrimarket.json): what `demo accounts` handles when given no name.
+# DEMO_USERS_ST are the three accounts of the shrimp cooperative ST; they are accepted by name (make demo-seed-shrimp names them), never by default.
+# `demo accounts` touches only these names, so it can never edit a real person's account. The ids of officer_tc and farmer_tc are fixed in
+# the realm because the seed links the farmer's household to them.
+DEMO_USERS="platform_admin manager_tc accountant_tc officer_tc farmer_tc"; DEMO_USERS_ST="manager_st officer_st farmer_st"
 demo_spec() {  # <username>: role|htx_code|fixed id|first name|last name
   case "$1" in
     platform_admin) echo "platform_admin|||Quản trị|Nền tảng" ;;
@@ -756,6 +766,9 @@ demo_spec() {  # <username>: role|htx_code|fixed id|first name|last name
     accountant_tc) echo "accountant|TC||Kế toán|Tân Cương" ;;
     officer_tc) echo "officer|TC|6f2c9a10-1b3d-4e5f-8a01-0000000000a2|Cán bộ kỹ thuật|Tân Cương" ;;
     farmer_tc) echo "farmer|TC|6f2c9a10-1b3d-4e5f-8a01-0000000000a1|Hoàng Văn|Tâm" ;;
+    manager_st) echo "manager|ST||Quản lý|HTX Sóc Trăng" ;;
+    officer_st) echo "officer|ST||Cán bộ kỹ thuật|Sóc Trăng" ;;
+    farmer_st) echo "farmer|ST||Nông dân|Sóc Trăng" ;;
   esac
 }
 
@@ -776,7 +789,7 @@ demo_accounts() {  # [--reset-otp] [--password <password>] [<username>...]
   [ ${#users[@]} -gt 0 ] || users=($DEMO_USERS)
   # Checked before Keycloak is touched, so a wrong name changes nothing at all.
   for u in "${users[@]}"; do
-    [[ " $DEMO_USERS " == *" $u "* ]] || { echo "Tên '$u' không thuộc năm tài khoản demo ($DEMO_USERS); lệnh này không sửa tài khoản khác" >&2; exit 1; }
+    [[ " $DEMO_USERS $DEMO_USERS_ST " == *" $u "* ]] || { echo "Tên '$u' không thuộc các tài khoản demo ($DEMO_USERS $DEMO_USERS_ST); lệnh này không sửa tài khoản khác" >&2; exit 1; }
   done
   for u in "${users[@]}"; do
     IFS='|' read -r role htx fixed_id first last <<<"$(demo_spec "$u")"

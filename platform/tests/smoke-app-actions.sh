@@ -22,6 +22,10 @@ M9_T0=$(psql_app "select now()")
 M9_RUN=$(python3 -c 'import uuid; print(uuid.uuid4().hex[:8])')
 M9_KIND="app.tea-shop.promotion.create"
 M9_WAS_INSTALLED=$(./dxos list 2>/dev/null | grep -c 'tea-shop' || true)
+# The shrimp-farm block at the end changes the app and the ST agent. A stack that already has shrimp-farm (its data would be purged) skips the
+# block altogether; otherwise the ST agent is put back as it was (disabled again when it was not enabled before).
+M9S_WAS_INSTALLED=$(./dxos list 2>/dev/null | cut -f1 | grep -cx 'shrimp-farm' || true)
+M9S_AGENT_WAS=$(psql_app "select count(*) from platform.agent_settings where htx_code='ST' and enabled" 2>/dev/null || echo 0)
 
 # Restores what this smoke changed: its products and promotions, the app proposals, runs and messages, and the app itself
 # (installed again when it was installed before, as the app smoke does). The EXIT trap of smoke-autopilot is replaced,
@@ -33,6 +37,20 @@ app_actions_cleanup() {
   psql_app "delete from platform.agent_proposals where htx_code='TC' and kind='$M9_KIND'" >/dev/null 2>&1 || true
   psql_app "delete from platform.agent_runs where htx_code='TC' and agent='app:tea-shop' and started_at >= '$M9_T0'" >/dev/null 2>&1 || true
   ./dxos remove tea-shop --purge >/dev/null 2>&1 || true
+  # The shrimp-farm block below (it runs only when the app was not installed): its proposals, runs, the notifications it caused, the
+  # memberships it added (the one inserted by hand and the one the web syncs for smoke_manager_st) and the app (the audit history stays).
+  if [ "$M9S_WAS_INSTALLED" = "0" ]; then
+    local srows="select id from platform.agent_proposals where htx_code='ST' and kind='app.shrimp-farm.notify_low_oxygen'"
+    psql_app "delete from platform.telegram_outbox where proposal_id in ($srows)" >/dev/null 2>&1 || true
+    psql_app "delete from platform.telegram_conversations where proposal_id in ($srows)" >/dev/null 2>&1 || true
+    psql_app "delete from platform.agent_proposals where htx_code='ST' and kind='app.shrimp-farm.notify_low_oxygen'" >/dev/null 2>&1 || true
+    psql_app "delete from platform.agent_runs where htx_code='ST' and agent='app:shrimp-farm' and started_at >= '$M9_T0'" >/dev/null 2>&1 || true
+    psql_app "delete from notifications where title = 'Ao B1 thiếu oxy' and created_at >= '$M9_T0'" >/dev/null 2>&1 || true
+    psql_app "delete from platform.app_notifications where app_id='shrimp-farm' and htx_code='ST' and created_at >= '$M9_T0'" >/dev/null 2>&1 || true
+    psql_app "delete from htx_memberships where htx_profile_id = (select id from htx_profiles where htx_code='ST') and created_at >= '$M9_T0'" >/dev/null 2>&1 || true
+    [ "$M9S_AGENT_WAS" != "0" ] || ./dxos agent disable ST >/dev/null 2>&1 || true
+    ./dxos remove shrimp-farm --purge >/dev/null 2>&1 || true
+  fi
   if [ "$M9_WAS_INSTALLED" != "0" ]; then ./dxos install miniapps/tea-shop >/dev/null 2>&1 || true; fi
 }
 trap 'app_actions_cleanup; autopilot_cleanup; staff_cleanup; mcp_cleanup; improvement_cleanup; campaign_cleanup; assistant_cleanup; m4_cleanup; llm_cleanup' EXIT
@@ -85,3 +103,54 @@ assert_eq "$(psql_app "select status from platform.agent_proposals where htx_cod
 ./dxos remove tea-shop >/dev/null || fail "./dxos remove tea-shop failed"
 assert_eq "$(psql_app "select status from platform.agent_proposals where htx_code='TC' and kind='$M9_KIND' and payload->>'product_id'='$M9_KEEP'")" \
   "expired" "test 16: the open proposal of the removed app is expired"
+
+# Acceptance item 3 of the phase 1 spec (2026-11-30, section 7), the same chain for shrimp-farm and cooperative ST: a fresh low-oxygen
+# reading of a pond, the agent's worker run at its start, the proposal app.shrimp-farm.notify_low_oxygen, the manager's approval through
+# the web (as the app's actor), and the notification the app sends to the managers of ST.
+echo "[app actions: shrimp-farm]"
+if [ "$M9S_WAS_INSTALLED" != "0" ]; then
+  echo "SKIP: shrimp-farm is installed on this stack, and this block would purge its data (run it on a clean stack)"
+  return 0
+fi
+M9S_KIND="app.shrimp-farm.notify_low_oxygen"
+M9S_DEVICES_PW=$(printf '%s' "${DXOS_MQTT_DEVICES:-}" | tr ',' '\n' | sed -n 's/^ST://p')  # from docker/.env.local, loaded by smoke-agentic.sh
+[ -n "$M9S_DEVICES_PW" ] || fail "DXOS_MQTT_DEVICES of docker/.env.local has no ST device"
+$COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -q < platform/demo/st-htx.sql >/dev/null || fail "platform/demo/st-htx.sql did not load"
+ensure_user smoke_manager_st manager ST
+# The core notifies the members of the cooperative (htx_memberships); the smoke's manager is one, with an id of its own.
+psql_app "insert into htx_memberships (id, keycloak_user_id, htx_profile_id, roles, updated_at)
+  values ('hm_smoke_st_manager', 'smoke-st-manager', (select id from htx_profiles where htx_code='ST'), '{manager}', now())
+  on conflict (keycloak_user_id, htx_profile_id) do update set roles = '{manager}'" >/dev/null
+./dxos remove shrimp-farm --purge >/dev/null 2>&1 || true
+./dxos install miniapps/shrimp-farm --htx ST >/dev/null || fail "./dxos install miniapps/shrimp-farm --htx ST failed (app actions smoke)"
+./dxos agent enable ST >/dev/null || fail "./dxos agent enable ST failed"
+M9S_CID=$(docker ps -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-docker}" --filter "label=com.docker.compose.service=app-shrimp-farm")
+[ -n "$M9S_CID" ] || fail "app-shrimp-farm is not running"
+$COMPOSE -f "docker/runtime/${COMPOSE_PROJECT_NAME:-docker}/apps/shrimp-farm.compose.yml" exec -T app-shrimp-farm /shrimp-farm seed-demo ST >/dev/null \
+  || fail "shrimp-farm seed-demo ST failed"
+pass "shrimp-farm is installed for ST with its ponds"
+
+# One reading of pond B1 now, under 4 mg/L; the ingest worker caches the asset kinds for 30 s, so repeat the same message (one row by key).
+M9S_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+M9S_ROWS="select count(*) from telemetry.asset_readings where htx_code='ST' and asset_kind='pond' and asset_code='B1' and sensor='dissolved_oxygen' and ts = '$M9S_TS'"
+for _ in $(seq 1 12); do
+  SF_PW="$M9S_DEVICES_PW" $COMPOSE exec -T -e SF_PW mosquitto sh -c 'exec mosquitto_pub -h localhost -u ST -P "$SF_PW" -q 1 -t "$1" -m "$2"' sh \
+    htx/ST/pond/B1/dissolved_oxygen "{\"ts\":\"$M9S_TS\",\"value\":3.0}" || fail "ST publish failed"
+  sleep 5
+  [ "$(psql_app "$M9S_ROWS")" = 1 ] && break
+done
+assert_eq "$(psql_app "$M9S_ROWS")" 1 "a dissolved oxygen reading of 3.0 mg/L for pond B1 of ST is stored"
+
+# The agent runs every app worker once when it starts.
+$COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+wait_psql "select count(*) from platform.agent_proposals where htx_code='ST' and kind='$M9S_KIND' and status='proposed' and payload->>'pond_code'='B1'" "1" 120 \
+  || fail "the agent filed no open $M9S_KIND proposal for pond B1 of ST within 240 s"
+pass "the agent files an open app.shrimp-farm.notify_low_oxygen proposal for the pond with low oxygen"
+assert_eq "$(psql_app "select count(*) from platform.agent_proposals where htx_code='ST' and kind='$M9S_KIND' and payload->>'pond_code' <> 'B1'")" "0" "no proposal for a pond without low oxygen"
+assert_eq "$(psql_app "select agent from platform.agent_proposals where htx_code='ST' and kind='$M9S_KIND' limit 1")" "app:shrimp-farm" "the proposal comes from the app agent"
+
+M9S_PROPOSAL=$(psql_app "select id from platform.agent_proposals where htx_code='ST' and kind='$M9S_KIND' and status='proposed' and payload->>'pond_code'='B1'")
+assert_eq "$(zalo_web_status smoke_manager_st manager ST POST "/api/agent/proposals/$M9S_PROPOSAL/decision" '{"decision":"approve"}')" "200" "the manager of ST approves the proposal through the web"
+wait_psql "select status from platform.agent_proposals where id='$M9S_PROPOSAL'" "executed" 30 || fail "the approved proposal did not reach 'executed'"
+pass "the approved action ran as the app's actor"
+assert_eq "$(psql_app "select count(*) from notifications where recipient_id = 'smoke-st-manager' and title = 'Ao B1 thiếu oxy'")" "1" "the manager of ST got the notification of the action"

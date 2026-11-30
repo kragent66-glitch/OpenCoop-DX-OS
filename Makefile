@@ -12,7 +12,7 @@ export DXOS_GATEWAY_FILE := ../$(RUNTIME)/gateway/apisix.yaml
 # keycloak on every platform-up. Without the attestation the same inputs give the same ID, so nothing is recreated.
 export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 
-.PHONY: demo-seed demo-base-seed demo-up builder-image gateway-sync web-up gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
+.PHONY: demo-seed demo-base-seed demo-seed-shrimp demo-up builder-image gateway-sync web-up gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
 
 # APISIX mounts $(RUNTIME)/gateway/apisix.yaml; create it before any container starts, or Docker makes it a directory.
 gateway-sync:
@@ -41,10 +41,12 @@ platform-up: gateway-sync
 
 # gateway-sync flags an installed app (<id>.recreate) when it just made the app's gateway secret or added env_file to its
 # compose file; a restart would not re-read the env file, so the container is recreated, then the flag is cleared. The image is built
-# again too: an app installed before v1.24 runs an image whose code ignores the secret.
+# again too: an app installed before v1.24 runs an image whose code ignores the secret. The app's DXOS_PUBLIC_BASE_URL is the AUTH_URL the
+# running web has (as ./dxos does), so a release stack's public address reaches the app although this command has no env file.
 apps-recreate:
 	@for flag in $(RUNTIME)/apps/*.recreate; do \
 		[ -e "$$flag" ] || continue; id="$$(basename "$$flag" .recreate)"; \
+		AUTH_URL="$${AUTH_URL:-$$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$$($(COMPOSE) ps -q web | head -n 1)" 2>/dev/null | sed -n 's/^AUTH_URL=//p' | head -n 1)}" \
 		$(COMPOSE) -f $(RUNTIME)/apps/$$id.compose.yml up -d --build --force-recreate --no-deps --wait app-$$id && rm -f "$$flag" || exit 1; \
 	done
 
@@ -62,14 +64,21 @@ demo-seed:
 demo-base-seed:
 	$(COMPOSE) --profile tools run --rm --build -v "$(CURDIR)/apps/web:/web:ro" --entrypoint sh migrate -c '$(subst npm run demo-seed,npm run seed,$(DEMO_SEED_SCRIPT))'
 
+# The shrimp cooperative ST: installs shrimp-farm for ST only, seeds ponds, feedings and two lots, and publishes 24 hours of readings over
+# MQTT (platform/demo/seed-shrimp.sh). Creates ST when the database has none (the base seed makes it too), needs mosquitto and dxos-ingest up, and an ST device
+# in DXOS_MQTT_DEVICES. Safe to repeat.
+demo-seed-shrimp: gateway-sync
+	bash platform/demo/seed-shrimp.sh
+
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
-# README order ("Bản phát hành"), the five demo accounts and the TC demo story. Prebuilt images only.
-#   make demo-up OPENTEA_VERSION=1.25.0 [DEMO_PASSWORD=...]
+# README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story and the ST shrimp demo. Prebuilt images only (the shrimp-farm app is built from
+# its source on this machine, like every app ./dxos installs).
+#   make demo-up OPENTEA_VERSION=1.29.0 [DEMO_PASSWORD=...]   (the shrimp step needs 1.29.0 or later: it relies on the core APIs and the web of that release)
 # docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.
 RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml
 RELEASE_IMAGES := web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-agent dxos-telegram dxos-zalo
 demo-up: gateway-sync
-	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.25.0" >&2; exit 1; }
+	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.29.0 (bước tôm cần bản 1.29.0 trở lên)" >&2; exit 1; }
 	@[ -f docker/.env.local ] || { echo "Thiếu docker/.env.local: cp docker/.env.local.example docker/.env.local rồi điền secret (README, mục Bản phát hành)" >&2; exit 1; }
 	bash download-model.sh
 	$(RELEASE_COMPOSE) pull $(RELEASE_IMAGES)
@@ -82,6 +91,7 @@ demo-up: gateway-sync
 	@if [ "$$($(RELEASE_COMPOSE) exec -T postgres psql -U agrimarket -d agrimarket -tAc "select count(*) from htx_profiles where htx_code='TC'")" = 0 ]; then $(MAKE) demo-base-seed; fi
 	./dxos demo accounts $(if $(DEMO_PASSWORD),--password '$(DEMO_PASSWORD)')
 	$(MAKE) demo-seed
+	$(MAKE) demo-seed-shrimp
 
 # Rebuild or start web (and the disease service) on the generated route file, so apisix is not recreated on the base one.
 web-up: gateway-sync

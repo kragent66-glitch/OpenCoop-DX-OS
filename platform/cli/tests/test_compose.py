@@ -101,3 +101,9 @@ def test_a_manifest_healthcheck_replaces_the_python_probe(manifest):
     health = service(manifest)["healthcheck"]
     assert health["test"] == command
     assert health["interval"] == "10s" and health["retries"] == 5  # only the command changes
+
+
+def test_every_app_gets_the_public_address_of_the_web_with_a_local_default(manifest):
+    # Compose interpolates it from the web's own AUTH_URL; nothing secret is copied into the file.
+    assert service(manifest)["environment"] == {"DXOS_PUBLIC_BASE_URL": "${AUTH_URL:-http://localhost:3000}"}
+    assert generated(manifest)["services"]["app-gen-tea-log"]["environment"] == {"DXOS_PUBLIC_BASE_URL": "${AUTH_URL:-http://localhost:3000}"}

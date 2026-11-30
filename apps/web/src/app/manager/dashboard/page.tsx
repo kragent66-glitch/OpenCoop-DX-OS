@@ -16,6 +16,10 @@ import { requireTenant } from '@/lib/api/tenant'
 import { loadDirectorBoard } from '@/lib/board/director-board-data'
 import { loadHpdiMaturity } from '@/lib/board/hpdi-data'
 import { HpdiMaturityCard } from '@/components/features/board/HpdiMaturityCard'
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
+import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
+import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
+import { AppCards } from '@/components/features/core-dashboard/AppCards'
 
 import { NoticesAndWeather, RainAlert } from '@/components/features/dashboard/NoticesAndWeather'
 import { PendingJournals } from '@/components/features/dashboard/PendingJournals'
@@ -70,6 +74,7 @@ export default async function ManagerDashboard() {
   let profileId = ''
   let htxName = ''
   let seasonLabel = ''
+  let enabledPacks: string[] | undefined
 
   try {
     const profile = await useCase.execute(htxCode)
@@ -77,6 +82,7 @@ export default async function ManagerDashboard() {
     profileId = profile.id
     htxName = profile.name ?? ''
     seasonLabel = profile.season_label ?? ''
+    enabledPacks = profile.enabledPacks
   } catch (error) {
     if (error instanceof NotFoundError) {
       hasProfile = false
@@ -85,13 +91,19 @@ export default async function ManagerDashboard() {
     }
   }
 
+  // A profile that does not say its packs is read as a tea cooperative, as it was before packs existed.
+  if (hasProfile && !isTeaOrUnknown(enabledPacks)) {
+    return <CoreDashboard role="manager" userName={session.user.name || 'Trưởng HTX'} htxName={htxName} cards={await loadDashboardCards('manager', htxCode)} />
+  }
+
   let pending: { id: string; activity_type: string; entry_date: Date; activities?: { product_name: string | null }[]; parcel: { parcel_code: string; household: { name: string } } }[] = []
   let board = null as Awaited<ReturnType<typeof loadDirectorBoard>> | null
   let hpdi: Awaited<ReturnType<typeof loadHpdiMaturity>> = null
   let analysisEnabled = false
+  let cards: Awaited<ReturnType<typeof loadDashboardCards>> = []
 
   if (hasProfile && profileId) {
-    const [entries, loaded, loadedHpdi, enabled] = await Promise.all([
+    const [entries, loaded, loadedHpdi, enabled, loadedCards] = await Promise.all([
       prisma.journalEntry.findMany({
         where: { parcel: { household: { htx_profile_id: profileId } }, status: 'PENDING_APPROVAL' },
         orderBy: { entry_date: 'desc' },
@@ -107,11 +119,13 @@ export default async function ManagerDashboard() {
       loadDirectorBoard(profileId, today, 'manager'),
       loadHpdiMaturity(profileId, htxCode, today),
       new PrismaInstalledAppRepository().isEnabledFor(ANALYSIS_APP_ID, htxCode).catch(() => false),
+      loadDashboardCards('manager', htxCode),
     ])
     pending = entries
     board = loaded
     hpdi = loadedHpdi
     analysisEnabled = enabled
+    cards = loadedCards
   }
 
   return (
@@ -161,6 +175,8 @@ export default async function ManagerDashboard() {
           </div>
 
           <HpdiMaturityCard hpdi={hpdi} />
+
+          <AppCards cards={cards} />
         </>
       ) : hasProfile ? (
         <p role="alert" className={boardStyles.failed}>Chưa tải được bảng điều hành. Vui lòng tải lại trang.</p>

@@ -110,7 +110,7 @@ Bộ dữ liệu kín cho buổi trình diễn, chỉ của HTX Tân Cương (TC
 
 ```bash
 make demo-seed                 # dữ liệu demo: giá lá hôm nay, phiếu cân 10 ngày, mẻ sao, lô có đủ bốn lớp, chứng nhận, một kỳ quyết toán
-./dxos demo accounts           # đưa năm tài khoản demo về dạng dùng được (xem dưới)
+./dxos demo accounts           # đưa năm tài khoản demo của TC về dạng dùng được (xem dưới)
 ./dxos agent enable TC         # một lần, nếu chưa bật lớp AI
 ```
 
@@ -118,7 +118,23 @@ make demo-seed                 # dữ liệu demo: giá lá hôm nay, phiếu c�
 
 ### Tài khoản demo
 
-`./dxos demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]` chỉ tác động lên `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc`, `farmer_tc` (tên khác bị từ chối). Với từng tài khoản lệnh tạo nếu thiếu, đảm bảo vai realm và `htx_code` (người dùng TC), xoá `requiredActions` đang treo (ví dụ `CONFIGURE_TOTP`) và in từng thay đổi. Mật khẩu chỉ đổi khi có `--password`; thiết bị OTP chỉ bị gỡ khi có `--reset-otp`. Lệnh không tự chạy; anh chạy khi cần. Mật khẩu mặc định của realm là `Test1234!`.
+`./dxos demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]` chỉ tác động lên `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc`, `farmer_tc` và, khi gọi đích danh (từ v1.29.0), `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST (tên khác bị từ chối; danh sách mặc định vẫn là năm tài khoản của TC, `make demo-seed-shrimp` gọi đích danh ba tài khoản ST và chuyển `DEMO_PASSWORD` nếu có). Với từng tài khoản lệnh tạo nếu thiếu, đảm bảo vai realm và `htx_code` (TC hoặc ST), xoá `requiredActions` đang treo (ví dụ `CONFIGURE_TOTP`) và in từng thay đổi. Mật khẩu chỉ đổi khi có `--password`; thiết bị OTP chỉ bị gỡ khi có `--reset-otp`. Lệnh không tự chạy; anh chạy khi cần. Mật khẩu mặc định của realm là `Test1234!`.
+
+### HTX tôm mẫu ST (từ v1.29.0)
+
+HTX thứ hai của bộ dữ liệu mẫu là `ST` ("HTX Nuôi Tôm Sóc Trăng"): không có gói ngành nào, nên không thấy trang và app của gói chè; ngoài phần lõi và `shrimp-farm`, HTX này còn thấy các app không khai gói ngành mà đã bật cho mọi HTX (ví dụ `custom-books`, `hub-mobile`, `hello`, `farm-supply`). `npm run seed` tạo hồ sơ `ST` (cùng `TC` và `LB`, bảng dữ liệu hồ sơ ở `apps/web/prisma/demo-cooperatives.ts`); dữ liệu tôm đến từ lệnh riêng, chạy sau `make platform-up` (đã khởi động broker và `dxos-ingest`) và `make web-up` (lệnh đăng ký ao qua lõi, tức là web; thiếu web thì lệnh dừng và nhắc `make web-up`):
+
+```bash
+make demo-seed-shrimp          # cài shrimp-farm cho ST, 3 ao, nhật ký cho ăn 14 ngày, 2 lô, số đo 24 giờ qua MQTT
+```
+
+Lệnh (`platform/demo/seed-shrimp.sh`) làm theo thứ tự: thêm hồ sơ ST bằng `platform/demo/st-htx.sql` nếu cơ sở dữ liệu chưa có (một cơ sở dữ liệu cũ hơn ST không được chạy lại `npm run seed`), tạo ba tài khoản `_st` nếu thiếu (có mật khẩu khi chạy qua `make demo-up DEMO_PASSWORD=...`), `./dxos install miniapps/shrimp-farm --htx ST`, `shrimp-farm seed-demo ST` trong container của app, rồi xuất bản số đo: 24 điểm theo giờ cho từng cảm biến của từng ao với dấu thời gian trong quá khứ, cộng một điểm "bây giờ" cho mỗi cảm biến. Ao `B1` có oxy hòa tan dưới 4 mg/L ở ba số đo cuối (3,6; 3,2; 3,4) nên worker `pond-watch` có việc; worker và trang ao chỉ xét 60 phút gần nhất, nên tình huống này kéo dài khoảng một giờ sau lần chạy: chạy lệnh ngay trước buổi trình diễn (chạy lại trong cùng giờ chỉ thêm một điểm "bây giờ" mỗi cảm biến, các điểm theo giờ nằm trên lưới nên không thêm). `make demo-up` gọi nó sau `make demo-seed`.
+
+Broker cần tài khoản thiết bị của ST: thêm `ST:<mật khẩu>` vào `DXOS_MQTT_DEVICES` trong `docker/.env.local` (tệp mẫu đã có, cách nhau bằng dấu phẩy với TC và LB) rồi tạo lại broker: trên stack phát triển chạy `make up-sensors`; trên stack bản phát hành chạy lại `make demo-up OPENTEA_VERSION=<cùng phiên bản>` (đừng dùng `make up-sensors` ở đó: nó dùng tệp compose phát triển, không có tệp env và bản phát hành). Tài khoản thiết bị mang đúng mã HTX nên chỉ ghi được dưới `htx/ST/`. Nếu thiếu tài khoản này (hoặc broker từ chối mật khẩu), lệnh vẫn cài app và nạp dữ liệu ao, bỏ qua số đo, in cách thêm bằng tiếng Việt và thoát với mã 0, nên `make demo-up` không dừng giữa chừng. Mật khẩu `manager_st`, `officer_st`, `farmer_st` là `Test1234!` khi realm vừa được nhập, hoặc `DEMO_PASSWORD` / mật khẩu bạn đặt bằng `./dxos demo accounts --password`.
+
+Lớp AI không tự bật cho ST (là lựa chọn của chủ hệ thống cho từng HTX). Muốn worker `pond-watch` đề xuất báo oxy thấp cho ao `B1` và để quản lý duyệt được, chạy một lần: `./dxos agent enable ST` rồi `./dxos apps actor enable` (trên stack nhỏ, chạy `make up-agent` trước). Lệnh `make demo-seed-shrimp` chỉ in nhắc nhở này khi `platform.agent_settings` chưa có dòng bật cho ST. Worker chạy mỗi 30 phút, nên đề xuất đầu tiên có thể đến chậm hơn lúc chạy lệnh.
+
+Kịch bản: đăng nhập `manager_st`; thanh bên không có chữ "chè", Tổng quan hiện thẻ "Ao đang nuôi", "Ao cần chú ý", "Thu hoạch tháng này", "Lô tháng này"; mở Ao nuôi, thêm ao, ghi nhật ký cho ăn, tạo lô, mở "Trang công khai" của lô để thấy "Chuỗi kiểm toán còn nguyên". Mở thẳng `/manager/leaf-tickets` thì được đưa về Tổng quan. Kiểm chứng tự động: phần `[shrimp-farm acceptance]` của `make apps-smoke` và `apps/web/tests/e2e/story/shrimp-farm.spec.ts`.
 
 ### Kịch bản theo vai
 

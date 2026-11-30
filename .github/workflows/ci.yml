@@ -300,6 +300,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Setup Go 1.27
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: miniapps/shrimp-farm/go.sum
       - name: Scanner Unit Tests
         run: cd platform/scanner && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
       - name: Dataops Unit Tests
@@ -315,6 +320,9 @@ jobs:
         run: |
           docker build -q -t opentea-dx-os/postgres:local platform/postgres
           cd platform/cli && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error
+      # Needs no stack; it imports pytest and PyYAML (and dxos_cli), which the step above has just installed.
+      - name: Platform Script Tests
+        run: python -m pytest platform/tests -q
       - name: Validate Mini-app Manifests
         # The repo root is the working directory: validate reads the core version from apps/web/package.json.
         run: PYTHONPATH=platform/cli python -m dxos_cli validate miniapps/*
@@ -327,6 +335,7 @@ jobs:
           (cd miniapps/hello && python -m unittest -v)
           (cd miniapps/hub-mobile && python -m unittest -v)
           (cd miniapps/hello-node && node --test)
+          (cd miniapps/shrimp-farm && go vet ./... && go test ./...)
           for app in tea-tour leaf-purchase tea-shop farm-supply custom-books htx-dashboard ocop-dossier tea-cupping workshop-hygiene; do
             (cd "miniapps/$app" && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error)
           done
@@ -704,6 +713,18 @@ jobs:
           E2E_HELLO_NODE: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/hello-node.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
+      # The second industry: the shrimp cooperative ST (made by `npm run seed`; its three users come from the realm import) gets shrimp-farm
+      # and its demo data, and its story checks the menus, the dashboard cards and the pond, feeding and lot loop. The manager of TC is checked there too.
+      - name: Seed Shrimp Farm Demo For ST
+        # The demo command itself: it installs shrimp-farm for ST, seeds the ponds, and publishes the readings (ST has a broker account in the example env).
+        run: bash platform/demo/seed-shrimp.sh
+      - name: Shrimp Farm Story Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_SHRIMP_FARM: installed
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/story/shrimp-farm.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
       - name: Upload Screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -783,7 +804,7 @@ jobs:
           df -h /
       - name: Start Platform
         run: make platform-up
-      # Demo data for the A3 story and the screens; the smoke test passes with or without it.
+      # Demo data for the A3 story and the screens; the smoke test passes with or without it (the shrimp section makes ST itself when the seed has not).
       - name: Seed Demo Data
         working-directory: apps/web
         env:

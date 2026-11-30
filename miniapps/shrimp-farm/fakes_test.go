@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeStore keeps everything in memory, keyed by cooperative like the real tables.
+type fakeStore struct {
+	ponds    map[string]map[string]Pond // htx -> code -> pond
+	feedings map[string][]Feeding
+	harvests map[string][]Harvest
+	nextID   int
+	failOn   string // a method name that fails
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{ponds: map[string]map[string]Pond{}, feedings: map[string][]Feeding{}, harvests: map[string][]Harvest{}}
+}
+
+func (s *fakeStore) fail(method string) error {
+	if s.failOn == method {
+		return errors.New("store failure")
+	}
+	return nil
+}
+
+func (s *fakeStore) ListPonds(_ context.Context, htx string) ([]Pond, error) {
+	var out []Pond
+	for _, p := range s.ponds[htx] {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
+	return out, s.fail("ListPonds")
+}
+
+func (s *fakeStore) GetPond(_ context.Context, htx, code string) (Pond, bool, error) {
+	p, ok := s.ponds[htx][code]
+	return p, ok, s.fail("GetPond")
+}
+
+func (s *fakeStore) SavePond(_ context.Context, htx string, p Pond) error {
+	if s.ponds[htx] == nil {
+		s.ponds[htx] = map[string]Pond{}
+	}
+	p.Active = true
+	s.ponds[htx][p.Code] = p
+	return s.fail("SavePond")
+}
+
+func (s *fakeStore) DeactivatePond(_ context.Context, htx, code string) error {
+	if p, ok := s.ponds[htx][code]; ok {
+		p.Active = false
+		s.ponds[htx][code] = p
+	}
+	return nil
+}
+
+func (s *fakeStore) ListFeedings(_ context.Context, htx, pondCode string, limit int) ([]Feeding, error) {
+	var out []Feeding
+	for _, f := range s.feedings[htx] {
+		if pondCode == "" || f.PondCode == pondCode {
+			f.Corrected = s.isCorrected(htx, f.ID)
+			out = append(out, f)
+		}
+	}
+	return out, s.fail("ListFeedings")
+}
+
+func (s *fakeStore) isCorrected(htx, id string) bool {
+	for _, f := range s.feedings[htx] {
+		if f.CorrectsID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *fakeStore) GetFeeding(_ context.Context, htx, id string) (Feeding, bool, error) {
+	for _, f := range s.feedings[htx] {
+		if f.ID == id {
+			f.Corrected = s.isCorrected(htx, id)
+			return f, true, nil
+		}
+	}
+	return Feeding{}, false, nil
+}
+
+func (s *fakeStore) AddFeeding(_ context.Context, htx string, f Feeding) error {
+	if f.CorrectsID != "" && s.isCorrected(htx, f.CorrectsID) {
+		return errAlreadyCorrected // the unique index of the real table
+	}
+	s.nextID++
+	f.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", s.nextID)
+	s.feedings[htx] = append(s.feedings[htx], f)
+	return s.fail("AddFeeding")
+}
+
+func (s *fakeStore) UpdateFeeding(_ context.Context, htx string, upd Feeding) (bool, error) {
+	for i, f := range s.feedings[htx] {
+		if f.ID == upd.ID {
+			f.FedOn, f.Feed, f.AmountKg, f.Note = upd.FedOn, upd.Feed, upd.AmountKg, upd.Note
+			s.feedings[htx][i] = f
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *fakeStore) LotFeedings(_ context.Context, htx, pondCode string, from, to time.Time) ([]Feeding, error) {
+	var out []Feeding
+	for _, f := range s.feedings[htx] {
+		if f.PondCode == pondCode && !f.FedOn.Before(from) && !f.FedOn.After(to) && !s.isCorrected(htx, f.ID) {
+			out = append(out, f) // like the real query, the lines keep their writer: the page must not show it
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) ListHarvests(_ context.Context, htx string, limit int) ([]Harvest, error) {
+	return append([]Harvest(nil), s.harvests[htx]...), s.fail("ListHarvests")
+}
+
+func (s *fakeStore) GetHarvest(_ context.Context, htx, lot string) (Harvest, bool, error) {
+	for _, h := range s.harvests[htx] {
+		if h.LotCode == lot {
+			return h, true, nil
+		}
+	}
+	return Harvest{}, false, nil
+}
+
+func (s *fakeStore) CreateHarvest(_ context.Context, htx string, h Harvest, record func(Harvest) error) (Harvest, error) {
+	n := 0
+	for _, other := range s.harvests[htx] {
+		if other.HarvestedOn.Equal(h.HarvestedOn) {
+			n++
+		}
+	}
+	h.LotCode = LotCode(htx, h.HarvestedOn, n+1)
+	if err := record(h); err != nil { // like the transaction: nothing is kept when record fails
+		return Harvest{}, err
+	}
+	s.harvests[htx] = append(s.harvests[htx], h)
+	return h, s.fail("CreateHarvest")
+}
+
+func (s *fakeStore) HarvestTotals(_ context.Context, htx string, from, to time.Time) (int, float64, error) {
+	lots, kg := 0, 0.0
+	for _, h := range s.harvests[htx] {
+		if !h.HarvestedOn.Before(from) && h.HarvestedOn.Before(to) {
+			lots++
+			kg += h.WeightKg
+		}
+	}
+	return lots, kg, nil
+}
+
+func (s *fakeStore) HasData(_ context.Context, htx string) (bool, error) {
+	return len(s.feedings[htx])+len(s.harvests[htx]) > 0, nil
+}
+
+// fakeCore records what the plugin asks of the core and answers from fields the test sets.
+type fakeCore struct {
+	registered       []string // "<mode>:<code>"
+	retired          []string
+	latest           map[string]Latest
+	readings         map[string][]Reading // "<code>/<sensor>"
+	audits           []fakeAudit
+	auditResult      AuditResult
+	notified         []fakeNotice
+	readingCall      []Caller
+	failAudit        error
+	failNotify       error
+	failEvents       error
+	failLatest       error
+	eventsCalls      []fakeAudit
+	limits           []int           // the limit of each readings call
+	failReads        map[string]bool // ponds whose readings fail
+	delay            time.Duration   // every readings and latest call waits this long, or until its context ends
+	hangAfter        int             // when set, readings calls after this many wait for their context to end
+	calls            int
+	trackConcurrency bool // measure how many readings calls run at once (each waits 20 ms)
+	running, peak    int
+	mu               sync.Mutex // the pond page and the worker call the core from several goroutines
+}
+
+// wait is a core that answers slowly.
+func (c *fakeCore) wait(ctx context.Context) error {
+	if c.delay == 0 {
+		return nil
+	}
+	select {
+	case <-time.After(c.delay):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+type fakeAudit struct {
+	who         Caller
+	op, subject string
+	details     map[string]any
+}
+
+type fakeNotice struct {
+	who Caller
+	n   Notification
+}
+
+func (c *fakeCore) RegisterPond(_ context.Context, who Caller, code, name string, areaM2 int) error {
+	c.registered = append(c.registered, modeOf(who)+":"+code)
+	return nil
+}
+
+func (c *fakeCore) RetirePond(_ context.Context, who Caller, code string) error {
+	c.retired = append(c.retired, modeOf(who)+":"+code)
+	return nil
+}
+
+func (c *fakeCore) LatestByPond(ctx context.Context, _ Caller) (map[string]Latest, error) {
+	if err := c.wait(ctx); err != nil {
+		return nil, err
+	}
+	return c.latest, c.failLatest
+}
+
+func (c *fakeCore) PondReadings(ctx context.Context, who Caller, code, sensor string, _ time.Time, limit int) ([]Reading, error) {
+	c.mu.Lock()
+	c.readingCall = append(c.readingCall, who)
+	c.limits = append(c.limits, limit)
+	failed := c.failReads[code]
+	c.calls++
+	hang := c.hangAfter > 0 && c.calls > c.hangAfter
+	if c.trackConcurrency {
+		c.running++
+		c.peak = max(c.peak, c.running)
+	}
+	c.mu.Unlock()
+	if c.trackConcurrency {
+		time.Sleep(20 * time.Millisecond)
+		defer func() { c.mu.Lock(); c.running--; c.mu.Unlock() }()
+	}
+	if hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if err := c.wait(ctx); err != nil {
+		return nil, err
+	}
+	if failed {
+		return nil, errNoCore
+	}
+	return c.readings[code+"/"+sensor], nil
+}
+
+func (c *fakeCore) RecordAudit(_ context.Context, who Caller, op, subject string, details map[string]any) error {
+	c.audits = append(c.audits, fakeAudit{who, op, subject, details})
+	return c.failAudit
+}
+
+func (c *fakeCore) AuditEvents(_ context.Context, who Caller, subject string) (AuditResult, error) {
+	c.eventsCalls = append(c.eventsCalls, fakeAudit{who: who, subject: subject})
+	return c.auditResult, c.failEvents
+}
+
+func (c *fakeCore) Notify(_ context.Context, who Caller, n Notification) error {
+	c.notified = append(c.notified, fakeNotice{who, n})
+	return c.failNotify
+}
+
+func modeOf(who Caller) string {
+	if who.Authorization != "" {
+		return "user"
+	}
+	return "app"
+}
+
+// ---- helpers for the handler tests ----
+
+var testNow = time.Date(2026, 11, 30, 3, 0, 0, 0, time.UTC) // 10:00 in Vietnam, 30 November 2026
+
+func newTestServer(t *testing.T) (*Server, *fakeStore, *fakeCore) {
+	t.Helper()
+	store, core := newFakeStore(), &fakeCore{}
+	server := NewServer(store, core, Config{Secret: testSecret, PublicBaseURL: "https://demo.example.org", Now: func() time.Time { return testNow }})
+	return server, store, core
+}
+
+func jwt(claims map[string]any) string {
+	payload, _ := json.Marshal(claims)
+	return "x." + base64.RawURLEncoding.EncodeToString(payload) + ".y"
+}
+
+func userToken(sub, name, htx string, roles ...string) string {
+	return "Bearer " + jwt(map[string]any{"sub": sub, "name": name, "htx_code": htx, "realm_access": map[string]any{"roles": roles}})
+}
+
+// do sends a request through the gateway guard; form (nil for none) is sent as a form post.
+func do(server *Server, method, path, authorization string, form url.Values, extra ...string) *httptest.ResponseRecorder {
+	if form == nil {
+		return doBody(server, method, path, authorization, "", "", extra...)
+	}
+	return doBody(server, method, path, authorization, "application/x-www-form-urlencoded", form.Encode(), extra...)
+}
+
+// doBody sends a request with a raw body. Extra headers come in name, value pairs; an empty value removes the header.
+func doBody(server *Server, method, path, authorization, contentType, body string, extra ...string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("X-Dxos-App-Gateway", testSecret)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	for i := 0; i+1 < len(extra); i += 2 {
+		if extra[i+1] == "" {
+			req.Header.Del(extra[i])
+		} else {
+			req.Header.Set(extra[i], extra[i+1])
+		}
+	}
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+func mustStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
+	t.Helper()
+	if rec.Code != want {
+		t.Fatalf("status = %d, want %d; body: %s", rec.Code, want, rec.Body.String())
+	}
+}
+
+func contains(t *testing.T, rec *httptest.ResponseRecorder, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("the page lacks %q; body: %s", want, rec.Body.String())
+		}
+	}
+}
+
+func lacks(t *testing.T, rec *httptest.ResponseRecorder, nots ...string) {
+	t.Helper()
+	for _, not := range nots {
+		if strings.Contains(rec.Body.String(), not) {
+			t.Errorf("the page must not contain %q", not)
+		}
+	}
+}
+
+func day(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+
+var errNoCore = errors.New("the core did not answer")
+
+func decodeJSON(t *testing.T, rec *httptest.ResponseRecorder, out any) {
+	t.Helper()
+	if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+		t.Fatalf("not JSON: %v; body: %s", err, rec.Body.String())
+	}
+}
+
+// actionRequest posts a JSON body to the action route as the web's executor does for an approved proposal.
+func actionRequest(server *Server, body, role, htx string) *httptest.ResponseRecorder {
+	return doBody(server, "POST", "/agent/actions/notify-low-oxygen", actorToken, "application/json", body,
+		"X-Dxos-Acting-Sub", "u9", "X-Dxos-Acting-Role", role, "X-Dxos-Acting-Htx", htx)
+}
+
+// The handlers log what failed; the tests that make them fail should not print it.
+func TestMain(m *testing.M) {
+	log.SetOutput(io.Discard)
+	os.Exit(m.Run())
+}

@@ -394,6 +394,35 @@ def test_generated_app_cannot_declare_services(valid):
     assert any("requires.services" in e and "generated" in e for e in errs)
 
 
+def with_pack(valid, pack, core=">=1.29.0", **extra):
+    return mutated(valid, pack=pack, requires={"core": core}, **extra)
+
+
+def test_pack_with_core_1_29_is_valid(valid):
+    assert errors(with_pack(valid, "tea-core"), core="1.29.0") == []
+
+
+def test_pack_needs_core_1_29(valid):
+    errs = errors(with_pack(valid, "tea-core", core=">=1.28.0"), core="1.29.0")
+    assert any("pack" in e and "1.29.0" in e for e in errs)
+
+
+@pytest.mark.parametrize("bad", ["Tea", "", "t", "tea_core", "a" * 32])
+def test_pack_name_is_checked(valid, bad):
+    errs = errors(with_pack(valid, bad), core="1.29.0")
+    assert errs and all("pack" in e for e in errs)
+
+
+def test_generated_app_cannot_declare_pack(valid):
+    errs = errors(with_pack(valid, "tea-core", id="gen-abc", generated=True), core="1.29.0")
+    assert any("pack" in e and "generated" in e for e in errs)
+
+
+def test_manifest_without_pack_keeps_the_old_floor(valid):
+    requires = {"core": ">=1.27.0", "services": ["audit"]}
+    assert errors(mutated(valid, requires=requires), core="1.29.0") == []
+
+
 TANK = {"kind": "sample_tank", "label_vi": "Bể mẫu", "ngsi_type": "Tank",
         "sensors": [{"name": "level", "unit": "cm", "min": 0, "max": 300},
                     {"name": "water_temp", "unit": "°C", "min": 0, "max": 50}]}

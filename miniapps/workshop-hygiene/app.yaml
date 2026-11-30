@@ -4,10 +4,11 @@ apiVersion: dxos/v1
 id: workshop-hygiene
 name: Sổ vệ sinh xưởng
 description: Bảng kiểm vệ sinh xưởng theo ca, kiểm tra và hiệu chuẩn bàn cân, bảo dưỡng máy sao vò, in sổ cho đoàn kiểm tra VietGAP và ATTP.
-version: 0.1.0
+version: 0.1.1
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.21.0" }
+requires: { core: ">=1.29.0" }
+pack: tea-core
 runtime:
   build: .
   port: 8080

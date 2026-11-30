@@ -4,10 +4,11 @@ apiVersion: dxos/v1
 id: ocop-dossier
 name: Hồ sơ OCOP
 description: Gom minh chứng, tự chấm điểm OCOP theo ba phần A–B–C và xuất bộ hồ sơ nộp Hội đồng.
-version: 0.4.0
+version: 0.4.1
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.24.0" }
+requires: { core: ">=1.29.0" }
+pack: tea-core
 runtime:
   build: .
   port: 8080

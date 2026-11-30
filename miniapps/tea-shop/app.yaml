@@ -4,10 +4,11 @@ apiVersion: dxos/v1
 id: tea-shop
 name: Cửa hàng chè
 description: Giới thiệu sản phẩm chè, nhận đơn đặt hàng và theo dõi đơn.
-version: 0.4.0
+version: 0.4.1
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.21.0" }
+requires: { core: ">=1.29.0" }
+pack: tea-core
 runtime:
   build: .
   port: 8080

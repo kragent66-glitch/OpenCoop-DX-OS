@@ -63,7 +63,10 @@ export class PrismaAppStoreRepository implements AppStoreRepository {
                (SELECT i.version FROM platform.installed_apps i WHERE i.id = c.id) AS installed_version
         FROM platform.app_catalog c
         -- An app the AI built for one cooperative is listed for that cooperative only (M13).
-        WHERE c.owner_htx IS NULL OR c.owner_htx = ${htxCode}
+        WHERE (c.owner_htx IS NULL OR c.owner_htx = ${htxCode})
+          -- An app of an industry pack is offered only to a cooperative that has the pack.
+          AND (c.pack IS NULL OR EXISTS (
+            SELECT 1 FROM htx_profiles p WHERE p.htx_code = ${htxCode}::text AND c.pack = ANY(p.enabled_packs)))
         ORDER BY c.name, c.id`,
       prisma.$queryRaw<{ app_id: string; action: 'ENABLE' | 'DISABLE'; phase: InstallPhase | null }[]>`
         SELECT app_id, action, phase FROM platform.app_requests
