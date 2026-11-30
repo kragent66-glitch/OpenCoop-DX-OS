@@ -40,8 +40,13 @@ def suggestion_proposal(app_id: str, actions: set[str], item: Any) -> Proposal:
 
 def fetch_proposals(gateway: CoreGatewayClient, app_id: str, actions: set[str], path: str) -> list[Proposal]:
     """Call one suggestions-shaped route of an app (suggestions or a worker); a bad item is logged and skipped."""
+    return proposals_from(app_id, actions, gateway.get_app_suggestions(app_id, path))
+
+
+def proposals_from(app_id: str, actions: set[str], items: list[Any]) -> list[Proposal]:
+    """The proposals of an app's answer (at most 10 items); a bad item is logged and skipped."""
     proposals = []
-    for item in gateway.get_app_suggestions(app_id, path)[:MAX_SUGGESTIONS]:
+    for item in items[:MAX_SUGGESTIONS]:
         try:
             proposals.append(suggestion_proposal(app_id, actions, item))
         except (ValueError, TypeError) as exc:

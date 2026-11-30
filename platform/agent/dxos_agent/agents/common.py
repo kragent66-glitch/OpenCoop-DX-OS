@@ -83,17 +83,18 @@ def submit_rule_run(
     agent: str,
     proposals: Sequence[Proposal],
     skip_statuses: Sequence[int] = (),
+    trigger: str = "schedule",
 ) -> RuleRun | None:
     """Submit proposals as one run; no proposals means no run row and no request, as A1 does for an empty queue.
 
-    A proposal the web answers with one of `skip_statuses` is logged and counted as refused; the others go on.
+    `trigger` is "event" for a run an outbox event started. A proposal the web answers with one of `skip_statuses` is logged and counted as refused; the others go on.
     """
     if not proposals:
         return None
     input_hash = sha256_hex(canonical_json(sorted(item.evidence["sha256"] for item in proposals)))
     run_id = gateway.start_run(
         agent=agent,
-        trigger="schedule",
+        trigger=trigger,
         provider=RULES_PROVIDER,
         model=RULES_MODEL,
         prompt_version=RULES_PROMPT_VERSION,

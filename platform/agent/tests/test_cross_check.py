@@ -299,3 +299,34 @@ def test_every_field_the_cross_check_agent_reads_is_open_to_the_agent_role():
         allowed = agent_columns(file)
         assert filtered <= allowed, (root, "filter", filtered - allowed)
         assert selected <= allowed, (root, "select", selected - allowed)
+
+
+def test_an_event_run_of_a13_is_recorded_with_trigger_event_and_the_daily_run_with_schedule():
+    from datetime import datetime, timezone
+
+    from dxos_agent.agents import cross_check
+
+    class Gateway:
+        def __init__(self):
+            self.triggers = []
+
+        def graphql(self, query, variables=None):
+            del query, variables
+            return {"input_advances": [advance()], "input_items": ITEMS, "journal_entries": [], "parcels": PARCELS,
+                    "fresh_leaf_tickets": [], "platform_agent_proposals": []}
+
+        def start_run(self, **kwargs):
+            self.triggers.append(kwargs["trigger"])
+            return "run-1"
+
+        def finish_run(self, *args, **kwargs):
+            pass
+
+        def submit_proposal(self, proposal):
+            return {"deduped": False}
+
+    now = datetime(2026, 11, 29, 2, 0, tzinfo=timezone.utc)
+    gateway = Gateway()
+    cross_check.run_cross_check(gateway, now)
+    cross_check.run_cross_check(gateway, now, trigger="event")
+    assert gateway.triggers == ["schedule", "event"]

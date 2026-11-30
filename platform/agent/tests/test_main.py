@@ -130,6 +130,10 @@ class FakeHasuraGateway:
 
     def get_enabled_apps(self):
         self.app_polls = getattr(self, "app_polls", 0) + 1
+        return getattr(self, "apps", [])
+
+    def get_app_worker(self, app_id, path, params):
+        self.worker_calls = getattr(self, "worker_calls", []) + [(app_id, path, params)]
         return []
 
     def heartbeat(self, version, providers):
@@ -725,3 +729,61 @@ def test_improvement_time_reads_the_environment_and_refuses_a_bad_value():
     assert _time_env({"DXOS_AGENT_IMPROVEMENT_AT": "00:00"}, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30)) == time(0, 0)
     with pytest.raises(ValueError):
         _time_env({"DXOS_AGENT_IMPROVEMENT_AT": "25:00"}, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30))
+
+
+def _threshold_event(event_id: int, subject: str = "pond:A1") -> dict:
+    return {"id": event_id, "occurred_at": "2026-11-24T03:00:00.000Z", "topic": "telemetry.reading.threshold_crossed", "subject": subject, "payload": {}}
+
+
+_POND_APP = {"id": "shrimp-farm", "manifest": {"agent": {"actions": [{"name": "notify_low_oxygen"}], "workers": [
+    {"name": "pond-watch", "path": "/agent/pond-watch", "every_minutes": 30, "on": ["telemetry.reading.threshold_crossed"]}]},
+    "telemetry": {"asset_types": [{"kind": "pond"}]}}}
+
+
+def test_the_event_dispatch_runs_before_a1_and_a_blocked_a1_cannot_delay_it(monkeypatch, cooperative):
+    cfg, gateway = cooperative
+    gateway.apps, gateway.events = [_POND_APP], [_threshold_event(5)]
+    order = []
+    monkeypatch.setattr(agent_main, "_journal_review_cycle", lambda *a, **k: order.append(("a1", list(getattr(gateway, "acked", [])))))
+    monkeypatch.setattr(agent_main, "_digest_and_heartbeat", lambda *a, **k: order.append(("digest", None)))
+    agent_main.run_once(cfg, {}, now=datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc))
+    assert gateway.worker_calls == [("shrimp-farm", "/agent/pond-watch", {"event_id": 5, "topic": "telemetry.reading.threshold_crossed", "subject": "pond:A1"})]
+    assert order[0][0] == "digest" and ("a1", [5]) in order  # the page was acknowledged before A1 began
+
+
+def test_run_event_dispatch_does_not_need_settings_or_the_llm_and_runs_for_a_cooperative_without_tea_core(cooperative):
+    cfg, gateway = cooperative
+    gateway.packs, gateway.apps = {"shrimp-core"}, [_POND_APP]
+    gateway.events = [_threshold_event(5), _ticket_event(6)]
+    gateway.get_settings = lambda: (_ for _ in ()).throw(RuntimeError("settings down"))
+    agent_main.run_event_dispatch(cfg, {}, datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc))
+    assert len(gateway.worker_calls) == 1 and gateway.acked == [6]
+
+
+def test_an_event_run_of_a13_passes_trigger_event_and_the_daily_run_does_not(monkeypatch, cooperative):
+    cfg, gateway = cooperative
+    gateway.events = [_ticket_event(4)]
+    seen = []
+    monkeypatch.setattr(agent_main.cross_check, "run_cross_check", lambda *a, **k: seen.append(k))
+    runtimes: dict = {}
+    t0 = datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc)
+    agent_main.run_once(cfg, runtimes, now=t0)
+    agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=1))
+    assert seen == [{"trigger": "event"}, {}]
+
+
+def test_a_failing_worker_page_lookup_keeps_the_page_unacknowledged(monkeypatch, cooperative):
+    cfg, gateway = cooperative
+    gateway.events = [_threshold_event(5)]
+    monkeypatch.setattr(gateway, "get_enabled_apps", lambda: (_ for _ in ()).throw(RuntimeError("hasura down")))
+    agent_main.run_once(cfg, {}, now=datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc))
+    assert getattr(gateway, "acked", []) == []
+
+
+def test_the_events_of_a_cycle_are_dispatched_once_per_cycle_and_a_second_cycle_has_nothing_to_do(cooperative):
+    cfg, gateway = cooperative
+    gateway.apps, gateway.events = [_POND_APP], [_threshold_event(5)]
+    runtimes: dict = {}
+    agent_main.run_once(cfg, runtimes, now=datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc))
+    agent_main.run_once(cfg, runtimes, now=datetime(2026, 11, 24, 3, 1, tzinfo=timezone.utc))
+    assert len(gateway.worker_calls) == 1
