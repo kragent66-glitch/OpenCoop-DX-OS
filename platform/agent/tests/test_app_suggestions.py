@@ -166,3 +166,14 @@ def test_an_app_of_an_enabled_pack_is_kept():
 
 def test_a_missing_profile_row_keeps_only_apps_without_a_pack():
     assert _enabled_ids(None) == ["plain"]
+
+
+@pytest.mark.parametrize("manifest, kept", [
+    (None, True), ("not a dict", True), (["pack"], True), ({"pack": None}, True),   # SQL: no pack key or NULL keeps the row
+    ({"pack": ["tea-core"]}, False), ({"pack": {"x": 1}}, False), ({"pack": ""}, False),
+    ({"pack": False}, False), ({"pack": 0}, False), ({"pack": "tea-core"}, True),
+])
+def test_a_manifest_the_install_cannot_produce_is_judged_like_the_web_sql(manifest, kept):
+    gateway = _gateway_with({"data": {"platform_installed_apps": [{"id": "x", "manifest": manifest}],
+                                      "htx_profiles": [{"enabled_packs": ["tea-core"]}]}})
+    assert [app["id"] for app in gateway.get_enabled_apps()] == (["x"] if kept else [])

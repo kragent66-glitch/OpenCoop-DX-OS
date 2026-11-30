@@ -305,8 +305,13 @@ class CoreGatewayClient:
         data = self.graphql("query { platform_installed_apps(order_by: {id: asc}) { id manifest } htx_profiles { enabled_packs } }")
         profiles = data.get("htx_profiles") or []
         packs = set(profiles[0].get("enabled_packs") or []) if profiles else set()
-        return [dict(row) for row in data.get("platform_installed_apps") or []
-                if not (row.get("manifest") or {}).get("pack") or row["manifest"]["pack"] in packs]
+        apps = []
+        for row in data.get("platform_installed_apps") or []:
+            manifest = row.get("manifest")  # as the web's SQL `manifest ->> 'pack'`: only a string pack can match, NULL keeps the row
+            pack = manifest.get("pack") if isinstance(manifest, dict) else None
+            if pack is None or (isinstance(pack, str) and pack in packs):
+                apps.append(dict(row))
+        return apps
 
     def get_app_suggestions(self, app_id: str, path: str) -> list[Any]:
         """GET an app's suggestions path through the gateway with this cooperative's agent token (contract C2)."""
