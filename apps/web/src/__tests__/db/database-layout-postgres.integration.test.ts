@@ -26,7 +26,7 @@ const schemaFile = join(webRoot, 'prisma/schema.prisma')
 // model name -> [schema, table], read from schema.prisma (@@map and @@schema; public when there is no @@schema).
 function modelTables(): { schema: string; table: string }[] {
   const text = readFileSync(schemaFile, 'utf8')
-  return [...text.matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)].map(([, name, body]) => ({
+  return Array.from(text.matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)).map(([, name, body]) => ({
     table: body.match(/@@map\("([^"]+)"\)/)?.[1] ?? name,
     schema: body.match(/@@schema\("([^"]+)"\)/)?.[1] ?? 'public',
   }))
@@ -36,7 +36,7 @@ function modelTables(): { schema: string; table: string }[] {
 function auditedTables(): string[] {
   const sql = readFileSync(join(webRoot, '../../platform/postgres/init/03-audit-triggers.sql'), 'utf8')
   const list = sql.match(/FOREACH t IN ARRAY ARRAY\[([\s\S]*?)\]/)?.[1] ?? ''
-  return [...list.matchAll(/'(\w+)'/g)].map((m) => m[1])
+  return Array.from(list.matchAll(/'(\w+)'/g)).map((m) => m[1])
 }
 
 maybe('database layout on a real Postgres', () => {
