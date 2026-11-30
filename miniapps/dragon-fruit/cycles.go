@@ -103,6 +103,10 @@ func (s *Server) addLighting(w http.ResponseWriter, r *http.Request, c Claims) {
 	if !ok {
 		return
 	}
+	if allowed, err := s.mayWriteFor(r, c, orchard); err != nil || !allowed {
+		s.refuseWrite(w, err)
+		return
+	}
 	cycles, err := s.store.ListCycles(r.Context(), c.Htx, orchard.ID)
 	if err != nil {
 		s.serverError(w, "list cycles", err)

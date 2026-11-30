@@ -124,9 +124,20 @@ func (s *Server) addLog(w http.ResponseWriter, r *http.Request, c Claims) {
 			s.logsPage(w, r, c, http.StatusConflict, msgAlreadyCorrected, nil)
 			return
 		}
+		if !c.Office() && old.RecordedBySub != c.Sub {
+			http.Error(w, "Nông hộ chỉ đính chính được dòng do chính mình ghi.", http.StatusForbidden)
+			return
+		}
 		corrected = &old
 	}
 	line, problem, err := s.parseLog(r, c, corrected)
+	if errors.Is(err, errNotOwner) || errors.Is(err, errHouseholdsUnknown) {
+		if errors.Is(err, errNotOwner) {
+			err = nil // a plain refusal, not a core failure
+		}
+		s.refuseWrite(w, err)
+		return
+	}
 	if err != nil {
 		s.serverError(w, "read log form", err)
 		return
@@ -181,7 +192,12 @@ func (s *Server) parseLog(r *http.Request, c Claims, corrected *CultivationLog) 
 	if !found || !orchard.Active {
 		return line, "Chọn một vườn đang canh tác của HTX.", nil
 	}
-	line.OrchardID = orchard.ID
+	line.OrchardID, line.OrchardCode = orchard.ID, orchard.Code
+	if allowed, err := s.mayWriteFor(r, c, orchard); err != nil {
+		return line, "", err
+	} else if !allowed {
+		return line, "", errNotOwner
+	}
 	if code := r.Form.Get("cycle_code"); code != "" {
 		cycles, err := s.store.ListCycles(ctx, c.Htx, orchard.ID)
 		if err != nil {
