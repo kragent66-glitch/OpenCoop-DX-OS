@@ -18,11 +18,13 @@ miniapps/shrimp-farm/
 ├── canals.go plans.go       # tuyến kênh và lịch thả giống (0.2.0)
 ├── seed.go                  # trại giống, giấy kiểm dịch, lô giống và chốt Seed Gate (0.3.0)
 ├── health.go                # danh mục thuốc, nhật ký ao, báo bệnh, khuyến cáo tuyến kênh (0.4.0)
+├── sales.go                 # lịch thu, bán chung, báo giá theo cỡ, phiếu cân, xác nhận kép (0.5.0)
 ├── templates/*.html         # html/template, tiếng Việt
 ├── migrations/001_init.sql  # ponds, feedings, harvests (mọi bảng có htx_code)
 ├── migrations/002_canals_and_plans.sql  # canal_routes, cột mới của ponds, crop_plans (0.2.0)
 ├── migrations/003_seed_batches.sql      # hatcheries, quarantine_certs, seed_batches (0.3.0)
 ├── migrations/004_pond_health.sql       # aquaculture_drugs, pond_events, disease_incidents, water_advisories (0.4.0)
+├── migrations/005_harvest_sales.sql     # harvest_schedules, lot_rfqs, lot_rfq_items, buyer_quotes, weigh_tickets (0.5.0)
 └── *_test.go                # go test ./...
 ```
 
@@ -40,6 +42,9 @@ miniapps/shrimp-farm/
 | `/pond-log` | cả ba vai; nông hộ chỉ thấy và ghi ao của hộ mình | Nhật ký ao: bón vôi, chế phẩm, lấy nước, xả nước, dùng thuốc, việc khác; ngày từ 7 ngày trước tới hôm nay. Dòng không sửa được, chỉ thêm một dòng đính chính (nút "Đính chính" ở mỗi dòng). Cán bộ ghi cho ao có hộ thì dòng được đánh dấu "ghi hộ". **Dùng thuốc** giữ số ngày ngưng thuốc của thuốc lúc ghi; ngày hết ngưng thuốc của ao được tính lại từ mọi dòng thuốc chưa bị đính chính (ngày dùng cộng số ngày, lấy ngày muộn nhất). **Biosecurity Gate:** ao có báo bệnh chưa đóng không ghi được "xả nước" (409); ao trên tuyến đang "Chặn do dịch" không ghi được "lấy nước" (409) |
 | `/incidents` | cả ba vai báo; nông hộ chỉ thấy báo bệnh ao của hộ mình; trưởng HTX và cán bộ đóng | Báo tôm bất thường: dấu hiệu, bệnh nghi ngờ, đã khai báo thú y chưa, tối đa 3 ảnh JPEG/PNG/WebP (mỗi ảnh 10 MB, gửi lên kho tệp của lõi). Lưu báo bệnh khoá xả nước của ao (`disease_lock`) tới khi mọi báo bệnh mở của ao được đóng. Thông báo: trưởng HTX và cán bộ nhận tên ao và dấu hiệu; hộ của các ao khác trên cùng tuyến nhận cảnh báo **không nêu tên ao hay tên hộ** |
 | `POST /advisories` | trưởng HTX, cán bộ (form ở trang Tuyến kênh) | Khuyến cáo theo tuyến (thường từ kết quả quan trắc của Chi cục): tình trạng lấy nước mới, nội dung, nguồn. Lưu xong đổi tình trạng lấy nước của tuyến và báo cho mọi hộ có ao trên tuyến |
+| `/harvest-schedules` | cả ba vai xem (nông hộ chỉ ao của hộ mình); trưởng HTX và cán bộ báo thu và huỷ | Báo thu: ao, ngày thu dự kiến (hôm nay tới 180 ngày), sản lượng (kg, tối đa 3 chữ số thập phân), cỡ dự kiến. **Khoá đỏ, điểm xếp lịch:** ngày thu không được nằm trong thời gian ngưng thuốc của ao (409) |
+| `/lots`, `/lots/<id>` | cả ba vai xem lô có ao của mình; trưởng HTX và cán bộ gom lô, ghi giá, cân, đóng lô; chỉ trưởng HTX chọn thương lái | Bán chung: gom các lịch "đã báo thu" thành một lô (mỗi lịch chỉ ở một lô, gom có khoá dòng). Ghi báo giá của nhiều thương lái theo khoảng cỡ (con/kg; một thương lái không có hai khoảng chồng nhau); giá công khai cho xã viên có ao trong lô. Trưởng HTX chọn thương lái. **Phiếu cân:** ao của lô, cân tổng, % trừ băng đá (0 đến 30), cỡ đếm được; giá lấy từ khoảng cỡ của thương lái đã chọn; cân tịnh và thành tiền tính bằng số nguyên gam và đồng (làm tròn nửa lên). **Khoá đỏ, điểm cân:** ao còn ngưng thuốc hôm nay thì không lập phiếu. Xã viên xác nhận phiếu của ao mình; cán bộ xác nhận hộ thì ghi rõ "xác nhận hộ". Phiếu chưa đủ hai xác nhận thì huỷ được và lập lại. **Đóng lô:** mọi phiếu chưa huỷ phải đủ hai xác nhận (xác nhận kép, 409) và không ao nào còn ngưng thuốc (409); mỗi ao thành một lô thu hoạch (`harvests.rfq_id`, cân là tổng cân tịnh, cỡ là trung bình theo cân) có trang truy xuất và sự kiện kiểm toán. Đóng lại sau lỗi kiểm toán không tạo lô trùng (chỉ mục duy nhất theo lô bán chung và ao) |
+| `/public/<HTX>/ticket/<mã>` | thương lái, không cần tài khoản | Trang phiếu cân cho thương lái: ao, cân, băng đá, cỡ, giá, thành tiền, không tên người; nút xác nhận. Mã là 128 bit ngẫu nhiên, chỉ phiếu chưa huỷ mới mở được. Trang lô hiện link này và mã QR của nó (khi có `DXOS_PUBLIC_BASE_URL`) để thương lái quét tại bờ |
 | `/feedings` | cả ba vai | Nhật ký cho ăn. Sửa tại chỗ chỉ trong ngày ghi (giờ Việt Nam); sau đó chỉ thêm dòng đính chính. Nông hộ chỉ sửa hoặc đính chính dòng của mình |
 | `/harvests` | trưởng HTX, cán bộ | Tạo lô `<HTX>-<YYYYMMDD>-<n>` (n đếm từ 1 theo HTX và ngày thu). Mỗi lô ghi `HARVEST_RECORDED` vào chuỗi kiểm toán, chủ thể `lot:<mã lô>`. Lưu xong quay về danh sách, nơi lô mới có đường dẫn "Trang công khai" |
 | `/public/<HTX>/lot/<mã lô>` | công khai | Trang truy xuất: ao, ngày thu, khối lượng, cho ăn 30 ngày trước, mã băm sự kiện, "Chuỗi kiểm toán còn nguyên" hoặc "có vấn đề", mã QR. Không hiện tên người, không hiện tên ao |
@@ -81,6 +86,12 @@ Trang ao có thêm: hình thức nuôi (`THAM_CANH` hoặc `QCCT`), tuyến kên
 - Báo bệnh vẫn được lưu và ao vẫn bị khoá khi thông báo không gửi được; trang báo rõ "chưa gửi được thông báo". Ảnh không tải lên được thì không lưu báo bệnh nào.
 - Danh mục thuốc trong dữ liệu mẫu là thuốc **Mẫu** (tên có chữ "Mẫu"); danh mục thật và số ngày ngưng thuốc phải lấy từ cơ quan thú y, thuỷ sản.
 - Chưa làm (spec mục 4, phần agent): worker nhắc mốc giám sát 20 đến 45 và 60 đến 65 ngày sau thả, và nhắc ao sắp tới lịch thu mà còn ngưng thuốc.
+
+## Bán chung từ 0.5.0 (spec 2026-11-30, Q7)
+
+- Khoá đỏ giờ đủ ba điểm: xếp lịch thu (ngày thu trong thời gian ngưng thuốc), lập phiếu cân và đóng lô (hôm nay còn trong thời gian ngưng thuốc). Lô tạo ở trang Thu hoạch cũng theo điểm đóng lô.
+- Thương lái không có tài khoản trong hệ thống: họ xác nhận bằng địa chỉ riêng của phiếu (mở được với ai có địa chỉ, nên chỉ đưa tại bờ ao). Xã viên xác nhận bằng tài khoản của mình; khi hộ không có tài khoản, cán bộ xác nhận hộ và phiếu ghi rõ điều đó.
+- Giao diện là khung chức năng; màn hình phiếu cân trên điện thoại chờ thiết kế.
 
 ## Cấu hình
 
