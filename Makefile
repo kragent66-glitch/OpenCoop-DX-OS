@@ -12,7 +12,7 @@ export DXOS_GATEWAY_FILE := ../$(RUNTIME)/gateway/apisix.yaml
 # keycloak on every platform-up. Without the attestation the same inputs give the same ID, so nothing is recreated.
 export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 
-.PHONY: demo-seed demo-base-seed demo-seed-shrimp demo-up builder-image gateway-sync web-up gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
+.PHONY: demo-seed demo-base-seed demo-seed-shrimp demo-up builder-image gateway-sync web-up web-stop gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
 
 # APISIX mounts $(RUNTIME)/gateway/apisix.yaml; create it before any container starts, or Docker makes it a directory.
 gateway-sync:
@@ -26,12 +26,17 @@ platform-up: gateway-sync
 	$(COMPOSE) run --rm platform-init
 	$(COMPOSE) --profile tools run --rm -T --user "$$(id -u):$$(id -g)" dxos-cli catalog-sync >/dev/null
 # Hasura loads metadata only at start and APISIX holds the old inode of its bind-mounted route file, so a running
-# stack needs a restart. A fresh start must not get one: it would hide a wrong migrate order from the smoke test.
+# stack needs a restart. A running n8n is restarted too: its connections were opened before migrate and keep the old
+# search_path, so its unqualified SQL would not find a table that moved to another schema (a stopped n8n is not
+# restarted: only a service that was running before this target started is). A fresh start must not get a restart: it
+# would hide a wrong migrate order from the smoke test.
 # gateway-sync writes the runtime route file in place (same inode), so later app routes reach APISIX without one.
 	@running="$$($(COMPOSE) ps -q --status running hasura apisix)"; \
+	n8n_running="$$($(COMPOSE) ps -q --status running n8n)"; \
 	$(COMPOSE) up -d --build --wait postgres keycloak seaweedfs n8n hasura apisix clamav dxos-scanner mosquitto dxos-ingest dxos-lifecycle ollama dxos-agent dxos-telegram dxos-zalo || exit 1; \
-	[ -z "$$running" ] && exit 0; \
-	$(COMPOSE) restart hasura apisix || exit 1; \
+	[ -z "$$running$$n8n_running" ] && exit 0; \
+	targets=""; [ -n "$$running" ] && targets="hasura apisix"; [ -n "$$n8n_running" ] && targets="$$targets n8n"; \
+	$(COMPOSE) restart $$targets || exit 1; \
 	for _ in $$(seq 1 60); do \
 		$(COMPOSE) exec -T hasura sh -c 'curl -sf -o /dev/null http://localhost:8080/healthz && curl -s -o /dev/null http://apisix:9080/' 2>/dev/null && exit 0; \
 		sleep 2; \
@@ -96,6 +101,10 @@ demo-up: gateway-sync
 # Rebuild or start web (and the disease service) on the generated route file, so apisix is not recreated on the base one.
 web-up: gateway-sync
 	$(COMPOSE) up -d --build --wait web disease-api
+
+# Stop the web before `make platform-up` on a running install that upgrades across a schema move (CHANGELOG 1.30.0).
+web-stop:
+	$(COMPOSE) stop web
 
 # Put the gateway back on the generated route file after a hand-typed compose command recreated it on the base one.
 gateway-up: gateway-sync

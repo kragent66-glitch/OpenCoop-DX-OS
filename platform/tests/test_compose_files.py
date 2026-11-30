@@ -487,7 +487,7 @@ def test_the_registered_assets_view_is_made_before_and_after_the_tea_tables():
     # The tea part is added only when all four tables resolve (in core, app_tea or public, in that order), so the first
     # platform-init run (before the migrations) works and so does every run after the tables move.
     assert "ARRAY['core', 'app_tea', 'public']" in head and "to_regclass(format('%I.%I', s, t))" in head
-    assert "found ?& ARRAY['parcels', 'processing_batches', 'households', 'htx_profiles']" in head
+    assert "resolved ?& ARRAY['parcels', 'processing_batches', 'households', 'htx_profiles']" in head
     assert "CREATE OR REPLACE VIEW telemetry.registered_assets" in head
     # The view still has the three columns the ingest worker reads, and now hides inactive assets and kinds (spec 4.4).
     assert "SELECT a.tenant_code, a.asset_kind, a.asset_code FROM telemetry.assets a" in head
@@ -562,3 +562,18 @@ def test_web_keeps_idle_connections_longer_than_a_browser_does():
     web = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["web"]
     assert int(web["environment"]["KEEP_ALIVE_TIMEOUT"]) > 300_000
 
+
+
+def test_platform_up_restarts_n8n_only_when_it_was_running_and_web_stop_exists():
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    recipe = makefile.split("\nplatform-up:", 1)[1].split("\n\n", 1)[0]
+    # The state is read before `up -d` (which would start a stopped n8n) and only a running one is restarted.
+    assert recipe.index("--status running n8n") < recipe.index("up -d --build --wait postgres keycloak")
+    assert 'targets="$$targets n8n"' in recipe and "restart $$targets" in recipe
+    assert "web-stop" in makefile.split("\n.PHONY:", 1)[1].split("\n", 1)[0]
+    assert "\nweb-stop:\n\t$(COMPOSE) stop web\n" in makefile
+
+
+def test_release_bundle_ships_the_core_schema_rollback_script():
+    script = (ROOT / "scripts" / "package-release.sh").read_text(encoding="utf-8")
+    assert "  scripts/schema-move-rollback-core.sql\n" in script.split("BUNDLE_PATHS=(", 1)[1].split(")", 1)[0]

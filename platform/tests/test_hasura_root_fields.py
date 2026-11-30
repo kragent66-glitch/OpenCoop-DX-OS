@@ -46,6 +46,12 @@ def test_every_tracked_table_keeps_its_bare_graphql_name():
             assert graphql_name(doc) == doc["table"]["name"], key(doc["table"])
 
 
+def test_no_other_setting_renames_a_root_field_or_column():
+    for doc in tracked():
+        config = doc.get("configuration") or {}
+        assert not {"custom_root_fields", "custom_column_names"} & set(config), key(doc["table"])
+
+
 def test_a_table_outside_public_names_itself_explicitly():
     for doc in tracked():
         if doc["table"]["schema"] in {"core", "app_tea"}:

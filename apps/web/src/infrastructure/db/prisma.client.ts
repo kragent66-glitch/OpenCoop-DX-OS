@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client'
 
 // A `schema` parameter in DATABASE_URL makes Prisma pin search_path to that one schema, which hides every table that
 // moved to another schema from raw SQL. The web never needs it, so it is dropped: the role's search_path stays in force.
+// Not covered, on purpose: a percent-encoded key (`sch%65ma=`) and `options=-c search_path=...`, which pin the path the same way.
 export function withoutSchemaParam(url: string | undefined): string | undefined {
   if (!url) return url
   const at = url.indexOf('?')

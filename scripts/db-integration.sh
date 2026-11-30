@@ -91,11 +91,15 @@ expect_same() { # $1 label, $2 file of the snapshot before
     exit 1
   fi
 }
-expect_in() { # $1 schema: every moved table sits there and in no other, $2 search_path setting present (t) or not (f)
-  [ "$(psql_db -c "select count(*) from pg_tables where schemaname = '$1' and tablename in ('${CORE_TABLES// /\',\'}')")" = 8 ] \
+# The bridge of the migration, exactly: `ALTER ROLE ... SET search_path = "$user", public, core, app_tea`.
+# shellcheck disable=SC2016  # the $user is literal
+BRIDGE='search_path="$user", public, core, app_tea'
+expect_in() { # $1 schema: every moved table sits there, $2 the role's search_path setting: t = exactly the bridge, f = none
+  [ "$(psql_db -c "select count(*) from pg_tables where schemaname = '$1' and tablename = any(string_to_array('$CORE_TABLES', ' '))")" = 8 ] \
     || { echo "FAIL: the eight core tables are not all in schema $1" >&2; exit 1; }
-  [ "$(psql_db -c "select count(*) > 0 from pg_db_role_setting s join pg_roles r on r.oid = s.setrole join pg_database d on d.oid = s.setdatabase where r.rolname = current_user and d.datname = current_database() and s.setconfig::text like '%search_path%'")" = "$2" ] \
-    || { echo "FAIL: search_path of $USER_NAME is not as expected after the step (wanted $2)" >&2; exit 1; }
+  want=$BRIDGE; [ "$2" = f ] && want=
+  got=$(psql_db -c "select coalesce(string_agg(c, ';'), '') from pg_db_role_setting s join pg_roles r on r.oid = s.setrole join pg_database d on d.oid = s.setdatabase cross join unnest(s.setconfig) c where r.rolname = current_user and d.datname = current_database() and c like 'search_path=%'")
+  [ "$got" = "$want" ] || { echo "FAIL: search_path setting of $USER_NAME is [$got], wanted [$want]" >&2; exit 1; }
 }
 
 # The seed leaves most moved tables empty, so the round trip adds one row to each of them and removes them at the end.
@@ -129,6 +133,11 @@ round_trip() {
   snapshot core >"$TMP_DIR/before.txt"
   [ "$(awk '$2 == 0' "$TMP_DIR/before.txt" | wc -l | tr -d ' ')" = 0 ] || { echo "FAIL: a core table is empty, the round trip would prove nothing for it" >&2; exit 1; }
   echo "round trip: core tables before the rollback"; cat "$TMP_DIR/before.txt"
+  # The rollback refuses while app_tea holds tables (wave 2 must go first), and leaves everything as it was.
+  psql_db -c "create schema app_tea; create table app_tea.rt_guard (id int)"
+  if psql_db -f - <scripts/schema-move-rollback-core.sql >/dev/null 2>&1; then echo "FAIL: the rollback ran while app_tea held a table" >&2; exit 1; fi
+  expect_in core t
+  psql_db -c "drop schema app_tea cascade"
   psql_db -f - <scripts/schema-move-rollback-core.sql
   init_scripts   # platform-init runs again on the old layout
   expect_in public f

@@ -51,28 +51,28 @@ DECLARE
     SELECT a.tenant_code, a.asset_kind, a.asset_code FROM telemetry.assets a
     WHERE a.active AND (a.asset_kind IN (''plot'', ''batch'')
       OR EXISTS (SELECT 1 FROM telemetry.asset_kinds k WHERE k.kind = a.asset_kind AND k.active))';
-  found jsonb := '{}';
+  resolved jsonb := '{}';
   t text;
   s text;
 BEGIN
-  -- Each table is found in the first schema that has it (core, app_tea, public), before and after every wave of moves.
+  -- Each table is resolved in the first schema that has it (core, app_tea, public), before and after every wave of moves.
   FOREACH t IN ARRAY ARRAY['parcels', 'processing_batches', 'households', 'htx_profiles'] LOOP
     FOREACH s IN ARRAY ARRAY['core', 'app_tea', 'public'] LOOP
       IF to_regclass(format('%I.%I', s, t)) IS NOT NULL THEN
-        found := found || jsonb_build_object(t, format('%I.%I', s, t));
+        resolved := resolved || jsonb_build_object(t, format('%I.%I', s, t));
         EXIT;
       END IF;
     END LOOP;
   END LOOP;
-  IF found ?& ARRAY['parcels', 'processing_batches', 'households', 'htx_profiles'] THEN
+  IF resolved ?& ARRAY['parcels', 'processing_batches', 'households', 'htx_profiles'] THEN
     sql := sql || '
     UNION
-    SELECT x.htx_code::text, ''plot''::text, p.parcel_code::text FROM ' || (found->>'parcels') || ' p
-      JOIN ' || (found->>'households') || ' h ON h.id = p.household_id
-      JOIN ' || (found->>'htx_profiles') || ' x ON x.id = h.htx_profile_id
+    SELECT x.htx_code::text, ''plot''::text, p.parcel_code::text FROM ' || (resolved->>'parcels') || ' p
+      JOIN ' || (resolved->>'households') || ' h ON h.id = p.household_id
+      JOIN ' || (resolved->>'htx_profiles') || ' x ON x.id = h.htx_profile_id
     UNION
-    SELECT x.htx_code::text, ''batch''::text, b.batch_code::text FROM ' || (found->>'processing_batches') || ' b
-      JOIN ' || (found->>'htx_profiles') || ' x ON x.id = b.htx_profile_id';
+    SELECT x.htx_code::text, ''batch''::text, b.batch_code::text FROM ' || (resolved->>'processing_batches') || ' b
+      JOIN ' || (resolved->>'htx_profiles') || ' x ON x.id = b.htx_profile_id';
   END IF;
   EXECUTE sql;
 END $$;

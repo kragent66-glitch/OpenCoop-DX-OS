@@ -183,6 +183,7 @@ $COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -c "drop database if 
 SHADOW_URL=$(PGU=agrimarket PGP="$POSTGRES_PASSWORD" node -e 'process.stdout.write("postgresql://"+encodeURIComponent(process.env.PGU)+":"+encodeURIComponent(process.env.PGP)+"@localhost:5432/prisma_shadow")')
 DIFF_RC=0
 DIFF_OUT=$(cd apps/web && export DATABASE_URL="$SHADOW_URL" && npx prisma migrate deploy 2>&1 && npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code 2>&1) || DIFF_RC=$?
+$COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -c "drop database if exists prisma_shadow" >/dev/null 2>&1 || true
 [ "$DIFF_RC" = 0 ] && pass "migrations match schema.prisma (migrate diff is empty)" || fail "migrate diff exit $DIFF_RC: $DIFF_OUT"
 
 echo "[internal gateway port]"
