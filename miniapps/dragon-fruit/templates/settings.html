@@ -1,0 +1,9 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Cài đặt</h1>
+{{with .Data}}<form method="post" action="{{$.Action "/manage/settings"}}">
+<label>Ngưỡng hao hụt khi đóng gói (%) <input name="shrinkage_threshold_pct" type="number" min="0" max="100" step="0.01" value="{{printf "%.2f" .Settings.ShrinkageThresholdPct}}" required></label>
+<p>Mẻ có hao hụt cao hơn ngưỡng phải ghi lý do, và trưởng HTX nhận thông báo. Chỉ trưởng HTX đổi được ngưỡng.</p>
+<button type="submit">Lưu cài đặt</button>
+</form>
+{{end}}{{end}}
