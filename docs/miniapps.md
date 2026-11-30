@@ -60,7 +60,7 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `version` | có | SemVer, ví dụ `0.1.0` |
 | `license` | có | thuộc danh sách OSI của CLI: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` |
 | `publisher` | có | 1–80 ký tự |
-| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.29.0`) |
+| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (hiện là `1.33.0`; dịch vụ `events` cần `>=1.32.0`) |
 | `requires.services` | không | (từ v1.27.0) tập con không trùng của `audit`, `events`, `files`, `notify`: dịch vụ lõi app được gọi (xem "Dịch vụ lõi cho app" dưới đây). App khai khoá này phải khai `requires.core: ">=1.27.0"` (riêng `events` cần `">=1.32.0"`); app do AI sinh ra (`generated: true`) không được khai |
 | `runtime.build` / `runtime.image` | đúng một trong hai | `build`: thư mục tương đối trong thư mục app (thường là `.`). `image`: phải ghim digest, dạng `<ref>@sha256:<64 ký tự hex>` |
 | `runtime.port` | có | 1–65535, cổng app nghe trong container |
@@ -237,7 +237,7 @@ Content-Type: application/json
 | `tea.lot.created` | lô truy xuất được tạo | `lot_id`, `lot_code`, `status` |
 | `app.<id>.<tên>` | plugin tự phát (trên) | tuỳ plugin |
 
-`subject` của các chủ đề lõi là mã của đối tượng (mã thông báo, đề xuất, phiếu cân, ...). Mọi sự kiện thông báo mang HTX của ngữ cảnh nơi thông báo được ghi (HTX của yêu cầu, của nhật ký, của thửa), không đoán từ người nhận. `htx_code` rỗng chỉ khi nơi ghi thật sự không có HTX (một nông hộ chưa thuộc HTX nào); sự kiện đó không giao cho agent của HTX nào. `tea.journal_entry.created` phát khi nhật ký được ghi, và khi một bản nháp (bản nháp phun thuốc do duyệt báo cáo bệnh tạo) được nông dân gửi đi và thành nhật ký chính thức; tạo bản nháp thì không phát.
+`subject` của các chủ đề lõi là mã của đối tượng (mã thông báo, đề xuất, phiếu cân, ...). Mọi sự kiện thông báo mang HTX của ngữ cảnh nơi thông báo được ghi (HTX của yêu cầu, của nhật ký, của thửa), không đoán từ người nhận. `htx_code` NULL chỉ khi nơi ghi thật sự không có HTX (một nông hộ chưa thuộc HTX nào); sự kiện đó không giao cho agent của HTX nào. `tea.journal_entry.created` phát khi nhật ký được ghi, và khi một bản nháp (bản nháp phun thuốc do duyệt báo cáo bệnh tạo) được nông dân gửi đi và thành nhật ký chính thức; tạo bản nháp thì không phát.
 
 #### Workflow n8n của plugin (`workflows`)
 
