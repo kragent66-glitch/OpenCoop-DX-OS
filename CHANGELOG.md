@@ -16,7 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `DecideProposalUseCase` tells the sender of a user draft how it ended (`Đã ghi`, `Không được duyệt`, `Chưa ghi được`, `Không còn phù hợp`, `Đã hết hạn duyệt`) on Telegram, or in the app when the link is gone; never for an auto-run. It passes the requester (`Requested-By-*`) to the app.
   - `self_approval` is on: a sender may approve their own draft only when `risk = low`, not `money`, not `food_safety`; otherwise `409 SELF_APPROVAL`.
   - Database: `platform.assistant_requests.role` accepts `accountant`; new nullable `assistant_requests.message_id`.
+  - The confirmation card lists the rule reasons of the filled payload (at most 3 lines of 120 characters); a blocking rule removes the Xác nhận button. A bound's reason is shown only when the typed number crosses the plugin's bound; a number with no limit is asked as "Nhập một số."; `minLength` is enforced at the step.
   - **Changed tests (forced by the spec, G1):** `evaluate-policy.test.ts` (`self_approval` no longer always allows), `agent-proposal-policy-postgres.integration.test.ts` (a second row with one `source_ref` answers `null` instead of throwing), `jest.config.js` ignores `*.fixture.ts` as test files.
+
+### Changed
+
+- `self_approval` also applies to proposals created through MCP (`origin = user`): a requester cannot approve their own medium, high, `money` or `food_safety` proposal. Proposals without a `reply_channel` (MCP, web) get no result notice.
+
+### Upgrade notes
+
+- Run the init scripts (`make platform-up`, which applies `platform/postgres/init/09-telegram.sql`) before the new web starts. The web selects `assistant_requests.message_id`, so until the column exists every A7 claim fails. The change is additive (a nullable column and a wider `role` CHECK); to roll back, return to the previous image and leave the column in place.
 
 ## [1.35.0] - 2026-12-01
 
