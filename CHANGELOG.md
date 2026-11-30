@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`PUT /files/content?key=` for plugins (app core API, service `files`):** a plugin on `dxos-apps-net` (internal, only `apisix` and `postgres`) cannot reach the `upload_url` of `POST /files`, which is signed for the public S3 address, and its pages run without script, so neither the app nor the browser could upload a file. The app now sends the bytes through the gateway: the key must be one `POST /files` gave the same app and cooperative (403 `KEY_NOT_OWNED`), is written once (409 `FILE_EXISTS`, so bytes the scanner judged are never replaced), the body is at most 10 MB (413 `FILE_TOO_LARGE`, checked on `Content-Length` and again while reading), and its first bytes must match the declared type (400). The object lands in `agrimarket-private` and waits for `dxos-scanner` like any upload, so `GET /files/status` says `pending` until it is scanned. Needed by `shrimp-farm` for the quarantine certificate of a seed batch (spec 2026-11-30, PR 2).
+
 ### Fixed
 
 - Trang "Bán hàng" của quản lý không còn sập khi tải công nợ phải thu (lỗi có từ 1.21.0): panel đọc nhầm phản hồi `/api/sales/receivables`, vốn nằm dưới khoá `data`.
