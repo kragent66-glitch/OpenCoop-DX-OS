@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Notification limit:** `GET /api/notifications` ignored `limit` when no `filter` was given (a missing `filter` reached the schema as `null`), so the inbox's "all" view and "load more" stayed at 5 rows and the 4-row dashboard lists got 5; a missing query value is now read as absent.
+- **Notification limit:** `GET /api/notifications` ignored `limit` when no `filter` was given (a missing `filter` reached the schema as `null`), so the inbox's "all" view and "load more" stayed at 5 rows and the 4-row dashboard lists got 5; a missing query value is now read as absent, and `limit` is capped at 100.
 
 ### Upgrade notes
 

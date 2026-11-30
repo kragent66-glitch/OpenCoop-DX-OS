@@ -87,7 +87,7 @@ describe('reading notifications', () => {
 
   test('the limit is honoured with no filter, and a bad or missing limit falls back to 5', async () => {
     signIn('TC')
-    for (const [query, limit] of [['?limit=20', 20], ['?limit=0', 5], ['?limit=abc', 5], ['', 5]] as const) {
+    for (const [query, limit] of [['?limit=20', 20], ['?limit=100', 100], ['?limit=150', 100], ['?limit=0', 5], ['?limit=abc', 5], ['', 5]] as const) {
       coreFetch.mockClear()
       expect((await getNotifications(new Request(`http://localhost/api/notifications${query}`), {})).status).toBe(200)
       expect(coreRequest().body.variables.limit).toBe(limit)

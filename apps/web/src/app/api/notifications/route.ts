@@ -17,8 +17,10 @@ import { withErrorHandler } from '@/lib/api/withErrorHandler'
 const notificationRepo = new PrismaNotificationRepository()
 const markNotificationReadUseCase = new MarkNotificationReadUseCase(notificationRepo)
 
+const MAX_LIMIT = 100
+
 const getQuerySchema = z.object({
-  limit: z.coerce.number().min(1).default(5).catch(5),
+  limit: z.coerce.number().min(1).transform((value) => Math.min(value, MAX_LIMIT)).default(5).catch(5),
   filter: z.string().optional()
 })
 
