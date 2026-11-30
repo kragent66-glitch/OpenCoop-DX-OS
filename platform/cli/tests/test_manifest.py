@@ -410,6 +410,22 @@ def test_new_key_needs_core_1_27(valid):
     assert any("1.27.0" in e for e in errors(mutated(valid, requires=requires), core="1.27.0"))
 
 
+def test_events_service_with_core_1_32_is_valid(valid):
+    requires = {"core": ">=1.32.0", "services": ["audit", "events"]}
+    assert errors(mutated(valid, requires=requires), core="1.32.0") == []
+
+
+def test_events_service_needs_core_1_32(valid):
+    requires = {"core": ">=1.31.0", "services": ["events"]}
+    errs = errors(mutated(valid, requires=requires), core="1.32.0")
+    assert any("events" in e and "1.32.0" in e for e in errs)
+
+
+def test_other_services_keep_the_old_floor(valid):
+    requires = {"core": ">=1.27.0", "services": ["audit", "files", "notify"]}
+    assert errors(mutated(valid, requires=requires), core="1.32.0") == []
+
+
 def test_generated_app_cannot_declare_services(valid):
     requires = {"core": ">=1.27.0", "services": ["audit"]}
     errs = errors(mutated(valid, id="gen-abc", generated=True, requires=requires), core="1.27.0")

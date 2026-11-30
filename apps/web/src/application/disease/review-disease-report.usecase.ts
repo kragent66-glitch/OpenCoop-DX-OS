@@ -136,7 +136,8 @@ export class ReviewDiseaseReportUseCase {
       NotificationType.DISEASE_REPORT,
       title,
       body,
-      report.id
+      report.id,
+      { htxCode: command.htxCode }
     );
 
     return { draftJournalEntryId: result.draftJournalEntryId };

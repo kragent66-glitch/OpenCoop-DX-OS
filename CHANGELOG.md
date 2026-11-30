@@ -7,10 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Event box `core.outbox` (v2.0 phase 2, task 4; producing side only):** `platform/postgres/init/15-core-outbox.sql` creates `core.outbox` (append-only: triggers refuse `UPDATE`, `DELETE` and `TRUNCATE`), `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` and the function `core.emit_event(topic, htx_code, subject, payload)`, which checks the topic (`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*){1,3}$`) and the payload (at most 4096 bytes of jsonb text), inserts, calls `pg_notify('core_outbox', id)` and returns the id. The file does nothing until the first Prisma migration has run (schema `core` is one of Prisma's schemas, and tables in it before `migrate deploy` make Prisma stop with P3005); `platform-init` applies it again after `migrate`. Delivery (the Go service, subscriptions, the agent cursor) is a later task: nothing consumes the events yet.
+- **Eight topics emitted by the web, in the transaction of the change they announce** (an event of a rolled-back change does not exist): `core.notification.created` (one per notification row, in one statement per batch; its cooperative is the one of the write's own context, never guessed from the recipients), `core.proposal.created`, `core.proposal.decided` (approved or rejected), `tea.leaf_ticket.created`, `tea.journal_entry.created` (when an entry is written as recorded, and when a draft such as the disease review's draft spraying is resubmitted), `tea.disease_report.created`, `tea.batch.closed`, `tea.lot.created` (both lot paths). Payloads hold identifiers and classification fields only; keys are listed in `docs/miniapps.md`.
+- **Plugins emit events:** `POST /api/internal/apps/core/events` with `{ topic, subject?, payload? }` (service `events`, `requires.core >= 1.32.0`; user mode and app mode like the other core routes). The stored topic is forced to `app.<id>.<topic>` (the app's part has one or two segments), the cooperative comes from the caller's context and never from the body, at most 300 events an hour for one app and cooperative (429 `RATE_LIMITED`), payload at most 4096 bytes. `platform/apps/manifest.schema.json` accepts `events` in `requires.services` and `./dxos validate` requires `requires.core >= 1.32.0` for it. Documented in `docs/miniapps.md`, `docs/api-contract.md` and `docs/database-schema.md`.
+- **Integration test and script:** `outbox-postgres.integration.test.ts` (variable `OUTBOX_TEST_DATABASE_URL`, exported by `scripts/db-integration.sh`).
+
+### Changed
+
+- **The layout test's drift check names four tolerated statements:** `DROP TABLE "core"."outbox"`, `outbox_cursors`, `outbox_failures` and `outbox_subscriptions`. They sit in schema `core`, which Prisma covers, but are made by SQL and have no model; nothing else is tolerated. Do not accept these drops into a migration if `prisma migrate dev` proposes them.
+- **Notification writes are transactional:** `PrismaNotificationRepository` writes a row and its event in one transaction (`createMany` became `createManyAndReturn` so each row has an id for its event).
+- **Existing unit tests** whose mocks needed the new dependency, or whose pinned call arguments gained the cooperative of the write (`broadcastAnnouncement`, `notifyRecipients`, `sendDirectNotification` now take it): see the task report.
+
 ### Fixed
 
 - **CI stability (browser stories):** a mini-app frame whose document request Chromium aborts with `net::ERR_NETWORK_CHANGED` (a host interface changed while Docker started or stopped a container) is loaded again once; no Playwright retry is enabled and no assertion or timeout is loosened. The helper `apps/web/tests/e2e/helpers/network-changed.ts` is attached through the shared `test` that the frame-opening specs import.
 - **The manager's "Bán hàng" page no longer crashes** when it loads the receivables (since 1.21.0): `SalesListPanel` stored the whole answer of `/api/sales/receivables` instead of its `data` key.
+
+### Upgrade notes
+
+- **The event-box tables are created by the second `platform-init`.** `15-core-outbox.sql` does nothing until the first migration has run (see Added), so the tables `core.outbox*` and `core.emit_event` exist only after the `platform-init` that follows `migrate`. `make platform-up` and `make demo-up` already run it (postgres, `platform-init`, `migrate`, `platform-init`), and so does the release block of the README (platform-init, migrate, platform-init again).
+- **Rebuilding only the web is not enough.** An operator who starts a web of this branch with `make web-up` on a database that never saw the second `platform-init` (no `make platform-up`) gets HTTP 500 on every write of the eight producers (notifications, proposals, leaf tickets, journal entries, disease reports, batch close, lot creation): their events need `core.emit_event`. The fix is `make platform-up` (or the same three steps by hand).
 
 ## [1.31.0] - 2026-11-30
 

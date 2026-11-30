@@ -52,7 +52,7 @@ export const notificationHouseholdsAction: ActionDefinition<TemplatePayload> = {
       type: 'ANNOUNCEMENT',
       title,
       body,
-    })
+    }, { htxCode: approver.htxCode })
     return { sent: recipientIds.length, skipped_without_account: skippedWithoutAccount }
   },
 }

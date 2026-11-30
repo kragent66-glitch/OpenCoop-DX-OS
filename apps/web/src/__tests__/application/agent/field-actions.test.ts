@@ -139,7 +139,8 @@ describe('disease.inspection', () => {
         title: 'Đề nghị kiểm tra dịch bệnh',
         body: 'Có 3 báo cáo Bọ xít muỗi trong 7 ngày, trong bán kính 2000 m: thửa P-TC-001, P-TC-003. Đề nghị cán bộ đi kiểm tra.',
         deepLinkUrl: '/officer/diseases',
-      }
+      },
+      { htxCode: 'TC' }
     )
   })
 

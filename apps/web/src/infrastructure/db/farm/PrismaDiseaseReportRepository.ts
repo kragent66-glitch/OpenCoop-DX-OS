@@ -2,22 +2,37 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { prisma } from '@/infrastructure/db/prisma.client';
+import { emitEvent } from '@/infrastructure/db/outbox/emit-event';
 import { DiseaseReportPort, DiseaseReportData, DiseasePrescription } from '@/domain/disease/ports/disease-report.port';
 
 export class PrismaDiseaseReportRepository implements DiseaseReportPort {
   async save(data: DiseaseReportData) {
-    const report = await prisma.diseaseReport.create({
-      data: {
-        parcel_id: data.parcel_id,
-        household_id: data.household_id,
-        detected_by_id: data.detected_by_id,
-        detection_date: data.detection_date,
-        photo_url: data.photo_url,
-        photo_minio_key: data.photo_minio_key,
-        ai_disease_name: data.ai_disease_name,
-        ai_confidence: data.ai_confidence,
-        model_version: data.model_version ?? null,
-      },
+    // The report and its event commit together.
+    const report = await prisma.$transaction(async (tx) => {
+      const created = await tx.diseaseReport.create({
+        data: {
+          parcel_id: data.parcel_id,
+          household_id: data.household_id,
+          detected_by_id: data.detected_by_id,
+          detection_date: data.detection_date,
+          photo_url: data.photo_url,
+          photo_minio_key: data.photo_minio_key,
+          ai_disease_name: data.ai_disease_name,
+          ai_confidence: data.ai_confidence,
+          model_version: data.model_version ?? null,
+        },
+        include: { household: { select: { htx_profile_id: true } } },
+      });
+      // A household outside every cooperative has nobody to tell: no event.
+      if (created.household.htx_profile_id) {
+        await emitEvent(tx, {
+          topic: 'tea.disease_report.created',
+          htxProfileId: created.household.htx_profile_id,
+          subject: created.id,
+          payload: { report_id: created.id, parcel_id: created.parcel_id, household_id: created.household_id, ai_disease_name: created.ai_disease_name },
+        });
+      }
+      return created;
     });
 
     return {
