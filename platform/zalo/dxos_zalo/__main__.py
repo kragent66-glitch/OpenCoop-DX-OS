@@ -27,7 +27,8 @@ def start_relay(cfg: Config) -> Optional[Relay]:
     tokens = KeycloakTokenClient(cfg.keycloak_url, credentials)
     web = WebGateway(cfg.gateway_url, tokens.get_token)
     zns = ZnsApi(cfg.api_base, cfg.oauth_url, cfg.app_id, cfg.app_secret)
-    relay = Relay(zns, web, cfg.version, OaTokens(web, zns, time.time))
+    schemes = ("https", "http") if cfg.media_allow_http else ("https",)
+    relay = Relay(zns, web, cfg.version, OaTokens(web, zns, time.time), cfg.media_hosts, schemes)
     relay.start()
     log.info("dxos-zalo relay started")
     return relay

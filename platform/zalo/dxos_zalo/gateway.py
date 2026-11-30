@@ -44,6 +44,13 @@ class WebGateway:
     def report_result(self, item_id: str, result: Mapping[str, Any]) -> None:
         self._call("POST", f"/api/internal/zalo/outbox/{item_id}/result", result)
 
+    def lease_media(self, limit: int) -> list[dict[str, Any]]:
+        data = self._call("GET", f"/api/internal/zalo/media/pending?limit={limit}") or {}
+        return list(data.get("items") or [])
+
+    def report_media(self, msg_id: str, result: Mapping[str, Any]) -> None:
+        self._call("POST", "/api/internal/zalo/media", {"msg_id": msg_id, **result})
+
     def tick(self) -> int:
         return int((self._call("POST", "/api/internal/zalo/tick", {}) or {}).get("queued", 0))
 

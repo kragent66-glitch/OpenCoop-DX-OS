@@ -21,6 +21,7 @@ class FakeWeb:
         self.outbox, self.results, self.saved, self.ticks, self.heartbeats = [], {}, [], 0, 0
         self.credentials = {"access_token": "acc-1", "refresh_token": "ref-1", "expires_at": NOW + 3600}
         self.save_status = 200
+        self.media, self.media_reports = [], []
         self.credential_reads = 0
 
 
@@ -51,6 +52,9 @@ def web_handler(web: FakeWeb):
             if self.path.startswith("/api/internal/zalo/outbox?limit="):
                 items, web.outbox = web.outbox, []
                 return self._json(200, {"data": items})
+            if self.path.startswith("/api/internal/zalo/media/pending?limit="):
+                items, web.media = web.media, []
+                return self._json(200, {"data": {"items": items}})
             if self.path == "/api/internal/zalo/credentials":
                 web.credential_reads += 1
                 return self._json(200, {"data": web.credentials})
@@ -60,6 +64,9 @@ def web_handler(web: FakeWeb):
             body = self._body()
             if self.path.startswith("/api/internal/zalo/outbox/") and self.path.endswith("/result"):
                 web.results[self.path.split("/")[-2]] = body
+                return self._json(200, {"data": {}})
+            if self.path == "/api/internal/zalo/media":
+                web.media_reports.append(body)
                 return self._json(200, {"data": {}})
             if self.path == "/api/internal/zalo/tick":
                 web.ticks += 1
@@ -86,7 +93,7 @@ def env():
     clock = [NOW]
     gateway = WebGateway(web_url, lambda: "kc-token")
     zns = ZnsApi(stub_url, f"{stub_url}/oa/access_token", "app-1", "secret-1")
-    relay = Relay(zns, gateway, "test", OaTokens(gateway, zns, lambda: clock[0]))
+    relay = Relay(zns, gateway, "test", OaTokens(gateway, zns, lambda: clock[0]), ("127.0.0.1",), ("http",))
     yield type("Env", (), {"web": web, "stub": stub_url, "relay": relay, "clock": clock, "state": stub_state})
     for server in (web_server, stub_server):
         server.shutdown()
@@ -223,3 +230,22 @@ def test_logs_show_at_most_the_last_three_digits_of_a_phone(env, caplog):
         env.relay.run_outbox_once()
     text = caplog.text
     assert "84912345678" not in text and "acc-1" not in text
+
+
+def test_inbound_images_are_downloaded_from_the_listed_host_and_reported(env):
+    env.web.media = [{"msg_id": "m-png", "image_url": env.stub + "/media/ok.png"}, {"msg_id": "m-gif", "image_url": env.stub + "/media/x.gif"},
+                     {"msg_id": "m-big", "image_url": env.stub + "/media/big.jpg"}, {"msg_id": "m-out", "image_url": "https://evil.example/a.png"}]
+    assert env.relay.run_media_once() == 0.0
+    by_id = {r["msg_id"]: r for r in env.web.media_reports}
+    assert by_id["m-png"]["photo"]["mime_type"] == "image/png" and by_id["m-png"]["photo"]["data_base64"]
+    assert by_id["m-gif"] == {"msg_id": "m-gif", "photo_error": "bad_type"}
+    assert by_id["m-big"] == {"msg_id": "m-big", "photo_error": "too_large"}
+    assert by_id["m-out"] == {"msg_id": "m-out", "photo_error": "download_failed"}
+    assert env.relay.run_media_once() > 0  # nothing left: the loop pauses
+
+
+def test_images_are_handled_without_an_oa_token(env):
+    env.web.credentials = None
+    env.web.media = [{"msg_id": "m1", "image_url": env.stub + "/media/ok.jpg"}]
+    env.relay.run_media_once()
+    assert env.web.media_reports[0]["photo"]["mime_type"] == "image/jpeg"

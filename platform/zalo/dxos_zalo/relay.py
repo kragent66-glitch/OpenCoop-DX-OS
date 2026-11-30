@@ -6,12 +6,16 @@ import threading
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional
 
+import base64
+
 from .gateway import GatewayError, WebGateway
+from .media import ZALO_MEDIA_HOSTS, MediaError, download_image
 from .zns_api import ZnsApi, ZnsError
 
 log = logging.getLogger("dxos_zalo")
 
 OUTBOX_LIMIT = 20
+MEDIA_LIMIT = 3  # images per pass; each is leased for 60 s by the web
 OUTBOX_INTERVAL_SECONDS = 2.0
 TICK_INTERVAL_SECONDS = 300.0
 HEARTBEAT_INTERVAL_SECONDS = 60.0
@@ -108,13 +112,17 @@ class OaTokens:
 class Relay:
     """Three loops (outbox, tick, heartbeat) on daemon threads; the run_*_once methods do the work and are testable alone."""
 
-    def __init__(self, zns: ZnsApi, web: WebGateway, version: str, tokens: OaTokens) -> None:
+    def __init__(
+        self, zns: ZnsApi, web: WebGateway, version: str, tokens: OaTokens,
+        media_hosts: tuple[str, ...] = ZALO_MEDIA_HOSTS, media_schemes: tuple[str, ...] = ("https",),
+    ) -> None:
         self._zns, self._web, self._version, self._tokens = zns, web, version, tokens
+        self._media_hosts, self._media_schemes = media_hosts, media_schemes
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
 
     def start(self) -> None:
-        for target in (self._outbox_loop, self._tick_loop, self._heartbeat_loop):
+        for target in (self._outbox_loop, self._tick_loop, self._heartbeat_loop, self._media_loop):
             thread = threading.Thread(target=target, name=target.__name__, daemon=True)
             thread.start()
             self._threads.append(thread)
@@ -131,6 +139,24 @@ class Relay:
             return OUTBOX_INTERVAL_SECONDS  # idle: nothing is leased while there is no usable OA token
         items = self._web.lease_outbox(OUTBOX_LIMIT)
         return (self.deliver(items) if items else 0.0) or OUTBOX_INTERVAL_SECONDS
+
+    def run_media_once(self) -> float:
+        """One pass over the leased inbound images: download each and hand the bytes (or the reason) to the web.
+        Needs no OA token: the image URLs come from Zalo's own webhook and are fetched without credentials."""
+        items = self._web.lease_media(MEDIA_LIMIT)
+        for item in items:
+            msg_id, url = str(item.get("msg_id") or ""), str(item.get("image_url") or "")
+            try:
+                mime, data = download_image(url, self._media_hosts, self._media_schemes)
+                result: dict[str, Any] = {"photo": {"mime_type": mime, "data_base64": base64.b64encode(data).decode("ascii")}}
+            except MediaError as exc:
+                log.warning("image %s not downloaded: %s", msg_id, exc.reason)
+                result = {"photo_error": exc.reason}
+            try:
+                self._web.report_media(msg_id, result)
+            except GatewayError as exc:
+                log.warning("could not report image %s: %s", msg_id, exc)
+        return 0.0 if items else OUTBOX_INTERVAL_SECONDS
 
     def run_tick_once(self) -> None:
         if self._tokens.access_token() is None:
@@ -200,6 +226,9 @@ class Relay:
 
     def _outbox_loop(self) -> None:
         self._loop(self.run_outbox_once, OUTBOX_INTERVAL_SECONDS, "outbox")
+
+    def _media_loop(self) -> None:
+        self._loop(self.run_media_once, OUTBOX_INTERVAL_SECONDS, "media")
 
     def _tick_loop(self) -> None:
         self._loop(self.run_tick_once, TICK_INTERVAL_SECONDS, "tick")

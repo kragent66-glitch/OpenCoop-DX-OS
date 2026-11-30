@@ -41,10 +41,29 @@ def make_handler(state: StubState) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(data)
 
         def do_GET(self) -> None:
+            if self.path.startswith("/media/"):
+                return self._media(self.path[len("/media/"):])
             if self.path == "/control/calls":
                 with state.lock:
                     return self._send(200, list(state.calls))
             self._send(404, {"error": -1, "message": "Not Found"})
+
+        def _media(self, name: str) -> None:
+            """Stands in for Zalo's image host in the platform smoke: a PNG, a JPEG, a GIF and an over-size JPEG."""
+            bodies = {
+                "ok.png": b"\x89PNG\r\n\x1a\n" + b"\x00" * 32,
+                "ok.jpg": b"\xff\xd8\xff\xe0" + b"\x00" * 32,
+                "x.gif": b"GIF89a" + b"\x00" * 32,
+                "big.jpg": b"\xff\xd8\xff" + b"\x00" * (5 * 1024 * 1024 - 2),
+            }
+            body = bodies.get(name)
+            if body is None:
+                return self._send(404, {"error": -1, "message": "Not Found"})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
         def do_POST(self) -> None:
             raw = self._raw()

@@ -5,6 +5,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from .media import ZALO_MEDIA_HOSTS
+
 
 @dataclass(frozen=True)
 class Config:
@@ -20,6 +22,8 @@ class Config:
     keycloak_url: str = "http://keycloak:8080/realms/agrimarket"
     env_dir: Path = Path("/run/dxos-zalo")
     version: str = "dev"
+    media_hosts: tuple[str, ...] = ()
+    media_allow_http: bool = False  # only the CI stub serves images over http
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -35,4 +39,6 @@ class Config:
             keycloak_url=env.get("KEYCLOAK_INTERNAL_URL", "http://keycloak:8080/realms/agrimarket"),
             env_dir=Path(env.get("DXOS_ZALO_ENV_DIR", "/run/dxos-zalo")),
             version=env.get("DXOS_ZALO_VERSION", "dev"),
+            media_hosts=tuple(h.strip().lower() for h in env.get("ZALO_MEDIA_HOSTS", "").split(",") if h.strip()) or ZALO_MEDIA_HOSTS,
+            media_allow_http=env.get("ZALO_MEDIA_ALLOW_HTTP", "") == "1",
         )
