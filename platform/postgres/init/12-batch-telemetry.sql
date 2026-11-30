@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
 -- SPDX-FileCopyrightText: 2026 OpenTea Developers
--- Workshop roasting and drying readings, one stream per processing batch. No FK to public.processing_batches
+-- Workshop roasting and drying readings, one stream per processing batch. No FK to processing_batches
 -- (same reason as sensor_readings: outside the Prisma migrations). Rejects go to telemetry.ingest_rejects. Idempotent.
 CREATE SCHEMA IF NOT EXISTS telemetry AUTHORIZATION agrimarket;
 

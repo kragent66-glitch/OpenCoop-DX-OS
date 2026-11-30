@@ -36,7 +36,7 @@ progress() { [ -z "${DXOS_JOB:-}" ] || cli worker-progress "$DXOS_JOB" "$1" >/de
 # (nothing else compose resolves changes). Empty when the web is not running: the compose default then applies.
 web_auth_url() {
   local cid
-  cid="$(docker compose -f docker/docker-compose.yml ps -q web 2>/dev/null | head -n 1)" || return 0
+  cid="$(docker compose -f docker/docker-compose.yml ps -aq web 2>/dev/null | head -n 1)" || return 0
   [ -z "$cid" ] || docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$cid" 2>/dev/null | sed -n 's/^AUTH_URL=//p' | head -n 1
 }
 app() { local id="$1"; shift; AUTH_URL="${AUTH_URL:-$(web_auth_url)}" compose -f "$RUNTIME/apps/$id.compose.yml" "$@"; }

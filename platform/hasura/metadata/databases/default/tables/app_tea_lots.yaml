@@ -1,62 +1,41 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
-  name: households
-  schema: public
+  name: lots
+  schema: app_tea
+configuration:
+  custom_name: lots
 object_relationships:
   - name: htx_profile
     using:
       foreign_key_constraint_on: htx_profile_id
 array_relationships:
-  - name: parcels
+  - name: lot_parcels
     using:
       foreign_key_constraint_on:
-        column: household_id
+        column: lot_id
         table:
-          name: parcels
-          schema: public
+          name: lot_parcels
+          schema: app_tea
 select_permissions:
   - role: farmer
     permission:
-      columns:
-        - id
-        - name
-        - phone
-        - address
-        - keycloak_user_id
-        - htx_profile_id
-        - created_at
-        - updated_at
-      filter: {keycloak_user_id: {_eq: X-Hasura-User-Id}}
+      columns: '*'
+      filter: {lot_parcels: {parcel: {household: {keycloak_user_id: {_eq: X-Hasura-User-Id}}}}}
   - role: manager
     permission:
-      columns:
-        - id
-        - name
-        - phone
-        - address
-        - keycloak_user_id
-        - htx_profile_id
-        - created_at
-        - updated_at
+      columns: '*'
       filter: {htx_profile: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}}
   - role: officer
     permission:
-      columns:
-        - id
-        - name
-        - phone
-        - address
-        - keycloak_user_id
-        - htx_profile_id
-        - created_at
-        - updated_at
+      columns: '*'
       filter: {htx_profile: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}}
   - role: agent
     permission:
       columns:
         - id
         - htx_profile_id
+        - status
         - created_at
         - updated_at
       allow_aggregations: true

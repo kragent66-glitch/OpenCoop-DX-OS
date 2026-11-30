@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: journal_activities
-  schema: public
+  schema: app_tea
+configuration:
+  custom_name: journal_activities
 object_relationships:
   - name: journal_entry
     using:

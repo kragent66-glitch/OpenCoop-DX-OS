@@ -12,7 +12,7 @@ BEGIN
 END $$;
 
 DO $$
-DECLARE t text;
+DECLARE t text; s text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['htx_profiles','households','parcels','parcel_crop_cycles','journal_entries',
                            'journal_activities','lots','lot_parcels','disease_reports','htx_memberships',
@@ -22,9 +22,14 @@ BEGIN
                            'processing_batches','processing_batch_outputs','lot_batch_sources',
                            'sales_orders','sales_order_lines','sales_payments',
                            'htx_certificates','lot_certificates','disease_labels'] LOOP
-    IF to_regclass('public.' || t) IS NOT NULL THEN
-      EXECUTE format('CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON public.%I '
-                     'FOR EACH ROW EXECUTE FUNCTION audit.capture_row()', t);
-    END IF;
+    -- The table is found in the first schema that has it (core, app_tea, public), so this file is right before the
+    -- migrations, after each wave that moves tables, and on every later platform-up.
+    FOREACH s IN ARRAY ARRAY['core','app_tea','public'] LOOP
+      IF to_regclass(format('%I.%I', s, t)) IS NOT NULL THEN
+        EXECUTE format('CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON %I.%I '
+                       'FOR EACH ROW EXECUTE FUNCTION audit.capture_row()', s, t);
+        EXIT;
+      END IF;
+    END LOOP;
   END LOOP;
 END $$;

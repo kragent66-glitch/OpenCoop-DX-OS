@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
 -- SPDX-FileCopyrightText: 2026 OpenTea Developers
--- Sensor telemetry. No FK to public.parcels on purpose: readings must outlive a deleted parcel
+-- Sensor telemetry. No FK to parcels on purpose: readings must outlive a deleted parcel
 -- and stay out of the Prisma migrations. Idempotent.
 CREATE SCHEMA IF NOT EXISTS telemetry AUTHORIZATION agrimarket;
 

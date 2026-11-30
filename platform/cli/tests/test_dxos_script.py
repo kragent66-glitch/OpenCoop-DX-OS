@@ -470,7 +470,7 @@ def run_web_auth_url(tmp_path, fake_docker):
 
 FAKE_DOCKER = """#!/bin/sh
 case "$*" in
-  *"ps -q web"*) echo WEBID ;;
+  *"ps -aq web"*) echo WEBID ;;
   *inspect*) printf 'PATH=/bin\\nAUTH_URL=https://opentea.example.com\\nOTHER=1\\n' ;;
 esac
 """
@@ -481,6 +481,13 @@ def test_app_containers_are_created_with_the_web_containers_auth_url(tmp_path):
     assert run.stdout.strip() == "https://opentea.example.com" and run.returncode == 0
     assert 'AUTH_URL="${AUTH_URL:-$(web_auth_url)}" compose -f "$RUNTIME/apps/$id.compose.yml"' in DXOS.read_text()  # app() uses it
     assert "--env-file" not in DXOS.read_text()  # no env file is read or passed (nothing else compose resolves changes)
+
+
+def test_web_auth_url_also_finds_a_stopped_web_container():
+    # `make web-stop` stops the web before a migration; `ps -q` lists running containers only, so an app recreated then would get the default address.
+    assert "ps -aq web" in DXOS.read_text() and "ps -q web" not in DXOS.read_text()
+    makefile = (DXOS.parent / "Makefile").read_text(encoding="utf-8")
+    assert "$(COMPOSE) ps -aq web" in makefile and "$(COMPOSE) ps -q web" not in makefile
 
 
 def test_web_auth_url_is_empty_when_the_web_is_not_running(tmp_path):

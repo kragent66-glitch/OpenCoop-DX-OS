@@ -8,9 +8,13 @@
 # Without a path pattern it runs every suite of src/__tests__/db (jest ORs patterns, so the directory is passed only then).
 # A skipped or pending test fails the run (a suite skips itself when its URL variable is missing or misspelled), except with
 # -t/--testNamePattern, which skips on purpose.
+# A full run (no path pattern) first proves both schema moves reversible: it snapshots the eight core and the twenty-eight tea
+# tables, applies scripts/schema-move-rollback-tea.sql, compares, applies scripts/schema-move-rollback-core.sql, compares,
+# migrates again, compares, and fails on any difference. It also proves the core rollback refuses while app_tea holds tables.
 # The container binds 127.0.0.1 on a free port and is removed on every exit path. Needs docker and apps/web/node_modules.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+ROOT=$(pwd)
 
 NAME="dxos-db-integration-$$"
 HOST=127.0.0.1
@@ -72,6 +76,158 @@ for arg in "$@"; do
   esac
 done
 default_dir=src/__tests__/db; [ "$patterns" = 1 ] && default_dir=
+
+CORE_TABLES="htx_profiles htx_memberships households notifications bulletins chat_history fx_rates market_data"
+TEA_TABLES="parcels parcel_crop_cycles journal_entries journal_activities pesticide_products htx_pesticide_labels lots lot_parcels disease_reports disease_labels weather_cache partners leaf_grades daily_leaf_prices fresh_leaf_tickets input_items input_advances settlement_periods member_settlements member_ledger_entries processing_batches processing_batch_outputs lot_batch_sources htx_certificates lot_certificates sales_orders sales_order_lines sales_payments"
+psql_db() { docker exec -i "$NAME" psql -U "$USER_NAME" -d "$DB_NAME" -v ON_ERROR_STOP=1 -qtA "$@"; }
+# One line per table: name, row count, md5 of its rows in a fixed order; $1 is the schema the tables sit in, $2 the table names.
+snapshot() {
+  for t in $2; do
+    psql_db -F ' ' -c "select '$t', count(*), coalesce(md5(string_agg(x::text, ',' order by x::text)), 'no-rows') from $1.$t x"
+  done
+}
+expect_same() { # $1 label, $2 name of the snapshot before, $3 name of the snapshot after
+  if ! diff -u "$TMP_DIR/$2.txt" "$TMP_DIR/$3.txt" >"$TMP_DIR/diff.txt"; then
+    echo "FAIL: $1: these tables differ from before the rollback (table, rows, md5):" >&2
+    cat "$TMP_DIR/diff.txt" >&2
+    exit 1
+  fi
+}
+expect_not_empty() { # $1 name of a snapshot
+  [ "$(awk '$2 == 0' "$TMP_DIR/$1.txt" | wc -l | tr -d ' ')" = 0 ] || { echo "FAIL: a table of $1 is empty, the round trip would prove nothing for it:" >&2; awk '$2 == 0' "$TMP_DIR/$1.txt" >&2; exit 1; }
+}
+# The bridge of the migrations, exactly: `ALTER ROLE ... SET search_path = "$user", public, core, app_tea`.
+# shellcheck disable=SC2016  # the $user is literal
+BRIDGE='search_path="$user", public, core, app_tea'
+expect_in() { # $1 schema, $2 table names: every one of them sits there
+  want=$(echo "$2" | wc -w | tr -d ' ')
+  [ "$(psql_db -c "select count(*) from pg_tables where schemaname = '$1' and tablename = any(string_to_array('$2', ' '))")" = "$want" ] \
+    || { echo "FAIL: the $want tables [$2] are not all in schema $1" >&2; exit 1; }
+}
+expect_bridge() { # $1 t = the role's search_path setting is exactly the bridge, f = there is none
+  want=$BRIDGE; [ "$1" = f ] && want=
+  got=$(psql_db -c "select coalesce(string_agg(c, ';'), '') from pg_db_role_setting s join pg_roles r on r.oid = s.setrole join pg_database d on d.oid = s.setdatabase cross join unnest(s.setconfig) c where r.rolname = current_user and d.datname = current_database() and c like 'search_path=%'")
+  [ "$got" = "$want" ] || { echo "FAIL: search_path setting of $USER_NAME is [$got], wanted [$want]" >&2; exit 1; }
+}
+expect_no_migration_row() { # $1 migration name
+  [ "$(psql_db -c "select count(*) from public._prisma_migrations where migration_name = '$1'")" = 0 ] \
+    || { echo "FAIL: the rollback left the row of $1" >&2; exit 1; }
+}
+
+# The seed leaves most moved tables empty, so the round trip adds one row to each of them and removes them at the end.
+add_round_trip_rows() {
+  psql_db <<'SQL'
+insert into core.htx_memberships (id, keycloak_user_id, htx_profile_id, roles, updated_at)
+  select 'rt-membership', 'rt-user', id, '{farmer}', now() from core.htx_profiles order by htx_code limit 1;
+insert into core.notifications (id, type, title, body) values ('rt-notification', 'SYSTEM', 'rt', 'rt body');
+insert into core.bulletins (id, commodity, bulletin_vi, sources_json, model_used) values ('00000000-0000-0000-0000-0000000000b1', 'rt', 'rt', '[]', 'rt');
+insert into core.chat_history (id, session_id, user_id, role, content, chat_type) values ('rt-chat', 'rt', 'rt-user', 'USER', 'rt', 'market');
+insert into core.fx_rates (id, rates) values ('00000000-0000-0000-0000-0000000000f1', '{"USD": 1}');
+insert into core.market_data (id, source, commodity, metric, value, unit, period) values ('00000000-0000-0000-0000-0000000000a1', 'RT', 'rt', 'rt', 1, 'u', 'rt');
+insert into app_tea.htx_pesticide_labels (id, htx_profile_id, pesticide_product_id, label_phi_days, verified_by_id, updated_at)
+  select 'rt-label', p.id, (select id from app_tea.pesticide_products order by id limit 1), 7, 'rt-user', now() from core.htx_profiles p order by p.htx_code limit 1;
+insert into app_tea.daily_leaf_prices (id, htx_profile_id, grade_id, price_date, price_vnd_per_kg, published_by_id, updated_at)
+  select 'rt-price', p.id, (select id from app_tea.leaf_grades order by id limit 1), date '2026-01-01', 10000, 'rt-user', now() from core.htx_profiles p order by p.htx_code limit 1;
+insert into app_tea.input_items (id, htx_profile_id, name, unit, unit_price_vnd, kind, updated_at)
+  select 'rt-item', p.id, 'rt item', 'kg', 1000, 'OTHER', now() from core.htx_profiles p order by p.htx_code limit 1;
+insert into app_tea.input_advances (id, htx_profile_id, advance_no, household_id, item_id, quantity, unit_price_vnd, amount_vnd, advanced_on, created_by_id)
+  select 'rt-advance', h.htx_profile_id, 'RT-ADV', h.id, 'rt-item', 1, 1000, 1000, date '2026-01-01', 'rt-user' from core.households h order by h.id limit 1;
+insert into app_tea.fresh_leaf_tickets (id, htx_profile_id, ticket_no, household_id, parcel_id, grade_id, weighed_at, gross_kg, deduction_pct, net_kg, price_vnd_per_kg, amount_vnd, created_by_id)
+  select 'rt-ticket', h.htx_profile_id, 'RT-TKT', h.id, p.id, (select id from app_tea.leaf_grades order by id limit 1), now(), 10, 0, 10, 1000, 10000, 'rt-user'
+  from app_tea.parcels p join core.households h on h.id = p.household_id order by p.id limit 1;
+insert into app_tea.settlement_periods (id, htx_profile_id, code, date_from, date_to, created_by_id)
+  select 'rt-period', id, 'RT-PERIOD', date '2026-01-01', date '2026-01-31', 'rt-user' from core.htx_profiles order by htx_code limit 1;
+insert into app_tea.member_settlements (id, period_id, household_id, leaf_net_kg, leaf_amount_vnd, advances_vnd, debt_in_vnd, payable_vnd, debt_out_vnd)
+  select 'rt-settlement', 'rt-period', h.id, 10, 10000, 0, 0, 10000, 0 from core.households h join core.htx_profiles x on x.id = h.htx_profile_id
+  where x.id = (select htx_profile_id from app_tea.settlement_periods where id = 'rt-period') order by h.id limit 1;
+insert into app_tea.member_ledger_entries (id, htx_profile_id, household_id, entry_type, amount_vnd, created_by_id)
+  select 'rt-ledger', h.htx_profile_id, h.id, 'ADJUSTMENT', 1, 'rt-user' from core.households h order by h.id limit 1;
+insert into app_tea.processing_batches (id, htx_profile_id, batch_code, processed_on, created_by_id)
+  select 'rt-batch', id, 'RT-BATCH', date '2026-01-01', 'rt-user' from core.htx_profiles order by htx_code limit 1;
+insert into app_tea.processing_batch_outputs (id, batch_id, grade, kg) values ('rt-output', 'rt-batch', 'DINH', 1);
+insert into app_tea.lot_batch_sources (id, lot_id, output_id, kg) select 'rt-source', id, 'rt-output', 1 from app_tea.lots order by id limit 1;
+insert into app_tea.htx_certificates (id, htx_profile_id, kind, number, issuer, issued_on, expires_on, file_key, file_name, file_mime, file_size, created_by_id)
+  select 'rt-cert', id, 'OTHER', 'RT-1', 'rt issuer', date '2026-01-01', date '2026-12-31', 'rt/key', 'rt.pdf', 'application/pdf', 1000, 'rt-user' from core.htx_profiles order by htx_code limit 1;
+insert into app_tea.lot_certificates (id, lot_id, certificate_id) select 'rt-lotcert', id, 'rt-cert' from app_tea.lots order by id limit 1;
+insert into app_tea.sales_orders (id, htx_profile_id, order_no, kind, ordered_on, total_vnd, created_by_id)
+  select 'rt-order', id, 'RT-ORD', 'RETAIL', date '2026-01-01', 1000, 'rt-user' from core.htx_profiles order by htx_code limit 1;
+insert into app_tea.sales_order_lines (id, order_id, lot_id, net_g, amount_vnd) select 'rt-line', 'rt-order', id, 100, 1000 from app_tea.lots order by id limit 1;
+insert into app_tea.sales_payments (id, order_id, amount_vnd, paid_on, method, created_by_id) values ('rt-payment', 'rt-order', 1000, date '2026-01-01', 'CASH', 'rt-user');
+SQL
+}
+remove_round_trip_rows() {
+  psql_db <<'SQL'
+delete from core.htx_memberships where id = 'rt-membership';
+delete from core.notifications where id = 'rt-notification';
+delete from core.bulletins where id = '00000000-0000-0000-0000-0000000000b1';
+delete from core.chat_history where id = 'rt-chat';
+delete from core.fx_rates where id = '00000000-0000-0000-0000-0000000000f1';
+delete from core.market_data where id = '00000000-0000-0000-0000-0000000000a1';
+-- member_ledger_entries and sales_payments are append-only: the replica role skips their triggers (and the audit ones).
+set session_replication_role = replica;
+delete from app_tea.sales_payments where id = 'rt-payment';
+delete from app_tea.sales_order_lines where id = 'rt-line';
+delete from app_tea.sales_orders where id = 'rt-order';
+delete from app_tea.lot_certificates where id = 'rt-lotcert';
+delete from app_tea.htx_certificates where id = 'rt-cert';
+delete from app_tea.lot_batch_sources where id = 'rt-source';
+delete from app_tea.processing_batch_outputs where id = 'rt-output';
+delete from app_tea.processing_batches where id = 'rt-batch';
+delete from app_tea.member_ledger_entries where id = 'rt-ledger';
+delete from app_tea.member_settlements where id = 'rt-settlement';
+delete from app_tea.settlement_periods where id = 'rt-period';
+delete from app_tea.fresh_leaf_tickets where id = 'rt-ticket';
+delete from app_tea.input_advances where id = 'rt-advance';
+delete from app_tea.input_items where id = 'rt-item';
+delete from app_tea.daily_leaf_prices where id = 'rt-price';
+delete from app_tea.htx_pesticide_labels where id = 'rt-label';
+SQL
+}
+
+# Reversibility of both schema moves (migrations 20261130110000_core_schema and 20261130120000_app_tea_schema): tables, rows and
+# bridge go back and forth. The rollbacks run in the order an operator runs them: tea first, then core.
+round_trip() {
+  cd "$ROOT"
+  expect_in core "$CORE_TABLES"; expect_in app_tea "$TEA_TABLES"; expect_bridge t
+  add_round_trip_rows
+  snapshot core "$CORE_TABLES" >"$TMP_DIR/before-core.txt"
+  snapshot app_tea "$TEA_TABLES" >"$TMP_DIR/before-tea.txt"
+  expect_not_empty before-core; expect_not_empty before-tea
+  echo "round trip: core tables before the rollbacks (table, rows, md5)"; cat "$TMP_DIR/before-core.txt"
+  echo "round trip: tea tables before the rollbacks (table, rows, md5)"; cat "$TMP_DIR/before-tea.txt"
+  # The core rollback refuses while app_tea holds tables (wave 2 must go first), and leaves everything as it was.
+  if psql_db -f - <scripts/schema-move-rollback-core.sql >/dev/null 2>&1; then echo "FAIL: the core rollback ran while app_tea held tables" >&2; exit 1; fi
+  expect_in core "$CORE_TABLES"; expect_in app_tea "$TEA_TABLES"; expect_bridge t
+  # Wave 2 back: the tables return to public, the bridge stays (1.30.x needs it for its core tables).
+  psql_db -f - <scripts/schema-move-rollback-tea.sql
+  init_scripts   # platform-init runs again on the old layout
+  expect_in public "$TEA_TABLES"; expect_in core "$CORE_TABLES"; expect_bridge t
+  snapshot public "$TEA_TABLES" >"$TMP_DIR/after-tea-rollback.txt"
+  expect_same "after scripts/schema-move-rollback-tea.sql" before-tea after-tea-rollback
+  expect_no_migration_row 20261130120000_app_tea_schema
+  # The tea rollback again must fail loudly (its tables are no longer in app_tea) and change nothing.
+  if psql_db -f - <scripts/schema-move-rollback-tea.sql >/dev/null 2>&1; then echo "FAIL: the tea rollback ran twice" >&2; exit 1; fi
+  expect_in public "$TEA_TABLES"
+  # Wave 1 back: the core tables return to public and the bridge goes.
+  psql_db -f - <scripts/schema-move-rollback-core.sql
+  init_scripts
+  expect_in public "$CORE_TABLES"; expect_in public "$TEA_TABLES"; expect_bridge f
+  snapshot public "$CORE_TABLES" >"$TMP_DIR/after-core-rollback.txt"
+  expect_same "after scripts/schema-move-rollback-core.sql" before-core after-core-rollback
+  expect_no_migration_row 20261130110000_core_schema
+  (cd apps/web && DATABASE_URL="$URL" npx prisma migrate deploy)
+  init_scripts
+  expect_in core "$CORE_TABLES"; expect_in app_tea "$TEA_TABLES"; expect_bridge t
+  snapshot core "$CORE_TABLES" >"$TMP_DIR/after-migrate-core.txt"
+  snapshot app_tea "$TEA_TABLES" >"$TMP_DIR/after-migrate-tea.txt"
+  expect_same "after prisma migrate deploy again (core)" before-core after-migrate-core
+  expect_same "after prisma migrate deploy again (tea)" before-tea after-migrate-tea
+  echo "round trip: rows and md5 identical in core and app_tea, then public, then core and app_tea again"
+  remove_round_trip_rows
+  cd "$ROOT/apps/web"
+}
+
+[ "$patterns" = 1 ] || round_trip
 
 # Not exec: the trap must still remove the container.
 set +e

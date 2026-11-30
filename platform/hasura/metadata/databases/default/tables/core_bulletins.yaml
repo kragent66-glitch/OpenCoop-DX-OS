@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: bulletins
-  schema: public
+  schema: core
+configuration:
+  custom_name: bulletins
 select_permissions:
   # Published rows only; a cooperative's own rows are visible to that cooperative, shared rows (htx_code null) to all.
   - role: farmer

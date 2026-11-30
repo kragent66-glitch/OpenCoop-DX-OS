@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 table:
   name: htx_profiles
-  schema: public
+  schema: core
+configuration:
+  custom_name: htx_profiles
 array_relationships:
   - name: households
     using:
@@ -10,14 +12,14 @@ array_relationships:
         column: htx_profile_id
         table:
           name: households
-          schema: public
+          schema: core
   - name: lots
     using:
       foreign_key_constraint_on:
         column: htx_profile_id
         table:
           name: lots
-          schema: public
+          schema: app_tea
 select_permissions:
   - role: farmer
     permission:

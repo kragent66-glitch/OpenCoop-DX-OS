@@ -4,14 +4,13 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
-import { PrismaClient } from '@prisma/client'
+import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaCropCycleRepository } from '@/infrastructure/db/farm/PrismaCropCycleRepository'
 import { UpdateHarvestDateUseCase } from '@/application/farm/update-harvest-date-use-case'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { requireTenant } from '@/lib/api/tenant'
 import { TenantGuard } from '@/lib/api/tenant-guard'
 
-const prisma = new PrismaClient()
 const cropCycleRepo = new PrismaCropCycleRepository(prisma)
 const updateHarvestDateUseCase = new UpdateHarvestDateUseCase(cropCycleRepo)
 

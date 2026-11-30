@@ -23,9 +23,9 @@ PROFILE = {
     "rainfall": (2, 2),
 }
 PARCELS_SQL = """
-SELECT x.htx_code, p.parcel_code FROM public.parcels p
-JOIN public.households h ON h.id = p.household_id
-JOIN public.htx_profiles x ON x.id = h.htx_profile_id
+SELECT x.htx_code, p.parcel_code FROM app_tea.parcels p
+JOIN core.households h ON h.id = p.household_id
+JOIN core.htx_profiles x ON x.id = h.htx_profile_id
 WHERE x.htx_code = ANY(%s) ORDER BY 1, 2"""
 
 

@@ -34,8 +34,9 @@ maybe('an app that declares a pack is visible only to cooperatives that have the
     ;({ prisma } = require('@/infrastructure/db/prisma.client'))
     const { PrismaInstalledAppRepository } = require('@/infrastructure/db/repositories/prisma-installed-app-repository')
     repo = new PrismaInstalledAppRepository()
-    createdProfiles = (await prisma.$queryRawUnsafe<{ t: string | null }[]>(`SELECT to_regclass('public.htx_profiles')::text AS t`))[0].t === null
-    await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS htx_profiles (
+    createdProfiles = (await prisma.$queryRawUnsafe<{ t: string | null }[]>(`SELECT to_regclass('htx_profiles')::text AS t`))[0].t === null
+    // IF NOT EXISTS looks only at the first schema of the search path, so a table in core would not be seen: create only when none resolves.
+    if (createdProfiles) await prisma.$executeRawUnsafe(`CREATE TABLE htx_profiles (
       id text PRIMARY KEY, name text NOT NULL DEFAULT '', address text NOT NULL DEFAULT '', crop_types text[] NOT NULL DEFAULT '{}',
       htx_code text NOT NULL UNIQUE, enabled_packs text[] NOT NULL DEFAULT '{}', updated_at timestamptz NOT NULL DEFAULT now())`)
     await clean()
