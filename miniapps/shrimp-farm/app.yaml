@@ -4,7 +4,7 @@ apiVersion: dxos/v1
 id: shrimp-farm
 name: Nuôi tôm
 description: Quản lý ao nuôi tôm của HTX, gồm tuyến kênh, lịch thả giống, trại và lô giống có giấy kiểm dịch, nhật ký ao, báo bệnh, bán chung có phiếu cân, số đo nước, nhật ký cho ăn, thu hoạch và truy xuất lô.
-version: 0.5.0
+version: 0.6.0
 license: MIT
 publisher: OpenTea Developers
 requires: { core: ">=1.30.0", services: [audit, files, notify] }
@@ -59,6 +59,20 @@ agent:
         properties:
           pond_code: { type: string, minLength: 1, maxLength: 40 }
       preview_vi: "Báo quản lý và cán bộ: ao {pond_code} thiếu oxy, trung bình {avg_do} mg/L trong 60 phút qua"
+    - name: notify_pond_reminder
+      title_vi: Nhắc việc ao nuôi
+      risk: low
+      approver_roles: [manager, officer]
+      money: false
+      path: /agent/actions/notify-pond-reminder
+      payload:
+        type: object
+        required: [pond_code, reminder]
+        additionalProperties: false
+        properties:
+          pond_code: { type: string, minLength: 1, maxLength: 40 }
+          reminder: { type: string, enum: [MILESTONE_20, MILESTONE_60, WITHDRAWAL_HARVEST] }
+      preview_vi: "Nhắc trưởng HTX, cán bộ và hộ nuôi ao {pond_code}: {reminder}"
   workers:
     - { name: pond-watch, path: /agent/pond-watch, every_minutes: 30 }
 dashboards:

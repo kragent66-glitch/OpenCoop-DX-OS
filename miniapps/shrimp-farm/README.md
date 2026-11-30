@@ -19,6 +19,7 @@ miniapps/shrimp-farm/
 ├── seed.go                  # trại giống, giấy kiểm dịch, lô giống và chốt Seed Gate (0.3.0)
 ├── health.go                # danh mục thuốc, nhật ký ao, báo bệnh, khuyến cáo tuyến kênh (0.4.0)
 ├── sales.go                 # lịch thu, bán chung, báo giá theo cỡ, phiếu cân, xác nhận kép (0.5.0)
+├── reminders.go             # nhắc mốc giám sát và lịch thu trong thời gian ngưng thuốc (0.6.0)
 ├── templates/*.html         # html/template, tiếng Việt
 ├── migrations/001_init.sql  # ponds, feedings, harvests (mọi bảng có htx_code)
 ├── migrations/002_canals_and_plans.sql  # canal_routes, cột mới của ponds, crop_plans (0.2.0)
@@ -85,13 +86,22 @@ Trang ao có thêm: hình thức nuôi (`THAM_CANH` hoặc `QCCT`), tuyến kên
 - **Tài khoản hộ trên ao:** khi trưởng HTX hoặc cán bộ gắn hộ cho ao, app chép mã tài khoản của hộ (`household_user_id`). Cảnh báo trên tuyến dùng các mã này, nên báo bệnh của nông hộ (token chỉ đọc được hộ mình) vẫn tới được các hộ khác. Mã chỉ đổi khi gắn lại hộ.
 - Báo bệnh vẫn được lưu và ao vẫn bị khoá khi thông báo không gửi được; trang báo rõ "chưa gửi được thông báo". Ảnh không tải lên được thì không lưu báo bệnh nào.
 - Danh mục thuốc trong dữ liệu mẫu là thuốc **Mẫu** (tên có chữ "Mẫu"); danh mục thật và số ngày ngưng thuốc phải lấy từ cơ quan thú y, thuỷ sản.
-- Chưa làm (spec mục 4, phần agent): worker nhắc mốc giám sát 20 đến 45 và 60 đến 65 ngày sau thả, và nhắc ao sắp tới lịch thu mà còn ngưng thuốc.
+- Từ 0.6.0, worker `pond-watch` cũng gợi ý nhắc việc (xem "Nhắc việc" dưới).
 
 ## Bán chung từ 0.5.0 (spec 2026-11-30, Q7)
 
 - Khoá đỏ giờ đủ ba điểm: xếp lịch thu (ngày thu trong thời gian ngưng thuốc), lập phiếu cân và đóng lô (hôm nay còn trong thời gian ngưng thuốc). Lô tạo ở trang Thu hoạch cũng theo điểm đóng lô.
 - Thương lái không có tài khoản trong hệ thống: họ xác nhận bằng địa chỉ riêng của phiếu (mở được với ai có địa chỉ, nên chỉ đưa tại bờ ao). Xã viên xác nhận bằng tài khoản của mình; khi hộ không có tài khoản, cán bộ xác nhận hộ và phiếu ghi rõ điều đó.
 - Giao diện là khung chức năng; màn hình phiếu cân trên điện thoại chờ thiết kế.
+
+## Nhắc việc từ 0.6.0 (spec 2026-11-30, mục 4)
+
+Sau các cảnh báo oxy, `pond-watch` thêm gợi ý `notify_pond_reminder` (tối đa 10 gợi ý mỗi lần, cảnh báo oxy đi trước), chỉ đọc bảng của app, không gọi lõi:
+
+- **Mốc giám sát:** ngày thứ 20 và ngày thứ 60 sau lần thả giống mới nhất của ao (mở đầu hai giai đoạn 20 đến 45 và 60 đến 65 ngày). Chỉ gợi ý đúng ngày mở đầu; đối tượng là `<ao>:<lô giống>:<mốc>`, nên với quy tắc 24 giờ của agent mỗi mốc được nhắc một lần. Worker không chạy đúng ngày đó thì mốc ấy không được nhắc.
+- **Lịch thu trong thời gian ngưng thuốc:** lịch thu đã báo hoặc đang chào bán trong 14 ngày tới mà rơi vào thời gian ngưng thuốc (thuốc ghi sau khi báo thu). Nhắc lại mỗi ngày cho tới khi lịch được lùi hay huỷ.
+
+Hành động chạy sau khi người duyệt: kiểm lại lý do (lịch đã lùi, dòng thuốc đã đính chính thì 409), báo trưởng HTX và cán bộ, rồi báo hộ nuôi của ao nếu ao có tài khoản hộ (nếu lỗi thì chỉ ghi log, vì văn phòng đã được báo). Lỗi khi đọc bảng để nhắc việc không làm mất cảnh báo oxy.
 
 ## Cấu hình
 
