@@ -5,12 +5,15 @@ import { readFile } from 'node:fs/promises'
 import { DomainError } from '@/domain/errors'
 import { parseEnvFile } from '@/infrastructure/auth/dxos-web-roles.client'
 import type { Tenant } from '@/lib/api/tenant'
+import type { RequestedBy } from '../action-catalog'
+import { AppCheckUnavailableError } from './AppCheckUnavailableError'
 
 // Written by `./dxos apps actor enable`, the same file the Telegram enable uses.
 const ROLES_ENV_FILE = '/run/dxos-web/roles.env'
 const ACTOR_CLIENT_ID = 'dxos-apps-actor'
 const TOKEN_SAFETY_MS = 5_000
 const TIMEOUT_MS = 15_000
+const CHECK_TIMEOUT_MS = 3_000
 const NOT_ENABLED = 'Quyền thực hiện đề xuất của ứng dụng chưa được bật. Vui lòng nhờ quản trị viên bật rồi thử lại.'
 const APP_REFUSED = 'Ứng dụng không thực hiện được đề xuất này.'
 
@@ -19,7 +22,29 @@ export interface AppActionCall {
   path: string
   body: Record<string, unknown>
   approver: Pick<Tenant, 'userId' | 'role' | 'htxCode'>
+  /** Who asked for the draft (an `origin = user` proposal): sent as the four Requested-By headers. */
+  requestedBy?: RequestedBy
 }
+
+export interface AppCheckCall {
+  appId: string
+  checksPath: string
+  name: string
+  payload: Record<string, string | number | boolean>
+  /** Whose live role the check runs as: the sender, the approver or the person who enabled autopilot. */
+  actor: Pick<Tenant, 'userId' | 'role' | 'htxCode'>
+}
+
+export interface AppCheckResult {
+  ok: boolean
+  reasonVi: string
+}
+
+const actingHeaders = (actor: AppCheckCall['actor']) => ({
+  'X-DXOS-Acting-Sub': actor.userId,
+  'X-DXOS-Acting-Role': actor.role,
+  'X-DXOS-Acting-Htx': actor.htxCode,
+})
 
 /** Runs an app action as the approver: the `dxos-apps-actor` token plus the three acting headers (C3). */
 export class AppsActorClient {
@@ -66,9 +91,13 @@ export class AppsActorClient {
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
-        'X-DXOS-Acting-Sub': call.approver.userId,
-        'X-DXOS-Acting-Role': call.approver.role,
-        'X-DXOS-Acting-Htx': call.approver.htxCode,
+        ...actingHeaders(call.approver),
+        ...(call.requestedBy && {
+          'X-DXOS-Requested-By-Sub': call.requestedBy.sub,
+          'X-DXOS-Requested-By-Name': encodeURIComponent(call.requestedBy.name),
+          'X-DXOS-Requested-By-Role': call.requestedBy.role,
+          'X-DXOS-Requested-At': call.requestedBy.at,
+        }),
       },
       body: JSON.stringify(call.body),
       cache: 'no-store',
@@ -81,5 +110,30 @@ export class AppsActorClient {
       throw new DomainError(message)
     }
     throw new Error(`The app ${call.appId} answered ${res.status}`)
+  }
+
+  /**
+   * Asks a plugin check (a GET) whether an action may go ahead. Anything but a clean 200 with a boolean `ok` within 3 s,
+   * the missing actor secret included, throws AppCheckUnavailableError: the caller must treat that as "could not check".
+   */
+  async check(call: AppCheckCall): Promise<AppCheckResult> {
+    try {
+      const token = await this.accessToken()
+      const { _labels, ...flat } = call.payload as Record<string, string | number | boolean>
+      const query = new URLSearchParams(Object.entries(flat).map(([key, value]) => [key, String(value)])).toString()
+      const res = await this.fetchImpl(`${this.env.CORE_GATEWAY_URL}/apps/${call.appId}${call.checksPath}/${call.name}${query && `?${query}`}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}`, ...actingHeaders(call.actor) },
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+      })
+      if (res.status < 200 || res.status >= 300) throw new Error(`The check answered ${res.status}`)
+      const body = (await res.json()) as { ok?: unknown; reason_vi?: unknown } | null
+      if (typeof body?.ok !== 'boolean') throw new Error('The check answered without a boolean ok')
+      return { ok: body.ok, reasonVi: typeof body.reason_vi === 'string' ? body.reason_vi : '' }
+    } catch (cause) {
+      throw new AppCheckUnavailableError(undefined, { cause })
+    }
   }
 }
