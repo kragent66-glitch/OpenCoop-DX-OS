@@ -4,10 +4,10 @@ apiVersion: dxos/v1
 id: shrimp-farm
 name: Nuôi tôm
 description: Quản lý ao nuôi tôm của HTX, gồm số đo nước, nhật ký cho ăn, thu hoạch và truy xuất lô.
-version: 0.1.0
+version: 0.2.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.29.0", services: [audit, notify] }
+requires: { core: ">=1.35.0", services: [audit, notify] }
 runtime:
   build: .
   port: 8080
@@ -21,7 +21,7 @@ telemetry:
       label_vi: Ao nuôi
       ngsi_type: FishContainment
       sensors:
-        - { name: dissolved_oxygen, unit: mg/L, min: 0, max: 20 }
+        - { name: dissolved_oxygen, unit: mg/L, min: 0, max: 20, alert: { below: 4 } }
         - { name: ph, unit: pH, min: 0, max: 14 }
         - { name: salinity, unit: ppt, min: 0, max: 50 }
         - { name: water_temp, unit: "°C", min: 0, max: 45 }
@@ -47,9 +47,9 @@ agent:
         additionalProperties: false
         properties:
           pond_code: { type: string, minLength: 1, maxLength: 40 }
-      preview_vi: "Báo quản lý và cán bộ: ao {pond_code} thiếu oxy, trung bình {avg_do} mg/L trong 60 phút qua"
+      preview_vi: "Báo quản lý và cán bộ: ao {pond_code} thiếu oxy ({avg_do} mg/L)"
   workers:
-    - { name: pond-watch, path: /agent/pond-watch, every_minutes: 30 }
+    - { name: pond-watch, path: /agent/pond-watch, every_minutes: 30, on: [telemetry.reading.threshold_crossed] }
 dashboards:
   - { id: overview, title_vi: Tổng quan ao nuôi, path: /dashboards/overview, roles: [manager, officer] }
 menu:
@@ -62,7 +62,7 @@ store:
   about: |
     Ứng dụng cho HTX nuôi tôm. Mỗi ao nuôi được đăng ký thành một thực thể của lõi, nên cảm biến nước (oxy hòa tan, pH, độ mặn, nhiệt độ) gửi số đo qua MQTT đến đúng ao và trang ao hiện số đo mới nhất cùng số liệu 24 giờ qua. Số đo ngoài ngưỡng an toàn (oxy dưới 4 mg/L, pH ngoài 7,5 đến 8,5) được đánh dấu cảnh báo.
 
-    Nông hộ xem ao và ghi nhật ký cho ăn; nhật ký chỉ sửa được trong ngày ghi, sang ngày khác chỉ thêm dòng đính chính. Trưởng HTX và cán bộ quản lý ao và tạo lô thu hoạch. Mỗi lô có mã dạng ST-20261130-1, được ghi vào chuỗi kiểm toán của lõi và có một trang truy xuất công khai, không hiện tên người, kèm mã QR của chính địa chỉ đó. Cứ 30 phút, ứng dụng xem số đo oxy một giờ gần nhất của từng ao và đề xuất báo cho quản lý khi trung bình dưới 4 mg/L; ứng dụng chỉ đề xuất, người duyệt rồi mới có thông báo.
+    Nông hộ xem ao và ghi nhật ký cho ăn; nhật ký chỉ sửa được trong ngày ghi, sang ngày khác chỉ thêm dòng đính chính. Trưởng HTX và cán bộ quản lý ao và tạo lô thu hoạch. Mỗi lô có mã dạng ST-20261130-1, được ghi vào chuỗi kiểm toán của lõi và có một trang truy xuất công khai, không hiện tên người, kèm mã QR của chính địa chỉ đó. Cứ 30 phút, ứng dụng xem số đo oxy một giờ gần nhất của từng ao và đề xuất báo cho quản lý khi trung bình dưới 4 mg/L. Khi một số đo oxy tụt xuống dưới 4 mg/L, lõi báo ngay cho ứng dụng và ứng dụng đề xuất theo số đo mới nhất của ao đó, không chờ 30 phút. Ứng dụng chỉ đề xuất, người duyệt rồi mới có thông báo.
   data:
     - Ao nuôi (mã, tên, diện tích)
     - Nhật ký cho ăn (ngày, ao, thức ăn, khối lượng, người ghi)

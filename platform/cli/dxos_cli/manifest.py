@@ -65,6 +65,10 @@ def load_manifest(app_dir: Path) -> dict:
         raise ManifestError(f"{path} không phải YAML hợp lệ: {exc}") from exc
     if not isinstance(data, dict):
         raise ManifestError(f"{path} phải là một đối tượng YAML")
+    agent = data.get("agent")
+    for worker in (agent.get("workers") if isinstance(agent, dict) and isinstance(agent.get("workers"), list) else []):
+        if isinstance(worker, dict) and True in worker and "on" not in worker:
+            worker["on"] = worker.pop(True)  # YAML 1.1 reads a bare `on:` key as the boolean True
     return data
 
 
