@@ -38,5 +38,6 @@ select_permissions:
         - htx_code
         - crop_types
         - season_label
+        - enabled_packs
       allow_aggregations: true
       filter: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}

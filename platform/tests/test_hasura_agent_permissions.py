@@ -32,6 +32,9 @@ EXPECTED_COLUMNS = {
         "withdrawal_days", "safe_harvest_date", "created_at",
     },
 }
+# The agent reads its cooperative's profile for the crop list and the industry packs (an app of a pack it lacks is not
+# the agent's to read); enabled_packs is configuration, not personal data.
+HTX_PROFILE_COLUMNS = {"id", "htx_code", "crop_types", "season_label", "enabled_packs"}
 # Phase 1-3 tables (A1): ids and quantities only, never a money column.
 PHASE_COLUMNS = {
     "input_advances": {"id", "household_id", "item_id", "quantity", "advanced_on", "status", "settlement_id"},
@@ -94,6 +97,12 @@ def test_field_disease_harvest_and_bulletin_reads_match_the_contract():
     assert permissions["public.weather_cache"]["filter"] == PARCEL_FILTER
     assert permissions["telemetry.sensor_readings"]["filter"] == COOPERATIVE_FILTER
     assert permissions["telemetry.sensor_daily"]["filter"] == COOPERATIVE_FILTER
+
+
+def test_htx_profiles_expose_the_industry_packs_and_nothing_personal():
+    perm = agent_permissions()["public.htx_profiles"]
+    assert set(perm["columns"]) == HTX_PROFILE_COLUMNS
+    assert perm["filter"] == COOPERATIVE_FILTER
 
 
 def test_phase_tables_expose_exact_columns_without_money_and_stay_in_the_cooperative():

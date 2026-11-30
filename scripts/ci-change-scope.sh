@@ -6,8 +6,9 @@
 # "stack=false" when every path is documentation, the project site, an n8n workflow export, licence metadata or a
 # unit test of the web (the fast jobs still lint, type-check and run the unit tests). An empty list counts as stack.
 set -euo pipefail
-# docs/templates is data: the PARA seed and the assistant smoke read it, so it counts as stack.
-HEAVY='^docs/templates/'
+# docs/templates is data: the PARA seed and the assistant smoke read it, so it counts as stack. So do the web's database
+# tests: only the db-integration job runs them.
+HEAVY='^(docs/templates/|apps/web/src/__tests__/db/)'
 LIGHT='^(docs/|site/|workflows/[^/]+\.json$|LICENSES/|REUSE\.toml$|\.gitleaksignore$|LICENSE$|apps/web/(src/)?__tests__/|[^/]+\.md$|[^ ]*/README\.md$)'
 seen=0
 while IFS= read -r path; do

@@ -38,6 +38,10 @@ def schema_name(app_id: str) -> str:
     return "app_" + app_id.replace("-", "_")
 
 
+# Schemas the core owns: no app may take one as its own (app `tea` would map to app_tea, the tea plugin's schema).
+RESERVED_SCHEMAS = frozenset({"core", "app_tea"})
+
+
 def read_core_version(repo_root: Path) -> str:
     return json.loads((repo_root / "apps" / "web" / "package.json").read_text(encoding="utf-8"))["version"]
 
@@ -281,6 +285,8 @@ def validate_manifest(data: dict, core_version: str, installed_ids: set[str]) ->
     app_id = data.get("id")
     if isinstance(app_id, str) and app_id in installed_ids:
         errors.append(f"'id': app '{app_id}' đã được cài")
+    if isinstance(app_id, str) and schema_name(app_id) in RESERVED_SCHEMAS:
+        errors.append(f"'id': app '{app_id}' dùng schema '{schema_name(app_id)}' dành riêng cho lõi, hãy đặt id khác")
     lic = data.get("license")
     if isinstance(lic, str) and lic not in OSI_LICENSES:
         errors.append(f"'license': giấy phép '{lic}' không thuộc danh sách OSI được chấp nhận")

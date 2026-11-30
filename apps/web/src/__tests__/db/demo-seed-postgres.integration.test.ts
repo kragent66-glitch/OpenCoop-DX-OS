@@ -84,7 +84,7 @@ maybe('demo-seed on a real Postgres', () => {
   })
 
   it('closed one period with a payable line that has a VietQR bank account and an advance offset', async () => {
-    const period = await prisma.settlementPeriod.findFirstOrThrow({ include: { lines: { include: { household: true, advances: true } } } })
+    const period = await prisma.settlementPeriod.findFirstOrThrow({ where: { htx_profile: { htx_code: 'TC' } }, orderBy: { date_to: 'desc' }, include: { lines: { include: { household: true, advances: true } } } })
     expect(period.status).toBe('CLOSED')
     const line = period.lines.find((l) => l.household.name === 'Hoàng Văn Tâm')!
     expect(line.advances).toHaveLength(1)
