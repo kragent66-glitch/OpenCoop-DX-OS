@@ -1,0 +1,43 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}{{with .Trace}}<h1>Truy xuất lô thanh long {{.Lot.LotCode}}</h1>
+<table>
+<tbody>
+<tr><th>Thị trường</th><td data-label="Thị trường">{{.Lot.Market}}</td></tr>
+<tr><th>Mã vùng trồng</th><td data-label="Mã vùng trồng">{{range .PUCs}}{{.Code}}{{if .HasCert}} (có chứng nhận){{end}} {{else}}Không có{{end}}</td></tr>
+<tr><th>Ngày thu</th><td data-label="Ngày thu">{{day .HarvestFrom}}{{if not (.HarvestTo.Equal .HarvestFrom)}} đến {{day .HarvestTo}}{{end}}</td></tr>
+<tr><th>Số vườn</th><td data-label="Số vườn">{{.Orchards}} vườn, {{.VietGAPOrchards}} vườn có chứng nhận VietGAP</td></tr>
+<tr><th>Cơ sở đóng gói</th><td data-label="Cơ sở đóng gói">{{if .Facility.Code}}{{.Facility.Code}}{{if .Facility.HasCert}} (có chứng nhận){{end}}{{else}}Không có{{end}}</td></tr>
+<tr><th>Ngày đóng gói</th><td data-label="Ngày đóng gói">{{day .Lot.PackedOn}}</td></tr>
+<tr><th>Khối lượng</th><td data-label="Khối lượng">{{number .Lot.KgOut}} kg</td></tr>
+<tr><th>Kho lạnh</th><td data-label="Kho lạnh">{{if .Lot.ColdRoomCode}}{{.Lot.ColdRoomCode}}{{else}}Không ghi{{end}}</td></tr>
+</tbody>
+</table>
+<h2>Đợt hoa</h2>
+{{if .Cycles}}<ul>
+{{range .Cycles}}<li>{{kind .Kind}}, ra hoa ngày {{day .BloomOn}}</li>
+{{end}}</ul>
+{{else}}<p class="notice">Phiếu cân của lô không ghi đợt hoa.</p>
+{{end}}<h2>Thuốc bảo vệ thực vật đã dùng</h2>
+<p>Các lần phun từ 120 ngày trước ngày thu đầu tiên, kèm thời gian cách ly cho thị trường {{.Lot.Market}}. Mọi lần phun đã qua kiểm cách ly khi cân.</p>
+{{if .Sprays}}<table>
+<thead><tr><th>Ngày phun</th><th>Thuốc</th><th>Hoạt chất</th><th>Cách ly (ngày)</th></tr></thead>
+<tbody>
+{{range .Sprays}}<tr>
+<td data-label="Ngày phun">{{day .SprayedOn}}</td>
+<td data-label="Thuốc">{{.Pesticide}}</td>
+<td data-label="Hoạt chất">{{.Ingredient}}</td>
+<td data-label="Cách ly (ngày)">{{if .PHIDays}}{{.PHIDays}}{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Không có lần phun thuốc nào trong khoảng này.</p>
+{{end}}{{end}}<h2>Chuỗi kiểm toán</h2>
+{{if eq .Chain "intact"}}<p class="notice">Chuỗi kiểm toán còn nguyên</p>
+{{else if eq .Chain "broken"}}<p class="error" role="alert">Chuỗi kiểm toán có vấn đề</p>
+{{else if eq .Chain "no_event"}}<p class="notice">Chưa có sự kiện kiểm toán cho lô này.</p>
+{{else}}<p class="notice">Chưa kiểm tra được chuỗi kiểm toán, hãy thử lại sau.</p>
+{{end}}{{if .EventHash}}<p>Mã băm của sự kiện tạo lô: <code>{{groups .EventHash}}</code></p>
+{{end}}{{if .QR}}<p>{{.QR}}</p>
+<p><a href="{{.QRURL}}">Địa chỉ trang này</a></p>
+{{end}}{{end}}{{end}}
