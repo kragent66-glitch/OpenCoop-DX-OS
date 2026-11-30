@@ -448,7 +448,13 @@ $COMPOSE restart hasura apisix         # nạp metadata của bản cũ
 )
 ```
 
-Lùi về 1.32.x trên loại A hoặc B: `make stop-extras` đã bỏ đăng ký n8n (`n8n-notifications`) và `make platform-up` / `make demo-up` của 1.32.0 không đăng ký lại, nên Mattermost chỉ đẩy theo lịch 15 phút; chạy `make up-workflow` (sau khi nó kiểm n8n) để n8n nhận lại `core.notification.created`. Loại C không bỏ đăng ký nào (khối của nó không chạy `stop-extras`), nên đăng ký còn nguyên.
+Lùi về 1.32.x trên loại A hoặc B: `make stop-extras` đã bỏ đăng ký n8n (`n8n-notifications`) và `make platform-up` / `make demo-up` của 1.32.0 không đăng ký lại, nên Mattermost chỉ đẩy theo lịch 15 phút; chạy `make up-workflow` (sau khi nó kiểm n8n) để n8n nhận lại `core.notification.created`. Một lùi xuống dưới 1.32.0 (1.31.x, 1.30.x, 1.29.x) còn để n8n giữ bản `mattermost-push` của 1.32.0 (webhook và lịch 15 phút); muốn đẩy mỗi phút như cũ, nhập lại `workflows/mattermost-push.json` của bản cũ. Loại C (gói phát hành, không có `make` và `./dxos`) chưa từng có đăng ký nào, và `make up-workflow` không có ở đó: sau khi đã nhập `mattermost-push` mới, bật nó bằng CLI của n8n và khởi động lại n8n, chạy từ thư mục gói (cùng tên, mẫu và đích với `make up-workflow`; `dxos-cli` không có image phát hành nên compose dựng nó từ `platform/cli` của gói):
+
+```bash
+$COMPOSE --profile tools build --quiet dxos-cli && $COMPOSE --profile tools run --rm -T dxos-cli events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification
+```
+
+Điều cần xác nhận trước (đây là phép kiểm của `make up-workflow`): `docker exec opentea-n8n n8n list:workflow --active=true --onlyId` có `mattermost-push-wf` và `docker exec opentea-n8n n8n export:workflow --id=mattermost-push-wf` có chuỗi `outbox-notification`; chưa thì webhook trả 404 và sự kiện bị bỏ qua sau vài lần thử.
 
 ## 🧪 Kiểm thử và chất lượng
 
