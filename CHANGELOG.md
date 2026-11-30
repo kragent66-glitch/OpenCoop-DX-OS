@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Notification writes are transactional:** `PrismaNotificationRepository` writes a row and its event in one transaction (`createMany` became `createManyAndReturn` so each row has an id for its event).
 - **Existing unit tests** whose mocks needed the new dependency, or whose pinned call arguments gained the cooperative of the write (`broadcastAnnouncement`, `notifyRecipients`, `sendDirectNotification` now take it): see the task report.
 
+### Fixed
+
+- **The manager's "Bán hàng" page no longer crashes** when it loads the receivables (since 1.21.0): `SalesListPanel` stored the whole answer of `/api/sales/receivables` instead of its `data` key.
+
 ### Upgrade notes
 
 - **The event-box tables are created by the second `platform-init`.** `15-core-outbox.sql` does nothing until the first migration has run (see Added), so the tables `core.outbox*` and `core.emit_event` exist only after the `platform-init` that follows `migrate`. `make platform-up` and `make demo-up` already run it (postgres, `platform-init`, `migrate`, `platform-init`), and so does the release block of the README (platform-init, migrate, platform-init again).
