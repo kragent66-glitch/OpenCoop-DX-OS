@@ -325,16 +325,7 @@ func (s *PgStore) CreateTicket(ctx context.Context, htx string, t Ticket, gate f
 	if err != nil {
 		return Ticket{}, err
 	}
-	sprays, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SprayFact, error) {
-		var f SprayFact
-		var days *int32
-		err := row.Scan(&f.Pesticide, &f.PerformedOn, &f.BannedMarkets, &days)
-		if days != nil {
-			d := int(*days)
-			f.PHIDays = &d
-		}
-		return f, err
-	})
+	sprays, err := collectSprayFacts(rows)
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -405,4 +396,18 @@ func (p Pesticide) PHIText(market string) string {
 		return ""
 	}
 	return strconv.Itoa(days)
+}
+
+// collectSprayFacts reads the rows of sqlSprayFacts.
+func collectSprayFacts(rows pgx.Rows) ([]SprayFact, error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SprayFact, error) {
+		var f SprayFact
+		var days *int32
+		err := row.Scan(&f.Pesticide, &f.PerformedOn, &f.BannedMarkets, &days)
+		if days != nil {
+			d := int(*days)
+			f.PHIDays = &d
+		}
+		return f, err
+	})
 }
