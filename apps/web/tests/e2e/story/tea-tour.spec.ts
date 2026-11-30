@@ -6,7 +6,8 @@
 //   E2E_CORE=1 E2E_TEA_TOUR=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/tea-tour.spec.ts --project=chromium --no-deps
 // After `./dxos remove tea-tour`, the same command with E2E_TEA_TOUR=removed checks that the app is gone. The spec never
 // installs or removes the app itself: CI and the operator run ./dxos between the two runs.
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 
 test.skip(!process.env.E2E_CORE, 'Needs the real stack: set E2E_CORE=1')
