@@ -14,6 +14,12 @@ import 'package:hub_mobile/data/core/core_queries.dart';
 const _prismaPath = '../web/prisma/schema.prisma';
 const _metadataDir = '../../platform/hasura/metadata/databases/default/tables';
 
+/// Metadata file of a tracked table: `core_<table>.yaml` for a core table, `public_<table>.yaml` otherwise.
+File _metadataFile(String table) {
+  final core = File('$_metadataDir/core_$table.yaml');
+  return core.existsSync() ? core : File('$_metadataDir/public_$table.yaml');
+}
+
 /// model name -> field name -> type name (without [] and ?).
 Map<String, Map<String, String>> _parsePrisma(String text) {
   final models = <String, Map<String, String>>{};
@@ -161,7 +167,7 @@ void main() {
 
   test('each root is tracked by Hasura and selectable by farmer, manager and officer', () {
     for (final root in documents.keys) {
-      final yaml = File('$_metadataDir/public_$root.yaml').readAsStringSync();
+      final yaml = _metadataFile(root).readAsStringSync();
       expect(yaml, contains('name: $root'), reason: root);
       final permissions = yaml.substring(yaml.indexOf('select_permissions:'));
       for (final role in ['farmer', 'manager', 'officer']) {
@@ -171,7 +177,7 @@ void main() {
     }
     // no table used here has any write permission: the app does not mutate the core
     for (final root in documents.keys) {
-      final yaml = File('$_metadataDir/public_$root.yaml').readAsStringSync();
+      final yaml = _metadataFile(root).readAsStringSync();
       expect(yaml, isNot(contains('insert_permissions')), reason: root);
       expect(yaml, isNot(contains('update_permissions')), reason: root);
     }
@@ -184,12 +190,12 @@ void main() {
       'lots': ['lot_parcels'],
     };
     relations.forEach((root, names) {
-      final yaml = File('$_metadataDir/public_$root.yaml').readAsStringSync();
+      final yaml = _metadataFile(root).readAsStringSync();
       for (final n in names) {
         expect(yaml, contains('name: $n'), reason: '$root.$n');
       }
     });
-    final lotParcels = File('$_metadataDir/public_lot_parcels.yaml').readAsStringSync();
+    final lotParcels = _metadataFile('lot_parcels').readAsStringSync();
     expect(lotParcels, contains('name: parcel'));
   }, skip: skip);
 
