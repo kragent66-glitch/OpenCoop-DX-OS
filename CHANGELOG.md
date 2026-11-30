@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.35.0] - 2026-12-01
+
 ### Added
 
 - **Low-risk autopilot out of labs, agents by pack, neutral A7 prompt (v2.0 phase 3, task 3):**
@@ -32,9 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
-- **The autopilot is now reachable without `DXOS_LABS`.** It is still off for every cooperative until a manager turns it on. Only low-risk proposals run on their own; a manager who enabled it under labs sees the narrower list. Proposals of other kinds that already had a window go back to a person on the next tick.
-- **A cooperative without `tea-core` no longer runs A1 to A5 and A13.** Nothing changes for the tea cooperatives.
-- Rolling back needs no script; set nothing for `DXOS_LABS` after the rollback.
+- **New table, created by the usual init run:** `make platform-up` / `make demo-up` run `platform-init` (`13-registered-assets.sql`), which adds `telemetry.alert_state`. There is no migration, no new service and no manual step for the core, but the init run must come before the new `dxos-ingest` starts (the order of the README blocks already does that); an ingest that starts first still stores every reading and files `event_failed` in `telemetry.ingest_rejects` until the table exists.
+- **`shrimp-farm` 0.2.0 needs core 1.35.0.** An installed `shrimp-farm` stays at 0.1.0 until you run `./dxos upgrade miniapps/shrimp-farm` (after the web is on 1.35.0; the upgrade refuses an older core). From then on a dissolved-oxygen reading under 4 mg/L reaches the app within about 90 seconds instead of the next 30-minute run. Other apps are not affected: an event is sent only to a worker that declares `on`.
+- **The autopilot is out of labs and off by default.** It is reachable without `DXOS_LABS`, but still off for every cooperative until a manager turns it on. Only low-risk proposals run on their own and only low-risk kinds are listed; a manager who enabled it under labs sees the narrower list, and proposals of other kinds that already had a window go back to a person on the next tick.
+- **A cooperative without `tea-core` no longer runs A1 to A5 and A13.** Nothing changes for the tea cooperatives. Events are read for every cooperative, so the outbox never backs up.
+- **Rolling back to 1.34.x needs no script:** the old ingest does not emit threshold events and nothing reads `telemetry.alert_state` (README, "Lùi về bản trước", `PREV=1.34.0`). Do not set `DXOS_LABS` after the rollback. An installed `shrimp-farm` 0.2.0 keeps running on its 30-minute schedule. The path from 1.29.0 is in `docs/dev-setup.md`, section "Nâng cấp từ 1.29.0 lên 1.35.0".
 
 ## [1.34.0] - 2026-12-01
 
