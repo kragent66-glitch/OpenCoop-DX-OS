@@ -9,6 +9,7 @@
   "$defs": {
     "route": { "type": "string", "pattern": "^/([a-z0-9_-]+(/[a-z0-9_-]+)*/?)?$" },
     "role": { "enum": ["farmer", "officer", "accountant", "manager"] },
+    "fieldName": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}$" },
     "agentRole": { "enum": ["officer", "manager"] },
     "payloadField": {
       "type": "object",
@@ -50,7 +51,50 @@
             }
           }
         },
-        "preview_vi": { "type": "string", "minLength": 1, "maxLength": 200 }
+        "preview_vi": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "editable": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/fieldName" } },
+        "food_safety": { "type": "boolean" },
+        "guardrails": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "bounds": {
+              "type": "object",
+              "propertyNames": { "$ref": "#/$defs/fieldName" },
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["reason_vi"],
+                "properties": {
+                  "min": { "type": "number" },
+                  "max": { "type": "number" },
+                  "reason_vi": { "type": "string", "minLength": 1, "maxLength": 200 }
+                }
+              }
+            },
+            "checks": { "type": "array", "maxItems": 3, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,30}$" } }
+          }
+        },
+        "origins": { "enum": [["agent"], ["agent", "user"], ["user"]] },
+        "starters": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/role" } },
+        "intake": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "examples_vi": { "type": "array", "maxItems": 5, "items": { "type": "string", "minLength": 1, "maxLength": 120 } },
+            "fields": {
+              "type": "object",
+              "propertyNames": { "$ref": "#/$defs/fieldName" },
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["description_vi"],
+                "properties": { "description_vi": { "type": "string", "minLength": 1, "maxLength": 120 } }
+              }
+            }
+          }
+        },
+        "photo": { "enum": ["none", "optional", "required"] }
       }
     },
     "relativeDir": { "type": "string", "pattern": "^(\\.|[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*/?)$" }
@@ -169,7 +213,13 @@
                     "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,40}$" },
                     "unit": { "type": "string", "minLength": 1, "maxLength": 16 },
                     "min": { "type": "number" },
-                    "max": { "type": "number" }
+                    "max": { "type": "number" },
+                    "alert": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "minProperties": 1,
+                      "properties": { "below": { "type": "number" }, "above": { "type": "number" } }
+                    }
                   }
                 }
               }
@@ -201,6 +251,7 @@
       "anyOf": [{ "required": ["suggestions"] }, { "required": ["workers"] }],
       "properties": {
         "suggestions": { "$ref": "#/$defs/route" },
+        "checks_path": { "$ref": "#/$defs/route" },
         "workers": {
           "type": "array",
           "minItems": 1,
@@ -208,11 +259,13 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["name", "path", "every_minutes"],
+            "required": ["name", "path"],
+            "anyOf": [{ "required": ["every_minutes"] }, { "required": ["on"] }],
             "properties": {
               "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
               "path": { "$ref": "#/$defs/route" },
-              "every_minutes": { "type": "integer", "minimum": 30, "maximum": 1440 }
+              "every_minutes": { "type": "integer", "minimum": 30, "maximum": 1440 },
+              "on": { "type": "array", "minItems": 1, "maxItems": 5, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_.*-]{2,80}$" } }
             }
           }
         },
