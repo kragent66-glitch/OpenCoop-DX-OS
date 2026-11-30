@@ -1,0 +1,27 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Tuyến kênh</h1>
+<p>Mỗi ao gắn với tuyến kênh cấp nước của nó. Các ao cùng một tuyến lấy nước vào những ngày lệch nhau (xem Lịch thả giống).</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Mã tuyến</th><th>Tên tuyến</th><th>Vùng triều</th><th>Lấy nước</th><th>Ao trên tuyến</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Mã tuyến">{{.Canal.Code}}</td>
+<td data-label="Tên tuyến">{{.Canal.Name}}</td>
+<td data-label="Vùng triều">{{if .Canal.TideZone}}{{.Canal.TideZone}}{{else}}Chưa ghi{{end}}</td>
+<td data-label="Lấy nước"><span class="pill">{{.IntakeLabel}}</span></td>
+<td data-label="Ao trên tuyến">{{if .Ponds}}{{range $i, $p := .Ponds}}{{if $i}}, {{end}}{{$p}}{{end}}{{else}}Chưa có ao{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có tuyến kênh nào.</p>
+{{end}}<h2>Thêm hoặc sửa tuyến kênh</h2>
+<p>Nhập mã tuyến đã có để sửa tên, vùng triều và tình trạng lấy nước.</p>
+<form method="post" action="{{$.Action "/canals"}}">
+<label>Mã tuyến <input name="code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
+<label>Tên tuyến <input name="name" maxlength="80" required></label>
+<label>Vùng triều <input name="tide_zone" maxlength="80"></label>
+<label>Lấy nước <select name="water_intake_status">{{range .States}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<button type="submit">Lưu tuyến kênh</button>
+</form>
+{{end}}{{end}}

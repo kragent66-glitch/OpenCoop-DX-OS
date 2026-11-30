@@ -14,6 +14,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -31,7 +32,7 @@ var templateFiles embed.FS
 var (
 	htxPattern  = regexp.MustCompile(`^[A-Z0-9_-]{1,20}$`) // the core's rule for X-Dxos-Htx
 	knownRoles  = []string{"farmer", "officer", "accountant", "manager", "agent"}
-	pageNames   = []string{"ponds", "pond", "feedings", "feeding", "harvests", "trace"}
+	pageNames   = []string{"ponds", "pond", "feedings", "feeding", "harvests", "trace", "canals", "plans"}
 	actorClient = "dxos-apps-actor" // the web's executor of an approved proposal
 )
 
@@ -91,6 +92,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /feedings/{id}", s.protected(userRoute, farm, s.editFeeding))
 	mux.HandleFunc("GET /harvests", s.protected(userRoute, office, s.listHarvests))
 	mux.HandleFunc("POST /harvests", s.protected(userRoute, office, s.addHarvest))
+	mux.HandleFunc("GET /canals", s.protected(userRoute, office, s.listCanals))
+	mux.HandleFunc("POST /canals", s.protected(userRoute, office, s.saveCanal))
+	mux.HandleFunc("GET /plans", s.protected(userRoute, farm, s.listPlans))
+	mux.HandleFunc("POST /plans", s.protected(userRoute, office, s.addPlan))
+	mux.HandleFunc("POST /plans/{id}/cancel", s.protected(userRoute, office, s.cancelPlan))
 	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
 	mux.HandleFunc("GET /agent/pond-watch", s.protected(agentRoute, []string{"agent"}, s.pondWatch))
 	mux.HandleFunc("POST /agent/actions/notify-low-oxygen", s.protected(actorRoute, office, s.notifyLowOxygen))
@@ -287,9 +293,11 @@ func (v View) PublicHref(htx, lotCode string) string {
 
 // templateFuncs are the helpers of the page templates. Dates are calendar dates (midnight UTC); moments are shown in Vietnam time.
 var templateFuncs = template.FuncMap{
-	"number": number,
-	"day":    func(t time.Time) string { return t.Format("02/01/2006") },
-	"day2":   func(t time.Time) string { return t.Format(dateLayout) }, // the value of a date input
+	"number":  number,
+	"day":     func(t time.Time) string { return t.Format("02/01/2006") },
+	"grouped": grouped,
+	"dayp":    func(t *time.Time) string { return t.Format("02/01/2006") }, // a nullable date; the template checks nil first
+	"day2":    func(t time.Time) string { return t.Format(dateLayout) },    // the value of a date input
 	// groups splits a long hash into words of 8, so it wraps on a phone instead of widening the page.
 	"groups": func(hash string) string {
 		var words []string
@@ -298,6 +306,28 @@ var templateFuncs = template.FuncMap{
 		}
 		return strings.Join(append(words, hash), " ")
 	},
+}
+
+// grouped writes a whole number with dots between thousands, as Vietnamese text does: 460000 is "460.000".
+func grouped(n any) string {
+	var v int64
+	switch x := n.(type) {
+	case int:
+		v = int64(x)
+	case int64:
+		v = x
+	default:
+		return ""
+	}
+	sign := ""
+	if v < 0 {
+		sign, v = "-", -v
+	}
+	digits := strconv.FormatInt(v, 10)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + "." + digits[i:]
+	}
+	return sign + digits
 }
 
 func themeOf(r *http.Request) string {

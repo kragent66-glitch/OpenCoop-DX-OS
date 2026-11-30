@@ -2,7 +2,18 @@
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
 {{define "content"}}{{with .Data}}<h1>Ao {{.Pond.Code}}: {{.Pond.Name}}</h1>
 <p><span class="pill">{{.StatusLabel}}</span>{{if not .Pond.Active}} Ao đã ngừng.{{end}} Diện tích {{.Pond.AreaM2}} m².</p>
-<h2>Số đo gần đây</h2>
+<h2>Thông tin ao</h2>
+<table>
+<tbody>
+<tr><th scope="row">Hình thức nuôi</th><td>{{.ModeLabel}}</td></tr>
+<tr><th scope="row">Tuyến kênh</th><td>{{with .Canal}}{{.Code}}: {{.Name}} (lấy nước: {{$.Data.IntakeLabel}}){{else}}Chưa gắn{{end}}</td></tr>
+<tr><th scope="row">Hộ nuôi</th><td>{{if .Household}}{{.Household}}{{else if .Pond.HouseholdID}}Chưa đọc được từ lõi{{else}}Chưa gắn{{end}}</td></tr>
+<tr><th scope="row">Mã đăng ký nuôi</th><td>{{if .Pond.RegNo}}{{.Pond.RegNo}}{{else}}Chưa có{{end}}</td></tr>
+<tr><th scope="row">VietGAP</th><td>{{if .Pond.VietGAP}}Đạt{{else}}Chưa{{end}}</td></tr>
+<tr><th scope="row">Khoá dịch</th><td>{{if .Pond.DiseaseLock}}Đang khoá, không xả nước{{else}}Không{{end}}</td></tr>
+<tr><th scope="row">Ngưng thuốc đến</th><td>{{if .Pond.WithdrawalUntil}}{{dayp .Pond.WithdrawalUntil}}{{else}}Không{{end}}</td></tr>
+</tbody>
+</table><h2>Số đo gần đây</h2>
 <p>Tối đa 100 số đo mới nhất của mỗi cảm biến trong 24 giờ qua; các con số dưới đây tính trên những số đo đó.</p>
 <table>
 <thead><tr><th>Cảm biến</th><th>Mới nhất</th><th>Thấp nhất</th><th>Trung bình</th><th>Cao nhất</th><th>Số lần đo</th></tr></thead>
@@ -19,12 +30,19 @@
 {{end}}</tr>
 {{end}}</tbody>
 </table>
-<p><a href="{{$.Href (printf "/feedings?pond=%s" .Pond.Code)}}">Nhật ký cho ăn của ao này</a> · <a href="{{$.Href "/ponds"}}">Về danh sách ao</a></p>
+<p><a href="{{$.Href (printf "/feedings?pond=%s" .Pond.Code)}}">Nhật ký cho ăn của ao này</a> · <a href="{{$.Href "/plans"}}">Lịch thả giống</a> · <a href="{{$.Href "/ponds"}}">Về danh sách ao</a></p>
 {{if .CanEdit}}<h2>Sửa ao</h2>
 <form method="post" action="{{$.Action "/ponds"}}">
 <input type="hidden" name="code" value="{{.Pond.Code}}">
 <label>Tên ao <input name="name" maxlength="80" value="{{.Pond.Name}}" required></label>
 <label>Diện tích (m²) <input name="area_m2" type="number" min="0" step="1" value="{{.Pond.AreaM2}}" required></label>
+<input type="hidden" name="facts" value="1">
+<label>Hình thức nuôi <select name="farming_mode">{{range .Form.Modes}}<option value="{{.Value}}"{{if eq .Value $.Data.Pond.FarmingMode}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<label>Tuyến kênh <select name="canal_route_code"><option value="">Chưa gắn</option>{{range .Form.Canals}}<option value="{{.Code}}"{{if eq .Code $.Data.Pond.CanalCode}} selected{{end}}>{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+{{if .Form.HouseholdsKnown}}<label>Hộ nuôi <select name="household_id"><option value="">Chưa gắn</option>{{range .Form.Households}}<option value="{{.ID}}"{{if eq .ID $.Data.Pond.HouseholdID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+{{else}}<p class="notice">Chưa đọc được danh sách nông hộ từ lõi, nên hộ nuôi giữ nguyên.</p>
+{{end}}<label>Mã đăng ký nuôi trồng thủy sản <input name="aquaculture_reg_no" maxlength="40" value="{{.Pond.RegNo}}"></label>
+<label><input type="checkbox" name="vietgap_certified"{{if .Pond.VietGAP}} checked{{end}}> Đạt VietGAP</label>
 <button type="submit">Lưu</button>
 </form>
 {{if .Pond.Active}}<form method="post" action="{{$.Action (printf "/ponds/%s/deactivate" .Pond.Code)}}">

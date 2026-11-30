@@ -1,0 +1,49 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Lịch thả giống</h1>
+<p>Mỗi lịch là một vụ (ao thâm canh) hoặc một đợt thả bổ sung (ao quảng canh cải tiến). Các ao cùng tuyến kênh không được lấy nước trùng ngày.</p>
+{{with .Data}}<h2>Nhu cầu giống theo vụ</h2>
+{{if .Demands}}<table>
+<thead><tr><th>Mã vụ</th><th>Số ao</th><th>Tổng số giống (con)</th><th>Thả sớm nhất</th></tr></thead>
+<tbody>
+{{range .Demands}}<tr>
+<td data-label="Mã vụ"><a href="{{$.Href (printf "/plans?season=%s" .SeasonCode)}}">{{.SeasonCode}}</a></td>
+<td data-label="Số ao">{{.Ponds}}</td>
+<td data-label="Tổng số giống (con)">{{grouped .SeedQuantity}}</td>
+<td data-label="Thả sớm nhất">{{day .FirstStockOn}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có lịch nào đang xếp.</p>
+{{end}}<h2>{{if .Season}}Lịch của vụ {{.Season}}{{else}}Các lịch gần đây{{end}}</h2>
+{{if .Season}}<p><a href="{{$.Href "/plans"}}">Xem mọi vụ</a></p>
+{{end}}{{if .Rows}}<table>
+<thead><tr><th>Ao</th><th>Tuyến kênh</th><th>Loại</th><th>Mã vụ</th><th>Lấy nước</th><th>Ngày thả</th><th>Số giống (con)</th><th>Trạng thái</th>{{if .CanEdit}}<th></th>{{end}}</tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Ao">{{.Plan.PondCode}}</td>
+<td data-label="Tuyến kênh">{{.Plan.CanalCode}}</td>
+<td data-label="Loại">{{.KindLabel}}</td>
+<td data-label="Mã vụ">{{.Plan.SeasonCode}}</td>
+<td data-label="Lấy nước">{{day .Plan.IntakeFrom}} đến {{day .Plan.IntakeTo}}</td>
+<td data-label="Ngày thả">{{day .Plan.StockOn}}</td>
+<td data-label="Số giống (con)">{{grouped .Plan.SeedQuantity}}</td>
+<td data-label="Trạng thái"><span class="pill">{{.StatusLabel}}</span></td>
+{{if $.Data.CanEdit}}<td data-label="">{{if eq .Plan.Status "PLANNED"}}<div class="actions"><form method="post" action="{{$.Action (printf "/plans/%s/cancel" .Plan.ID)}}"><button type="submit" class="secondary">Huỷ lịch</button></form></div>{{end}}</td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có lịch nào.</p>
+{{end}}{{if .CanEdit}}<h2>Xếp lịch mới</h2>
+{{if .Ponds}}<form method="post" action="{{$.Action "/plans"}}">
+<label>Ao <select name="pond_code" required>{{range .Ponds}}<option value="{{.Code}}">{{.Code}}: {{.Name}} (tuyến {{.CanalCode}})</option>{{end}}</select></label>
+<label>Mã vụ <input name="season_code" maxlength="20" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" placeholder="2027-V1" required></label>
+<label>Bắt đầu lấy nước <input name="intake_from" type="date" min="{{day2 .Today}}" required></label>
+<label>Lấy nước xong <input name="intake_to" type="date" min="{{day2 .Today}}" required></label>
+<label>Ngày thả giống <input name="stock_on" type="date" min="{{day2 .Today}}" required></label>
+<label>Số lượng giống (con) <input name="seed_quantity" type="number" min="1" step="1" required></label>
+<label>Ghi chú <input name="note" maxlength="200"></label>
+<button type="submit">Xếp lịch</button>
+</form>
+{{else}}<p class="notice">Chưa có ao nào gắn tuyến kênh. Gắn tuyến kênh cho ao ở trang Ao nuôi trước.</p>
+{{end}}{{end}}{{end}}{{end}}
