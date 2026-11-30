@@ -160,3 +160,20 @@ def test_get_events_reads_one_page_and_ack_moves_the_cursor():
     gateway = _gateway_with({"data": {"cursor": 7}}, calls=calls)
     assert gateway.ack_events(7) == 7
     assert calls == [("POST", "http://gateway/api/internal/agent/events/ack", {"last_id": 7})]
+
+
+def test_a_worker_call_for_an_event_passes_the_event_in_the_query_and_waits_10_seconds():
+    import io
+
+    from dxos_agent.client import CoreGatewayClient
+
+    seen: list = []
+
+    def urlopen(req, timeout):
+        seen.append((req.get_method(), req.full_url, timeout))
+        return io.BytesIO(b'{"suggestions": [{"action": "a"}]}')
+
+    gateway = CoreGatewayClient("http://gateway", lambda: "token", urlopen_fn=urlopen)
+    params = {"event_id": 7, "topic": "telemetry.reading.threshold_crossed", "subject": "pond:A 1"}
+    assert gateway.get_app_worker("shrimp-farm", "/agent/pond-watch", params) == [{"action": "a"}]
+    assert seen == [("GET", "http://gateway/apps/shrimp-farm/agent/pond-watch?event_id=7&topic=telemetry.reading.threshold_crossed&subject=pond%3AA+1", 10.0)]

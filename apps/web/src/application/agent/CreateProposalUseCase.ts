@@ -109,9 +109,12 @@ export class CreateProposalUseCase {
 
     const now = input.now ?? new Date()
     const expiresAt = new Date(now.getTime() + definition.expiresAfterHours * 3_600_000)
+    // A user draft is judged by its source message only: two drafts of one kind are two proposals, one message is one.
+    const bySource = input.origin === 'user' && !!input.sourceRef
     // The agent's own dedupe key is ignored: duplicates are judged by the subjects they act on.
-    const dedupeKey = `${definition.kind}:${canonicalJson(subjects)}`
+    const dedupeKey = bySource ? `user:${input.sourceRef}` : `${definition.kind}:${canonicalJson(subjects)}`
     if (
+      !bySource &&
       definition.repeatAfterHours !== null &&
       (await this.repo.createdSince(
         input.htxCode,

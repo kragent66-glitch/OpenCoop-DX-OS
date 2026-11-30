@@ -28,7 +28,7 @@ miniapps/shrimp-farm/
 | `/feedings` | cả ba vai | Nhật ký cho ăn. Sửa tại chỗ chỉ trong ngày ghi (giờ Việt Nam); sau đó chỉ thêm dòng đính chính. Nông hộ chỉ sửa hoặc đính chính dòng của mình |
 | `/harvests` | trưởng HTX, cán bộ | Tạo lô `<HTX>-<YYYYMMDD>-<n>` (n đếm từ 1 theo HTX và ngày thu). Mỗi lô ghi `HARVEST_RECORDED` vào chuỗi kiểm toán, chủ thể `lot:<mã lô>`. Lưu xong quay về danh sách, nơi lô mới có đường dẫn "Trang công khai" |
 | `/public/<HTX>/lot/<mã lô>` | công khai | Trang truy xuất: ao, ngày thu, khối lượng, cho ăn 30 ngày trước, mã băm sự kiện, "Chuỗi kiểm toán còn nguyên" hoặc "có vấn đề", mã QR. Không hiện tên người, không hiện tên ao |
-| `/agent/pond-watch` | token `agent` | Worker mỗi 30 phút: trung bình DO 60 phút gần nhất dưới 4 mg/L thì gợi ý `notify_low_oxygen`. Chỉ gợi ý |
+| `/agent/pond-watch` | token `agent` | Worker mỗi 30 phút: trung bình DO 60 phút gần nhất dưới 4 mg/L thì gợi ý `notify_low_oxygen`. Từ 0.2.0 còn được agent gọi ngay khi lõi báo số đo oxy dưới 4 mg/L (`?subject=pond:<mã>`): xét số đo mới nhất của ao đó trong 60 phút, không lấy trung bình. Cần lõi từ 1.35.0. Chỉ gợi ý |
 | `/agent/actions/notify-low-oxygen` | token của `dxos-apps-actor` | Sau khi người duyệt: báo quản lý và cán bộ qua API thông báo của lõi |
 | `/dashboards/overview` | trưởng HTX, cán bộ | Thẻ: ao đang nuôi, ao cần chú ý, thu hoạch tháng này (kg), lô tháng này |
 

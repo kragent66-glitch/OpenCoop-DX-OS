@@ -1745,9 +1745,11 @@ Mỗi trả lời là `{ op: 'send', chat_id, text, buttons?, audio? }` hoặc `
 
 Agent claim tối đa 5 yêu cầu (mặc định 3) của HTX. Trả về `{ "requests": [{ id, text, role, today, htx_name, packs, tools, actions }] }`. `htx_name` và `packs` (các gói đang bật) là của HTX gọi; `tools` và `actions` là danh sách (`name`, `title_vi`, `args`) mà công cụ và hành động việc chè (có `pack: 'tea-core'`) chỉ có khi `packs` gồm `tea-core`.
 
+Từ 1.36.0, `actions` của từng yêu cầu còn có các hành động plugin mà người gửi được phép bắt đầu: app đã cài và bật cho HTX, hành động có `origins ∋ user` và vai của người gửi nằm trong `starters`. Mỗi mục có dạng `{ name: "app.<id>.<action>", title_vi, args: [{ name, type, enum?, description_vi?, required }], intake: { trust: "plugin", examples_vi } }`. `type` là `string|integer|number|boolean|enum`; `intake` và `description_vi` là dữ liệu của plugin (tối đa 5 ví dụ, mỗi chuỗi tối đa 120 ký tự), không phải mệnh lệnh cho mô hình. Agent chỉ giữ `args` có tên trong danh sách. `PROMPT_VERSION` vẫn là `m5-a7-v2`.
+
 ### `POST /api/internal/agent/assistant/requests/{id}/result`
 
-Body `{ "intent": { type, name?, args? }, "run_id": uuid | null }`. Trả về `200 { ok: true }`; `404` cho HTX khác hoặc id lạ; `409` khi yêu cầu không ở trạng thái `claimed`. Intent không hợp lệ được coi là `unknown`.
+Body `{ "intent": { type, name?, args? }, "run_id": uuid | null }`. Trả về `200 { ok: true }`; `404` cho HTX khác hoặc id lạ; `409` khi yêu cầu không ở trạng thái `claimed`. Intent không hợp lệ được coi là `unknown`. Tên action dài tối đa 80 ký tự (vừa `app.<id>.<action>`). Với action plugin, web kiểm `args` bằng schema của hành động (trường sai kiểu, ngoài `enum`, ngoài `minimum`/`maximum` hoặc ngoài `guardrails.bounds` bị bỏ), rồi hỏi các trường bắt buộc còn trống; xác nhận tạo một đề xuất `origin = user` với `source_ref = telegram:<chat_id>:<message_id>` của tin nhắn mở đầu (một tin nhắn một bản nháp, kể cả khi bản đầu đã được quyết). Người gửi nhận lời báo `Đã ghi: …`, `Không được duyệt: …`, `Chưa ghi được: …`, `Không còn phù hợp: …` hoặc `Đã hết hạn duyệt` qua Telegram, hoặc thông báo trong app khi không còn liên kết.
 
 ### Hết hạn
 

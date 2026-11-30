@@ -8,7 +8,11 @@ import { GetFarmerHouseholdUseCase } from '@/application/farm/GetFarmerHousehold
 import { KeycloakLiveRoleReader } from '@/infrastructure/auth/dxos-web-roles.client'
 import { PrismaHouseholdRepository } from '@/infrastructure/db/farm/PrismaHouseholdRepository'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
-import { getAction } from '@/application/agent/action-catalog'
+import { ensureAppActions, getAction } from '@/application/agent/action-catalog'
+import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
+import { CreateUserDraftUseCase } from '@/application/agent/intake/CreateUserDraftUseCase'
+import { ProposalReplyNotifier } from '@/application/agent/intake/ProposalReplyNotifier'
+import { PrismaNotificationRepository } from '@/infrastructure/db/notification/prisma-notification-repository'
 import { AutopilotService } from '@/application/agent/autopilot/AutopilotService'
 import { RunAutopilotTickUseCase } from '@/application/agent/autopilot/RunAutopilotTickUseCase'
 import { PrismaAutopilotRepository } from '@/infrastructure/db/agent/PrismaAutopilotRepository'
@@ -30,6 +34,7 @@ import { AssistantResultUseCase } from './assistant/AssistantResult'
 import { ChatEngine } from './chat/ChatEngine'
 import { ChatUserResolver } from './chat/ChatUserResolver'
 import { CHAT_ACTIONS } from './chat/actions'
+import { pluginChatAction } from './chat/plugin-chat-action'
 import { piperBulletinSpeech } from './chat/speech'
 import { CHAT_TOOLS } from './chat/tools'
 import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
@@ -79,6 +84,11 @@ export function chatServices(): ChatServices {
     requests: new PrismaAssistantRequestRepository(),
     householdId: async (userId) =>
       (await new GetFarmerHouseholdUseCase(new PrismaHouseholdRepository()).execute(userId))?.id ?? null,
+    appActions: (htxCode, name) => {
+      const definition = getAction(name, htxCode)
+      return definition?.origins.includes('user') && definition.starters ? pluginChatAction(definition, { drafts: userDrafts() }) : undefined
+    },
+    warmApps: () => ensureAppActions(),
     proposalMessages: async (htxCode, proposalIds) => {
       const proposals = new PrismaProposalRepository()
       const notifier = telegramNotifier()
@@ -91,6 +101,19 @@ export function chatServices(): ChatServices {
       return messages
     },
   }
+}
+
+/** A member's confirmed chat draft: the same creation use case as every proposal, then the approvers' Telegram cards. */
+export function userDrafts(): CreateUserDraftUseCase {
+  return new CreateUserDraftUseCase(new CreateProposalUseCase(new PrismaProposalRepository()), notifyProposalCreated)
+}
+
+/** Tells the sender of a chat draft how it ended: on Telegram when linked, otherwise in the app. */
+function proposalReplies(): ProposalReplyNotifier {
+  return new ProposalReplyNotifier({
+    links: telegramRepository(),
+    inApp: (userId, htxCode, title, body) => new PrismaNotificationRepository().sendDirectNotification(userId, 'SYSTEM', title, body, undefined, { htxCode }),
+  })
 }
 
 export function assistantRequests(): AssistantRequests {
@@ -118,6 +141,8 @@ export function assistantResultUseCase(): AssistantResultUseCase {
     callbackKey: telegramCallbackKey() ?? '',
     appRequests: services.appRequests,
     proposalMessages: services.proposalMessages,
+    appActions: services.appActions,
+    warmApps: services.warmApps,
   })
   return new AssistantResultUseCase({
     requests: services.requests,
@@ -190,7 +215,9 @@ export function decisionUseCase(): DecideProposalUseCase {
     undefined,
     undefined,
     new PrismaCampaignRepository(),
-    new PrismaImprovementRepository()
+    new PrismaImprovementRepository(),
+    undefined,
+    proposalReplies()
   )
 }
 

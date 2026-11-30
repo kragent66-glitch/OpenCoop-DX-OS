@@ -152,6 +152,11 @@ export class PrismaProposalRepository implements ProposalRepository {
             AND kind LIKE 'journal.%'
             AND subject_ids && ${input.subjects}::text[]
         ))
+        -- A draft is one per source message, in any status; creations of a cooperative are serialised by the lock above.
+        AND NOT (${input.sourceRef ?? null}::text IS NOT NULL AND EXISTS (
+          SELECT 1 FROM platform.agent_proposals
+          WHERE htx_code = ${input.htxCode} AND source_ref = ${input.sourceRef ?? null}::text
+        ))
         ON CONFLICT (htx_code, kind, dedupe_key) WHERE status IN ('proposed', 'approved')
         DO NOTHING
         RETURNING id::text AS id

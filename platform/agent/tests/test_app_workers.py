@@ -3,9 +3,12 @@
 """agent.workers: the agent calls each worker of an enabled app on its own interval and posts what it answers as proposals."""
 from datetime import timedelta
 
+import pytest
+
 from dxos_agent.agents.app_suggestions import run_app_suggestions
-from dxos_agent.agents.app_workers import run_app_workers
+from dxos_agent.agents.app_workers import MAX_WORKER_CALLS_PER_PAGE, allowed_on, dispatch_event_workers, run_app_workers
 from dxos_agent.schedule import IntervalSchedule
+from dxos_agent.client import GatewayHTTPError
 from test_app_suggestions import NOW, SUGGESTION, AppGateway
 
 WORKER = {"name": "tank-watch", "path": "/agent/tank-watch", "every_minutes": 30}
@@ -143,3 +146,177 @@ def test_a_malformed_worker_entry_is_skipped_and_the_rest_still_run(caplog):
 
     assert gateway.fetched == [("a", "/agent/tank-watch"), ("b", "/agent/tank-watch")]
     assert "malformed worker" in caplog.text
+
+
+# --- workers that listen to events (spec 4.4) ----------------------------------------------------------------------
+
+THRESHOLD = "telemetry.reading.threshold_crossed"
+EVENT_WORKER = {"name": "pond-watch", "path": "/agent/pond-watch", "on": [THRESHOLD]}
+
+
+def pond_app(app_id="shrimp-farm", workers=(EVENT_WORKER,), kind="pond"):
+    return {"id": app_id, "manifest": {"agent": {"actions": ACTIONS, "workers": list(workers)},
+                                       "telemetry": {"asset_types": [{"kind": kind}]}}}
+
+
+def threshold_event(event_id=1, subject="pond:A1", topic=THRESHOLD):
+    return {"id": event_id, "topic": topic, "subject": subject, "payload": {}}
+
+
+class EventGateway(AppGateway):
+    def __init__(self, apps, answers):
+        super().__init__(apps, answers)
+        self.worker_calls: list = []
+
+    def get_app_worker(self, app_id, path, params):
+        self.worker_calls.append((app_id, path, params))
+        result = self.suggestions[app_id]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+def test_a_worker_with_on_and_no_interval_is_not_scheduled_and_not_malformed(caplog):
+    gateway, schedules = gateway_of([pond_app()], {"shrimp-farm": []}), {}
+
+    assert run_app_workers(gateway, NOW, schedules) == []
+
+    assert gateway.fetched == [] and schedules == {} and "malformed" not in caplog.text
+
+
+def test_a_worker_with_both_keys_keeps_its_schedule():
+    gateway, schedules = gateway_of([pond_app(workers=[{**EVENT_WORKER, "every_minutes": 30}])], {"shrimp-farm": []}), {}
+
+    run_app_workers(gateway, NOW, schedules)
+
+    assert gateway.fetched == [("shrimp-farm", "/agent/pond-watch")] and set(schedules) == {("shrimp-farm", "pond-watch")}
+
+
+def test_a_worker_with_neither_key_is_still_malformed(caplog):
+    run_app_workers(gateway_of([pond_app(workers=[{"name": "w", "path": "/agent/w"}])], {"shrimp-farm": []}), NOW, {})
+
+    assert "malformed worker" in caplog.text
+
+
+def test_an_event_calls_the_worker_with_its_event_and_posts_a_run_with_trigger_event():
+    gateway = EventGateway([pond_app()], {"shrimp-farm": [SUGGESTION]})
+
+    [run] = dispatch_event_workers(gateway, [threshold_event(9)], gateway.apps)
+
+    assert gateway.worker_calls == [("shrimp-farm", "/agent/pond-watch", {"event_id": 9, "topic": THRESHOLD, "subject": "pond:A1"})]
+    assert gateway.runs[0]["trigger"] == "event" and gateway.runs[0]["agent"] == "app:shrimp-farm" and run is not None
+    assert gateway.finished[0]["status"] == "ok" and len(gateway.posted) == 1
+
+
+def test_a_threshold_event_goes_only_to_the_app_that_declares_the_asset_kind():
+    gateway = EventGateway([pond_app("shrimp-farm"), pond_app("other", kind="tank")], {"shrimp-farm": [], "other": []})
+
+    dispatch_event_workers(gateway, [threshold_event(subject="pond:A1")], gateway.apps)
+
+    assert [c[0] for c in gateway.worker_calls] == ["shrimp-farm"]
+
+
+def test_a_subject_without_a_kind_prefix_goes_nowhere():
+    gateway = EventGateway([pond_app()], {"shrimp-farm": []})
+
+    dispatch_event_workers(gateway, [threshold_event(subject=None), threshold_event(subject="A1")], gateway.apps)
+
+    assert gateway.worker_calls == []
+
+
+def test_an_event_of_an_app_goes_only_to_its_own_workers():
+    mine = {"name": "mine", "path": "/agent/mine", "on": ["app.shrimp-farm.*"]}
+    theirs = {"name": "theirs", "path": "/agent/theirs", "on": ["app.other.*"]}
+    gateway = EventGateway([pond_app("shrimp-farm", [mine, theirs]), pond_app("other", [{**theirs, "path": "/agent/o"}])], {"shrimp-farm": [], "other": []})
+
+    dispatch_event_workers(gateway, [threshold_event(topic="app.shrimp-farm.fed", subject=None),
+                                     threshold_event(2, topic="app.other.fed", subject=None)], gateway.apps)
+
+    assert [(c[0], c[1], c[2]["event_id"]) for c in gateway.worker_calls] == [("shrimp-farm", "/agent/mine", 1), ("other", "/agent/o", 2)]
+
+
+def test_a_hand_edited_manifest_cannot_subscribe_to_core_events_or_another_apps_events():
+    core = {"name": "core", "path": "/agent/core", "on": ["core.*", "core.proposal.created"]}
+    other = {"name": "other", "path": "/agent/other", "on": ["app.other.*"]}
+    gateway = EventGateway([pond_app("shrimp-farm", [core, other])], {"shrimp-farm": []})
+
+    dispatch_event_workers(gateway, [threshold_event(topic="core.proposal.created", subject=None),
+                                     threshold_event(2, topic="app.other.fed", subject=None)], gateway.apps)
+
+    assert gateway.worker_calls == []
+
+
+@pytest.mark.parametrize("pattern, app_id, ok", [
+    (THRESHOLD, "shrimp-farm", True), ("app.shrimp-farm.*", "shrimp-farm", True), ("app.shrimp-farm.fed", "shrimp-farm", True),
+    ("app.shrimp-farm.fed.done", "shrimp-farm", True), ("app.shrimp-farm.a.b.c", "shrimp-farm", False),
+    ("app.other.*", "shrimp-farm", False), ("app.shrimp-farm-x.*", "shrimp-farm", False), ("core.*", "shrimp-farm", False),
+    ("*", "shrimp-farm", False), ("telemetry.*", "shrimp-farm", False), ("app.shrimp-farm.", "shrimp-farm", False),
+])
+def test_allowed_on_is_the_rule_of_the_cli(pattern, app_id, ok):
+    assert allowed_on(pattern, app_id) is ok
+
+
+def test_25_matching_calls_make_20_calls_and_log_5_as_skipped(caplog):
+    gateway = EventGateway([pond_app()], {"shrimp-farm": []})
+    events = [threshold_event(n, subject=f"pond:P{n}") for n in range(1, 26)]
+
+    with caplog.at_level("WARNING"):
+        dispatch_event_workers(gateway, events, gateway.apps)
+
+    assert MAX_WORKER_CALLS_PER_PAGE == 20 and len(gateway.worker_calls) == 20
+    assert [c[2]["event_id"] for c in gateway.worker_calls] == list(range(1, 21))
+    assert [r.getMessage() for r in caplog.records].count("shrimp-farm: worker pond-watch skipped for event 21: more than 20 calls in one page") == 1
+    assert sum("skipped for event" in r.getMessage() for r in caplog.records) == 5
+
+
+def test_a_failing_worker_records_a_failed_run_and_the_next_call_still_goes():
+    gateway = EventGateway([pond_app()], {"shrimp-farm": RuntimeError("app down")})
+
+    assert dispatch_event_workers(gateway, [threshold_event(1), threshold_event(2)], gateway.apps) == []
+
+    assert len(gateway.worker_calls) == 2
+    assert [(r["trigger"], r["agent"]) for r in gateway.runs] == [("event", "app:shrimp-farm")] * 2
+    assert [f["status"] for f in gateway.finished] == ["failed", "failed"] and "app down" in gateway.finished[0]["error"]
+
+
+def test_an_event_run_leaves_the_interval_schedule_alone():
+    both = pond_app(workers=[{**EVENT_WORKER, "every_minutes": 30}])
+    gateway, schedules = EventGateway([both], {"shrimp-farm": []}), {}
+    run_app_workers(gateway, NOW, schedules)
+    gateway.worker_calls.clear()
+
+    dispatch_event_workers(gateway, [threshold_event()], gateway.apps)
+    run_app_workers(gateway, NOW + timedelta(minutes=10), schedules)  # an event ran at +10: the schedule is not moved
+
+    assert len(gateway.worker_calls) == 1 and len(gateway.fetched) == 1  # no scheduled call at +10
+    run_app_workers(gateway, NOW + timedelta(minutes=30), schedules)
+    assert len(gateway.fetched) == 2  # and still due at +30 as if the event never happened
+
+
+def test_an_app_without_workers_or_with_bad_entries_is_skipped_quietly():
+    odd = [{"id": "a", "manifest": {}}, {"id": "b", "manifest": {"agent": {"workers": "x"}}},
+           pond_app("c", ["not a dict", {"name": "n", "path": "/agent/n", "on": "bad"}, {"name": "m", "on": [THRESHOLD]}])]
+    gateway = EventGateway(odd, {})
+
+    assert dispatch_event_workers(gateway, [threshold_event()], odd) == [] and gateway.worker_calls == []
+
+
+def test_a_failure_while_submitting_leaves_exactly_one_failed_run():
+    gateway = EventGateway([pond_app()], {"shrimp-farm": [SUGGESTION]})
+
+    def boom(proposal):
+        raise GatewayHTTPError("web down", 500)
+
+    gateway.submit_proposal = boom
+
+    assert dispatch_event_workers(gateway, [threshold_event()], gateway.apps) == []
+
+    assert [f["status"] for f in gateway.finished] == ["failed"] and len(gateway.runs) == 1
+
+
+def test_a_failure_before_any_run_started_leaves_one_failed_run():
+    gateway = EventGateway([pond_app()], {"shrimp-farm": RuntimeError("app down")})
+
+    dispatch_event_workers(gateway, [threshold_event()], gateway.apps)
+
+    assert len(gateway.runs) == 1 and [f["status"] for f in gateway.finished] == ["failed"]

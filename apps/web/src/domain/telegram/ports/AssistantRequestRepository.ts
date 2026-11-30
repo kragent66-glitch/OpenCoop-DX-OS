@@ -16,6 +16,8 @@ export interface AssistantRequestRow {
   status: AssistantRequestStatus
   createdAt: Date
   runId: string | null
+  /** The Telegram message of the sentence; null for a request made before 1.36.0 or without one. */
+  messageId?: string | null
 }
 
 export interface NewAssistantRequest {
@@ -25,6 +27,7 @@ export interface NewAssistantRequest {
   userId: string
   role: AssistantRole
   text: string
+  messageId?: string | null
 }
 
 /** A request that timed out: the lease route answers its chat with the timeout reply and the menu. */

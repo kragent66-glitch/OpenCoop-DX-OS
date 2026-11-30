@@ -122,6 +122,11 @@ CREATE TABLE IF NOT EXISTS platform.assistant_requests (
 );
 CREATE INDEX IF NOT EXISTS assistant_requests_htx_status
   ON platform.assistant_requests (htx_code, status, created_at);
+-- v2 phase 3: an accountant may ask too, and the Telegram message of the sentence names the draft it can produce.
+ALTER TABLE platform.assistant_requests DROP CONSTRAINT IF EXISTS assistant_requests_role_check;
+ALTER TABLE platform.assistant_requests ADD CONSTRAINT assistant_requests_role_check
+  CHECK (role IN ('farmer', 'officer', 'manager', 'accountant'));
+ALTER TABLE platform.assistant_requests ADD COLUMN IF NOT EXISTS message_id bigint;
 
 CREATE TABLE IF NOT EXISTS platform.service_heartbeats (
   service      text        PRIMARY KEY,

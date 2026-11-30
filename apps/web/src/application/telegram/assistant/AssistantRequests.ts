@@ -6,6 +6,7 @@ import type {
   AssistantRequestRow,
   ExpiredAssistantRequest,
 } from '@/domain/telegram/ports/AssistantRequestRepository'
+import type { ActionDefinition, StarterRole } from '@/application/agent/action-catalog'
 import type { AssistantSubmitter } from '../chat/ChatEngine'
 import type { ChatAction, ChatPack, ChatTool, ChatUser } from '../chat/types'
 
@@ -26,7 +27,7 @@ export class AssistantRequests implements AssistantSubmitter {
     private readonly heartbeats: HeartbeatReader
   ) {}
 
-  async submit(user: ChatUser, text: string, now: Date): Promise<boolean> {
+  async submit(user: ChatUser, text: string, now: Date, messageId?: number): Promise<boolean> {
     if (text.length > ASSISTANT_TEXT_MAX) return false
     if (!(await this.agentOnline(user.tenant.htxCode, now))) return false
     await this.requests.create({
@@ -36,6 +37,7 @@ export class AssistantRequests implements AssistantSubmitter {
       userId: user.tenant.userId,
       role: user.tenant.role,
       text,
+      messageId: messageId === undefined ? null : String(messageId),
     })
     return true
   }
@@ -59,18 +61,49 @@ export function vietnamDate(now: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 }
 
-/** The body of the claim route (contract C7): every request with the full tool and action lists. */
+const INTAKE_EXAMPLES_MAX = 5
+const INTAKE_TEXT_MAX = 120
+const capped = (text: string): string => text.slice(0, INTAKE_TEXT_MAX)
+
+/**
+ * One plugin action as A7 sees it: typed hints for its fields, and the plugin's own text under `trust: 'plugin'` so the
+ * prompt can treat it as data. The text is capped here again, whatever the manifest check allowed.
+ */
+function pluginEntry(definition: ActionDefinition) {
+  const fields = definition.payloadFields ?? {}
+  return {
+    name: definition.kind,
+    title_vi: definition.titleVi,
+    args: Object.entries(fields).map(([name, field]) => {
+      const description = definition.intake?.fields[name]?.descriptionVi
+      return {
+        name,
+        type: field.enum ? 'enum' : field.type,
+        ...(field.enum && { enum: field.enum }),
+        ...(description && { description_vi: capped(description) }),
+        required: field.required,
+      }
+    }),
+    intake: { trust: 'plugin' as const, examples_vi: (definition.intake?.examplesVi ?? []).slice(0, INTAKE_EXAMPLES_MAX).map(capped) },
+  }
+}
+
+/** The body of the claim route (contract C7): every request with the full tool and action lists, and the plugin actions its sender may start. */
 export function claimPayload(
   rows: AssistantRequestRow[],
   tools: readonly ChatTool[],
   actions: readonly ChatAction[],
   today: string,
-  cooperative: { name: string; packs: string[] }
+  cooperative: { name: string; packs: string[] },
+  /** The plugin actions enabled for this cooperative; each request gets those that accept user drafts from its sender's role. */
+  plugins: readonly ActionDefinition[] = []
 ) {
   // Tea work is offered only to a cooperative with the pack, so the assistant cannot pick what the cooperative does not have.
   const listed = <T extends { pack?: ChatPack }>(entries: readonly T[]) => entries.filter((entry) => !entry.pack || cooperative.packs.includes(entry.pack))
   const toolList = listed(tools).map((tool) => ({ name: tool.name, title_vi: tool.titleVi, args: tool.args }))
   const actionList = listed(actions).map((action) => ({ name: action.name, title_vi: action.titleVi, args: action.args }))
+  const startable = (role: string) =>
+    plugins.filter((p) => p.origins.includes('user') && p.starters?.includes(role as StarterRole)).map(pluginEntry)
   return {
     requests: rows.map((row) => ({
       id: row.id,
@@ -80,7 +113,10 @@ export function claimPayload(
       htx_name: cooperative.name,
       packs: cooperative.packs,
       tools: toolList,
-      actions: actionList,
+      actions: [...actionList, ...startable(row.role)] as (
+        | (typeof actionList)[number]
+        | ReturnType<typeof pluginEntry>
+      )[],
     })),
   }
 }
