@@ -75,9 +75,68 @@ CREATE TABLE IF NOT EXISTS platform.zalo_credentials (
   updated_at        timestamptz NOT NULL DEFAULT now()
 );
 
+-- Webhook verification (v2 phase 3): the Zalo app id and the signing key of the OA events, encrypted like the tokens.
+ALTER TABLE platform.zalo_credentials ADD COLUMN IF NOT EXISTS app_id text NULL;
+ALTER TABLE platform.zalo_credentials ADD COLUMN IF NOT EXISTS webhook_secret_enc text NULL;
+
+-- Zalo inbound (v2 phase 3): who is linked to which member, the one-time codes (hash only), the events seen (7 days, for
+-- dedupe by msg_id and the image download queue) and the chat state of a Zalo user (used by the chat flow).
+CREATE TABLE IF NOT EXISTS platform.zalo_links (
+  id           uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  zalo_user_id text        NOT NULL,
+  user_id      text        NOT NULL,
+  user_name    text,
+  role         text,
+  htx_code     text        NOT NULL,
+  linked_at    timestamptz NOT NULL DEFAULT now(),
+  unlinked_at  timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS zalo_links_active_zalo_user ON platform.zalo_links (zalo_user_id) WHERE unlinked_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS zalo_links_active_user ON platform.zalo_links (user_id) WHERE unlinked_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS platform.zalo_link_codes (
+  code_hash  text        PRIMARY KEY,
+  user_id    text        NOT NULL,
+  user_name  text,
+  role       text,
+  htx_code   text        NOT NULL,
+  expires_at timestamptz NOT NULL,
+  used_at    timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS platform.zalo_inbound (
+  msg_id       text        PRIMARY KEY,
+  zalo_user_id text        NOT NULL,
+  kind         text        NOT NULL CHECK (kind IN ('text', 'image')),
+  image_url    text,
+  media_status text        NOT NULL DEFAULT 'none' CHECK (media_status IN ('none', 'pending', 'leased', 'done', 'failed')),
+  lease_until  timestamptz,
+  received_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS zalo_inbound_media ON platform.zalo_inbound (media_status, received_at) WHERE media_status IN ('pending', 'leased');
+CREATE INDEX IF NOT EXISTS zalo_inbound_received ON platform.zalo_inbound (received_at);
+
+CREATE TABLE IF NOT EXISTS platform.zalo_conversations (
+  zalo_user_id text        PRIMARY KEY,
+  htx_code     text        NOT NULL,
+  kind         text        NOT NULL CHECK (kind IN ('flow')),
+  expires_at   timestamptz NOT NULL,
+  flow         text,
+  step         integer,
+  state        jsonb       NOT NULL DEFAULT '{}',
+  token        text,
+  options      jsonb       NOT NULL DEFAULT '[]'
+);
+
 -- Row audit only on the consents, the one table that records a person's decision and has an id (audit.capture_row reads NEW.id).
 -- The outbox churns on every lease, settings and templates are keyed by name, and the credentials are secret.
 CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON platform.zalo_consents
   FOR EACH ROW EXECUTE FUNCTION audit.capture_row();
 DROP TRIGGER IF EXISTS dxos_audit_row ON platform.zalo_outbox;
 DROP TRIGGER IF EXISTS dxos_audit_row ON platform.zalo_credentials;
+-- Who linked which Zalo account is a decision worth keeping (like telegram_links); codes, events and conversations are not.
+CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON platform.zalo_links
+  FOR EACH ROW EXECUTE FUNCTION audit.capture_row();
+DROP TRIGGER IF EXISTS dxos_audit_row ON platform.zalo_link_codes;
+DROP TRIGGER IF EXISTS dxos_audit_row ON platform.zalo_inbound;
+DROP TRIGGER IF EXISTS dxos_audit_row ON platform.zalo_conversations;
