@@ -160,6 +160,43 @@ describe('AppActionCatalog', () => {
     expect(source.listAgentApps).toHaveBeenCalledTimes(3)
   })
 
+  it('ensure(maxAgeMs) reloads entries older than maxAge and finds an app installed within the TTL', async () => {
+    const records: AgentAppRecord[] = []
+    const { catalog, source, advance } = setup(records)
+    await catalog.ensure()
+    records.push(teaShop)
+    advance(50_000)
+    await catalog.ensure()
+    expect(catalog.find('app.tea-shop.note.add', 'TC')).toBeUndefined()
+    await catalog.ensure(5_000)
+    expect(catalog.find('app.tea-shop.note.add', 'TC')).toBeDefined()
+    expect(source.listAgentApps).toHaveBeenCalledTimes(2)
+  })
+
+  it('ensure(maxAgeMs) does not load twice within maxAge, however often it is called', async () => {
+    const { catalog, source, advance } = setup()
+    await catalog.ensure()
+    advance(4_000)
+    await catalog.ensure(5_000)
+    await catalog.ensure(5_000)
+    expect(source.listAgentApps).toHaveBeenCalledTimes(1)
+    advance(2_000)
+    await Promise.all([catalog.ensure(5_000), catalog.ensure(5_000)])
+    await catalog.ensure(5_000)
+    expect(source.listAgentApps).toHaveBeenCalledTimes(2)
+  })
+
+  it('a failed ensure(maxAgeMs) keeps the old entries', async () => {
+    const { catalog, source, advance } = setup()
+    await catalog.ensure()
+    source.listAgentApps.mockRejectedValueOnce(new Error('db down'))
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    advance(10_000)
+    await expect(catalog.ensure(5_000)).resolves.toBeUndefined()
+    expect(catalog.find('app.tea-shop.promotion.create', 'TC')).toBeDefined()
+    spy.mockRestore()
+  })
+
   it('drops an app after it is removed and expires its open proposals on each load', async () => {
     const records = [teaShop]
     const { catalog, source, advance } = setup(records)

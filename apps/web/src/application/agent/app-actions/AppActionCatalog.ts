@@ -107,9 +107,9 @@ export class AppActionCatalog {
     this.loadedAt = null
   }
 
-  /** Loads when the entries are older than the TTL. A failed load keeps the old entries and is retried on the next call. */
-  async ensure(): Promise<void> {
-    if (this.loadedAt !== null && this.now() - this.loadedAt < this.ttlMs) return
+  /** Loads when the entries are older than `maxAgeMs` (the TTL by default). A failed load keeps the old entries and is retried on the next call. */
+  async ensure(maxAgeMs = this.ttlMs): Promise<void> {
+    if (this.loadedAt !== null && this.now() - this.loadedAt < maxAgeMs) return
     this.loading ??= this.load().finally(() => {
       this.loading = null
     })

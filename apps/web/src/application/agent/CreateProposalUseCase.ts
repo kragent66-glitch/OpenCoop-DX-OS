@@ -6,7 +6,7 @@ import type { AutopilotRepository } from '@/domain/agent/ports/AutopilotReposito
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import type { Evidence, Origin } from '@/domain/agent/proposal'
 import { ValidationError } from '@/domain/errors'
-import { ensureAppActions, getAction } from './action-catalog'
+import { ensureAppActions, ensureAppActionsFresh, getAction } from './action-catalog'
 import { EVIDENCE_LOADERS, type EvidenceLoaders } from './actions/journal-evidence'
 import { autoEligibility, shadowEligibility, windowFor } from './autopilot/eligibility'
 
@@ -38,7 +38,11 @@ export class CreateProposalUseCase {
 
   async execute(input: CreateProposalInput): Promise<{ id: string } | null> {
     await ensureAppActions(input.kind)
-    const definition = getAction(input.kind, input.htxCode)
+    let definition = getAction(input.kind, input.htxCode)
+    if (!definition && input.kind.startsWith('app.')) {
+      await ensureAppActionsFresh()
+      definition = getAction(input.kind, input.htxCode)
+    }
     if (!definition) {
       throw new ValidationError('UNKNOWN_KIND')
     }
