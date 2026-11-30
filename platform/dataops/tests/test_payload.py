@@ -103,3 +103,61 @@ def test_check_order_ts_before_sensor():
 def test_deeply_nested_json_is_bad_json():
     # The broker's 1 KiB limit still allows ~1000 nested brackets, which exhaust json's recursion limit.
     assert reason(T, b"[" * 1024) == "bad_json"
+
+
+# --- generic kinds a plugin declared: htx/<htx>/<kind>/<code>/<sensor> (spec 4.4) ---------------------------------
+
+KINDS = {"sample_tank": {"level": (0, 300)}}
+G = "htx/TC/sample_tank/T1/level"
+GOOD = b'{"ts":"2026-11-09T07:59:00Z","value":120}'
+
+
+def generic_reason(topic, body, kinds=KINDS):
+    with pytest.raises(Rejected) as exc:
+        parse_message(topic, body, NOW, kinds)
+    return exc.value.reason, exc.value.htx_code
+
+
+def test_a_declared_kind_is_parsed():
+    r = parse_message(G, GOOD, NOW, KINDS)
+    assert (r.htx_code, r.kind, r.parcel_code, r.sensor, r.value) == ("TC", "sample_tank", "T1", "level", 120.0)
+
+
+def test_unknown_kind():
+    assert generic_reason("htx/TC/unknown_kind/T1/level", GOOD) == ("unknown_kind", "TC")
+
+
+def test_a_kind_is_unknown_without_a_kinds_map():
+    assert generic_reason(G, GOOD, kinds=None) == ("bad_topic", None)
+
+
+def test_unknown_sensor_of_a_declared_kind():
+    assert generic_reason("htx/TC/sample_tank/T1/ph", GOOD) == ("unknown_sensor", "TC")
+
+
+@pytest.mark.parametrize("value", ["301", "-0.1", "NaN"])
+def test_out_of_range_of_a_declared_kind(value):
+    assert generic_reason(G, f'{{"ts":"2026-11-09T07:59:00Z","value":{value}}}'.encode()) == ("out_of_range", "TC")
+
+
+def test_declared_bounds_are_inclusive():
+    for value in (0, 300):
+        assert parse_message(G, f'{{"ts":"2026-11-09T07:59:00Z","value":{value}}}'.encode(), NOW, KINDS).value == value
+
+
+@pytest.mark.parametrize("topic", ["htx/TC/sample_tank//level", "htx/TC/sample_tank/T1", "htx/TC//T1/level", "htx/TC/sample_tank/T1/level/x"])
+def test_bad_topic_of_a_declared_kind(topic):
+    assert generic_reason(topic, GOOD) == ("bad_topic", None)
+
+
+def test_generic_checks_run_in_the_documented_order():
+    assert generic_reason("htx/TC/unknown_kind/T1/level", b'{"value":1}')[0] == "bad_ts"
+    assert generic_reason("htx/TC/unknown_kind/T1/level", b"nope")[0] == "bad_json"
+    assert generic_reason("htx/TC/unknown_kind/T1/level", b'{"ts":"2026-11-09T09:00:00Z","value":1}')[0] == "future_ts"
+
+
+def test_plot_and_batch_keep_their_ranges_when_kinds_are_given():
+    assert parse_message(T, b'{"ts":"2026-11-09T08:00:00Z","value":100}', NOW, KINDS).kind == "plot"
+    assert parse_message("htx/TC/batch/B1/roast_temp", b'{"ts":"2026-11-09T08:00:00Z","value":400}', NOW, KINDS).kind == "batch"
+    assert generic_reason(T, b'{"ts":"2026-11-09T08:00:00Z","value":100.1}')[0] == "out_of_range"
+

@@ -693,6 +693,17 @@ jobs:
           E2E_HTX_DASHBOARD: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/visual/screens.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure --grep 'htx-dashboard'
+      # The plugin acceptance app: it registers tanks through the core in user mode, which the bash smoke cannot do. Its n8n workflow loads into the
+      # n8n that make platform-up started; the apps-smoke job runs the rest of the acceptance (spec 2026-11-30, section 7).
+      - name: Install Hello Node App
+        run: ./dxos install miniapps/hello-node
+      - name: Hello Node Story Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_HELLO_NODE: installed
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/story/hello-node.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
       - name: Upload Screenshots
         if: always()
         uses: actions/upload-artifact@v4

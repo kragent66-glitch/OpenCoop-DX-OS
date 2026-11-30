@@ -1145,6 +1145,18 @@ Tạo HTX và tài khoản Trưởng HTX đầu tiên. **Vai:** `platform_admin`
 
 **Errors:** 400 `VALIDATION_ERROR`; 401 `UNAUTHORIZED`; 403 `FORBIDDEN`; 409 `CONFLICT` ("Mã HTX này đã tồn tại", hoặc tài khoản Trưởng HTX bị từ chối vì trùng).
 
+### `PUT /api/platform/htx/[code]/packs`
+Đặt danh sách gói ngành của một HTX. **Vai:** `platform_admin`. Tắt gói không xoá dữ liệu nào; thay đổi để lại sự kiện kiểm toán của `htx_profiles`.
+
+**Request:** `{ "packs": ["tea-core"] }` (`[]` tắt mọi gói). Mỗi gói phải có trong danh mục (giai đoạn 1: `tea-core`) và không lặp.
+
+**Response:** 200 `{ "data": { "htx_code": "TC", "packs": ["tea-core"] } }`.
+
+**Errors:** 400 `VALIDATION_ERROR` (gói không có trong danh mục, nêu tên gói; gói lặp; `packs` không phải danh sách; thân không phải đối tượng); 401 `UNAUTHORIZED`; 403 `FORBIDDEN`; 404 `NOT_FOUND` (mã HTX không có).
+
+### Lỗi `PACK_NOT_ENABLED` (giai đoạn 1)
+API của gói chè (`/api/leaf-tickets`, `/api/journal`, `/api/lots`, `/api/settlements`, `/api/households`, ... danh sách ở `TEA_API` trong `domain/packs/pack-paths.ts`) trả 403 `PACK_NOT_ENABLED` cho HTX không bật `tea-core`. Kiểm tra nằm trong `requireTenant`, đọc gói từ dòng HTX đã tải (không thêm truy vấn) và đường dẫn từ header nội bộ `x-dxos-pathname` do middleware gắn (ghi đè mọi giá trị client gửi). Route nội bộ, nền tảng, công khai và route lõi (`/api/notifications`, `/api/members`, `/api/apps`, ...) không thuộc gói nào. Trang của gói chè mở bởi HTX không bật gói chuyển về `/<vai trò>/dashboard`.
+
 ### `GET /api/platform/htx/[code]/agent-settings` và `PUT`
 Cấu hình AI của một HTX, gồm hạn mức USD hằng tháng. **Vai:** `platform_admin`. Thân `PUT` và dạng dữ liệu như `PUT /api/agent/settings` trước đây (`agents`, `report_time`, `monthly_limit_usd`); nhà cung cấp `openai` cần `model`. `GET` trả `{ "data": { ...cấu hình, "providers": [...], "can_edit": true } }`; `PUT` trả `{ "data": <cấu hình đã lưu> }`.
 
@@ -1588,6 +1600,46 @@ Ghi đơn lẻ của mini-app và trừ tồn lô. **Request:**
 
 #### `POST /api/internal/apps/sales/retail-orders/[external_ref]/cancel`
 Huỷ đơn lẻ theo `external_ref`; phần đã bán của lô quay về tồn. **Request:** `{ "reason": "..." }` (3 đến 200 ký tự, tuỳ chọn; thiếu thì lý do là "Huỷ từ gian hàng"). **Response:** `{ "data": <đơn> }`; huỷ lần hai trả đúng đơn đã huỷ, không lỗi. **Errors:** 400 `VALIDATION_ERROR` (`external_ref` sai dạng); 404 `NOT_FOUND` (không có đơn đó); 409 `ORDER_HAS_PAYMENTS` (đơn đã có khoản thu); cùng lỗi chung ở trên.
+
+### Dịch vụ lõi cho mini-app: `/api/internal/app-core/[appId]/*` (từ v1.27.0)
+Mini-app không gọi đường dẫn này trực tiếp: nó gọi `/api/internal/apps/core/...` trên cổng nội bộ 9081 với header `X-Dxos-App-Gateway` (khoá riêng của app); gateway viết lại đường dẫn, đặt `appId` và gắn `X-Dxos-Gateway`. Mọi route dưới đây chạy qua một hàm chung theo thứ tự: header của gateway (403 `INTERNAL_GATEWAY_REQUIRED`), app đã cài (404 `NOT_FOUND`), HTX, app được bật cho HTX (403 `APP_NOT_ENABLED`), app đã khai dịch vụ trong `requires.services` (403 `SERVICE_NOT_DECLARED`). HTX lấy từ token người dùng nếu có `Authorization: Bearer` (token sai hoặc là token dịch vụ: 401; `X-Dxos-Htx` khác HTX của token: 403 `HTX_MISMATCH`), nếu không từ header `X-Dxos-Htx` (thiếu hoặc sai dạng: 400 `HTX_REQUIRED`). Không route nào đọc `htx_code` từ thân hay tham số.
+
+#### `POST /api/internal/app-core/[appId]/audit/events`
+Cần dịch vụ `audit`. **Request:** `{ "op": "TANK_CLEANED", "subject": "sample_tank:T1", "details": { "by": "ca sáng" } }`. `op` khớp `^[A-Z][A-Z0-9_]{2,39}$`; `subject` 1 đến 200 ký tự; `details` là object (tuỳ chọn, mặc định `{}`), tối đa 8 KB sau khi tuần tự hoá. Khoá lạ ở cấp ngoài bị bỏ. Lõi gọi `audit.record_event('app:<appId>', op, subject, {"htx_code": <HTX của ngữ cảnh>, "details": <details>})` với `dxos.actor` là `user:<sub>` (chế độ người dùng) hoặc `app:<appId>` (chế độ app); `htx_code` do lõi ghi, `details.htx_code` của app chỉ nằm trong `details`.
+
+**Response:** 201 `{ "event_id": "41", "event_hash": "<64 ký tự hex>", "recorded_at": "<ISO 8601>" }`. **Errors:** 400 `VALIDATION_ERROR` (thân sai khuôn) hoặc `HTX_REQUIRED`; 401 `UNAUTHORIZED`; 403 `INTERNAL_GATEWAY_REQUIRED`, `HTX_MISMATCH`, `APP_NOT_ENABLED`, `SERVICE_NOT_DECLARED`; 404 `NOT_FOUND`; 429 từ gateway (300 yêu cầu mỗi phút cho mỗi app).
+
+#### `GET /api/internal/app-core/[appId]/audit/events?subject=<chuỗi>&limit=<n>`
+Cần dịch vụ `audit`. Đọc lại các sự kiện app đã ghi và cho biết chuỗi băm còn nguyên không. `subject` bắt buộc (1 đến 200 ký tự); `limit` nguyên từ 1 đến 100, mặc định 20. Chỉ trả sự kiện có nguồn `app:<appId>` của chính app, có `htx_code` đã ghi bằng HTX của ngữ cảnh, và `subject` khớp nguyên văn (`audit.events.row_id`); app khác, HTX khác không thấy gì. App và HTX chỉ lấy từ ngữ cảnh, không đọc từ tham số nào khác. `subject` và `limit` là tham số ràng buộc của câu SQL.
+
+**Response:** 200 `{ "data": { "events": [{ "event_id": "41", "op": "TANK_CLEANED", "subject": "sample_tank:T1", "details": { ... }, "actor": "user:<sub>" | "app:<appId>", "recorded_at": "<ISO 8601>", "event_hash": "<64 hex>", "prev_hash": "<64 hex>" }], "chain_intact": true } }`, mới nhất trước. `chain_intact` là kết quả của `audit.verify_chain()` (cùng hàm trang truy xuất công khai của lô dùng): `true` khi chuỗi từ đầu tới sự kiện mới nhất trong danh sách còn nguyên; kết quả kiểm được nhớ 30 giây (chuỗi là chung, không khoá theo gì khác), nên một sự cố chuỗi có thể chậm tối đa 30 giây mới hiện; danh sách rỗng thì `true` và không chạy kiểm. Chỉ liệt kê sự kiện của app ghi qua `audit.record_event` (không có `table_name`). **Errors:** 400 `VALIDATION_ERROR` (thông báo nêu `subject` hoặc `limit`) hoặc `HTX_REQUIRED`; 401 `UNAUTHORIZED`; 403 `INTERNAL_GATEWAY_REQUIRED`, `HTX_MISMATCH`, `APP_NOT_ENABLED`, `SERVICE_NOT_DECLARED`; 404 `NOT_FOUND`; 429 từ gateway.
+
+#### Thực thể và số đo: `assets` và `ngsi-ld/entities`
+Cần khai `telemetry.asset_types` trong manifest (không cần `requires.services`), và chỉ dùng được với loại do chính app khai: loại khác, kể cả `plot` và `batch`, trả 403 `KIND_NOT_OWNED`. `kind` khớp `^[a-z][a-z0-9_]{1,30}$`, `code` khớp `^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$` (sai: 400 `VALIDATION_ERROR`, thông báo nêu trường). Mọi câu lệnh SQL lọc theo HTX của ngữ cảnh và theo loại của app.
+
+| Route | Việc làm |
+|---|---|
+| `PUT /assets/[kind]/[code]` | Thân `{ "name_vi": 1-80 ký tự, "attributes": {...} tối đa 4 KB }`. Đăng ký hoặc cập nhật, bật lại thực thể đang ngừng. 201 khi tạo, 200 khi cập nhật, thân `{ kind, code, name_vi, attributes, active: true }`. Đủ 1.000 thực thể đang hoạt động của app trong HTX: 409 `ASSET_LIMIT` |
+| `GET /assets?kind=` | `{ "assets": [{ kind, code, name_vi, attributes, active, registered_at }] }`, gồm cả thực thể đã ngừng |
+| `DELETE /assets/[kind]/[code]` | 204; chuyển sang ngừng, không xóa dòng hay số đo. 404 khi không có thực thể |
+| `GET /assets/[kind]/[code]/readings?sensor=&from=&to=&limit=` | `{ "readings": [{ sensor, ts, value }] }`, mới nhất trước. `sensor` phải là cảm biến loại đó khai (sai: 400); `from`, `to` là ISO 8601 có múi giờ (`Z` hoặc độ lệch, sai: 400); `limit` nguyên từ 1, mặc định và tối đa 1.000 (lớn hơn thì cắt về 1.000) |
+| `GET /ngsi-ld/entities?type=` | Mảng thực thể đang hoạt động, NGSI-LD dạng chuẩn hóa: `id` là `urn:ngsi-ld:<type>:<htx_code>:<code>`, `type` là `ngsi_type` hoặc `kind` viết hoa chữ đầu, `name`, mỗi thuộc tính và số đo mới nhất của từng cảm biến là `{ "type": "Property", "value" }` (số đo thêm `observedAt`). Tên thuộc tính và cảm biến viết camelCase (`water_temp` thành `waterTemp`), mỗi thực thể có `@context` lõi của ETSI như các xuất NGSI-LD khác. Cảm biến chưa có số đo thì không xuất hiện |
+
+#### Tệp: `files`, `files/status`, `files/download-url`
+Cần dịch vụ `files`. Tệp nằm trong bucket riêng tư `agrimarket-private` mà `dxos-scanner` quét; khoá `key` luôn do lõi dựng từ ngữ cảnh: `apps/<appId>/<htx_code>/<uuid>/<tên đã làm sạch>`.
+
+| Route | Việc làm |
+|---|---|
+| `POST /files` | Thân `{ "filename": 1-255 ký tự, "content_type", "size_bytes": 1 đến 52.428.800 }`. `content_type` một trong `image/jpeg`, `image/png`, `image/webp`, `application/pdf`, `text/csv`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. Tên tệp được hạ chữ thường, bỏ dấu, mỗi đoạn ký tự ngoài `[a-z0-9.]` thành `-`, giữ phần mở rộng; tên rỗng sau khi làm sạch (ví dụ `../`) là 400. 201 `{ "key", "upload_url", "expires_in": 300 }`; app tải lên bằng `PUT` vào `upload_url` |
+| `GET /files/status?key=` | 200 `{ "status": "pending" \| "clean" \| "quarantined" }`: chưa có dòng quét trong `audit.file_scans` là `pending`, dòng quét của đúng etag hiện tại của đối tượng có `status = 'clean'` và `uploaded_at` bằng `LastModified` là `clean` (tệp bị ghi đè sau đó quay về `pending`), mọi giá trị khác (`infected`, `unscannable`, hoặc đối tượng đã bị cách ly khỏi bucket) là `quarantined` |
+| `POST /files/download-url` | Thân `{ "key" }`. 200 `{ "download_url" }` chỉ khi tệp đã quét sạch; `pending` hoặc `quarantined`: 409 `FILE_NOT_CLEAN` |
+
+`key` của `status` và `download-url` phải đúng khuôn trên và nằm dưới `apps/<appId>/<htx_code>/` của đúng ngữ cảnh, không thì 403 `KEY_NOT_OWNED`, trước khi chạm kho lưu trữ hay cơ sở dữ liệu. **Errors:** 400 `VALIDATION_ERROR` (thông báo nêu trường sai); 403 `KEY_NOT_OWNED`, `SERVICE_NOT_DECLARED`, `APP_NOT_ENABLED`; 409 `FILE_NOT_CLEAN`.
+
+#### Thông báo: `POST /notifications`
+Cần dịch vụ `notify`. **Request:** `{ "audience": { "roles": ["manager"] } | { "users": ["<mã người dùng>", ...] }, "title_vi": 1-80, "body_vi": 1-500, "link": "/manager/apps/<appId>/...", "channels": ["in_app", "telegram"] }`. `roles` là một hoặc nhiều trong `farmer`, `officer`, `accountant`, `manager`; `users` tối đa 20 mã (mã Keycloak, cùng giá trị `HtxMembership.keycloak_user_id`); chỉ một trong hai (cả hai: 400). Người nhận chỉ là thành viên của HTX trong ngữ cảnh; mã không phải thành viên bị bỏ qua, không báo lỗi. `link` tuỳ chọn, phải là `/<vai trò>/apps/<appId>` hoặc đường dẫn con của nó (không `..`, `//`, `%`, `\`, `?`, `#`, không URL tuyệt đối), nếu không 400. `in_app` ghi một thông báo (loại `SYSTEM`) cho từng người nhận; `telegram` xếp tin `[<tên app>] <tiêu đề>\n<nội dung>` vào `platform.telegram_outbox` (`purpose = 'report'`, không nút) cho người nhận đã liên kết Telegram trong HTX; HTX không có liên kết nào thì kênh này là 0 và lời gọi vẫn thành công.
+
+**Response:** 202 `{ "queued": { "in_app": 3, "telegram": 0 } }` (số người được báo). Mỗi app tối đa 30 lời gọi trong 60 phút gần nhất cho một HTX (đếm trong `platform.app_notifications` dưới khoá advisory, nên lời gọi đồng thời không vượt được); vượt: 429 `RATE_LIMITED`, HTX khác của cùng app không bị ảnh hưởng. **Errors:** 400 `VALIDATION_ERROR` (thông báo nêu trường sai); 403 `SERVICE_NOT_DECLARED`, `APP_NOT_ENABLED`; 429 `RATE_LIMITED`.
 
 ### `GET /api/reports/season.csv`
 Một phần của báo cáo vụ/năm dưới dạng CSV (UTF-8 có BOM), `Content-Disposition: attachment; filename="bao-cao-<section>-<from>_<to>.csv"`. **Vai:** `manager`, `accountant`. **Query bắt buộc:** `from`, `to` (ngày thật, `from` không sau `to`, tối đa ba năm = 1.098 ngày), `section` (`members`, `purchases`, `member_money`, `processing`, `lots`, `sales`, `safety`). Cột tiếng Việt, mỗi phần một bảng. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; **503 `SECTION_UNAVAILABLE`** ("Phần này chưa có dữ liệu để xuất") khi phần đó không tải được hoặc chưa có bảng xuất.

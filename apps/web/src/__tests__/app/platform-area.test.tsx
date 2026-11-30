@@ -33,8 +33,8 @@ describe('platform area', () => {
 
   test('each cooperative row links to its AI configuration', async () => {
     ;(prisma.htxProfile.findMany as jest.Mock).mockResolvedValue([
-      { id: 'a', htx_code: 'TC', name: 'HTX Tân Cương', created_at: new Date('2026-01-02'), _count: { households: 12, memberships: 15 } },
-      { id: 'b', htx_code: 'LB', name: 'HTX La Bằng', created_at: new Date('2026-02-03'), _count: { households: 3, memberships: 4 } },
+      { id: 'a', htx_code: 'TC', name: 'HTX Tân Cương', enabled_packs: ['tea-core'], created_at: new Date('2026-01-02'), _count: { households: 12, memberships: 15 } },
+      { id: 'b', htx_code: 'LB', name: 'HTX La Bằng', enabled_packs: ['tea-core'], created_at: new Date('2026-02-03'), _count: { households: 3, memberships: 4 } },
     ])
     render(await PlatformPage())
     const links = screen.getAllByRole('link', { name: 'Cấu hình AI' })
@@ -43,9 +43,19 @@ describe('platform area', () => {
     expect(screen.getByRole('button', { name: 'Tạo HTX' })).toBeInTheDocument()
   })
 
+  test('each cooperative row has a tea pack checkbox that reflects its packs', async () => {
+    ;(prisma.htxProfile.findMany as jest.Mock).mockResolvedValue([
+      { id: 'a', htx_code: 'TC', name: 'HTX Tân Cương', enabled_packs: ['tea-core'], created_at: new Date('2026-01-02'), _count: { households: 12, memberships: 15 } },
+      { id: 'b', htx_code: 'ST', name: 'HTX Sóc Trăng', enabled_packs: [], created_at: new Date('2026-02-03'), _count: { households: 0, memberships: 1 } },
+    ])
+    render(await PlatformPage())
+    const boxes = screen.getAllByRole('checkbox', { name: 'Gói chè (tea-core)' })
+    expect(boxes.map((b) => (b as HTMLInputElement).checked)).toEqual([true, false])
+  })
+
   test('a cooperative without a code gets no AI link', async () => {
     ;(prisma.htxProfile.findMany as jest.Mock).mockResolvedValue([
-      { id: 'n', htx_code: '', name: 'HTX No Code', created_at: new Date('2026-01-02'), _count: { households: 0, memberships: 0 } },
+      { id: 'n', htx_code: '', name: 'HTX No Code', enabled_packs: [], created_at: new Date('2026-01-02'), _count: { households: 0, memberships: 0 } },
     ])
     render(await PlatformPage())
     expect(screen.queryByRole('link', { name: 'Cấu hình AI' })).not.toBeInTheDocument()

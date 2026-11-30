@@ -487,6 +487,13 @@ def test_the_registered_assets_view_is_made_before_and_after_the_tea_tables():
     # The tea part is added only when both tables exist, so the first platform-init run (before the migrations) works.
     assert "to_regclass('public.parcels') IS NOT NULL AND to_regclass('public.processing_batches') IS NOT NULL" in head
     assert "CREATE OR REPLACE VIEW telemetry.registered_assets" in head
+    # The view still has the three columns the ingest worker reads, and now hides inactive assets and kinds (spec 4.4).
+    assert "SELECT a.tenant_code, a.asset_kind, a.asset_code FROM telemetry.assets a" in head
+    assert "a.active AND (a.asset_kind IN (''plot'', ''batch'')" in head and "FROM telemetry.asset_kinds k WHERE k.kind = a.asset_kind AND k.active" in head
+    for table in ("telemetry.asset_kinds", "telemetry.asset_readings"):
+        assert f"CREATE TABLE IF NOT EXISTS {table}" in sql
+    assert "PRIMARY KEY (htx_code, asset_kind, asset_code, sensor, ts)" in sql
+    assert "DELETE FROM" not in sql.upper() and "DROP TABLE" not in sql.upper() and "TRUNCATE" not in sql.upper()
 
 
 def test_demo_up_starts_a_release_in_the_readme_order_then_the_demo():
@@ -544,3 +551,12 @@ def test_every_container_is_named_opentea():
     services = yaml.safe_load((ROOT / "docker" / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
     names = {svc["container_name"] for svc in services.values() if "container_name" in svc}
     assert names and all(n.startswith("opentea-") for n in names), sorted(n for n in names if not n.startswith("opentea-"))
+
+
+def test_web_keeps_idle_connections_longer_than_a_browser_does():
+    # Node closes an idle keep-alive connection after 5 s by default. A browser that reuses the connection at that moment,
+    # through Docker's port proxy, gets no answer and no reset: three requests of one page hung in two release runs.
+    # Chrome drops an idle connection after 300 s, so the server must wait longer than that.
+    web = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["web"]
+    assert int(web["environment"]["KEEP_ALIVE_TIMEOUT"]) > 300_000
+

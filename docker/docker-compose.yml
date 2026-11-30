@@ -29,6 +29,7 @@ services:
       - ../platform/postgres/init/11-hasura-agent-metrics.sql:/docker-entrypoint-initdb.d/11-hasura-agent-metrics.sql
       - ../platform/postgres/init/12-batch-telemetry.sql:/docker-entrypoint-initdb.d/12-batch-telemetry.sql
       - ../platform/postgres/init/13-registered-assets.sql:/docker-entrypoint-initdb.d/13-registered-assets.sql
+      - ../platform/postgres/init/14-app-core.sql:/docker-entrypoint-initdb.d/14-app-core.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U agrimarket"]
       interval: 5s
@@ -171,6 +172,9 @@ services:
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080/realms/agrimarket
       KEYCLOAK_ISSUER: ${KC_PUBLIC_ISSUER:-http://localhost:8080/realms/agrimarket}
       CORE_GATEWAY_URL: http://apisix:9081
+      # Node closes an idle keep-alive connection after 5 s by default. A browser that reuses one at that moment, through
+      # Docker's port proxy, gets neither an answer nor a reset. Chrome keeps an idle connection 300 s, so wait longer.
+      KEEP_ALIVE_TIMEOUT: "310000"
       DXOS_INTERNAL_GATEWAY_SECRET: ${DXOS_INTERNAL_GATEWAY_SECRET:-dev-internal-gateway-secret}
       # Without it the login redirect_uri is built from HOSTNAME (0.0.0.0) and Keycloak refuses it.
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}
@@ -512,6 +516,7 @@ services:
     cpus: "0.5"
     environment:
       DXOS_AGENT_INTERVAL_SECONDS: ${DXOS_AGENT_INTERVAL_SECONDS:-30}
+      DXOS_AGENT_IMPROVEMENT_AT: ${DXOS_AGENT_IMPROVEMENT_AT:-}
       DXOS_GATEWAY_URL: http://apisix:9081
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080/realms/agrimarket
       DXOS_AGENT_ENV_DIR: /run/dxos-agent

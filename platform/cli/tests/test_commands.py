@@ -2,10 +2,13 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 import json
 import os
+import shutil
 from pathlib import Path
 
 import psycopg
+import pytest
 import yaml
+from psycopg.types.json import Jsonb
 
 from dxos_cli import commands
 from dxos_cli.__main__ import main
@@ -41,7 +44,7 @@ def test_prepare_twice_is_idempotent(root):
     assert set(first) == {"apps/tea-tour.pending.json", "apps/tea-tour.env", "apps/tea-tour.compose.yml",
                           "gateway/apps/tea-tour.yaml", "gateway/apisix.yaml"}
     journal = json.loads(first["apps/tea-tour.pending.json"])
-    assert journal["completed"] == ["validate", "database", "gateway", "compose"]
+    assert journal["completed"] == ["validate", "database", "telemetry", "gateway", "compose", "workflows"]
     # Recorded before the first run created anything, and kept by the re-run that sees the new schema.
     assert journal["database"] == {"schema_existed": False, "role_existed": False}
     assert journal["manifest"]["id"] == "tea-tour"
@@ -368,3 +371,477 @@ def test_a_failed_gateway_step_of_an_app_without_a_database_leaves_no_trace(root
     other.write_text("- {id: app-other-public-1, uri: /api/data/graphql}\n", encoding="utf-8")
     assert main(["prepare", app_dir(root)]) == 1
     assert set(runtime_files(root)) == {"gateway/apps/other.yaml"}
+
+
+# --- telemetry step (spec 4.4, 4.8): kinds a plugin declares -------------------------------------------------------
+
+TANK = {"kind": "sample_tank", "label_vi": "Bể mẫu", "ngsi_type": "Tank",
+        "sensors": [{"name": "level", "unit": "cm", "min": 0, "max": 300}]}
+PUMP = {**TANK, "kind": "sample_pump", "label_vi": "Bơm mẫu", "ngsi_type": "Pump"}
+
+
+@pytest.fixture(autouse=True)
+def clean_telemetry(pg_url):
+    def wipe():
+        with psycopg.connect(pg_url, autocommit=True) as conn:
+            conn.execute("TRUNCATE telemetry.assets, telemetry.asset_readings, telemetry.asset_kinds")
+    wipe()
+    yield
+    wipe()
+
+
+def declare(root, *types):
+    manifest_file = root / "miniapps" / "tea-tour" / "app.yaml"
+    manifest = yaml.safe_load(manifest_file.read_text(encoding="utf-8"))
+    manifest["requires"] = {"core": ">=1.27.0"}
+    manifest["telemetry"] = {"asset_types": list(types)}
+    manifest_file.write_text(yaml.safe_dump(manifest, allow_unicode=True), encoding="utf-8")
+
+
+def bump_to_0_2_0(root, *types):
+    declare(root, *types)
+    manifest_file = root / "miniapps" / "tea-tour" / "app.yaml"
+    manifest = yaml.safe_load(manifest_file.read_text(encoding="utf-8"))
+    manifest["version"] = "0.2.0"
+    manifest_file.write_text(yaml.safe_dump(manifest, allow_unicode=True), encoding="utf-8")
+    return app_dir(root)
+
+
+def kinds_state():
+    with psycopg.connect(root_db_url()) as conn:
+        return conn.execute("SELECT kind, owner_app, active, sensors FROM telemetry.asset_kinds ORDER BY kind").fetchall()
+
+
+def journal_of(root):
+    return json.loads((root / "docker" / "runtime" / "apps" / "tea-tour.pending.json").read_text(encoding="utf-8"))
+
+
+def test_steps_run_in_the_documented_order(root):
+    assert [s.name for s in commands._steps(root, "tea-tour")] == ["validate", "database", "telemetry", "gateway", "compose", "workflows"]
+
+
+def test_prepare_registers_the_kinds_and_journals_them(root):
+    declare(root, TANK, PUMP)
+    assert main(["prepare", app_dir(root)]) == 0
+    assert kinds_state() == [("sample_pump", "tea-tour", True, PUMP["sensors"]), ("sample_tank", "tea-tour", True, TANK["sensors"])]
+    journal = journal_of(root)
+    assert journal["completed"] == ["validate", "database", "telemetry", "gateway", "compose", "workflows"]
+    assert journal["telemetry_created"] == ["sample_tank", "sample_pump"]
+
+
+def test_an_app_without_telemetry_registers_nothing(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert kinds_state() == [] and journal_of(root)["telemetry_created"] == []
+
+
+def test_abort_deletes_the_kinds_the_install_created(root):
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["abort", "tea-tour"]) == 0
+    assert kinds_state() == []
+
+
+def test_telemetry_undo_is_safe_twice_and_needs_no_manifest(root):
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 0
+    step = commands.TelemetryStep(root, "tea-tour")
+    step.undo()
+    step.undo()
+    assert kinds_state() == []
+
+
+def test_undo_keeps_a_created_kind_that_has_assets(root):
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 0
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.assets (tenant_code, asset_kind, asset_code) VALUES ('TC', 'sample_tank', 'T1')")
+    assert main(["abort", "tea-tour"]) == 0
+    assert [row[0] for row in kinds_state()] == ["sample_tank"]
+
+
+def test_a_failed_install_leaves_an_existing_kind_exactly_as_it_was(root, monkeypatch):
+    # Reinstall of a removed app: the kind exists, inactive, with the old declaration.
+    old = [{"name": "level", "unit": "cm", "min": 0, "max": 100}]
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, ngsi_type, sensors, active)"
+                     " VALUES ('sample_tank', 'tea-tour', 'Cũ', NULL, %s, false)", (Jsonb(old),))
+    before = kinds_state()
+    declare(root, TANK)
+
+    def fail(self):
+        raise commands.InstallError("compose hỏng")
+
+    monkeypatch.setattr(commands.ComposeStep, "apply", fail)
+    assert main(["prepare", app_dir(root)]) == 1
+    assert kinds_state() == before
+    with psycopg.connect(root_db_url()) as conn:
+        assert conn.execute("SELECT label_vi, ngsi_type FROM telemetry.asset_kinds").fetchone() == ("Cũ", None)
+
+
+def test_a_kind_of_another_app_stops_the_install_and_stays_untouched(root, capsys):
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, sensors) VALUES ('sample_tank', 'other', 'x', '[]')")
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 1
+    assert "'other'" in capsys.readouterr().err
+    assert kinds_state() == [("sample_tank", "other", True, [])]
+    assert runtime_files(root) == {}
+
+
+def test_remove_deactivates_the_kinds_and_deletes_nothing(root):
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour"]) == 0
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.assets (tenant_code, asset_kind, asset_code) VALUES ('TC', 'sample_tank', 'T1')")
+        conn.execute("INSERT INTO telemetry.asset_readings (htx_code, asset_kind, asset_code, sensor, ts, value)"
+                     " VALUES ('TC', 'sample_tank', 'T1', 'level', now(), 5)")
+    assert main(["remove", "tea-tour", "--purge"]) == 0
+    assert [(k, active) for k, _, active, _ in kinds_state()] == [("sample_tank", False)]
+    with psycopg.connect(root_db_url()) as conn:
+        assert conn.execute("SELECT count(*) FROM telemetry.assets").fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM telemetry.asset_readings").fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM telemetry.registered_assets WHERE asset_kind = 'sample_tank'").fetchone() == (0,)
+
+
+def test_reinstall_after_remove_activates_the_kind_again(root):
+    declare(root, TANK)
+    install_tea_tour(root)
+    assert main(["remove", "tea-tour"]) == 0
+    assert main(["prepare", app_dir(root)]) == 0
+    assert [(k, active) for k, _, active, _ in kinds_state()] == [("sample_tank", True)]
+    assert journal_of(root)["telemetry_created"] == []  # it existed, so a failed reinstall would not delete it
+
+
+def test_upgrade_deactivates_a_kind_dropped_from_the_manifest(root):
+    declare(root, TANK, PUMP)
+    install_tea_tour(root)
+    path = bump_to_0_2_0(root, TANK)
+    assert main(["upgrade-prepare", path]) == 0
+    assert main(["upgrade-commit", "tea-tour"]) == 0
+    assert [(k, active) for k, _, active, _ in kinds_state()] == [("sample_pump", False), ("sample_tank", True)]
+
+
+def test_a_failed_upgrade_restores_the_kinds(root, monkeypatch):
+    declare(root, TANK, PUMP)
+    install_tea_tour(root)
+    before = kinds_state()
+    path = bump_to_0_2_0(root, TANK)
+
+    def fail(self):
+        raise commands.InstallError("compose hỏng")
+
+    monkeypatch.setattr(commands.UpgradeComposeStep, "apply", fail)
+    assert main(["upgrade-prepare", path]) == 1
+    assert kinds_state() == before
+
+
+def test_a_malformed_telemetry_block_is_reported_by_validate_not_by_prepare(root, capsys):
+    manifest_file = root / "miniapps" / "tea-tour" / "app.yaml"
+    manifest = yaml.safe_load(manifest_file.read_text(encoding="utf-8"))
+    manifest["requires"] = {"core": ">=1.27.0"}
+    manifest["telemetry"] = {"asset_types": [{"label_vi": "thiếu kind"}, "x"]}
+    manifest_file.write_text(yaml.safe_dump(manifest, allow_unicode=True), encoding="utf-8")
+    assert main(["prepare", app_dir(root)]) == 1
+    assert "telemetry" in capsys.readouterr().err
+    assert kinds_state() == []
+
+
+def test_a_conflict_on_the_second_kind_leaves_a_fresh_install_untouched(root, capsys):
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, sensors) VALUES ('sample_pump', 'other', 'x', '[]')")
+    declare(root, TANK, PUMP)
+    assert main(["prepare", app_dir(root)]) == 1
+    assert "'other'" in capsys.readouterr().err
+    assert kinds_state() == [("sample_pump", "other", True, [])]  # sample_tank was not left behind
+
+
+def test_a_conflict_on_the_second_kind_leaves_a_reinstall_exactly_as_it_was(root):
+    old = [{"name": "level", "unit": "cm", "min": 0, "max": 100}]
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, sensors, active)"
+                     " VALUES ('sample_tank', 'tea-tour', 'Cũ', %s, false)", (Jsonb(old),))
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, sensors) VALUES ('sample_pump', 'other', 'x', '[]')")
+    before = kinds_state()
+    declare(root, TANK, PUMP)
+    assert main(["prepare", app_dir(root)]) == 1
+    assert kinds_state() == before
+
+
+def test_a_failed_install_restores_updated_at_too(root, monkeypatch):
+    with psycopg.connect(root_db_url()) as conn:
+        conn.execute("INSERT INTO telemetry.asset_kinds (kind, owner_app, label_vi, sensors, active, updated_at)"
+                     " VALUES ('sample_tank', 'tea-tour', 'Cũ', '[]', false, '2026-01-02T03:04:05+00:00')")
+        before = conn.execute("SELECT updated_at FROM telemetry.asset_kinds").fetchone()
+    declare(root, TANK)
+
+    def fail(self):
+        raise commands.InstallError("compose hỏng")
+
+    monkeypatch.setattr(commands.ComposeStep, "apply", fail)
+    assert main(["prepare", app_dir(root)]) == 1
+    with psycopg.connect(root_db_url()) as conn:
+        assert conn.execute("SELECT updated_at FROM telemetry.asset_kinds").fetchone() == before
+
+
+def test_a_second_prepare_with_an_added_kind_records_it_for_abort(root):
+    declare(root, TANK)
+    assert main(["prepare", app_dir(root)]) == 0
+    declare(root, TANK, PUMP)
+    assert main(["prepare", app_dir(root)]) == 0
+    assert journal_of(root)["telemetry_created"] == ["sample_tank", "sample_pump"]
+    assert main(["abort", "tea-tour"]) == 0
+    assert kinds_state() == []
+
+# --- workflows step (spec 4.5, 4.8): n8n workflows staged for ./dxos -------------------------------------------------
+
+def stage_of(root, app_id="workflow-app"):
+    stage = root / "docker" / "runtime" / "n8n" / "apps" / app_id
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(stage.glob("*")) if p.is_file()} if stage.exists() else {}
+
+
+@pytest.fixture
+def workflow_app(root):
+    path = root / "miniapps" / "workflow-app"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "workflow-app", path)
+    return str(path)
+
+
+def test_prepare_stages_the_workflows_as_the_last_step(root, workflow_app):
+    assert main(["prepare", workflow_app]) == 0
+    journal = json.loads((root / "docker" / "runtime" / "apps" / "workflow-app.pending.json").read_text(encoding="utf-8"))
+    assert journal["completed"] == ["validate", "database", "telemetry", "gateway", "compose", "workflows"]
+    staged = stage_of(root)
+    assert list(staged) == ["ping.json"] and json.loads(staged["ping.json"])["id"] == "app-workflow-app-ping"
+    assert main(["commit", "workflow-app"]) == 0
+
+
+def test_prepare_refuses_a_bad_workflow_and_leaves_nothing(root, workflow_app, capsys):
+    ping = Path(workflow_app) / "workflows" / "ping.json"
+    ping.write_text(ping.read_text(encoding="utf-8").replace("n8n-nodes-base.noOp", "x").replace("n8n-nodes-base.httpRequest", "n8n-nodes-base.code"), encoding="utf-8")
+    assert main(["prepare", workflow_app]) == 1
+    assert "n8n-nodes-base.code" in capsys.readouterr().err
+    assert stage_of(root) == {} and runtime_files(root) == {}
+
+
+def test_abort_turns_the_staged_workflows_into_stubs(root, workflow_app):
+    assert main(["prepare", workflow_app]) == 0
+    assert main(["abort", "workflow-app"]) == 0
+    staged = stage_of(root)
+    assert list(staged) == ["ping.archived.json"] and json.loads(staged["ping.archived.json"])["isArchived"] is True
+    assert main(["abort", "workflow-app"]) == 0  # nothing to undo any more, and no failure
+    assert list(stage_of(root)) == ["ping.archived.json"]
+
+
+def test_abort_after_a_crash_inside_the_workflows_step_leaves_only_stubs(root, workflow_app, monkeypatch):
+    original = commands.WorkflowStep.apply
+
+    def crash_after_writing(self):
+        original(self)
+        raise SystemExit("crash")  # not an Exception: run_steps does not undo, like a killed process
+
+    monkeypatch.setattr(commands.WorkflowStep, "apply", crash_after_writing)
+    with pytest.raises(SystemExit):
+        main(["prepare", workflow_app])
+    assert list(stage_of(root)) == ["ping.json"]
+    assert main(["abort", "workflow-app"]) == 0
+    assert list(stage_of(root)) == ["ping.archived.json"]
+
+
+def test_upgrade_stages_new_and_archives_dropped_workflows(root, workflow_app):
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    app = Path(workflow_app)
+    (app / "workflows" / "pong.json").write_text(
+        (app / "workflows" / "ping.json").read_text(encoding="utf-8").replace("app-workflow-app/ping", "app-workflow-app/pong"), encoding="utf-8")
+    text = (app / "app.yaml").read_text(encoding="utf-8").replace("version: 0.1.0", "version: 0.2.0").replace(
+        "{ name: ping, file: workflows/ping.json }", "{ name: pong, file: workflows/pong.json }")
+    (app / "app.yaml").write_text(text, encoding="utf-8")
+    assert main(["upgrade-prepare", workflow_app]) == 0
+    assert sorted(stage_of(root)) == ["ping.archived.json", "pong.json"]
+    assert main(["upgrade-commit", "workflow-app"]) == 0
+
+
+def test_a_failed_upgrade_keeps_the_staged_workflows_of_the_live_version(root, workflow_app, monkeypatch):
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    before = stage_of(root)
+    app = Path(workflow_app)
+    (app / "app.yaml").write_text((app / "app.yaml").read_text(encoding="utf-8").replace("version: 0.1.0", "version: 0.2.0")
+                                  .replace("  - { name: ping, file: workflows/ping.json }\n", ""), encoding="utf-8")
+
+    def fail(self):
+        raise commands.InstallError("lỗi sau bước workflows")
+
+    monkeypatch.setattr(commands.UpgradeWorkflowStep, "apply", lambda self: (commands.WorkflowStep.apply(self), fail(self)))
+    assert main(["upgrade-prepare", workflow_app]) == 1
+    assert stage_of(root) == before
+
+
+def test_a_failed_upgrade_after_n8n_is_rolled_back_from_the_journal(root, workflow_app):
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    app = Path(workflow_app)
+    (app / "workflows" / "pong.json").write_text(
+        (app / "workflows" / "ping.json").read_text(encoding="utf-8").replace("app-workflow-app/ping", "app-workflow-app/pong"), encoding="utf-8")
+    before = stage_of(root)
+    (app / "app.yaml").write_text((app / "app.yaml").read_text(encoding="utf-8").replace("version: 0.1.0", "version: 0.2.0").replace(
+        "{ name: ping, file: workflows/ping.json }", "{ name: pong, file: workflows/pong.json }"), encoding="utf-8")
+    assert main(["upgrade-prepare", workflow_app]) == 0  # the shell now applies; say it fails after that
+    journal = json.loads((root / "docker" / "runtime" / "apps" / "workflow-app.pending.json").read_text(encoding="utf-8"))
+    assert journal["workflows_previous"] == ["ping"]
+    assert sorted(stage_of(root)) == ["ping.archived.json", "pong.json"]
+    for _ in range(2):
+        assert main(["workflows-rollback", "workflow-app"]) == 0
+        files = stage_of(root)
+        assert files["ping.json"] == before["ping.json"] and sorted(files) == ["ping.json", "pong.archived.json"]
+    assert not (root / "docker" / "runtime" / "n8n" / "apps" / "workflow-app" / "previous").exists()
+
+
+def test_upgrade_commit_forgets_previous(root, workflow_app):
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    assert main(["upgrade-prepare", workflow_app]) == 0
+    assert (root / "docker" / "runtime" / "n8n" / "apps" / "workflow-app" / "previous" / "ping.json").exists()
+    assert main(["upgrade-commit", "workflow-app"]) == 0
+    assert not (root / "docker" / "runtime" / "n8n" / "apps" / "workflow-app" / "previous").exists()
+
+
+def test_rollback_without_a_journal_does_nothing(root, workflow_app):
+    assert main(["workflows-rollback", "workflow-app"]) == 0
+    assert runtime_files(root) == {}  # nothing written, no stage directory made
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    before = stage_of(root)
+    assert main(["workflows-rollback", "workflow-app"]) == 0  # the journal is gone after commit
+    assert stage_of(root) == before and sorted(before) == ["ping.json"]
+
+
+def all_enablements(root):
+    with psycopg.connect(root_db_url()) as conn:
+        return [row[0] for row in conn.execute("SELECT htx_code FROM platform.app_enablements WHERE app_id = 'tea-tour' ORDER BY 1")]
+
+
+def test_commit_enable_for_one_cooperative_enables_only_it(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--enable-for", "ST"]) == 0
+    assert all_enablements(root) == ["ST"]
+
+
+def test_commit_enable_for_two_cooperatives_enables_both_and_not_every_cooperative(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--enable-for", "ST,TC"]) == 0
+    assert all_enablements(root) == ["ST", "TC"]
+
+
+def test_commit_without_enable_for_still_enables_every_cooperative(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour"]) == 0
+    assert all_enablements(root) == ["*"]
+
+
+def test_commit_no_enable_all_still_enables_nobody(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--no-enable-all"]) == 0
+    assert all_enablements(root) == []
+
+
+@pytest.mark.parametrize("codes", ["st", "ST,", ",ST", "S T", "ST;DROP", "A" * 21, "", "ST,*"])
+def test_commit_enable_for_refuses_a_bad_code_and_registers_nothing(root, capsys, codes):
+    assert main(["prepare", app_dir(root)]) == 0
+    capsys.readouterr()
+    assert main(["commit", "tea-tour", "--enable-for", codes]) == 1
+    assert "Mã HTX" in capsys.readouterr().err
+    with psycopg.connect(root_db_url()) as conn:
+        assert conn.execute("SELECT count(*) FROM platform.installed_apps").fetchone() == (0,)
+    assert all_enablements(root) == []
+    assert main(["commit", "tea-tour", "--enable-for", "ST"]) == 0  # the prepared install is still there to commit
+
+
+def test_commit_refuses_enable_for_together_with_no_enable_all(root):
+    assert main(["prepare", app_dir(root)]) == 0
+    with pytest.raises(SystemExit):
+        main(["commit", "tea-tour", "--enable-for", "ST", "--no-enable-all"])
+
+
+def test_enable_on_an_installed_app_adds_the_cooperatives_and_twice_changes_nothing(root, capsys):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--no-enable-all"]) == 0
+    capsys.readouterr()
+    assert main(["enable", "tea-tour", "ST,TC"]) == 0
+    assert "Đã bật tea-tour cho: ST, TC" in capsys.readouterr().out
+    assert all_enablements(root) == ["ST", "TC"]
+    assert main(["enable", "tea-tour", "ST"]) == 0
+    assert "đã bật sẵn cho ST; không đổi gì" in capsys.readouterr().out
+    assert main(["enable", "tea-tour", "ST,LB"]) == 0
+    assert "Đã bật tea-tour cho: LB" in capsys.readouterr().out
+    assert all_enablements(root) == ["LB", "ST", "TC"]
+
+
+def test_enable_when_the_app_is_already_enabled_for_every_cooperative_changes_nothing(root, capsys):
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour"]) == 0
+    capsys.readouterr()
+    assert main(["enable", "tea-tour", "ST"]) == 0
+    assert "đã bật cho mọi HTX; không đổi gì" in capsys.readouterr().out
+    assert all_enablements(root) == ["*"]
+
+
+def test_enable_refuses_an_app_that_is_not_installed_and_a_bad_code(root, capsys):
+    assert main(["enable", "tea-tour", "ST"]) == 1
+    assert "chưa được cài" in capsys.readouterr().err
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--no-enable-all"]) == 0
+    capsys.readouterr()
+    assert main(["enable", "tea-tour", "st"]) == 1
+    assert "Mã HTX" in capsys.readouterr().err
+    assert all_enablements(root) == []
+
+
+def make_cooperatives(*codes):
+    with psycopg.connect(root_db_url(), autocommit=True) as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS htx_profiles (htx_code text PRIMARY KEY)")
+        conn.execute("TRUNCATE htx_profiles")
+        for code in codes:
+            conn.execute("INSERT INTO htx_profiles (htx_code) VALUES (%s)", (code,))
+
+
+@pytest.fixture
+def cooperatives():
+    yield make_cooperatives
+    with psycopg.connect(root_db_url(), autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS htx_profiles")
+
+
+def test_commit_enable_for_existing_cooperatives_works(root, cooperatives):
+    cooperatives("ST", "TC")
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--enable-for", "ST,TC"]) == 0
+    assert all_enablements(root) == ["ST", "TC"]
+
+
+def test_commit_enable_for_a_missing_cooperative_among_valid_ones_registers_and_enables_nothing(root, cooperatives, capsys):
+    cooperatives("ST")
+    assert main(["prepare", app_dir(root)]) == 0
+    capsys.readouterr()
+    assert main(["commit", "tea-tour", "--enable-for", "ST,XX"]) == 1
+    assert "Không có HTX XX trong bảng htx_profiles" in capsys.readouterr().err
+    with psycopg.connect(root_db_url()) as conn:
+        assert conn.execute("SELECT count(*) FROM platform.installed_apps").fetchone() == (0,)
+    assert all_enablements(root) == []
+    assert main(["commit", "tea-tour", "--enable-for", "ST"]) == 0  # still prepared
+
+
+def test_enable_a_missing_cooperative_enables_none_of_the_list(root, cooperatives, capsys):
+    cooperatives("ST")
+    assert main(["prepare", app_dir(root)]) == 0
+    assert main(["commit", "tea-tour", "--no-enable-all"]) == 0
+    capsys.readouterr()
+    assert main(["enable", "tea-tour", "ST,XX"]) == 1
+    assert "Không có HTX XX" in capsys.readouterr().err
+    assert all_enablements(root) == []
+
+
+def test_without_the_htx_profiles_table_the_existence_check_is_skipped_and_says_so(root, capsys):
+    with psycopg.connect(root_db_url(), autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS htx_profiles")
+    assert main(["prepare", app_dir(root)]) == 0
+    capsys.readouterr()
+    assert main(["commit", "tea-tour", "--enable-for", "ZZ"]) == 0
+    assert "Không có bảng htx_profiles: bỏ qua" in capsys.readouterr().err
+    assert all_enablements(root) == ["ZZ"]

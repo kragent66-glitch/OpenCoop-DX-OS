@@ -8,7 +8,7 @@ Mini-app là một dịch vụ riêng (container, schema Postgres, route gateway
 
 Các app mẫu trong repo:
 - [`miniapps/hello`](../miniapps/hello/README.md): khoảng 80 dòng Python, chỉ dùng thư viện chuẩn, không có database. Nên đọc trước.
-- [`miniapps/hello-node`](../miniapps/hello-node/README.md): cùng việc với `hello` nhưng viết bằng Node.js (chỉ thư viện chuẩn, không có npm), dùng `runtime.healthcheck` và vai `accountant`. Mẫu cho app không dùng Python.
+- [`miniapps/hello-node`](../miniapps/hello-node/README.md): viết bằng Node.js (chỉ thư viện chuẩn, không có npm), dùng `runtime.healthcheck` và vai `accountant`. Từ 0.2.0 cũng là plugin nghiệm thu của giao thức lõi (§10): đăng ký bể và ghi kiểm toán qua dịch vụ lõi, loại thực thể `sample_tank` nhận số đo MQTT, một workflow n8n. Mẫu cho app không dùng Python.
 - [`miniapps/hub-mobile`](../miniapps/hub-mobile/README.md): trang tải app OpenTea trên điện thoại (APK Android, thêm bản web vào màn hình chính trên iPhone); chỉ hiển thị liên kết, không lưu dữ liệu.
 - [`miniapps/tea-tour`](../miniapps/tea-tour/): FastAPI và Jinja2, có database, route công khai và route theo vai trò.
 - Ba app nghiệp vụ cùng khuôn với `tea-tour` (mỗi app có README riêng): [`miniapps/leaf-purchase`](../miniapps/leaf-purchase/README.md) (thu mua búp tươi, route theo ba vai trò, đọc nông hộ qua Hasura bằng token của người gọi), [`miniapps/tea-shop`](../miniapps/tea-shop/README.md) (cửa hàng, đặt hàng công khai, tồn kho; từ 0.4.0 bán gói chè từ lô thật của HTX và xác nhận đơn qua lõi, xem "Ghi vào lõi" ở mục 3) và [`miniapps/farm-supply`](../miniapps/farm-supply/README.md) (đợt mua chung vật tư).
@@ -59,7 +59,8 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `version` | có | SemVer, ví dụ `0.1.0` |
 | `license` | có | thuộc danh sách OSI của CLI: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` |
 | `publisher` | có | 1–80 ký tự |
-| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.26.4`) |
+| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (`1.28.0`) |
+| `requires.services` | không | (từ v1.27.0) tập con không trùng của `audit`, `files`, `notify`: dịch vụ lõi app được gọi (xem "Dịch vụ lõi cho app" dưới đây). App khai khoá này phải khai `requires.core: ">=1.27.0"`; app do AI sinh ra (`generated: true`) không được khai |
 | `runtime.build` / `runtime.image` | đúng một trong hai | `build`: thư mục tương đối trong thư mục app (thường là `.`). `image`: phải ghim digest, dạng `<ref>@sha256:<64 ký tự hex>` |
 | `runtime.port` | có | 1–65535, cổng app nghe trong container |
 | `runtime.health` | có | đường dẫn health check (đã cắt tiền tố), ví dụ `/healthz`, phải trả 2xx |
@@ -103,7 +104,7 @@ Luật kiểm tra của web, mục sai bị bỏ chứ không làm hỏng cả d
 
 ```yaml
 agent:
-  suggestions: /agent/suggestions          # GET, dưới routes.protected
+  suggestions: /agent/suggestions          # GET, dưới routes.protected; có thể bỏ nếu khai workers
   actions:                                 # tối đa 10
     - name: promotion.create               # ^[a-z][a-z0-9_.]{2,40}$, duy nhất trong app
       title_vi: Tạo khuyến mãi              # 1-80 ký tự
@@ -122,12 +123,24 @@ agent:
 ```
 
 - **Tập con JSON Schema của `payload`:** `type: object`, `additionalProperties: false`, `required`, `properties` (tối đa 20, tên `^[a-z][a-z0-9_]{0,40}$`; không dùng `_labels`). Mỗi thuộc tính có `type` là `string`, `integer`, `number` hoặc `boolean`, và chỉ các từ khoá `enum`, `minimum`, `maximum`, `minLength`, `maxLength` (đúng kiểu: độ dài cho `string`, giới hạn số cho `integer` và `number`). Từ khoá khác (`pattern`, `format`, `$ref`, `oneOf`, ...) bị `./dxos validate` từ chối. Dùng `integer` thay `number` khi được, vì bằng chứng của đề xuất chỉ có số nguyên (gợi ý có số thực bị agent bỏ qua).
-- **`./dxos validate` còn từ chối:** `suggestions` và `path` không nằm dưới một tiền tố trong `routes.protected` hoặc nằm dưới tiền tố công khai; hai hành động trùng `name` hoặc `path`; `required` nêu tên không có trong `properties`; app `generated: true` có `agent.actions`.
+- **`./dxos validate` còn từ chối:** `suggestions` và `path` không nằm dưới một tiền tố trong `routes.protected` hoặc nằm dưới tiền tố công khai; hai hành động trùng `name` hoặc `path`; `required` nêu tên không có trong `properties`; app `generated: true` có `agent.actions`; thêm với `workers`: `path` trùng `suggestions`, một hành động hoặc worker khác, tên worker trùng, `every_minutes` ngoài 30–1440, khối `agent` có `actions` mà không có `suggestions` lẫn `workers`.
 - **Gợi ý.** Mỗi 30 phút `dxos-agent` gọi `GET /apps/<id><suggestions>` bằng token của HTX (vai `agent`, claim `htx_code`), chỉ với app đã bật cho HTX đó. App trả tối đa 10 gợi ý: `{"suggestions": [{"action", "payload", "labels", "reason_vi", "subjects"}]}`. Agent đăng mỗi gợi ý thành đề xuất loại `app.<id>.<action>` (nhãn `labels` nằm trong `payload._labels`); web từ chối gợi ý sai khuôn (HTTP 400, agent ghi log và đi tiếp), và không lặp đề xuất cùng loại, cùng đối tượng trong 24 giờ.
+- **Worker nền (`agent.workers`, từ v1.27.0).** Thay cho (hoặc thêm vào) `suggestions`, app khai 1–5 worker để tự theo dõi dữ liệu của mình và đề xuất việc. Cần `requires.core: ">=1.27.0"`; app `generated: true` không được khai.
+
+  ```yaml
+  agent:
+    actions: [ ... ]                       # bắt buộc; cần ít nhất một trong suggestions, workers
+    workers:
+      - name: tank-watch                   # ^[a-z][a-z0-9-]{1,30}$, không trùng
+        path: /agent/tank-watch            # GET, dưới routes.protected, không trùng suggestions, hành động hay worker khác
+        every_minutes: 30                  # nguyên, 30-1440
+  ```
+
+  `dxos-agent` gọi `GET /apps/<id><path>` bằng token agent của từng HTX đã bật app, mỗi worker không dày hơn `every_minutes` một lần. Vì agent kiểm app mỗi 30 phút, khoảng chạy thực tế là bội số của 30 phút tính từ lần chạy trước (`every_minutes: 45` chạy mỗi 60 phút). App trả đúng khuôn của `suggestions` (tối đa 10 mục) và agent đăng mỗi mục thành đề xuất `app.<id>.<action>` qua đúng đường duyệt hiện có: web kiểm khuôn, không lặp đề xuất cùng loại cùng đối tượng trong 24 giờ, người duyệt theo `approver_roles`, hành động `money` luôn cần người. **Worker không bao giờ tự thực thi gì**, chỉ tạo đề xuất; mỗi lần chạy để lại một dòng lượt chạy của agent `app:<id>`. Worker lỗi được thử lại ở chu kỳ sau và không làm hỏng worker hay app khác. Muốn đọc dữ liệu lõi trong lúc xử lý, worker gọi API lõi ở chế độ app, với `X-Dxos-Htx` lấy từ claim `htx_code` của token agent vừa nhận (lõi không nhận token agent làm `Authorization`). Gateway thêm route `app-<id>-agent-<n>` cho mỗi worker, chỉ nhận token `agent`: route `suggestions` giữ số 1, worker đánh số tiếp theo (nếu không có `suggestions` thì worker đầu là số 1).
 - **Thực thi.** Khi có người duyệt, web gọi `POST /apps/<id><path>` với token của client `dxos-apps-actor` và ba header `X-DXOS-Acting-Sub`, `X-DXOS-Acting-Role`, `X-DXOS-Acting-Htx` (người duyệt). Thân là `payload` không có `_labels`. App trả 2xx kèm JSON để thành công, hoặc 4xx kèm `{"message_vi": "..."}` để đề xuất ghi `failed` kèm câu đó; không có gì tự thử lại.
 - **App phải tự kiểm lại luật của mình** khi hành động chạy, như khi người dùng bấm trên giao diện (sản phẩm còn không, có thuộc HTX không, có trùng không).
 - **Ba header chỉ tin khi token là của `dxos-apps-actor`.** Gateway xoá ba header này khỏi mọi request tới app (đường người dùng và đường agent), chỉ giữ ở các route hành động. App dùng `read_claims(authorization, headers)` của app kit: nó chỉ đọc header khi `azp` của token là `dxos-apps-actor`, và chỉ nhận vai trò `manager` hoặc `officer` từ header. Với mọi token khác, header bị bỏ qua.
-- **Gateway sinh thêm route cho khối này,** chỉ trên cổng nội bộ 9081: `app-<id>-agent-1` (đúng đường dẫn gợi ý, chỉ nhận token `agent` của HTX) và `app-<id>-actor-<n>` (đúng đường dẫn từng hành động, chỉ nhận `azp = dxos-apps-actor`). Người dùng không vào được hai đường dẫn này.
+- **Gateway sinh thêm route cho khối này,** chỉ trên cổng nội bộ 9081: `app-<id>-agent-1` (đúng đường dẫn gợi ý, chỉ nhận token `agent` của HTX; mỗi worker có thêm một route `agent-<n>` tiếp theo) và `app-<id>-actor-<n>` (đúng đường dẫn từng hành động, chỉ nhận `azp = dxos-apps-actor`). Người dùng không vào được hai đường dẫn này.
 - **Gỡ app:** hành động rời danh mục và các đề xuất đang mở của app chuyển `expired`. App tắt cho một HTX thì không có gợi ý mới cho HTX đó.
 - Bật máy chủ cho hành động: chạy một lần `./dxos apps actor enable` (mục 8).
 
@@ -147,6 +160,108 @@ Gateway chọn tiền tố khớp dài nhất. Trong `tea-tour`, `/guide` (chỉ
 - Nên cấp ít quyền nhất: `tea-tour` cho `/` riêng `manager` và `/guide` riêng `farmer`.
 
 Ví dụ đầy đủ là `miniapps/tea-tour/app.yaml`. Kiểm tra manifest mà không cài: `./dxos validate miniapps/<thư mục>` (nhận nhiều thư mục; CI chạy nó cho mọi thư mục trong `miniapps/`).
+
+### Dịch vụ lõi cho app (từ v1.27.0)
+
+App gọi lõi ở `${DXOS_CORE_INTERNAL_URL}/api/internal/apps/core/...` (mặc định `http://apisix:9081`) và gửi header `X-Dxos-App-Gateway` bằng `DXOS_APP_GATEWAY_SECRET` trong tệp env của chính nó, tức khoá riêng gateway đã dùng để chứng minh mình với app. Khi app khai `requires.services` (hoặc `telemetry.asset_types`), `./dxos` ghi thêm route `app-<id>-core-1` vào mảnh gateway của app: route chỉ khớp khi header đúng bằng khoá của đúng app đó, viết lại đường dẫn thành `/api/internal/app-core/<id>/...` rồi bỏ `X-Dxos-App-Gateway` và gắn khoá nội bộ của lõi, giới hạn 300 yêu cầu mỗi phút cho mỗi app. Mã app nằm trong đường dẫn do gateway viết lại, không nằm trong header do app gửi; không route nào khác dẫn tới `/api/internal/app-core/*`.
+
+Lõi biết `htx_code` theo một trong hai chế độ, và không bao giờ đọc nó từ thân hay tham số:
+
+- **Chế độ người dùng:** app chuyển nguyên `Authorization: Bearer <token người dùng>`; `htx_code` lấy từ token đã kiểm chữ ký. `X-Dxos-Htx` nếu có phải trùng, không thì 403 `HTX_MISMATCH`. Token không hợp lệ hoặc là token dịch vụ: 401, không bao giờ rơi về chế độ app. `actor` là `user:<sub>`.
+- **Chế độ app** (việc chạy nền): không có `Authorization`, bắt buộc `X-Dxos-Htx: <htx_code>` (`^[A-Z0-9_-]{1,20}$`, thiếu hoặc sai: 400 `HTX_REQUIRED`). `actor` là `app:<id>`.
+
+Sau đó lõi kiểm app được bật cho HTX (`APP_NOT_ENABLED`) và đã khai dịch vụ (`SERVICE_NOT_DECLARED`, cùng mã 403). Giai đoạn này có dịch vụ `audit`: `POST /api/internal/apps/core/audit/events` với `{ "op": "TANK_CLEANED", "subject": "sample_tank:T1", "details": { ... } }` ghi một sự kiện vào chuỗi kiểm toán SHA-256 với nguồn `app:<id>`; xem [api-contract.md](./api-contract.md). Gỡ app (kể cả `--purge`) không xóa dòng kiểm toán nào.
+
+#### Loại thực thể và cảm biến của plugin (`telemetry.asset_types`)
+
+App khai loại thực thể của mình để bộ nhận MQTT nhận số đo cho loại đó, không cần sửa lõi:
+
+```yaml
+requires: { core: ">=1.27.0" }
+telemetry:
+  asset_types:
+    - kind: sample_tank          # ^[a-z][a-z0-9_]{1,30}$, không được là plot hay batch
+      label_vi: Bể mẫu           # 1-60 ký tự
+      ngsi_type: Tank            # tùy chọn, ^[A-Z][A-Za-z0-9]{1,40}$; thiếu thì dùng kind viết hoa chữ đầu
+      sensors:                   # 1-12 cảm biến, tên ^[a-z][a-z0-9_]{1,40}$, không trùng, không được là id, type hay name (trùng khoá của thực thể NGSI-LD)
+        - { name: level, unit: cm, min: 0, max: 300 }   # min < max, đều hữu hạn
+```
+
+Tối đa 5 loại mỗi app, hai loại của một app không được có cùng loại NGSI-LD (`ngsi_type`, hoặc `kind` viết hoa chữ đầu khi thiếu), mỗi loại thuộc đúng một app (cài app khai loại đang do app khác giữ là lỗi, không cài). Manifest dùng khóa này phải khai `requires.core` từ `>=1.27.0`, và app `generated: true` không được dùng. `./dxos install` đăng ký loại vào `telemetry.asset_kinds` (bước `telemetry`, sau `database`, trước `gateway`); lỗi ở bước sau hoàn tác đúng thứ lần cài này tạo ra, loại đã có từ trước (cài lại) trở về y như cũ. `upgrade` cập nhật loại và chuyển loại bị bỏ khỏi manifest sang ngừng; `remove` (kể cả `--purge`) chỉ chuyển loại sang ngừng, không xóa thực thể hay số đo.
+
+**Đăng ký thực thể** (cần `telemetry.asset_types`, chỉ với loại do chính app khai): `PUT /assets/{kind}/{code}` với `{ "name_vi", "attributes" }` (201 khi tạo, 200 khi cập nhật hoặc bật lại), `GET /assets?kind=`, `DELETE /assets/{kind}/{code}` (204, chỉ chuyển sang ngừng), `GET /assets/{kind}/{code}/readings`, `GET /ngsi-ld/entities?type=`; chi tiết ở [api-contract.md](./api-contract.md). Mỗi app tối đa 1.000 thực thể đang hoạt động cho một HTX.
+
+**Tệp và thông báo** (cần khai `files` hoặc `notify` trong `requires.services`): `POST /files` trả `key` do lõi dựng (`apps/<id>/<htx_code>/<uuid>/<tên đã làm sạch>`) cùng `upload_url` hiệu lực 300 giây vào bucket riêng tư mà `dxos-scanner` quét (tối đa 50 MB; JPEG, PNG, WebP, PDF, CSV, XLSX); `GET /files/status?key=` trả `pending`, `clean` hoặc `quarantined`; `POST /files/download-url` chỉ cấp URL tải khi tệp đã quét sạch, không thì 409 `FILE_NOT_CLEAN`. App không đọc được tệp của app khác hay HTX khác (403). `POST /notifications` báo cho các vai (`roles`) hoặc tối đa 20 người (`users`) của chính HTX trong ngữ cảnh, qua `in_app` và/hoặc `telegram`; `link` chỉ được nằm trong khu vực của app (`/<vai trò>/apps/<id>/...`); tối đa 30 thông báo mỗi giờ cho mỗi app và HTX (vượt: 429). Bảng `platform.app_notifications` (`14-app-core.sql`) giữ mỗi lời gọi để đếm. Chi tiết ở [api-contract.md](./api-contract.md). Cần biết khi viết plugin: (1) `upload_url` không ép dung lượng 50 MB hay loại tệp (URL ký sẵn không ràng buộc hai thứ đó); bộ quét cách ly tệp quá 50 MB và mọi lần tải xuống là tệp đính kèm, nên đừng coi `POST /files` là bằng chứng về dung lượng hay loại của tệp đã tải lên; trạng thái `clean` chỉ đúng cho đúng nội dung (etag và `LastModified`) bộ quét đã quét, tệp ghi đè sau đó quay về `pending`. (2) `link` của thông báo không được có chuỗi truy vấn (`?`) hay đoạn neo (`#`). (3) Thông báo trong ứng dụng của plugin dùng loại sẵn có `SYSTEM` (không thêm giá trị enum, không migration), và vượt giới hạn trả 429 với mã `RATE_LIMITED`. Lời gọi không có người nhận nào (mã không phải thành viên, vai chưa ai giữ) trả 202 với số 0 và không tốn lượt trong giới hạn; Telegram lỗi sau khi đã ghi thông báo trong ứng dụng thì trả 202 với `telegram: 0`.
+
+**Gửi số đo:** thiết bị của HTX đăng nhập broker bằng tài khoản mang mã HTX và xuất bản `htx/<htx_code>/<asset_kind>/<asset_code>/<sensor>` với thân `{"value": <số>, "ts": "<ISO 8601 có múi giờ>"}`. Bộ nhận tra loại trong `telemetry.asset_kinds` (nhớ 30 giây, nên loại mới nhận số đo sau tối đa 30 giây) rồi kiểm theo thứ tự `bad_topic`, `bad_json`, `bad_ts`, `future_ts`, `unknown_kind`, `unknown_sensor`, `out_of_range`, `unknown_asset`; số đo hợp lệ vào `telemetry.asset_readings`, tin sai vào `telemetry.ingest_rejects`. `plot` và `batch` giữ nguyên ngưỡng, lý do từ chối và bảng lưu.
+
+#### Workflow n8n của plugin (`workflows`)
+
+n8n chạy trong mạng lõi và giữ thông tin đăng nhập của lõi, nên một workflow có node Code hay Execute Command sẽ chạy mã của plugin ngay trong lõi. Vì vậy chỉ nhận một dạng: **hẹn giờ hoặc webhook, rồi gọi về chính app**. Mọi logic nằm trong app.
+
+```yaml
+requires: { core: ">=1.27.0" }
+workflows:
+  - { name: ping, file: workflows/ping.json }   # 1-5 mục; name ^[a-z][a-z0-9-]{1,30}$, không trùng; file .json trong thư mục app, tối đa 256 KB
+routes:
+  public: [/hooks]
+```
+
+`./dxos validate` (và bước `validate` của `install`, `upgrade`) kiểm từng tệp trước khi bất cứ thứ gì chạm tới n8n:
+
+- Tệp là một đối tượng JSON, đúng một workflow, không có `pinData` hay `staticData` có nội dung.
+- Chỉ năm loại node của `n8n-nodes-base`, mỗi loại với đúng `typeVersion` và đúng các tham số trong bảng dưới. Tham số hay khóa cấp node nào không có trong bảng đều bị từ chối, kèm tên node và tên khóa (danh sách cấm từng để lọt `options.proxy`, `options.pagination` và `httpRequest` bản 1, nơi cờ chuyển hướng không có tác dụng).
+- Không node nào có `credentials`; không tham số nào (ở mọi độ sâu) là biểu thức n8n, tức chuỗi bắt đầu bằng `=`. Khóa cấp node chỉ gồm `parameters`, `id`, `name`, `type`, `typeVersion`, `position`, `webhookId`, `notes`, `notesInFlow`, `disabled` (không `executeOnce`, `retryOnFail`, `onError`, `continueOnFail`).
+- `url` của `httpRequest` là chuỗi cố định `http://apisix:9081/apps/<id>/<đường dẫn>` (đường dẫn chỉ gồm chữ, số, `_`, `-`, `.`, `/`, không có `..`, không có `%`), và đường dẫn đó nằm dưới một tiền tố trong `routes.public` của app.
+- `path` của `webhook` bắt đầu bằng `app-<id>/`.
+- Id workflow `app-<id>-<name>` dài tối đa **36 ký tự**, vì n8n lưu id trong cột `varchar(36)`; dài hơn thì `validate` từ chối (ví dụ app `workshop-hygiene` với workflow `nightly-reminder` là 37).
+
+| Node | `typeVersion` | Tham số được phép |
+| --- | --- | --- |
+| `httpRequest` | đúng `4.2` | `method` (`GET`, `POST`), `url`, `authentication` (chỉ `none`), `sendHeaders`, `headerParameters`, `sendQuery`, `queryParameters`, `sendBody`, `contentType` (chỉ `json`), `specifyBody` (`json`, `keypair`), `jsonBody` (chuỗi), `bodyParameters`, `options` chỉ có `timeout` (số nguyên 1000-60000) và `redirect` |
+| `webhook` | đúng `2` | `path`, `httpMethod` (`GET`, `POST`), `responseMode` (`onReceived`, `responseNode`), `options` chỉ khi rỗng |
+| `respondToWebhook` | số bất kỳ | `respondWith` (`noData`, `json`, `text`, `firstIncomingItem`, `allIncomingItems`; không bao giờ `redirect`), `responseBody` (chuỗi), `options` chỉ có `responseCode` (200-599) |
+| `scheduleTrigger` | đúng `1.2` | `rule` |
+| `noOp` | số bất kỳ | không có |
+
+**Hẹn giờ không dày hơn một phút một lần.** `./dxos validate` không kiểm tần suất của `scheduleTrigger` ở Giai đoạn 0; workflow chạy dày hơn mỗi phút là lỗi của tác giả plugin (route công khai bị gọi dồn, và n8n lưu mỗi lần chạy).
+
+**Route mà workflow gọi là route công khai.** Yêu cầu tới đó không mang danh tính người dùng hay HTX, và ai biết đường dẫn webhook của n8n cũng gọi được nó. Route này phải chạy lại nhiều lần được mà không hại, và coi mọi dữ liệu gửi tới là không tin cậy. Muốn làm việc theo HTX, app gọi API lõi ở chế độ app (xem trên).
+
+**Nạp và tắt** (đã chạy thử trên n8n 2.47.2, bản ghim trong compose):
+
+| Việc | Lệnh | Kết quả đo được |
+| --- | --- | --- |
+| Nạp | `n8n import:workflow --input=<tệp>` | Nạp theo `id`; nạp lại cùng `id` thì cập nhật, không tạo bản thứ hai, và đưa workflow về trạng thái chưa bật |
+| Bật | `n8n publish:workflow --id=<id>` | n8n đang chạy nhận trong khoảng 15 giây, không cần khởi động lại |
+| Tắt | `n8n unpublish:workflow --id=<id>` | Webhook trả 404 trong vòng 30 giây |
+| Lưu trữ | nạp lại cùng `id` với `isArchived: true` | Workflow đã lưu trữ không bật lại được |
+| Khôi phục | nạp lại với `isArchived: false`, rồi bật | Chạy lại bình thường |
+| Chuyển hướng | node `httpRequest` (v4.2) với `parameters.options.redirect.redirect.followRedirects: false` | Mặc định node đi theo mã 302; khi tắt, đích của chuyển hướng không nhận yêu cầu nào. `./dxos` luôn đặt cờ này, và `validate` từ chối tệp bật nó |
+| Nạp lại workflow đang bật | `n8n import:workflow` cùng `id` | Workflow về trạng thái chưa bật: webhook trả 404 sau lần nạp, nên nạp bản lưu trữ cũng tắt webhook dù `unpublish` lỗi (`./dxos` vẫn in cảnh báo) |
+| Xóa | không có | CLI của n8n không có lệnh xóa; `--activeState=fromJson` không dùng được ở chế độ chạy thường |
+
+Bước `workflows` (bước cuối của `prepare` và `upgrade-prepare`) chuẩn hóa mỗi workflow (`id` là `app-<id>-<name>`, `name` là `app:<id>:<name>`, `active: false`, `isArchived: false`, `settings` chỉ giữ `executionOrder`, mọi khóa khác bị bỏ) và đặt vào `docker/runtime/<project>/n8n/apps/<id>/`: `<name>.json` để nạp và bật, `<name>.archived.json` (cùng `id` và `name`, không node, `isArchived: true`) để tắt rồi nạp, và tệp `.imported` do `./dxos` tạo sau lần nạp đầu tiên.
+
+- **Cài:** sau khi container khỏe và trước khi ghi nhận cài đặt, `./dxos` nạp rồi bật từng workflow. Lỗi ở đây hoàn tác cả lần cài: container bị gỡ, `abort` chạy, rồi mọi workflow đã nạp được tắt và lưu trữ.
+- **Nâng cấp:** nạp lại rồi bật lại; workflow không còn trong manifest được tắt rồi lưu trữ. Nâng cấp hỏng ở bước chuẩn bị thì thư mục đặt tệp về như cũ; hỏng sau khi đã chạm tới n8n thì bộ cũ (lưu trong `previous/` của thư mục đó, tên ghi trong nhật ký) được nạp và bật lại, còn workflow do lần nâng cấp này thêm bị tắt và lưu trữ.
+- **Gỡ (kể cả `--purge`):** tắt và lưu trữ workflow trước, rồi mới gỡ container và đăng ký; nếu n8n không nhận lệnh thì app được giữ nguyên để thử lại. Cài lại app thì workflow được khôi phục.
+- n8n đang chạy thì `./dxos` chạy lệnh trong container đó. n8n đang tắt (nó là nhóm dịch vụ tùy chọn, `make up-workflow`) thì `./dxos` chạy bằng một container n8n tạm và in một dòng nói rõ; thay đổi có hiệu lực khi n8n được bật.
+- App không khai `workflows` (và chưa từng có) thì `./dxos` không gọi n8n.
+
+#### Bảng số liệu của plugin (`dashboards`)
+
+Khai báo thẻ số liệu của app để màn hình Tổng quan hiển thị ở giai đoạn sau. Hiện `./dxos validate` chỉ kiểm khai báo và manifest đã cài lưu nó; chưa có gì hiển thị. Cần `requires.core: ">=1.27.0"`.
+
+```yaml
+dashboards:                                  # 1-6 mục
+  - id: tank-overview                        # ^[a-z][a-z0-9-]{1,30}$, không trùng
+    title_vi: Tổng quan bể                   # 1-60 ký tự
+    path: /dashboards/tank-overview          # GET, dưới một tiền tố trong routes.protected
+    roles: [manager, officer]                # mọi vai phải được vào tiền tố dài nhất chứa path
+```
+
+Hợp đồng phản hồi (chốt ngay để plugin không phải sửa khi giao diện có): `GET /apps/<id><path>` kèm token người dùng trả `{"cards": [{"label_vi", "value", "unit", "status", "href"}]}`, tối đa 12 thẻ. `label_vi` 1–40 ký tự; `value` là số hoặc chuỗi tối đa 20 ký tự; `unit` tùy chọn, tối đa 16 ký tự; `status` là `ok`, `warn` hoặc `alert` (mặc định `ok`); `href` tùy chọn, là đường dẫn trong app.
 
 ## 3. Đăng nhập, claim và ranh giới tin cậy
 
@@ -360,9 +475,9 @@ Hệ quả cho người viết app:
 | Lệnh | Việc làm |
 | --- | --- |
 | `./dxos validate <dir>...` | Chỉ kiểm tra manifest; in "hợp lệ" hoặc từng lỗi; mã thoát 1 khi có lỗi |
-| `./dxos install <dir>` | Kiểm manifest, database, sinh route gateway, sinh compose, chạy `up -d --build --wait`, rồi ghi `platform.installed_apps`. Bước nào hỏng (kể cả health check, Ctrl-C hoặc TERM) thì mọi bước trước được hoàn tác. Cài lại một app đã cài chỉ bảo đảm container đang chạy |
+| `./dxos install <dir>` | Kiểm manifest, database, sinh route gateway, sinh compose, chạy `up -d --build --wait`, rồi ghi `platform.installed_apps`. Bước nào hỏng (kể cả health check, Ctrl-C hoặc TERM) thì mọi bước trước được hoàn tác. Cài lại một app đã cài chỉ bảo đảm container đang chạy. `--htx CODE[,CODE...]` bật app chỉ cho các HTX được nêu thay vì mọi HTX (`*`): mã sai dạng (cả giá trị có khoảng trắng hay xuống dòng) là lỗi cú pháp (mã thoát 2) trước khi chuẩn bị gì, mã không có trong `htx_profiles` bị từ chối (không bật HTX nào trong danh sách; không có bảng này thì bỏ qua bước kiểm và báo một dòng); app đã cài thì chỉ thêm HTX còn thiếu, đã bật cho mọi HTX thì không đổi gì và nói rõ, chạy lại cho cùng kết quả |
 | `./dxos upgrade <dir>` | Nâng cấp app đã đăng ký tại chỗ: kiểm manifest, chạy migration còn thiếu (giữ nguyên role và mật khẩu), sinh lại route và compose, `up -d --build --wait`, rồi cập nhật `name`, `version`, `menu`, `manifest` trong `platform.installed_apps`. Không đụng tới enablement của HTX. Build hoặc health check hỏng thì đăng ký vẫn ở bản cũ và lệnh thoát mã 1 (route và compose file đã sinh lại; chạy `upgrade` lần nữa để sửa). App chưa cài thì dùng `install` |
-| `./dxos remove <id> [--purge]` | Tắt container, gỡ route, xoá đăng ký; mặc định giữ dữ liệu (§5) |
+| `./dxos remove <id> [--purge]` | Tắt và lưu trữ workflow n8n của app, tắt container, gỡ route, xoá đăng ký; mặc định giữ dữ liệu (§5) |
 | `./dxos list` | Mỗi app đã cài một dòng: id, phiên bản, thời điểm cài, trạng thái container; hoặc "Chưa cài app nào" |
 | `./dxos apps actor enable` | Tạo (nếu chưa có) client `dxos-apps-actor` trong Keycloak và ghi `DXOS_APPS_ACTOR_SECRET` vào `roles.env` của web, nơi web tự đọc lại, không cần khởi động. Chạy lại nhiều lần được; các khoá khác trong `roles.env` giữ nguyên. Không có secret này, đề xuất của app được duyệt sẽ ghi `failed` kèm câu tiếng Việt báo thiếu cấu hình |
 | `./dxos worker` | Tiến trình của máy chủ làm các yêu cầu Cài và Gỡ mà trưởng HTX gửi từ Kho ứng dụng (xem dưới); chạy cho tới khi nhận TERM hoặc Ctrl-C |
@@ -382,6 +497,7 @@ Hệ quả cho người viết app:
 | `apps/<id>.compose.yml` | compose của app |
 | `apps/<id>.env` | `DXOS_APP_DB_URL`, quyền 600 |
 | `apps/<id>.pending.json` | nhật ký của bản cài đang dở, dùng để hoàn tác |
+| `n8n/apps/<id>/` | workflow n8n đã chuẩn hóa của app, chờ `./dxos` nạp (xem "Workflow n8n của plugin") |
 
 Tệp đang được git theo dõi không bao giờ bị sửa lúc chạy. `make platform-up` (và `make up`) chạy `gateway-sync` trước, rồi đặt `DXOS_GATEWAY_FILE` để APISIX mount tệp ghép.
 
@@ -437,3 +553,137 @@ Trước khi gửi PR cho một mini-app mới:
 - thêm header SPDX vào mọi tệp;
 - ghim chính xác phiên bản mọi thư viện;
 - ghi thư viện mới và giấy phép vào `DEPENDENCIES.md`.
+
+## 10. Viết plugin bằng ngôn ngữ bất kỳ
+
+Lõi chỉ thấy HTTP, JSON, header, một topic MQTT và `app.yaml`. Plugin viết bằng ngôn ngữ nào cũng được (Go, Node.js, Rust, Python), không cần thư viện trợ giúp. Mục này nêu trọn hợp đồng để viết một plugin Go mà không đọc mã Python; ví dụ chạy được nằm ở [`miniapps/hello-node`](../miniapps/hello-node/README.md) (Node.js, chỉ thư viện chuẩn).
+
+**1. Một container nghe một cổng HTTP.** Manifest khai `runtime.build` (thư mục có `Dockerfile`) hoặc `runtime.image` (ghim `@sha256:`), `runtime.port` và `runtime.health`. Container chạy bằng `10001:10001`, hệ thống tệp chỉ đọc (chỉ `/tmp` ghi được), không ra internet (chỉ `apisix:9081`, `postgres:5432` và các app khác), tối đa 256 MB và 0,5 CPU. Cài thư viện lúc build.
+
+**2. Health check cho image không có shell.** Image tối giản (Go `FROM scratch`, distroless) không có `python`, `wget` hay `sh`, nên phép thử mặc định không chạy được. Khai `runtime.healthcheck` bằng lệnh exec-form dùng chính tệp chạy của plugin:
+
+```yaml
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+  healthcheck: ["CMD", "/app", "-healthcheck"]   # mảng chuỗi, bắt đầu bằng CMD, ít nhất hai phần tử
+```
+
+Lệnh kết thúc bằng mã 0 khi `GET http://127.0.0.1:8080/healthz` trả 2xx. Plugin trả 2xx cho `GET /healthz` **không cần header gateway**: đó là đường duy nhất mở.
+
+**3. Request tới plugin (gateway gửi).**
+- Đường dẫn đã cắt tiền tố `/apps/<id>`: `/apps/hello-node/tanks` tới plugin là `/tanks`.
+- `X-Dxos-App-Gateway` bằng `DXOS_APP_GATEWAY_SECRET` (biến môi trường, do `./dxos` ghi vào tệp env của plugin). Thiếu hoặc sai: trả 403, so sánh thời gian không đổi. Biến môi trường trống: từ chối mọi thứ trừ `/healthz`.
+- Route cần đăng nhập (`routes.protected`) có thêm `Authorization: Bearer <access token>`; plugin chỉ giải mã claim (`sub`, `name`, `htx_code`, `realm_access.roles`), không kiểm chữ ký. Route công khai (`routes.public`) không có `Authorization` và không có HTX: dữ liệu vào là không tin cậy.
+- Header tới plugin chỉ gồm `content-type`, `accept`, `content-length`, `authorization`. Không cookie. Header phản hồi về trình duyệt chỉ giữ `content-type`, `location` (chỉ về chính app) và `content-disposition: attachment`. Không script trong trang (CSP `script-src 'none'`); form gửi POST rồi trả 303.
+- Mọi link và form trong trang ghi đủ tiền tố `/apps/<id>`; giữ `?theme=light|dark` nếu có.
+
+**4. Plugin gọi lõi.** `POST/GET/PUT/DELETE ${DXOS_CORE_INTERNAL_URL}/api/internal/apps/core/<đường dẫn>` (mặc định `http://apisix:9081`), JSON hai chiều, chờ tối đa 5 giây, không theo chuyển hướng. Luôn gửi `X-Dxos-App-Gateway: <DXOS_APP_GATEWAY_SECRET>`: khoá này nói cho gateway biết plugin nào đang gọi (gateway viết lại đường dẫn thành `/api/internal/app-core/<id>/...`, plugin không tự khai mình được). Chọn **đúng một** trong hai chế độ:
+
+| Chế độ | Header thêm | Dùng khi | HTX lấy từ | `actor` ghi vào kiểm toán |
+| --- | --- | --- | --- | --- |
+| Người dùng | `Authorization: Bearer ...` chuyển nguyên từ request của người dùng; không gửi `X-Dxos-Htx` (nếu gửi phải trùng HTX của token) | request của người dùng đang mở trang | claim `htx_code` trong token đã kiểm chữ ký | `user:<sub>` |
+| App | `X-Dxos-Htx: <htx_code>` (`^[A-Z0-9_-]{1,20}$`), không `Authorization` | việc nền: workflow, worker của agent | header, chỉ nêu được HTX đã bật plugin | `app:<id>` |
+
+Plugin **không bao giờ** đặt `htx_code` trong thân hay tham số: lõi bỏ qua, và mọi dòng ghi mang HTX của ngữ cảnh.
+
+| Dịch vụ | Cần khai | Lời gọi |
+| --- | --- | --- |
+| Kiểm toán | `requires.services: [audit]` | `POST /audit/events` `{op, subject, details}`: 201 `{event_id, event_hash, recorded_at}`. Nguồn `app:<id>`; `GET /audit/events?subject=&limit=` (1 đến 100, mặc định 20): `{data: {events, chain_intact}}`, chỉ sự kiện của chính app trong HTX của ngữ cảnh, mới nhất trước |
+| Thực thể | `telemetry.asset_types` | `PUT /assets/<kind>/<code>` `{name_vi, attributes}` (201 tạo, 200 cập nhật); `GET /assets?kind=`; `DELETE /assets/<kind>/<code>` (204, chỉ ngừng); `GET /assets/<kind>/<code>/readings`; `GET /ngsi-ld/entities?type=` |
+| Tệp | `requires.services: [files]` | `POST /files`, `GET /files/status?key=`, `POST /files/download-url` |
+| Thông báo | `requires.services: [notify]` | `POST /notifications` |
+
+Mã lỗi (thân `{"error": {"code", "message"}}`):
+
+| HTTP | `code` | Nghĩa |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | thân hoặc tham số sai khuôn, thông báo nêu trường |
+| 400 | `HTX_REQUIRED` | chế độ app mà thiếu hoặc sai `X-Dxos-Htx` |
+| 401 | `UNAUTHORIZED` | token người dùng không hợp lệ, hoặc là token dịch vụ; không bao giờ rơi về chế độ app |
+| 403 | `FORBIDDEN` (`message` là `INTERNAL_GATEWAY_REQUIRED`) | lời gọi không đi qua route `core` của gateway |
+| 403 | `HTX_MISMATCH` | `X-Dxos-Htx` khác HTX của token |
+| 403 | `APP_NOT_ENABLED` | HTX không tồn tại hoặc plugin chưa bật cho HTX đó |
+| 403 | `SERVICE_NOT_DECLARED` | chưa khai dịch vụ trong `requires.services` |
+| 403 | `KIND_NOT_OWNED` | loại thực thể không phải của plugin (kể cả `plot`, `batch`) |
+| 403 | `KEY_NOT_OWNED` | `key` tệp không nằm dưới `apps/<id>/<htx_code>/` |
+| 404 | `NOT_FOUND` | plugin chưa cài, hoặc thực thể không có |
+| 409 | `ASSET_LIMIT`, `FILE_NOT_CLEAN` | đủ 1.000 thực thể đang hoạt động; tệp chưa quét sạch |
+| 429 | `RATE_LIMITED`, hoặc từ gateway | quá 30 thông báo mỗi giờ cho mỗi plugin và HTX; quá 300 lời gọi lõi mỗi phút mỗi plugin |
+
+Giới hạn: `details` của kiểm toán 8 KB; `attributes` 4 KB; 1.000 thực thể đang hoạt động mỗi plugin và HTX; tệp tối đa 50 MB (JPEG, PNG, WebP, PDF, CSV, XLSX), `upload_url` hiệu lực 300 giây và không tự ép dung lượng hay loại; `POST /notifications` tối đa 20 người nhận, `link` chỉ trong `/<vai trò>/apps/<id>/...` không có `?` hay `#`.
+
+**5. Số đo qua MQTT.** Plugin khai loại thực thể và cảm biến trong `telemetry.asset_types` (xem trên); `./dxos install` đăng ký loại. Thiết bị của HTX đăng nhập broker bằng tài khoản mang mã HTX và xuất bản `htx/<htx_code>/<asset_kind>/<asset_code>/<sensor>` với thân `{"value": <số>, "ts": "<ISO 8601 có múi giờ>"}`. Plugin đăng ký thực thể bằng `PUT /assets` trước. Bộ nhận kiểm theo thứ tự `bad_topic`, `bad_json`, `bad_ts`, `future_ts` (quá 5 phút), `unknown_kind`, `unknown_sensor`, `out_of_range` (ngoài `[min, max]` của cảm biến), `unknown_asset`; tin sai vào `telemetry.ingest_rejects`, tin đúng vào `telemetry.asset_readings` (trùng khoá thì bỏ qua). Danh sách loại được nhớ 30 giây: loại mới nhận số đo sau tối đa 30 giây kể từ khi cài. Các tên cảm biến `id`, `type`, `name` bị cấm (trùng khoá NGSI-LD). `plot` và `batch` là của lõi.
+
+**6. Workflow n8n.** Chỉ dạng hẹn giờ hoặc webhook rồi gọi về chính plugin, với năm loại node, `typeVersion` và tham số cố định ở "Workflow n8n của plugin" (§2). Webhook có `path` `app-<id>/<tên>`, `httpRequest` có `url` cố định `http://apisix:9081/apps/<id>/<đường dẫn dưới routes.public>`, không biểu thức `=`, không `credentials`, id `app-<id>-<tên>` tối đa 36 ký tự, hẹn giờ không dày hơn một phút một lần. Route công khai mà workflow gọi không có người dùng hay HTX: nó phải chạy lại nhiều lần được, và việc theo HTX làm bằng API lõi ở chế độ app.
+
+**7. Worker và bảng số liệu.** `agent.workers` (§2, khối `agent`): agent gọi `GET /apps/<id><path>` bằng token agent của từng HTX, plugin trả `{"suggestions": [...]}`; trong lúc xử lý, plugin gọi lõi ở chế độ app với `X-Dxos-Htx` lấy từ claim `htx_code` của token agent. `dashboards`: `GET /apps/<id><path>` trả `{"cards": [...]}`.
+
+**Cơ sở dữ liệu.** URL ở `DXOS_APP_DB_URL` (role `app_<id>`, `search_path` là schema của plugin). Dùng driver được duy trì của ngôn ngữ (`pg` cho Node.js, `pgx` cho Go) với truy vấn tham số hoá, không tự ghép SQL; `hello-node` không có dependency nên tạo schema và bảng bằng migration nhưng không truy vấn chúng.
+
+**8. Vòng đời và dữ liệu.** `./dxos install` kiểm manifest, tạo schema `app_<id>` (mọi bảng có `htx_code text NOT NULL`), đăng ký loại thực thể, ghi route, chạy container, nạp và bật workflow. `./dxos remove` gỡ container, route và workflow nhưng **không bao giờ** xoá dòng nào của `audit.events`, `telemetry.assets` hay `telemetry.asset_readings` (cả với `--purge`, chỉ xoá schema riêng của plugin): loại thực thể chuyển sang ngừng, nên số đo mới bị từ chối `unknown_kind`; cài lại thì thực thể cũ nhận số đo lại. Khoá gateway của plugin đã gỡ không còn được lõi nhận.
+
+**Khung Go tối thiểu** (cùng một hợp đồng; `-healthcheck` thay cho `wget` mà image không có):
+
+```go
+package main
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"net/http"
+	"os"
+	"time"
+)
+
+var secret = os.Getenv("DXOS_APP_GATEWAY_SECRET")
+
+func fromGateway(r *http.Request) bool {
+	given := r.Header.Get("X-Dxos-App-Gateway")
+	return secret != "" && subtle.ConstantTimeCompare([]byte(given), []byte(secret)) == 1
+}
+
+// callCore: exactly one of authorization (user mode) or htxCode (app mode).
+func callCore(method, path string, body []byte, authorization, htxCode string) (*http.Response, error) {
+	base := os.Getenv("DXOS_CORE_INTERNAL_URL")
+	if base == "" {
+		base = "http://apisix:9081"
+	}
+	req, err := http.NewRequest(method, base+"/api/internal/apps/core"+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Dxos-App-Gateway", secret)
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	} else {
+		req.Header.Set("X-Dxos-Htx", htxCode)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return client.Do(req)
+}
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" { // runtime.healthcheck: ["CMD", "/app", "-healthcheck"]
+		resp, err := http.Get("http://127.0.0.1:8080/healthz")
+		if err != nil || resp.StatusCode >= 300 {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if !fromGateway(r) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		// ... the routes of the plugin
+	})
+	_ = http.ListenAndServe(":8080", mux)
+}
+```

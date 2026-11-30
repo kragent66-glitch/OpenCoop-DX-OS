@@ -7,6 +7,7 @@ import { isPublicResourcePath, isPublicApiPath, isMiniAppPath } from '@/lib/cont
 
 export { isPublicResourcePath, isPublicApiPath } from '@/lib/contracts/public-resource-path'
 
+import { PATHNAME_HEADER } from '@/domain/packs/pack-paths'
 import { heldRoles, homeFor, isHumanRole, type HumanRole } from '@/lib/auth/roles'
 
 const ROLE_AREAS: ReadonlyArray<readonly [string, HumanRole]> = [
@@ -106,7 +107,10 @@ export default auth((req) => {
     return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized access' } }, { status: 401 })
   }
   if (redirect) return NextResponse.redirect(new URL(redirect, req.url))
-  return NextResponse.next()
+  // Overwrites any client-sent value: layouts and requireTenant trust this header for the pack check.
+  const forwarded = new Headers(req.headers)
+  forwarded.set(PATHNAME_HEADER, pathname)
+  return NextResponse.next({ request: { headers: forwarded } })
 })
 
 export const config = {

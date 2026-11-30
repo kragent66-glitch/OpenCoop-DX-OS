@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import table from '@/components/features/dashboard/dashboard.module.css'
 import kit from '@/components/features/dashboard/page-kit.module.css'
 import { CreateHtxButton } from './_components/CreateHtxButton'
+import { HtxPackSwitch } from './_components/HtxPackSwitch'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,7 +20,7 @@ export default async function PlatformPage() {
 
   const htxs = await prisma.htxProfile.findMany({
     orderBy: { created_at: 'asc' },
-    select: { id: true, htx_code: true, name: true, created_at: true, _count: { select: { households: true, memberships: true } } },
+    select: { id: true, htx_code: true, name: true, enabled_packs: true, created_at: true, _count: { select: { households: true, memberships: true } } },
   })
 
   return (
@@ -37,6 +38,7 @@ export default async function PlatformPage() {
                   <th scope="col">Tên</th>
                   <th scope="col">Số hộ</th>
                   <th scope="col">Số thành viên</th>
+                  <th scope="col">Gói ngành</th>
                   <th scope="col">Ngày tạo</th>
                   <th scope="col">Thao tác</th>
                 </tr>
@@ -48,6 +50,7 @@ export default async function PlatformPage() {
                     <td>{htx.name}</td>
                     <td>{htx._count.households}</td>
                     <td>{htx._count.memberships}</td>
+                    <td>{htx.htx_code ? <HtxPackSwitch htxCode={htx.htx_code} initialPacks={htx.enabled_packs} /> : '—'}</td>
                     <td>{htx.created_at.toLocaleDateString('vi-VN')}</td>
                     <td>
                       {/* AI settings are keyed by htx_code, so a cooperative without a code has none to open. */}

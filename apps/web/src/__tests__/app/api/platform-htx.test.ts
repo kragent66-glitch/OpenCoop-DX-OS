@@ -46,6 +46,11 @@ describe('POST /api/platform/htx', () => {
     expect((await response.json()).data).toEqual({ id: 'htx-new', htx_code: 'NEW', name: 'HTX Mới' })
   })
 
+  test('creates the cooperative without enabled_packs, so the column default (no pack) applies', async () => {
+    await post()
+    expect(mock(prisma.htxProfile.create).mock.calls[0][0].data).not.toHaveProperty('enabled_packs')
+  })
+
   test('a duplicate code answers 409 and creates nothing', async () => {
     mock(prisma.htxProfile.findUnique).mockResolvedValue({ id: 'x' })
     expect((await post()).status).toBe(409)

@@ -66,7 +66,8 @@ psql_app "insert into platform.agent_settings (htx_code, agent, thresholds) valu
 
 # The agent starts again with the stub as its provider; its first cycle files this week's improvements (C4, on start).
 llm_stub up
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+# 00:00: on a Monday before 06:30 (Vietnam) the default weekly time is not reached yet and nothing would be filed.
+DXOS_AGENT_IMPROVEMENT_AT=00:00 ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
 wait_psql "select count(*) from platform.improvements where htx_code='TC' and week = $M8_WEEK_SQL and metric_key='$M8_METRIC'" "1" 90 \
   || fail "no sensor_silent improvement for TC within 180 s"

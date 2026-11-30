@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Vu Dinh Dat
 # Development only: publishes the core MQTT broker on the loopback interface so Tea IoT Station
 # on the same PC can reach it. The broker still requires a device account (DXOS_MQTT_DEVICES)
-# and its ACL still limits each account to htx/<its HTX>/plot/+/+.
+# and its ACL still limits each account to htx/<its HTX>/+/+/+.
 #   docker compose -f docker/docker-compose.yml -f apps/tea-iot/docker/mqtt-port.override.yml up -d mosquitto
 services:
   mosquitto:

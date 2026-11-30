@@ -9,7 +9,7 @@ from pathlib import Path
 import psycopg
 import yaml
 
-from dxos_cli import builder, commands, store
+from dxos_cli import builder, commands, store, workflows
 from dxos_cli.gateway import GatewayError, sync_gateway
 from dxos_cli.manifest import ManifestError, load_manifest, read_core_version, repo_root, validate_manifest
 from dxos_cli.steps import InstallError
@@ -24,7 +24,7 @@ def cmd_validate(dirs: list[str]) -> int:
             manifest = load_manifest(Path(raw))
             errors = validate_manifest(manifest, core, set())
             if not errors:
-                errors = check_store_files(Path(raw), manifest)
+                errors = check_store_files(Path(raw), manifest) + workflows.check_files(Path(raw), manifest)
         except ManifestError as exc:
             errors = [str(exc)]
         for message in errors:
@@ -61,11 +61,19 @@ def cmd_install(args) -> int:
             commands.upgrade_commit(root, args.id)
             print(f"Đã đăng ký bản mới của {args.id}")
         elif args.command == "commit":
-            commands.commit(root, args.id, not args.no_enable_all)
+            commands.commit(root, args.id, not args.no_enable_all, args.enable_for)
             print(f"Đã đăng ký {args.id}")
+        elif args.command == "enable":
+            print(commands.enable_for(args.id, args.htx))
         elif args.command == "abort":
             commands.abort(root, args.id)
             print(f"Đã hoàn tác bản cài dở của {args.id}")
+        elif args.command == "workflows-archive":
+            commands.workflows_archive(root, args.id)
+            print(f"Đã đánh dấu lưu trữ các workflow của {args.id}")
+        elif args.command == "workflows-rollback":
+            commands.workflows_rollback(root, args.id)
+            print(f"Đã đặt lại bộ workflow cũ của {args.id}")
         elif args.command == "remove":
             commands.remove(root, args.id, args.purge)
             print(f"Đã gỡ {args.id}" + (" và xoá dữ liệu" if args.purge else ""))
@@ -141,7 +149,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("upgrade-commit", help="Ghi phiên bản mới của app đã nâng cấp").add_argument("id")
     commit = sub.add_parser("commit", help="Đăng ký app đã chuẩn bị xong")
     commit.add_argument("id")
-    commit.add_argument("--no-enable-all", action="store_true", help="Không bật app cho mọi HTX ('*')")
+    enabling = commit.add_mutually_exclusive_group()
+    enabling.add_argument("--no-enable-all", action="store_true", help="Không bật app cho mọi HTX ('*')")
+    enabling.add_argument("--enable-for", metavar="HTX[,HTX...]", help="Chỉ bật app cho các HTX này, không bật cho mọi HTX")
+    enable = sub.add_parser("enable", help="Bật app đã cài cho các HTX được nêu (ghi thêm, không bớt)")
+    enable.add_argument("id")
+    enable.add_argument("htx", metavar="HTX[,HTX...]")
     sub.add_parser("catalog-sync", help="Đồng bộ miniapps/*/app.yaml vào kho ứng dụng")
     sub.add_parser("worker-start", help="Đồng bộ kho, đánh dấu lỗi yêu cầu dở; in id app cài dở")
     claim = sub.add_parser("worker-claim", help="Nhận yêu cầu cũ nhất; in một dòng hoặc không in gì")
@@ -161,12 +174,14 @@ def main(argv: list[str] | None = None) -> int:
     built.add_argument("dir", help="thư mục có gates.json, review.md, spec.md và bốn ảnh PNG")
     built.add_argument("error", nargs="?", help="lý do (tiếng Việt) khi failed")
     sub.add_parser("abort", help="Hoàn tác bản cài dở theo nhật ký").add_argument("id")
+    sub.add_parser("workflows-archive", help="Đổi workflow n8n đã chuẩn bị của app thành bản lưu trữ (dùng cho ./dxos remove)").add_argument("id")
+    sub.add_parser("workflows-rollback", help="Đặt lại bộ workflow n8n trước nâng cấp hỏng (dùng cho ./dxos upgrade)").add_argument("id")
     remove = sub.add_parser("remove", help="Gỡ app; giữ dữ liệu trừ khi có --purge")
     remove.add_argument("id")
     remove.add_argument("--purge", action="store_true", help="Xoá cả schema, role và tệp env của app")
     sub.add_parser("list", help="Liệt kê app đã cài")
     args = parser.parse_args(argv)
-    if args.command in ("prepare", "commit", "abort", "remove", "list", "upgrade-prepare", "upgrade-commit"):
+    if args.command in ("prepare", "commit", "enable", "abort", "remove", "list", "upgrade-prepare", "upgrade-commit", "workflows-archive", "workflows-rollback"):
         return cmd_install(args)
     if args.command in ("catalog-sync", "worker-start", "worker-claim", "worker-finish", "worker-progress"):
         return cmd_store(args)

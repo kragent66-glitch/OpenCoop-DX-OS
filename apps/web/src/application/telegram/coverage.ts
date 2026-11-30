@@ -189,6 +189,7 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'PUT /api/platform/zalo/credentials',
     'GET /api/platform/htx/[code]/agent-settings',
     'PUT /api/platform/htx/[code]/agent-settings',
+    'PUT /api/platform/htx/[code]/packs',
     'PUT /api/platform/pesticides/[id]',
     'GET /api/platform/disease-dataset',
     'GET /api/dev-login',

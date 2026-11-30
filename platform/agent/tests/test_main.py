@@ -514,7 +514,24 @@ def test_app_suggestions_run_on_the_first_cycle_then_every_half_hour(cooperative
     agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=29))
     agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=30))
 
-    assert gateway.app_polls == 2
+    assert gateway.app_polls == 4  # the suggestions and the workers each list the apps, on the first and the 30-minute cycle
+
+
+def test_app_workers_run_from_the_app_cycle_on_their_own_interval(monkeypatch, cooperative):
+    cfg, gateway = cooperative
+    manifest = {"agent": {"actions": [{"name": "promotion.create"}],
+                          "workers": [{"name": "tank-watch", "path": "/agent/tank-watch", "every_minutes": 60}]}}
+    calls = []
+    monkeypatch.setattr(gateway, "get_enabled_apps", lambda: [{"id": "tea-shop", "manifest": manifest}])
+    monkeypatch.setattr(gateway, "get_app_suggestions", lambda app_id, path: calls.append((app_id, path)) or [], raising=False)
+    runtimes: dict = {}
+    t0 = datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc)
+
+    for minutes in (0, 30, 60):
+        agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=minutes))
+
+    assert calls == [("tea-shop", "/agent/tank-watch")] * 2  # at +0 and +60, not at +30
+    assert set(runtimes["TC01"].app_workers) == {("tea-shop", "tank-watch")}
 
 
 def test_a_failing_app_list_is_logged_retried_and_stops_nothing_else(monkeypatch, cooperative, caplog):
@@ -586,3 +603,16 @@ def test_once_cross_check_refuses_a_cooperative_without_credentials_and_an_unkno
         agent_main.main(argv=["--once", "cross-check", "--htx", "XX"])
     with pytest.raises(SystemExit):
         agent_main.main(argv=["--once", "harvest-ready", "--htx", "TC01"])
+
+
+def test_improvement_time_reads_the_environment_and_refuses_a_bad_value():
+    # The smoke starts the agent with 00:00: on a Monday before 06:30 (Vietnam) the default is not due yet.
+    from datetime import time
+
+    from dxos_agent.__main__ import _time_env
+
+    assert _time_env({}, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30)) == time(6, 30)
+    assert _time_env({"DXOS_AGENT_IMPROVEMENT_AT": " "}, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30)) == time(6, 30)
+    assert _time_env({"DXOS_AGENT_IMPROVEMENT_AT": "00:00"}, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30)) == time(0, 0)
+    with pytest.raises(ValueError):
+        _time_env({"DXOS_AGENT_IMPROVEMENT_AT": "25:00"}, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30))

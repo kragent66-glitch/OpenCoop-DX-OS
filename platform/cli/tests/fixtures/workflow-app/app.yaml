@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+# Smoke fixture: an app with a database and one n8n workflow; the workflow's webhook calls the app's public route /hooks/ping.
+apiVersion: dxos/v1
+id: workflow-app
+name: App có workflow n8n
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.27.0" }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+database:
+  migrations: migrations/
+workflows:
+  - { name: ping, file: workflows/ping.json }
+routes:
+  public: [/hooks]
+  protected:
+    /: [manager]

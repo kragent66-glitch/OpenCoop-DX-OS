@@ -1,0 +1,24 @@
+{
+  "name": "ping",
+  "nodes": [
+    {
+      "id": "6c1f0a52-3b7e-4d0a-9a41-0f4b5d2e7a01",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "b3d9a6e4-5f20-4c7b-8e13-2a9c0d1f4b01",
+      "parameters": { "httpMethod": "POST", "path": "app-hello-node/ping", "responseMode": "onReceived" }
+    },
+    {
+      "id": "6c1f0a52-3b7e-4d0a-9a41-0f4b5d2e7a02",
+      "name": "Call app",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "parameters": { "method": "POST", "url": "http://apisix:9081/apps/hello-node/hooks/ping" }
+    }
+  ],
+  "connections": { "Webhook": { "main": [[{ "node": "Call app", "type": "main", "index": 0 }]] } },
+  "settings": { "executionOrder": "v1" }
+}

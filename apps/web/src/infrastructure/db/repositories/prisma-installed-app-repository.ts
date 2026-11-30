@@ -21,6 +21,13 @@ export class PrismaInstalledAppRepository {
     return rows[0] ? toInstalledApp(rows[0]) : null
   }
 
+  /** The full manifest as installed, for the checks of what an app declared (services, telemetry). */
+  async findManifest(id: string): Promise<Record<string, unknown> | null> {
+    const rows = await prisma.$queryRaw<{ manifest: Record<string, unknown> }[]>`
+      SELECT manifest FROM platform.installed_apps WHERE id = ${id}`
+    return rows[0]?.manifest ?? null
+  }
+
   /** Installed apps enabled for `htxCode` or for every HTX (`*`); with null, only the latter. */
   async list(htxCode: string | null): Promise<InstalledApp[]> {
     const rows = await prisma.$queryRaw<InstalledAppRow[]>`
