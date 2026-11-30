@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Zalo smoke at night:** `platform/tests/smoke-zalo.sh` set the quiet window to 00:00-01:00, which delays three message kinds between 00:00 and 01:00 Vietnam time and failed the four-template-ids check; the window is now one hour, two hours ahead of Vietnam time, so it never covers the present.
 
+### Fixed
+
+- **Notification limit:** `GET /api/notifications` ignored `limit` when no `filter` was given (a missing `filter` reached the schema as `null`), so the inbox's "all" view and "load more" stayed at 5 rows and the 4-row dashboard lists got 5; a missing query value is now read as absent, and `limit` is capped at 100.
+
 ### Upgrade notes
 
 - **Release bundle (kind C) has no `make up-workflow`,** so n8n was never subscribed there since 1.32.0 and Mattermost pushes only every 15 minutes. After importing and publishing the new `mattermost-push` and restarting n8n, run from the bundle folder: `$COMPOSE --profile tools build --quiet dxos-cli && $COMPOSE --profile tools run --rm -T dxos-cli events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification` (README, "Lùi về bản trước", has the check to make first). A rollback below 1.32.0 leaves the 1.32.0 copy of `mattermost-push` in n8n; re-import the older file to get the one-minute push back.
