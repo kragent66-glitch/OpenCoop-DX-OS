@@ -10,7 +10,7 @@ Plugin ngành dọc thứ ba sau chè và tôm, theo đặc tả [`docs/specs/20
 miniapps/dragon-fruit/
 ├── app.yaml                 # manifest: kho lạnh (cold_room), route theo vai, bảng số liệu, menu
 ├── Dockerfile               # golang:1.27-alpine -> FROM scratch, uid 10001, không shell
-├── main.go                  # chạy máy chủ, `healthcheck`
+├── main.go seed.go          # chạy máy chủ, `healthcheck`, `seed-demo <HTX>` (dữ liệu mẫu HTX BT)
 ├── server.go routes.go      # chốt gateway, claim, vai trò, danh sách route
 ├── core.go                  # client gọi lõi: hộ qua Hasura, kho tệp
 ├── store*.go                # giao diện Store và bản pgx (mọi câu SQL ở đây)
@@ -19,10 +19,12 @@ miniapps/dragon-fruit/
 ├── pesticides.go logs.go prices.go intake.go
 ├── packing.go               # chốt chặn tách thị trường, cân bằng khối lượng, mã PUC/PHC (hàm thuần)
 ├── lots.go trace.go qr.go settings.go
+├── coldrooms.go worker.go   # kho lạnh (cold_room), worker orchard-and-cold-watch và ba hành động có người duyệt
 ├── templates/*.html         # html/template, tiếng Việt, không script
 ├── migrations/001_init.sql  # thị trường, PUC, PHC, vườn, đợt hoa, chong đèn
 ├── migrations/002_intake_phi.sql # thuốc, cách ly theo thị trường, nhật ký bất biến, loại quả, giá ngày, phiếu cân
 ├── migrations/003_packing_lots.sql # cài đặt HTX, mẻ đóng gói, phiếu trong mẻ, lô xuất, bộ đếm số lô
+├── migrations/004_cold_watch.sql # kho lạnh, cảnh báo đã đề xuất trong ngày
 └── *_test.go                # go test ./...
 ```
 
@@ -43,7 +45,10 @@ miniapps/dragon-fruit/
 | `/intake/lots/<mã lô>/label` | trưởng HTX, cán bộ | Tem in: mã lô, thị trường, mã vùng trồng, mã cơ sở đóng gói, ngày đóng gói, khối lượng, số thùng và mã QR của trang công khai |
 | `/manage/settings` | trưởng HTX, cán bộ xem; trưởng HTX sửa | Ngưỡng hao hụt đóng gói của HTX (mặc định 8%) |
 | `/public/<HTX>/lot/<mã QR>` | công khai | Trang truy xuất: mã vùng trồng, đợt hoa, ngày thu, số vườn và số vườn có VietGAP, thuốc đã phun 120 ngày trước ngày thu cùng thời gian cách ly cho thị trường của lô, cơ sở đóng gói, chứng nhận có trong hồ sơ, kho lạnh, mã băm sự kiện và kết quả kiểm chuỗi, mã QR. Không tên hộ, không tên người, không giá mua |
-| `/dashboards/overview` | trưởng HTX, cán bộ | Thẻ: vườn đang canh tác, tổng số trụ, đợt hoa chưa đóng, thu mua hôm nay (kg), phiếu cân hôm nay |
+| `/manage/cold-rooms` | trưởng HTX, cán bộ | Kho lạnh: đăng ký làm thực thể `cold_room` của lõi (`PUT /assets/cold_room/<mã>`), ngưỡng nhiệt độ (mặc định 5 đến 8 °C), số đo mới nhất qua NGSI-LD. Lô xuất chỉ chọn được kho đang dùng |
+| `/agent/orchard-and-cold-watch` | token `agent` | Worker mỗi 30 phút, chỉ đề xuất (xem dưới) |
+| `/agent/actions/notify-cold-room`, `notify-harvest-ready`, `notify-code-expiry` | token của `dxos-apps-actor` | Chạy sau khi người duyệt: đọc lại dữ liệu rồi báo qua `POST /notifications` của lõi |
+| `/dashboards/overview` | trưởng HTX, cán bộ | Thẻ: vườn đang canh tác, tổng số trụ, đợt hoa chưa đóng, thu mua hôm nay (kg), phiếu cân hôm nay, kho lạnh ngoài ngưỡng |
 
 **Hộ của vườn.** Role của app không đọc được bảng lõi, nên `orchards.household_id` chỉ giữ mã hộ, không phải khoá ngoại. Danh sách và tên hộ đọc qua Hasura bằng token của chính người dùng (như `leaf-purchase`), chỉ cho trưởng HTX và cán bộ; nông hộ xem vườn nhưng không thấy vườn của ai. Lõi không trả lời thì trang hiện mã hộ và một dòng báo.
 
@@ -70,6 +75,28 @@ Nhiều lần phun cùng chặn thì báo lý do giữ lâu nhất: cấm trư�
 - **Số lô và kiểm toán.** Lô có mã `DF-<HTX>-<YYYYMMDD>-<n>`, `n` lấy từ `lot_day_counters` bằng một upsert khoá dòng, nên hai lô tạo cùng lúc không trùng số. Mã vùng trồng và mã cơ sở được chép vào lô. Sự kiện `EXPORT_LOT_CREATED` (chủ thể `lot:<mã lô>`, không có người hay giá) được ghi vào chuỗi kiểm toán SHA-256 của lõi trong cùng giao dịch: ghi kiểm toán lỗi thì không có lô nào, và số lô không bị mất. Mẻ được ghi `PACKING_BATCH_CREATED` sau khi lưu (lỗi chỉ ghi log).
 - **Trang công khai.** Địa chỉ là `/public/<HTX>/lot/<mã QR>`, mã QR là 128 bit ngẫu nhiên, nên không đoán được từ mã lô (mã lô đánh số tuần tự). Kết quả kiểm chuỗi được nhớ 60 giây (tối đa 500 lô) như `shrimp-farm`. Tem in và trang vẽ mã QR của chính địa chỉ đó khi có `DXOS_PUBLIC_BASE_URL`.
 
+## Kho lạnh và worker `orchard-and-cold-watch` (đặc tả mục 4)
+
+**Số đo.** Thiết bị xuất bản `htx/<mã HTX>/cold_room/<mã kho>/<cảm biến>` với `{"value": 6.5, "ts": "<ISO 8601 có múi giờ>"}`. Cảm biến: `temperature` (-30 đến 50 °C), `humidity` (0 đến 100 %). Kho phải đăng ký trước (trang Kho lạnh hoặc `seed-demo`). Số đo chỉ được đánh giá khi mới hơn 60 phút; cũ hơn là "Số đo cũ". Trang truy xuất của lô hiện dải nhiệt độ của kho từ ngày đóng gói, đọc ở chế độ app và nhớ 60 giây như kết quả kiểm chuỗi.
+
+**Worker.** Agent gọi `GET /agent/orchard-and-cold-watch` mỗi 30 phút bằng token của HTX. Worker chỉ đọc và trả `suggestions` (tối đa 10):
+
+1. `notify_cold_room`: kho đang dùng có nhiệt độ hiện tại ngoài ngưỡng của kho.
+2. `notify_harvest_ready`: với CN và EU, các vườn có đợt hoa dự kiến thu trong 7 ngày mà hôm nay đã qua chốt chặn cách ly cho thị trường đó, và (khi thị trường cần) có mã vùng trồng còn hiệu lực cho thị trường đó.
+3. `notify_code_expiry`: mã vùng trồng hoặc mã cơ sở đóng gói hết hiệu lực trong 30 ngày.
+
+Mỗi cảnh báo (theo khoá như `cold:KL-01`, `harvest:CN:B`, `puc:BT-HTN-001`) chỉ được đề xuất một lần mỗi ngày (bảng `watch_alerts`), nên worker không dồn thông báo vượt giới hạn 30 thông báo mỗi giờ của lõi. Không đọc được số đo kho và không còn gì khác để đề xuất thì trả 502 để agent ghi lần chạy lỗi. Hành động chỉ chạy bằng token của `dxos-apps-actor` sau khi người duyệt, đọc lại dữ liệu trước khi báo; lõi trả 429 (quá giới hạn) thì hành động trả 424 kèm lời giải thích tiếng Việt.
+
+## Dữ liệu mẫu HTX BT (đặc tả mục 5)
+
+`dragon-fruit seed-demo <HTX>` (chạy trong container của app qua `exec` dạng mảng, vì image không có shell) đăng ký kho lạnh `KL-01` qua lõi ở chế độ app, rồi, chỉ khi HTX chưa có dữ liệu, thêm: sáu thị trường, bốn loại quả, giá hôm nay cho VN, CN, EU; mã vùng trồng `BT-HTN-001` (CN, EU) và `BT-HTN-002` (chỉ VN), cơ sở đóng gói `BT-PHC-01` (CN, EU); vườn A (1.200 trụ ruột trắng) và B (800 trụ ruột đỏ) trên `BT-HTN-001`, C (1.000 trụ ruột trắng) và D (600 trụ ruột đỏ) trên `BT-HTN-002`; vườn A mở cùng lúc đợt tự nhiên và đợt chong đèn (có nhật ký chong đèn HTX ứng tiền điện); thuốc Anvil 5SC (cách ly VN 7, CN 14, EU 21 ngày) phun ở vườn A 10 ngày trước. Kết quả: cân vườn A cho VN được nhận, cho EU bị chặn "còn 11 ngày"; lô CN có quả vườn C bị chặn vì vườn C không có mã vùng trồng cho CN.
+
+`make demo-seed-dragon-fruit` (`platform/demo/seed-dragon-fruit.sh`) chạy toàn bộ cho HTX BT: thêm hồ sơ HTX nếu thiếu (`platform/demo/bt-htx.sql`, giống dòng của `apps/web/prisma/demo-cooperatives.ts`), tạo ba tài khoản `manager_bt`, `officer_bt`, `farmer_bt` (`./dxos demo accounts`), `./dxos install miniapps/dragon-fruit --htx BT`, `seed-demo BT`, rồi xuất bản 24 giờ số đo của `KL-01` qua MQTT bằng tài khoản thiết bị `BT` trong `DXOS_MQTT_DEVICES` (thiếu thì bỏ qua bước số đo, vẫn thoát 0). Ba số đo cuối của kho nóng hơn 8 °C nên worker có một cảnh báo trong một giờ sau khi chạy. `make demo-up` gọi lệnh này sau phần tôm. Câu chuyện E2E: `apps/web/tests/e2e/story/dragon-fruit.spec.ts`.
+
+## Tài chính (PR 5, chưa làm)
+
+Đặc tả mục 1.2 và mục 6: tiền điện chong đèn HTX ứng trước (`lighting_logs.advanced_by_htx`) và tiền thu mua phải đi qua `core.outbox` sang `coop-finance` và `coop-ledger` (sự kiện `app.dragon-fruit.lighting.advanced`, `app.dragon-fruit.intake.confirmed`). Lõi hiện tại (1.31.0) chưa có `core.outbox` và hai plugin đó, nên plugin chưa tạo bảng tạm ứng hay quyết toán riêng nào; dữ liệu cần cho PR 5 đã có sẵn trong `lighting_logs` và `intake_tickets`.
+
 ## Cấu hình
 
 | Biến | Ý nghĩa |
@@ -85,7 +112,7 @@ Nhiều lần phun cùng chặn thì báo lý do giữ lâu nhất: cấm trư�
 ./dxos install miniapps/dragon-fruit --htx BT
 ```
 
-Không khai `pack`, nên bật theo HTX như `shrimp-farm`.
+Không khai `pack`, nên bật theo HTX như `shrimp-farm`. Dữ liệu mẫu: `make demo-seed-dragon-fruit` (xem trên).
 
 ## Kiểm thử
 
