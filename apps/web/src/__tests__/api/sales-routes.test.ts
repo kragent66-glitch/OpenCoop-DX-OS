@@ -98,6 +98,13 @@ describe('sales routes', () => {
     }
   })
 
+  it('answers the receivables summary under the top-level data key', async () => {
+    signIn('accountant')
+    const res = await receivables.GET(req('GET'), {})
+    expect(res.status).toBe(200)
+    expect(Object.keys(await res.json())).toEqual(['data'])
+  })
+
   it('changes the due date of a wholesale order', async () => {
     signIn('accountant')
     const { data } = await (await orders.POST(req('POST', body()), {})).json()
