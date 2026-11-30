@@ -10,6 +10,7 @@ import { ProfileForm } from '@/app/manager/profile/_components/ProfileForm'
 import { GetHtxProfileUseCase } from '@/application/useCases/GetHtxProfileUseCase'
 
 const findUnique = jest.fn()
+jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 jest.mock('@/auth', () => ({ auth: jest.fn().mockResolvedValue({ user: { id: 'u1', name: 'A', htxCode: 'XX' } }) }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn().mockResolvedValue({ htxCode: 'XX' }) }))
 jest.mock('next/navigation', () => ({
@@ -27,8 +28,8 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
 }))
 jest.mock('@/infrastructure/db/repositories/PrismaHtxProfileRepository', () => ({ PrismaHtxProfileRepository: jest.fn() }))
 jest.mock('@/application/useCases/GetHtxProfileUseCase', () => ({ GetHtxProfileUseCase: jest.fn() }))
-jest.mock('@/infrastructure/db/repositories/PrismaBulletinRepository', () => ({
-  PrismaBulletinRepository: jest.fn().mockImplementation(() => ({ getAllLatestBulletins: async () => [] })),
+jest.mock('@/infrastructure/core/gateway-bulletin-reader', () => ({
+  GatewayBulletinReader: jest.fn().mockImplementation(() => ({ getAllLatestBulletins: async () => [] })),
 }))
 jest.mock('@/components/features/telegram/TelegramLinkCard', () => ({ TelegramLinkCard: () => null }))
 jest.mock('@/components/features/farmer-web/SignOutButton', () => ({ SignOutButton: () => null }))

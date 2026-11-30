@@ -14,6 +14,7 @@ import AccountantLayout from '@/app/accountant/layout'
 const getProfile = jest.fn()
 let path: string | null = null
 
+jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 jest.mock('next/headers', () => ({ headers: () => ({ get: () => path }) }))
 jest.mock('@/lib/apps/feed-loader', () => ({ loadAppFeed: jest.fn() }))
 jest.mock('@/auth', () => ({ auth: jest.fn() }))

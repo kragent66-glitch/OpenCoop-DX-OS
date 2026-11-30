@@ -6,12 +6,13 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
 import { PrismaNotificationRepository } from '@/infrastructure/db/notification/prisma-notification-repository'
+import { CoreGatewayClient } from '@/infrastructure/core/core-gateway.client'
+import { GatewayNotificationReader } from '@/infrastructure/core/gateway-notification-reader'
 import { GetNotificationsUseCase } from '@/application/notification/get-notifications-usecase'
 import { MarkNotificationReadUseCase } from '@/application/notification/mark-notification-read-usecase'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
 const notificationRepo = new PrismaNotificationRepository()
-const getNotificationsUseCase = new GetNotificationsUseCase(notificationRepo)
 const markNotificationReadUseCase = new MarkNotificationReadUseCase(notificationRepo)
 
 const getQuerySchema = z.object({
@@ -26,14 +27,16 @@ const putBodySchema = z.object({
 })
 
 async function getNotifications(req: Request) {
-  const { userId, htxProfileId } = await requireTenant()
+  const { userId, htxProfileId, role } = await requireTenant()
 
   const { searchParams } = new URL(req.url)
   const validationResult = getQuerySchema.safeParse({ limit: searchParams.get('limit'), filter: searchParams.get('filter') })
   const limit = validationResult.success ? validationResult.data.limit : 5
   const filter = validationResult.success ? validationResult.data.filter : undefined
 
-  const result = await getNotificationsUseCase.execute(userId, htxProfileId, limit, filter)
+  // Hasura has no permission for the accountant role: its list stays on Prisma, scoped by the same user and cooperative.
+  const reader = role === 'accountant' ? notificationRepo : new GatewayNotificationReader(new CoreGatewayClient(role))
+  const result = await new GetNotificationsUseCase(reader).execute(userId, htxProfileId, limit, filter)
   return NextResponse.json({ data: result }, { status: 200 })
 }
 

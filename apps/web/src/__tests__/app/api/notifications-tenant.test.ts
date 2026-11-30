@@ -10,6 +10,7 @@ import { PrismaNotificationRepository } from '@/infrastructure/db/notification/p
 import { PrismaJournalRepository } from '@/infrastructure/db/journal/PrismaJournalRepository'
 import { sseEmitter, SSE_EVENTS } from '@/lib/sse-emitter'
 
+jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn().mockResolvedValue('tok') }))
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 // The event of each notification is covered by outbox-producers/notification.test.ts.
 jest.mock('@/infrastructure/db/outbox/emit-event', () => ({ emitEvent: jest.fn() }))
@@ -36,9 +37,17 @@ const scoped = {
   ],
 }
 
-function signIn(htxCode: string | null) {
-  mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'officer', htxCode } })
+function signIn(htxCode: string | null, role = 'officer') {
+  mock(auth).mockResolvedValue({ user: { id: 'u1', role, htxCode } })
 }
+
+// The list of every role but the accountant is read through the gateway.
+const coreFetch = jest.fn()
+const coreRequest = () => {
+  const [, init] = coreFetch.mock.calls[0]
+  return { role: init.headers['x-hasura-role'], body: JSON.parse(init.body) }
+}
+const coreRow = { id: 'n1', type: 'SYSTEM', title: 't', body: 'b', recipient_id: null, household_id: null, sender_id: null, is_read: false, deep_link_url: null, tts_text: null, created_at: '2026-07-20T01:02:03' }
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -48,24 +57,32 @@ beforeEach(() => {
   mock(prisma.notification.findMany).mockResolvedValue([])
   mock(prisma.notification.create).mockResolvedValue({ recipient_id: null })
   mock(prisma.$transaction).mockImplementation(async (run) => run(prisma))
+  coreFetch.mockImplementation(async () => new Response(JSON.stringify({ data: { notifications: [] } })))
+  global.fetch = coreFetch as unknown as typeof fetch
 })
 
 const list = () => getNotifications(new Request('http://localhost/api/notifications?limit=5'), {})
 
 describe('reading notifications', () => {
-  test('the list holds the user rows and the broadcasts of the caller HTX only', async () => {
+  test('the list is read through the gateway as the role, and Hasura keeps the user rows and the broadcasts of the caller HTX', async () => {
     signIn('TC')
     expect((await list()).status).toBe(200)
-    expect(mock(prisma.notification.findMany).mock.calls[0][0].where).toEqual(scoped)
+    expect(coreRequest().role).toBe('officer')
+    expect(coreRequest().body.variables).toEqual({ where: {}, limit: 5 })
+    expect(prisma.notification.findMany).not.toHaveBeenCalled()
   })
 
-  test('the unread count comes from the scoped rows', async () => {
+  test('the unread count comes from the rows the gateway returned', async () => {
     signIn('TC')
-    mock(prisma.notification.findMany).mockResolvedValue([
-      { id: 'n1', title: 't', body: 'b', type: 'SYSTEM', is_read: false, created_at: new Date() },
-      { id: 'n2', title: 't', body: 'b', type: 'SYSTEM', is_read: true, created_at: new Date() },
-    ])
+    coreFetch.mockImplementation(async () => new Response(JSON.stringify({ data: { notifications: [coreRow, { ...coreRow, id: 'n2', is_read: true }] } })))
     expect((await (await list()).json()).data.unreadCount).toBe(1)
+  })
+
+  test('a gateway that cannot answer is a 503 and the rows are never read from Prisma', async () => {
+    signIn('TC')
+    coreFetch.mockImplementation(async () => new Response('{}', { status: 502 }))
+    expect((await list()).status).toBe(503)
+    expect(prisma.notification.findMany).not.toHaveBeenCalled()
   })
 
   test('a caller without an HTX gets 403 NO_HTX and no rows are read', async () => {
@@ -119,8 +136,9 @@ describe('which null-recipient rows a user can see', () => {
     )
   }
 
+  // The accountant is the one role still read through Prisma, so it pins this where clause.
   async function seenBy(htxCode: string) {
-    signIn(htxCode)
+    signIn(htxCode, 'accountant')
     const { data } = await (await list()).json()
     return { ids: data.notifications.map((n: { id: string }) => n.id), unreadCount: data.unreadCount }
   }

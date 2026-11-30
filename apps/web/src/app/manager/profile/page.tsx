@@ -4,7 +4,8 @@
 import Link from 'next/link'
 import { Eye, Landmark, Layers, Leaf, Ruler, Users } from 'lucide-react'
 import { GetHtxProfileUseCase } from '@/application/useCases/GetHtxProfileUseCase'
-import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
+import { CoreGatewayClient } from '@/infrastructure/core/core-gateway.client'
+import { GatewayHtxProfileReader } from '@/infrastructure/core/gateway-htx-profile-reader'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { requireTenant } from '@/lib/api/tenant'
 import { auth } from '@/auth'
@@ -33,8 +34,7 @@ async function loadOverview(htxProfileId: string) {
 export default async function HtxProfilePage() {
   const { htxCode } = await requireTenant()
   const session = await auth()
-  const profileRepo = new PrismaHtxProfileRepository(prisma)
-  const useCase = new GetHtxProfileUseCase(profileRepo)
+  const useCase = new GetHtxProfileUseCase(new GatewayHtxProfileReader(new CoreGatewayClient('manager')))
 
   // F4: Handle NotFoundError gracefully — do not crash the page
   let profile = null

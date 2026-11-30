@@ -14,7 +14,7 @@ export interface NotificationDTO {
 }
 
 export class GetNotificationsUseCase {
-  constructor(private readonly notificationPort: NotificationPort) {}
+  constructor(private readonly notificationPort: Pick<NotificationPort, 'getRecentByUserId'>) {}
 
   private getTone(type: string): 'green' | 'amber' | 'blue' | 'neutral' {
     switch (type) {
