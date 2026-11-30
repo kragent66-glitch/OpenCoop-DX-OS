@@ -33,8 +33,9 @@ type fakeStore struct {
 	cycles     map[string][]Cycle
 	lighting   map[string][]LightingLog
 	nextID     int
-	failOn     string      // a method name that fails
-	in         *fakeIntake // the part of PR 2, made on first use
+	failOn     string       // a method name that fails
+	in         *fakeIntake  // the part of PR 2, made on first use
+	pk         *fakePacking // the part of PR 3, made on first use
 }
 
 func newFakeStore() *fakeStore {
@@ -276,6 +277,13 @@ type fakeCore struct {
 	uploadErr     error
 	fileStatus    map[string]string
 	downloadErr   error
+	audits        []fakeAudit
+	auditResult   AuditResult
+	eventsCalls   []fakeAudit
+	notified      []fakeNotice
+	failAudit     error
+	failEvents    error
+	failNotify    error
 }
 
 type fakeUpload struct {
@@ -422,3 +430,30 @@ func TestMain(m *testing.M) {
 
 // bg is the context of the calls the tests make on the fake store directly.
 var bg = context.Background()
+
+// The audit and notification part of the fake core (PR 3).
+type fakeAudit struct {
+	who         Caller
+	op, subject string
+	details     map[string]any
+}
+
+type fakeNotice struct {
+	who Caller
+	n   Notification
+}
+
+func (c *fakeCore) RecordAudit(_ context.Context, who Caller, op, subject string, details map[string]any) error {
+	c.audits = append(c.audits, fakeAudit{who, op, subject, details})
+	return c.failAudit
+}
+
+func (c *fakeCore) AuditEvents(_ context.Context, who Caller, subject string) (AuditResult, error) {
+	c.eventsCalls = append(c.eventsCalls, fakeAudit{who: who, subject: subject})
+	return c.auditResult, c.failEvents
+}
+
+func (c *fakeCore) Notify(_ context.Context, who Caller, n Notification) error {
+	c.notified = append(c.notified, fakeNotice{who, n})
+	return c.failNotify
+}

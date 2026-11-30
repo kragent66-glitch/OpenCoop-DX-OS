@@ -207,7 +207,7 @@ func (s *fakeStore) CreateTicket(_ context.Context, htx string, t Ticket, gate f
 
 func (s *fakeStore) ListTickets(_ context.Context, htx string, day time.Time, limit int) ([]Ticket, error) {
 	var out []Ticket
-	for _, t := range s.intake().tickets[htx] {
+	for _, t := range s.ticketsWithBatch(htx) {
 		if t.HarvestedOn.Equal(day) {
 			out = append(out, t)
 		}
@@ -216,7 +216,7 @@ func (s *fakeStore) ListTickets(_ context.Context, htx string, day time.Time, li
 }
 
 func (s *fakeStore) GetTicket(_ context.Context, htx, id string) (Ticket, bool, error) {
-	for _, t := range s.intake().tickets[htx] {
+	for _, t := range s.ticketsWithBatch(htx) {
 		if t.ID == id {
 			return t, true, nil
 		}
@@ -226,6 +226,9 @@ func (s *fakeStore) GetTicket(_ context.Context, htx, id string) (Ticket, bool, 
 
 func (s *fakeStore) VoidTicket(_ context.Context, htx, id, reason string) (bool, error) {
 	for i, t := range s.intake().tickets[htx] {
+		if _, packed := s.packing().members[htx][id]; t.ID == id && packed {
+			return false, errTicketPacked // the trigger of the real table
+		}
 		if t.ID == id && !t.Voided {
 			s.in.tickets[htx][i].Voided, s.in.tickets[htx][i].VoidReason = true, reason
 			return true, nil
