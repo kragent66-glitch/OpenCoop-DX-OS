@@ -23,6 +23,7 @@ const repo = {
   countPending: jest.fn(async () => 0),
   enable: jest.fn(async () => undefined),
   stop: jest.fn(async () => ({ returned: 2 })),
+  dayItems: jest.fn(async () => []),
 }
 const notifier = { enabled: jest.fn(async () => undefined), stopped: jest.fn(async () => undefined) }
 jest.mock('@/application/telegram/telegram-services', () => ({ autopilotService: () => mockService() }))
@@ -43,10 +44,10 @@ beforeEach(() => {
   ;(auth as jest.Mock).mockResolvedValue({ user: { name: 'Lan' }, authTime: nowSeconds() - 30 })
 })
 
-// The frozen feature under test runs only with the labs switch on (ADR 0005).
+// Phase 3: the autopilot is out of labs, so it must answer with the switch off (the frozen routes keep their own test).
 const previousLabs = process.env.DXOS_LABS
 beforeEach(() => {
-  process.env.DXOS_LABS = '1'
+  delete process.env.DXOS_LABS
 })
 afterEach(() => {
   if (previousLabs === undefined) delete process.env.DXOS_LABS
@@ -92,10 +93,17 @@ describe('POST /api/agent/autopilot/enable', () => {
   })
 
   test.each([
-    ['not acknowledged', { ...validBody, acknowledged: false }],
     ['a kind that is not unlockable', { ...validBody, unlocked_kinds: ['journal.reject'] }],
     ['harvest.approve, which is human-only', { ...validBody, unlocked_kinds: ['harvest.approve'] }],
-    ['journal.approve, which is human-only', { ...validBody, unlocked_kinds: ['journal.approve'] }],
+    ['no unlocked_kinds at all', { daily_cap: 30, acknowledged: true }],
+  ])('%s is accepted and ignored: nothing is stored as unlocked', async (_name, body) => {
+    const res = await postEnable(post('/enable', body), undefined)
+    expect(res.status).toBe(200)
+    expect(repo.enable).toHaveBeenCalledWith('TC', expect.objectContaining({ unlockedKinds: [] }))
+  })
+
+  test.each([
+    ['not acknowledged', { ...validBody, acknowledged: false }],
     ['a cap over 50', { ...validBody, daily_cap: 51 }],
     ['a missing body', undefined],
   ])('%s answers 400', async (_name, body) => {

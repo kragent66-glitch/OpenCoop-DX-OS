@@ -14,6 +14,7 @@ import type {
   BlockOutcome,
   DueProposal,
   EnableAutopilotRecord,
+  AutopilotDayItemRecord,
 } from '@/domain/agent/ports/AutopilotRepository'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
@@ -170,6 +171,18 @@ export class PrismaAutopilotRepository implements AutopilotRepository {
     })
   }
 
+  async releaseClaims(htxCode: string, ids: string[]): Promise<number> {
+    if (ids.length === 0) return 0
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:autopilot', true)`
+      return tx.$executeRaw`
+        UPDATE platform.agent_proposals
+        SET run_claimed_at = NULL
+        WHERE id = ANY(${ids}::uuid[]) AND htx_code = ${htxCode} AND status = 'proposed'
+      `
+    })
+  }
+
   async block(htxCode: string, proposalId: string, userId: string): Promise<BlockOutcome> {
     const actor = `user:${userId}`
     return prisma.$transaction(async (tx) => {
@@ -210,6 +223,17 @@ export class PrismaAutopilotRepository implements AutopilotRepository {
     `
     const row = rows[0]
     return { autoRuns: row?.auto_runs ?? 0, blocked: row?.blocked ?? 0, failuresLastHour: row?.failures ?? 0 }
+  }
+
+  async dayItems(htxCode: string, dayStart: Date): Promise<AutopilotDayItemRecord[]> {
+    const rows = await prisma.$queryRaw<{ id: string; kind: string; payload: Record<string, unknown>; decided_at: Date; status: 'executed' | 'failed' }[]>`
+      SELECT id::text AS id, kind, payload, decided_at, status FROM platform.agent_proposals
+      WHERE htx_code = ${htxCode} AND decision_channel = 'autopilot' AND status IN ('executed', 'failed')
+        AND decided_at >= ${dayStart}
+      ORDER BY decided_at DESC
+      LIMIT 50
+    `
+    return rows.map((r) => ({ id: r.id, kind: r.kind, payload: r.payload, decidedAt: r.decided_at, status: r.status }))
   }
 
   async countPending(htxCode: string): Promise<number> {

@@ -17,10 +17,8 @@ jest.mock('@/lib/api/fetch-json', () => ({
 
 const kinds = [
   { kind: 'notification.internal', title_vi: 'Thông báo nội bộ', autonomy: 'auto', risk: 'low', window_minutes: 0, match_rate: 0.97, sample: 30, warning: false },
-  { kind: 'journal.reject', title_vi: 'Yêu cầu sửa nhật ký', autonomy: 'auto', risk: 'medium', window_minutes: 15, match_rate: 0.8, sample: 10, warning: true },
-  { kind: 'miniapp.install', title_vi: 'Cài mini-app', autonomy: 'unlockable', risk: 'high', window_minutes: 120, match_rate: null, sample: 0, warning: false },
-  { kind: 'miniapp.remove', title_vi: 'Gỡ mini-app', autonomy: 'unlockable', risk: 'medium', window_minutes: 15, match_rate: 0.95, sample: 20, warning: false },
-  { kind: 'improvement.adopt', title_vi: 'Áp dụng cải tiến', autonomy: 'never', risk: 'low', window_minutes: 0, match_rate: null, sample: 0, warning: false },
+  { kind: 'app.tea-shop.note.add', title_vi: 'Ghi chú của cửa hàng', autonomy: 'auto', risk: 'low', window_minutes: 0, match_rate: 0.8, sample: 10, warning: true },
+  { kind: 'app.tea-shop.stock.note', title_vi: 'Ghi chú kho', autonomy: 'auto', risk: 'low', window_minutes: 0, match_rate: null, sample: 0, warning: false },
 ]
 
 function status(overrides: Record<string, unknown> = {}) {
@@ -31,7 +29,7 @@ function status(overrides: Record<string, unknown> = {}) {
     daily_cap: 50,
     unlocked_kinds: [],
     kinds,
-    today: { ran: 0, blocked: 0, pending: 0 },
+    today: { ran: 0, blocked: 0, pending: 0, items: [] },
     can_enable: true,
     ...overrides,
   }
@@ -48,40 +46,38 @@ describe('AutopilotSection', () => {
     global.fetch = jest.fn()
   })
 
-  test('mode off shows the three groups, the rates and the 90% warning', async () => {
+  test('mode off shows the low-risk kinds only, with the rates and the 90% warning', async () => {
     render(<AutopilotSection role="manager" />)
     expect(await screen.findByRole('heading', { name: 'Tự vận hành' })).toBeInTheDocument()
     expect(screen.getByText('Đang tắt')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Tự chạy' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Có thể mở thêm' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Luôn cần người' })).toBeInTheDocument()
+    // Nothing is opened by hand any more: no unlock group, no human-only group.
+    expect(screen.queryByRole('heading', { name: 'Có thể mở thêm' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Luôn cần người' })).not.toBeInTheDocument()
     expect(screen.getByText(/Khớp 97% \(30 đề xuất 30 ngày\)/)).toBeInTheDocument()
     expect(screen.getByText(/Khớp 80% .*Dưới 90%/)).toBeInTheDocument()
     expect(screen.getAllByText('Chưa có dữ liệu so sánh').length).toBeGreaterThan(0)
-    expect(screen.getByText('chạy ở lượt kế tiếp')).toBeInTheDocument()
-    expect(screen.getByText('chờ 2 giờ để chặn')).toBeInTheDocument()
-    expect(screen.getByLabelText('Cài mini-app')).not.toBeChecked()
+    expect(screen.getAllByText('chạy ở lượt kế tiếp')).toHaveLength(3)
+    expect(screen.getByText('Ghi chú của cửa hàng')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Dừng ngay' })).not.toBeInTheDocument()
   })
 
-  test('the enable button needs the acknowledgement, then sends the opened kinds and the cap', async () => {
+  test('the enable button needs the acknowledgement, then sends the cap and no kinds', async () => {
     render(<AutopilotSection role="manager" />)
     const button = await screen.findByRole('button', { name: 'Bật tự vận hành' })
     expect(button).toBeDisabled()
-    fireEvent.click(screen.getByLabelText('Cài mini-app'))
     fireEvent.change(screen.getByLabelText(/Tối đa việc tự chạy/), { target: { value: '20' } })
     fireEvent.click(screen.getByLabelText(/Tôi hiểu các việc trên sẽ tự chạy dưới tên tôi/))
     expect(button).toBeEnabled()
 
-    respond(true, 200, { data: status({ enabled: true, enabled_by_name: 'Lan', daily_cap: 20, unlocked_kinds: ['miniapp.install'] }) })
+    respond(true, 200, { data: status({ enabled: true, enabled_by_name: 'Lan', daily_cap: 20 }) })
     fireEvent.click(button)
 
     await waitFor(() => expect(screen.getByText('Đang bật')).toBeInTheDocument())
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
     expect(url).toBe('/api/agent/autopilot/enable')
-    expect(JSON.parse(init.body)).toEqual({ unlocked_kinds: ['miniapp.install'], daily_cap: 20, acknowledged: true })
+    expect(JSON.parse(init.body)).toEqual({ daily_cap: 20, acknowledged: true })
     expect(screen.getByRole('button', { name: 'Dừng ngay' })).toBeInTheDocument()
-    expect(screen.getByText('Đã mở thêm: Cài mini-app.')).toBeInTheDocument()
   })
 
   test('without a fresh sign-in the button says so and sends the person through sign-in', async () => {
@@ -119,6 +115,19 @@ describe('AutopilotSection', () => {
     await waitFor(() => expect(screen.getByText('Đang tắt')).toBeInTheDocument())
     expect((global.fetch as jest.Mock).mock.calls[0][0]).toBe('/api/agent/autopilot/stop')
     expect(screen.getByText(/Đã dừng theo yêu cầu/)).toBeInTheDocument()
+  })
+
+  test('the runs of today are listed with a link to the proposal', async () => {
+    const items = [
+      { proposal_id: 'p-1', kind: 'notification.internal', title_vi: 'Thông báo nội bộ', preview: 'Cảm biến không gửi số đo', ran_at: '2026-11-27T04:30:00.000Z', status: 'executed' },
+      { proposal_id: 'p-2', kind: 'app.tea-shop.note.add', title_vi: 'Ghi chú của cửa hàng', preview: 'Ghi chú', ran_at: '2026-11-27T04:40:00.000Z', status: 'failed' },
+    ]
+    fetchJsonMock.mockResolvedValue({ data: status({ enabled: true, enabled_by_name: 'Lan', today: { ran: 1, blocked: 0, pending: 0, items } }) })
+    render(<AutopilotSection role="manager" />)
+    const list = await screen.findByRole('list', { name: 'Việc đã tự chạy hôm nay' })
+    expect(list).toHaveTextContent('Cảm biến không gửi số đo')
+    expect(list).toHaveTextContent('Bị lỗi')
+    expect(screen.getByRole('link', { name: /Cảm biến không gửi số đo/ })).toHaveAttribute('href', '/manager/ai?proposal=p-1')
   })
 
   test('an officer sees the status and Dừng ngay only', async () => {
