@@ -13,10 +13,6 @@ import * as appRequests from '@/app/api/agent/app-requests/route'
 import * as appRequestAnswer from '@/app/api/agent/app-requests/[id]/answer/route'
 import * as appRequestCancel from '@/app/api/agent/app-requests/[id]/cancel/route'
 import * as appRequestFile from '@/app/api/agent/app-requests/[id]/files/[name]/route'
-import * as autopilot from '@/app/api/agent/autopilot/route'
-import * as autopilotEnable from '@/app/api/agent/autopilot/enable/route'
-import * as autopilotStop from '@/app/api/agent/autopilot/stop/route'
-import * as autopilotTick from '@/app/api/internal/agent/autopilot/tick/route'
 import * as builderRequests from '@/app/api/internal/agent/app-builder/requests/route'
 import * as builderAnnounce from '@/app/api/internal/agent/app-builder/requests/[id]/announce/route'
 import * as builderQuestions from '@/app/api/internal/agent/app-builder/requests/[id]/questions/route'
@@ -39,10 +35,6 @@ const routes: [string, unknown][] = [
   ['POST /api/agent/app-requests/[id]/answer', appRequestAnswer.POST],
   ['POST /api/agent/app-requests/[id]/cancel', appRequestCancel.POST],
   ['GET /api/agent/app-requests/[id]/files/[name]', appRequestFile.GET],
-  ['GET /api/agent/autopilot', autopilot.GET],
-  ['POST /api/agent/autopilot/enable', autopilotEnable.POST],
-  ['POST /api/agent/autopilot/stop', autopilotStop.POST],
-  ['POST /api/internal/agent/autopilot/tick', autopilotTick.POST],
   ['GET /api/internal/agent/app-builder/requests', builderRequests.GET],
   ['POST /api/internal/agent/app-builder/requests/[id]/announce', builderAnnounce.POST],
   ['POST /api/internal/agent/app-builder/requests/[id]/questions', builderQuestions.POST],

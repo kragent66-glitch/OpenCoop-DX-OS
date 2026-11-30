@@ -62,6 +62,8 @@ EVENT_PAGES_PER_CYCLE = 10
 IMPROVEMENT_AT = _time_env(os.environ, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30))
 STRATEGY_AT = time(6, 15)  # Vietnam time, on a quarter's first day: after A9's campaign at 06:00 (contract C5 of M11)
 ASSISTANT_POLL_SECONDS = 1.5
+# The tea agents (A1 to A5 and A13) run only for a cooperative with this pack; A6, A7, A9 and A10 run for every one.
+TEA_AGENTS_PACK = "tea-core"
 # The web expires an assistant request after 60 s; a result must land before that.
 ASSISTANT_EXTERNAL_TIMEOUT_SECONDS = 45.0
 
@@ -255,8 +257,17 @@ def _guarded(label: str, htx_code: str, run) -> None:
         log.exception("%s failed for htx=%s", label, htx_code)
 
 
-def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentSettings) -> None:
-    """A2 to A5 and A8 (rules, plus the bulletin's LLM). They run for every cooperative with credentials, as A1 does."""
+def _tea_enabled(runtime: _CooperativeRuntime) -> bool | None:
+    """Whether the cooperative has the `tea-core` pack; None when the list could not be read (nothing is handled or acked)."""
+    try:
+        return TEA_AGENTS_PACK in runtime.gateway.get_enabled_packs()
+    except Exception:
+        log.exception("Could not read the enabled packs for htx=%s; the tea agents and the events wait for the next cycle", runtime.creds.htx_code)
+        return None
+
+
+def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentSettings, tea: bool | None = True) -> None:
+    """A2 to A5, A8 to A13 (rules, plus LLM steps). `tea` is false without `tea-core`: A2, A3, A4, A5 and A13 skip; None (pack list unreadable) also leaves the events unread."""
     htx = runtime.creds.htx_code
     gateway = runtime.gateway
 
@@ -301,7 +312,7 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
             events = page.get("events") or []
             if not events:
                 return
-            if not cross_check_ran and any(e.get("topic") == CROSS_CHECK_EVENT_TOPIC for e in events):
+            if tea and not cross_check_ran and any(e.get("topic") == CROSS_CHECK_EVENT_TOPIC for e in events):
                 _run_cross_check(gateway, now, settings)
                 cross_check_ran = True
             gateway.ack_events(int(events[-1]["id"]))
@@ -377,17 +388,23 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
         strategy.run_strategy(gateway, now, chain)
         runtime.strategy.record(now)  # a drafted, skipped or refused quarter is done; a raised failure is retried next cycle
 
-    _guarded("A2 field-watch", htx, field_watch_cycle)
-    _guarded("A4 harvest-ready", htx, harvest_cycle)
-    _guarded("A3 disease-watch", htx, disease_cycle)
-    _guarded("events", htx, events_cycle)  # before the daily A13: when it ran A13, the daily run waits for the next cycle
-    _guarded("A13 cross-check", htx, cross_check_cycle)
+    if tea:
+        _guarded("A2 field-watch", htx, field_watch_cycle)
+        _guarded("A4 harvest-ready", htx, harvest_cycle)
+        _guarded("A3 disease-watch", htx, disease_cycle)
+    # Events are read for every cooperative so the outbox never backs up; only a tea cooperative acts on a leaf ticket.
+    # With the pack list unreadable nothing is known about what to do with them, so the page is not read or acked.
+    if tea is not None:
+        _guarded("events", htx, events_cycle)  # before the daily A13: when it ran A13, the daily run waits for the next cycle
+    if tea:
+        _guarded("A13 cross-check", htx, cross_check_cycle)
     labs = labs_enabled()  # frozen agents are not scheduled at all, so no call reaches a 404 route
     if labs:
         _guarded("A8 staff-tasks", htx, staff_tasks_cycle)
     _guarded("app suggestions", htx, app_suggestions_cycle)  # before A9, so the campaign sees them
     _guarded("A9 daily-campaign", htx, campaign_cycle)
-    _guarded("A5 bulletin", htx, bulletin_cycle)
+    if tea:
+        _guarded("A5 bulletin", htx, bulletin_cycle)
     _guarded("A10 improvement", htx, improvement_cycle)
     if labs:
         _guarded("A12 app-builder", htx, app_builder_cycle)
@@ -428,12 +445,13 @@ def run_once(
         except Exception:
             log.exception("A1 journal-review failed for htx=%s", creds.htx_code)
             continue
-        _guarded("A1 journal-review", creds.htx_code, lambda: _journal_review_cycle(runtime, now, settings))
+        tea = _tea_enabled(runtime)
+        if tea:
+            _guarded("A1 journal-review", creds.htx_code, lambda: _journal_review_cycle(runtime, now, settings))
         # The M4 agents come after A1: the bulletin's LLM call can take minutes and must not delay the journal review.
-        _run_m4_agents(runtime, now, settings)
+        _run_m4_agents(runtime, now, settings, tea)
         # Cheap when the mode is off; the web re-checks every condition, so a failed tick only delays the run.
-        if labs_enabled():
-            _guarded("autopilot tick", creds.htx_code, runtime.gateway.post_autopilot_tick)
+        _guarded("autopilot tick", creds.htx_code, runtime.gateway.post_autopilot_tick)
 
 
 def _journal_review_cycle(runtime: _CooperativeRuntime, now: datetime, settings: AgentSettings) -> None:

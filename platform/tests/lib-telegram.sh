@@ -136,14 +136,16 @@ main().catch((err) => { console.error(err.message); process.exit(1); });
 ' "$TG_TOKEN_VALUE" "$1" "$2" "$(user_token smoke_manager_tc)" "$TG_SUB"
 }
 
-# web_status_as <keycloak user> <htx code> <path>: the status the web answers to that manager's browser session.
+# web_status_as <keycloak user> <htx code> <path> [method] [body]: the status the web answers to that manager's browser session
+# (GET by default). With a fourth argument the request uses that method (an empty JSON object is sent for POST and PUT), and
+# with a fifth argument "body" the answer is "<status> <body>", so a test can tell the web's own answer from the gateway's.
 # Whether a cooperative has an app is the rule of the web's app proxy; the gateway's internal port checks the role only.
 # So "only this cooperative can open it" is asked of the web. The session cookie is built as in webapp_session above.
 web_status_as() {
   $COMPOSE exec -T web node -e '
 const crypto = require("node:crypto");
 async function main() {
-  const [accessToken, htxCode, path] = process.argv.slice(1);
+  const [accessToken, htxCode, path, method = "GET", showBody = ""] = process.argv.slice(1);
   const token = JSON.parse(Buffer.from(accessToken.split(".")[1], "base64url").toString());
   const b64u = (b) => Buffer.from(b).toString("base64url");
   const name = "authjs.session-token";
@@ -158,11 +160,17 @@ async function main() {
   al.writeBigUInt64BE(BigInt(header.length * 8));
   const tag = crypto.createHmac("sha512", key.subarray(0, 32)).update(Buffer.concat([Buffer.from(header), iv, ct, al])).digest().subarray(0, 32);
   const cookie = name + "=" + [header, "", b64u(iv), b64u(ct), b64u(tag)].join(".");
-  const res = await fetch("http://localhost:3000" + path, { headers: { Cookie: cookie }, redirect: "manual" });
-  console.log(res.status);
+  const hasBody = method === "POST" || method === "PUT";
+  const res = await fetch("http://localhost:3000" + path, {
+    method,
+    headers: { Cookie: cookie, ...(hasBody && { "Content-Type": "application/json" }) },
+    ...(hasBody && { body: "{}" }),
+    redirect: "manual",
+  });
+  console.log(showBody === "body" ? res.status + " " + (await res.text()).slice(0, 300) : res.status);
 }
 main().catch((err) => { console.error(err.message); process.exit(1); });
-' "$(user_token "$1")" "$2" "$3"
+' "$(user_token "$1")" "$2" "$3" "${4:-GET}" "${5:-}"
 }
 
 # Turns the relay off the way the smoke leaves it: relay disabled, relay container back in its normal config, stub stopped.

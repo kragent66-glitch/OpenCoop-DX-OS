@@ -25,6 +25,7 @@ type LotCreatePayload = { parcel_id: string; weight_kg: number }
  */
 export const lotCreateAction: ChatAction<LotCreatePayload> = {
   name: 'lot.create',
+  pack: 'tea-core',
   titleVi: 'Tạo lô hàng',
   risk: 'medium',
   roles: ['officer'],

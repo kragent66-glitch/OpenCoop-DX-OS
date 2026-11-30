@@ -35,13 +35,18 @@ export function toOutboxInsert(htxCode: string, reply: OutboxReply): OutboxInser
 }
 
 /** The timeout reply of requests that expired, with the menu of the role (contract C7). */
-export function assistantTimeoutInserts(expired: ExpiredAssistantRequest[], callbackKey: string | null): OutboxInsert[] {
+export function assistantTimeoutInserts(
+  expired: ExpiredAssistantRequest[],
+  callbackKey: string | null,
+  /** The enabled packs per cooperative, so the menu hides the tea buttons of a cooperative without `tea-core`. */
+  packsByHtx?: ReadonlyMap<string, readonly string[]>
+): OutboxInsert[] {
   return expired.map((row) => ({
     htxCode: row.htxCode,
     chatId: row.chatId,
     op: 'send' as const,
     text: TELEGRAM_TEXT.assistantTimeout,
-    buttons: callbackKey ? menuKeyboard(row.role, callbackKey) : null,
+    buttons: callbackKey ? menuKeyboard(row.role, callbackKey, packsByHtx?.get(row.htxCode)) : null,
     purpose: 'reply' as const,
   }))
 }

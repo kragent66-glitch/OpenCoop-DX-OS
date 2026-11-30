@@ -11,6 +11,7 @@ import { findParcelByCode, notFoundReply, textArg } from './scoped'
 /** Routes: `GET /api/parcels/[id]/latest-photo`; chat never carries a signed photo URL, only the date and the app link. */
 export const photoTool: ChatTool = {
   name: 'photo',
+  pack: 'tea-core',
   titleVi: 'Ảnh thửa',
   roles: ['farmer', 'officer', 'manager'],
   routes: ['GET /api/parcels/[id]/latest-photo'],

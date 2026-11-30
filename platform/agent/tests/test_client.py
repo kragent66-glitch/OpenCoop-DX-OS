@@ -109,6 +109,26 @@ def test_post_campaign_sends_the_body_and_returns_the_answer():
     assert calls == [("POST", "http://gateway/api/internal/agent/campaigns", body)]
 
 
+def test_autopilot_tick_waits_longer_than_the_default_for_the_web():
+    import io
+
+    from dxos_agent.client import CoreGatewayClient
+
+    seen: list[float] = []
+
+    def urlopen(req, timeout):
+        del req
+        seen.append(timeout)
+        return io.BytesIO(b'{"data": {}}')
+
+    gateway = CoreGatewayClient("http://gateway", lambda: "token", urlopen_fn=urlopen)
+    gateway.post_autopilot_tick()
+    gateway.get_events(1)
+    # The web stops starting items after 8 s but finishes the one it began (plugin checks and the actor call), so the
+    # agent must outlast that; other calls keep the 15 s default.
+    assert seen[0] == 30.0 and seen[1] == 15.0
+
+
 def test_autopilot_tick_posts_an_empty_body_and_returns_the_data_object():
     calls: list = []
     gateway = _gateway_with({"data": {"ran": 1, "failed": 0, "returned": 0, "stopped": None}}, calls=calls)

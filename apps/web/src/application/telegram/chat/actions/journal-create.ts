@@ -41,6 +41,7 @@ const payloadSchema = z.object({
 /** Routes: `POST /api/journal` and `POST /api/journal/upload`, for a farmer or an officer. */
 export const journalCreateAction: ChatAction<JournalCreatePayload> = {
   name: 'journal.create',
+  pack: 'tea-core',
   titleVi: 'Ghi nhật ký',
   risk: 'medium',
   roles: ['farmer', 'officer'],

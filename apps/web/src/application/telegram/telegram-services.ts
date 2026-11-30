@@ -32,6 +32,7 @@ import { ChatUserResolver } from './chat/ChatUserResolver'
 import { CHAT_ACTIONS } from './chat/actions'
 import { piperBulletinSpeech } from './chat/speech'
 import { CHAT_TOOLS } from './chat/tools'
+import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
 import { autopilotEnabledText } from './messages'
 import { AppRequestIntake } from '@/application/appbuilder/AppRequestIntake'
 import { PrismaAppBuildRepository } from '@/infrastructure/db/appbuilder/PrismaAppBuildRepository'
@@ -105,6 +106,7 @@ export function assistantResultUseCase(): AssistantResultUseCase {
     roles,
     htxProfileId: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.id ?? null,
     householdId: services.householdId,
+    enabledPacks: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.enabledPacks ?? [],
   })
   const engine = new ChatEngine({
     repo,
@@ -136,6 +138,7 @@ export function telegramUpdateHandler(): TelegramUpdateHandler {
     notifier: telegramNotifier(),
     decide: (input) => decisionUseCase().execute(input),
     htxProfileId: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.id ?? null,
+    enabledPacks: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.enabledPacks ?? [],
     callbackKey,
     chat: chatServices(),
     campaigns: campaignServices(),
@@ -234,6 +237,7 @@ export function autopilotService(): AutopilotService {
   const notifier = telegramNotifier()
   return new AutopilotService({
     autopilot: new PrismaAutopilotRepository(),
+    apps: appActionCatalog,
     notifier: {
       enabled: (htxCode, byName, unlocked, dailyCap) =>
         notifier.enqueueAutopilotNotice(

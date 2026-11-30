@@ -12,6 +12,7 @@ const TEA_METRICS = ['export_value_to_world', 'export_volume_to_world']
 /** Routes: `GET /api/market-data` (the tea rows) and `GET /api/market-data/fx` (the latest rates). */
 export const marketTool: ChatTool = {
   name: 'market',
+  pack: 'tea-core',
   titleVi: 'Giá thị trường',
   roles: ['farmer', 'officer', 'manager'],
   routes: ['GET /api/market-data', 'GET /api/market-data/fx'],

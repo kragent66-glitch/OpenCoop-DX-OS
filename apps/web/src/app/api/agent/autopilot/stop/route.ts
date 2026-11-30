@@ -6,7 +6,6 @@ import { autopilotService } from '@/application/telegram/telegram-services'
 import { ForbiddenError } from '@/domain/errors'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
-import { labsOnly } from '@/lib/labs'
 
 /** Dừng ngay: a manager or an officer stops the mode. Pending windows go back to normal approval. */
 async function postStopAutopilot() {
@@ -17,7 +16,7 @@ async function postStopAutopilot() {
   return NextResponse.json({ data: { ...view, returned: stopped?.returned ?? 0, was_on: stopped !== null } })
 }
 
-export const POST = withErrorHandler(labsOnly(postStopAutopilot))
+export const POST = withErrorHandler(postStopAutopilot)
 
-// DXOS_LABS is read per request; a prerendered answer would freeze the switch into the build.
+// The answer depends on the caller and the database; it is never prerendered.
 export const dynamic = 'force-dynamic'

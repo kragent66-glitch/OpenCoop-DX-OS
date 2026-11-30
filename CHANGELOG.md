@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Low-risk autopilot out of labs, agents by pack, neutral A7 prompt (v2.0 phase 3, task 3):**
+  - The autopilot no longer needs `DXOS_LABS`: `GET /api/agent/autopilot`, `enable`, `stop`, the internal tick route, the agent's tick call, `/tuvanhanh` and the autopilot section of the manager and officer AI settings pages answer with labs off. A8, A11, A12, MCP and the app workshop tab stay frozen. The mode stays off by default for each cooperative; a manager turns it on as before (sign-in at most 5 minutes old, probation still a hard block).
+  - `autoEligibility` (the one place): only an `origin = agent` proposal of a `low`, `auto` kind that is not `money`, not `food_safety` and has no stored `require_human` verdict runs on its own. Reasons `not_low`, `money`, `food_safety`, `require_human` are new; `unlockable` is never eligible; `windowFor` is 0 for every eligible proposal (the medium, high, money and `strategy.adopt` windows are gone). Today that means `notification.internal` and the low actions of the cooperative's apps.
+  - The enable screen lists only those kinds (`AppActionCatalog.listFor(htxCode)` adds the apps' actions); `POST /api/agent/autopilot/enable` ignores `unlocked_kinds`; `GET /api/agent/autopilot` gains `today.items` (each auto-run: kind, title, one-line preview, time, status) and the manager settings page lists them with a link to `/manager/ai?proposal=<id>`.
+  - Tick: a total budget of 8 s (`budgetMs`, `clock`); items not reached are released (`releaseClaims`, `run_claimed_at = NULL`, `run_at` kept) and run on the next tick, none twice. A policy block clears the window and returns the proposal to a person; a check that did not answer keeps the window.
+  - New `POST /api/agent/proposals/{id}/block`: Chặn on the web for any approver of the kind (`blocked|already_ran|not_scheduled|not_found`).
+  - `dxos-agent`: A1 to A5 and A13 run only for a cooperative whose `htx_profiles.enabled_packs` has `tea-core` (`CoreGatewayClient.get_enabled_packs`, fail closed when unreadable); A6, A7, A9 and A10 run for every cooperative. Leaf-ticket events are still acknowledged without it.
+  - A7: `PROMPT_VERSION = "m5-a7-v2"`. The system prompt names no sector; the web sends `htx_name` and `packs` with each request and lists the tea tools and chat actions (`pack: 'tea-core'`) only for a cooperative with the pack.
+  - CI: a `No-Labs Smoke` step (`platform/tests/smoke-nolabs.sh`), last in `platform-smoke`, restarts the web with `DXOS_LABS` empty, checks that the autopilot answers and that `POST /api/agent/app-requests` and `GET /api/mcp/tools` still answer 404, and restarts the web as it was.
+  - Docs: the freeze row of `docs/product-roadmap.md`, §3.17 of `docs/rules-and-limits.md`, `docs/api-contract.md` and a post-release note in the agentic layer spec.
+  - Review fixes: the 18:00 Telegram report lists each auto-run in a trailing block outside its 8-line cap (time, title, preview cut at 80 characters; at most 5, then `và N việc khác`; the link from `DXOS_WEB_PUBLIC_URL` only for a manager in a direct chat; a failed read of the runs keeps the report; the report is marked sent after it is built); the Telegram menu, typed tools, assistant intents and open flows refuse tea work for a cooperative without `tea-core` (`HTX của bạn chưa dùng gói có tính năng: …`, and the menu hides those buttons); an unreadable pack list leaves the agent's events unacked; the agent waits up to 30 s for the tick; the enable screen lists only kinds a manager may approve; re-enabling keeps the old `unlocked_kinds` data; the officer sees the run list as plain text; `smoke-nolabs.sh` asks the web with a session cookie and checks its own 404 body; `smoke-autopilot.sh` blocks a low notice through the web and checks `/dung` clears a pending `run_at`.
+  - **Changed tests (forced by the spec, G1):** `eligibility.test.ts` (medium kinds, `unlockable` and money/food-safety reasons; windows are all 0), `create-hook.test.ts`, `autopilot-service.test.ts`, `tick.test.ts` (the medium, unlocked-kind and household-cap cases now expect a person to decide; the real-decide cases use the low notice), `agent-autopilot-routes.test.ts`, `internal-autopilot-tick.test.ts`, `autopilot-telegram.test.ts`, `autopilot-section.test.tsx`, `manager-ai-settings-labs.test.tsx`, `labs-frozen-routes.test.ts` (the four autopilot rows leave the frozen table), `assistant-requests.test.ts` (the fifth argument), `platform/agent/tests/test_labs.py` (the tick runs without labs), the `get_enabled_packs` method of the fake gateway in `test_main.py`, `smoke-autopilot.sh` (a medium proposal gets no window, so the Chặn-button step is gone) and `test_smoke_scripts.py`.
+
+### Upgrade notes
+
+- **The autopilot is now reachable without `DXOS_LABS`.** It is still off for every cooperative until a manager turns it on. Only low-risk proposals run on their own; a manager who enabled it under labs sees the narrower list. Proposals of other kinds that already had a window go back to a person on the next tick.
+- **A cooperative without `tea-core` no longer runs A1 to A5 and A13.** Nothing changes for the tea cooperatives.
+- Rolling back needs no script; set nothing for `DXOS_LABS` after the rollback.
+
 ## [1.34.0] - 2026-12-01
 
 ### Added

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { ensureAppActions, getAction } from '@/application/agent/action-catalog'
+import { describeRunItem } from '@/application/agent/autopilot/AutopilotService'
 import { OPEN_CAMPAIGN_STATUSES } from '@/application/agent/campaign/ApproveCampaignUseCase'
 import { loadJournalSubjects } from '@/application/agent/journal-subjects'
 import type { JournalSubject } from '@/application/agent/actions/journal-labels'
@@ -31,6 +32,32 @@ import {
 
 const MINUTE_MS = 60_000
 const DAY_MS = 24 * 60 * MINUTE_MS
+/** The 18:00 report lists at most this many auto-runs, then "và N việc khác"; the web page holds the full list. */
+const REPORT_AUTORUN_LINES = 5
+const REPORT_PREVIEW_CHARS = 80
+
+interface AutopilotReport {
+  summary: string[]
+  runs: { line: string; id: string }[]
+  more: number
+}
+
+/** `text` cut at the last word inside `max` characters, ending with an ellipsis; a short text is returned as it is. */
+function cutAtWord(text: string, max: number): string {
+  if (text.length <= max) return text
+  const room = text.slice(0, max - 1)
+  const space = room.lastIndexOf(' ')
+  return `${(space > max / 2 ? room.slice(0, space) : room).trimEnd()}…`
+}
+
+/** The report with its trailing block of runs; the block is not part of the report's line cap. A manager's lines carry the link. */
+function runsBlock(text: string, report: AutopilotReport, withLink: boolean): string {
+  if (report.runs.length === 0) return text
+  const base = process.env.DXOS_WEB_PUBLIC_URL?.trim().replace(/\/+$/, '')
+  const lines = report.runs.map((run) => (withLink && base ? `${run.line} ${base}/manager/ai?proposal=${run.id}` : run.line))
+  if (report.more > 0) lines.push(`và ${report.more} việc khác`)
+  return [text, '', 'Việc đã tự chạy:', ...lines].join('\n')
+}
 const AGENT_STALE_MS = 10 * MINUTE_MS
 const TELEGRAM_STALE_MS = 3 * MINUTE_MS
 const HEALTH_REPEAT_MS = 6 * 60 * MINUTE_MS
@@ -60,7 +87,7 @@ export interface TelegramNotifierDeps {
   /** M11: the Monday report's season lines, from the adopted plan; empty without one. */
   seasonLines?: (htxCode: string, now: Date) => Promise<string[]>
   /** Autonomous mode (M12): the campaign header, the 18:00 section and nothing else. */
-  autopilot?: Pick<AutopilotRepository, 'get' | 'daySummary'>
+  autopilot?: Pick<AutopilotRepository, 'get' | 'daySummary' | 'dayItems'>
   now?: () => Date
 }
 
@@ -333,16 +360,16 @@ export class TelegramNotifier {
     periodEnd: string,
     figures: ReportFigures
   ): Promise<boolean> {
-    const fresh = await this.repo.insertReportIfNew(htxCode, kind, periodStart)
-    if (!fresh) return false
-
+    // The report is built first and marked as sent after, so a failure while building leaves it for a retry; the unique
+    // mark still lets only one caller enqueue it.
     const counts = await this.repo.proposalCounts(
       htxCode,
       vnMidnight(periodStart),
       new Date(vnMidnight(periodEnd).getTime() + DAY_MS)
     )
     const campaignLines = kind === 'daily' ? await this.reportCampaign(htxCode, periodStart) : []
-    if (kind === 'daily') campaignLines.push(...(await this.reportAutopilot(htxCode, periodStart)))
+    const autopilot = kind === 'daily' ? await this.reportAutopilot(htxCode, periodStart) : { summary: [], runs: [], more: 0 }
+    campaignLines.push(...autopilot.summary)
     const improvementLines = kind === 'weekly' ? await this.reportImprovements(htxCode) : []
     if (kind === 'weekly') improvementLines.push(...(await this.reportSeason(htxCode)))
     const text = reportText(
@@ -352,25 +379,55 @@ export class TelegramNotifier {
       { ...figures, proposals_open: counts.open, proposals_decided: counts.decided },
       [...campaignLines, ...improvementLines]
     )
-    const recipients = [
-      ...(await this.repo.userLinkRecipients(htxCode, ['manager', 'officer'])),
-      ...(await this.repo.groupLinkRecipients(htxCode)),
-    ]
+    if (!(await this.repo.insertReportIfNew(htxCode, kind, periodStart))) return false
+    const directLinks = await this.repo.userLinkRecipients(htxCode, ['manager', 'officer'])
+    const recipients = [...directLinks, ...(await this.repo.groupLinkRecipients(htxCode))]
+    // The link opens the manager inbox: only a manager in a direct chat gets it; officers and groups get the plain line.
+    const managerChats = new Set(directLinks.filter((link) => link.role === 'manager').map((link) => link.chatId))
     await this.repo.enqueue(
-      recipients.map((link) => ({ htxCode, chatId: link.chatId, op: 'send' as const, text, purpose: 'report' as const }))
+      recipients.map((link) => ({
+        htxCode,
+        chatId: link.chatId,
+        op: 'send' as const,
+        text: runsBlock(text, autopilot, managerChats.has(link.chatId)),
+        purpose: 'report' as const,
+      }))
     )
     return true
   }
 
-  /** The 18:00 section of autonomous mode, only when the mode was on during the day (C5). */
-  private async reportAutopilot(htxCode: string, day: string): Promise<string[]> {
-    if (!this.autopilot) return []
+  /**
+   * The 18:00 section of autonomous mode, only when the mode was on during the day (C5): the totals line is a campaign-style
+   * line under the report's line cap, and the runs go in a trailing block the cap does not count (`runsBlock`). A failed
+   * read of the runs leaves the totals and drops the block: the report still goes out.
+   */
+  private async reportAutopilot(htxCode: string, day: string): Promise<AutopilotReport> {
+    const none: AutopilotReport = { summary: [], runs: [], more: 0 }
+    if (!this.autopilot) return none
     const start = vnMidnight(day)
-    const summary = await this.autopilot.daySummary(htxCode, start, new Date(start.getTime() + DAY_MS))
-    if (!summary.wasOn) return []
-    return [
-      `Tự vận hành: ${summary.ran} việc đã tự chạy, ${summary.blocked} bị chặn, ${summary.brakes} lần phanh, chi phí ${summary.costUsd.toFixed(2)} USD`,
-    ]
+    let summary
+    try {
+      summary = await this.autopilot.daySummary(htxCode, start, new Date(start.getTime() + DAY_MS))
+    } catch (err) {
+      console.error('[TelegramNotifier] could not read the autonomous mode summary', err)
+      return none
+    }
+    if (!summary.wasOn) return none
+    const totals = `Tự vận hành: ${summary.ran} việc đã tự chạy, ${summary.blocked} bị chặn, ${summary.brakes} lần phanh, chi phí ${summary.costUsd.toFixed(2)} USD`
+    try {
+      const rows = await this.autopilot.dayItems(htxCode, start)
+      await ensureAppActions(rows.map((row) => row.kind))
+      const time = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Ho_Chi_Minh' })
+      const runs = rows.slice(0, REPORT_AUTORUN_LINES).map((row) => {
+        const item = describeRunItem(row, (kind) => getAction(kind, htxCode))
+        const line = `${time.format(new Date(item.ran_at))} · ${item.title_vi} — ${cutAtWord(item.preview, REPORT_PREVIEW_CHARS)}${item.status === 'failed' ? ' (lỗi)' : ''}`
+        return { line, id: item.proposal_id }
+      })
+      return { summary: [totals], runs, more: Math.max(0, rows.length - runs.length) }
+    } catch (err) {
+      console.error('[TelegramNotifier] could not read the runs of the day for the report', err)
+      return { summary: [totals], runs: [], more: 0 }
+    }
   }
 
   /** The weekly report's season lines (M11). A failed read adds nothing: the report still goes out. */

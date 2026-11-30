@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
-"""DXOS_LABS freezes the staff, app-builder and strategy agents and the autopilot tick (ADR 0005)."""
+"""DXOS_LABS freezes the staff, app-builder and strategy agents (ADR 0005); the autopilot tick left labs in Phase 3."""
 from datetime import datetime, timezone
 
 import pytest
@@ -29,12 +29,12 @@ def frozen_calls(monkeypatch):
     return calls
 
 
-def test_frozen_cycles_do_not_run_without_labs(monkeypatch, cooperative, frozen_calls):  # noqa: F811
+def test_frozen_cycles_do_not_run_without_labs_but_the_autopilot_tick_does(monkeypatch, cooperative, frozen_calls):  # noqa: F811
     monkeypatch.delenv("DXOS_LABS", raising=False)
     cfg, gateway = cooperative
     agent_main.run_once(cfg, {}, now=NOW)
     assert frozen_calls == []
-    assert getattr(gateway, "ticks", 0) == 0
+    assert gateway.ticks == 1
 
 
 def test_frozen_cycles_run_with_labs(monkeypatch, cooperative, frozen_calls):  # noqa: F811

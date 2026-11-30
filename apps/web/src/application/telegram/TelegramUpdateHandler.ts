@@ -25,7 +25,6 @@ import { commandOf } from './chat/router'
 import type { BulletinSpeech } from './chat/speech'
 import type { ChatAction, ChatTool, ChatUser, PhotoStore } from './chat/types'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
-import { isLabsEnabled } from '@/lib/labs'
 import { autopilotStatusText, proposalResultText, TELEGRAM_TEXT, type AutopilotStatusFigures } from './messages'
 
 export interface TelegramMessageInput {
@@ -112,6 +111,8 @@ export interface TelegramUpdateHandlerDeps {
   notifier: { syncDecision(htxCode: string, proposalId: string): Promise<void> }
   decide: (input: DecideProposalInput) => Promise<DecideProposalOutcome>
   htxProfileId: (htxCode: string) => Promise<string | null>
+  /** The packs of a cooperative, for the chat's tea work; absent means the chat is not limited by packs. */
+  enabledPacks?: (htxCode: string) => Promise<string[]>
   callbackKey: string
   chat: ChatServices
   campaigns: CampaignServices
@@ -175,6 +176,7 @@ export class TelegramUpdateHandler {
       roles: deps.roles,
       htxProfileId: deps.htxProfileId,
       householdId: deps.chat.householdId,
+      enabledPacks: deps.enabledPacks,
     })
     this.chat = new ChatEngine({
       repo: deps.repo,
@@ -449,8 +451,6 @@ export class TelegramUpdateHandler {
 
   /** `/dung` stops the mode at once and `/tuvanhanh` shows it: for a manager or officer who is still one, in a private chat. */
   private async autopilotCommand(link: TelegramLink, command: '/dung' | '/tuvanhanh', chatId: number): Promise<UpdateResponse> {
-    // The autopilot is frozen (ADR 0005); `/dung` still stops a mode that was left on.
-    if (command === '/tuvanhanh' && !isLabsEnabled()) return { replies: [reply(chatId, TELEGRAM_TEXT.featureNotOpen)] }
     const user = await this.users.resolve(link)
     if (!user || (user.tenant.role !== 'manager' && user.tenant.role !== 'officer')) {
       return { replies: [reply(chatId, TELEGRAM_TEXT.autopilotNotAllowed)] }

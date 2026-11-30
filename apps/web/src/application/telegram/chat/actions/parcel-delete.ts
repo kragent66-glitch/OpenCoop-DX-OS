@@ -14,6 +14,7 @@ type ParcelDeletePayload = { parcel_id: string }
 /** Routes: `DELETE /api/farm/parcels/[id]`, for officers and managers; the use case refuses a parcel in an active lot. */
 export const parcelDeleteAction: ChatAction<ParcelDeletePayload> = {
   name: 'parcel.delete',
+  pack: 'tea-core',
   titleVi: 'Xoá thửa đất',
   risk: 'high',
   roles: ['officer', 'manager'],

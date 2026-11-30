@@ -164,6 +164,11 @@ export class AppActionCatalog {
     }
   }
 
+  /** Every definition of the apps enabled for the cooperative (`*` apps included). */
+  listFor(htxCode: string): ActionDefinition<any>[] {
+    return Array.from(this.entries.values()).filter((e) => e.htxCodes.has('*') || e.htxCodes.has(htxCode)).map((e) => e.definition)
+  }
+
   /** With a cooperative, only an app enabled for it resolves; without one (display only), any installed app does. */
   find(kind: string, htxCode?: string): ActionDefinition<any> | undefined {
     if (!kind.startsWith(APP_KIND_PREFIX)) return undefined

@@ -125,6 +125,9 @@ class FakeHasuraGateway:
     def get_settings(self):
         return {}
 
+    def get_enabled_packs(self):
+        return set(getattr(self, "packs", {"tea-core"}))
+
     def get_enabled_apps(self):
         self.app_polls = getattr(self, "app_polls", 0) + 1
         return []

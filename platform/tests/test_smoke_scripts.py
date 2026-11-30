@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "platform" / "tests"
 SHELL_SCRIPTS = [
     "smoke-telegram.sh", "smoke-zalo.sh", "lib-zalo.sh", "smoke-platform.sh", "smoke-agent.sh", "smoke-llm.sh", "smoke-agents.sh", "smoke-assistant.sh",
-    "smoke-campaign.sh", "smoke-improvement.sh", "smoke-mcp.sh", "smoke-staff.sh", "smoke-autopilot.sh", "smoke-app-actions.sh", "smoke-builder.sh", "smoke-strategy.sh", "smoke-voice.sh", "smoke-agentic.sh", "lib.sh", "lib-telegram.sh", "tokens.sh",
+    "smoke-campaign.sh", "smoke-improvement.sh", "smoke-mcp.sh", "smoke-staff.sh", "smoke-autopilot.sh", "smoke-app-actions.sh", "smoke-builder.sh", "smoke-strategy.sh", "smoke-voice.sh", "smoke-nolabs.sh", "smoke-agentic.sh", "lib.sh", "lib-telegram.sh", "tokens.sh",
 ]
 
 
@@ -279,9 +279,15 @@ def test_autopilot_smoke_restores_the_mode_and_its_rows_on_exit():
         assert needle in text, needle
 
 
-def test_autopilot_smoke_presses_the_button_the_stub_recorded_and_signs_nothing():
+def test_autopilot_smoke_runs_low_risk_only_and_signs_nothing():
     text = (TESTS / "smoke-autopilot.sh").read_text(encoding="utf-8")
-    for needle in ("m12_block_data_for", "stub_calls", "/api/internal/agent/proposals", "/dung",
+    # Phase 3: a medium proposal gets no window, so there is no Chặn button to press any more (the block route has its own unit test).
+    assert "m12_block_data_for" not in text and "Sẽ tự chạy lúc" not in text
+    # The block and the tick by hand: the agent is stopped, the proposal blocked through the web and then called by tick.
+    for needle in ("$COMPOSE stop dxos-agent", "/block\" POST body", "m12_tick", "true:true:proposed", "up -d --no-deps dxos-agent"):
+        assert needle in text, needle
+    assert text.index("m12_tick() {") < text.index("m12_tick >/dev/null")  # defined above its first use
+    for needle in ("/api/internal/agent/proposals", "/dung", "true:false:proposed",
                    "executed:autopilot", "test 31", "Đã dừng tự vận hành. Các việc đang chờ chuyển về chờ duyệt."):
         assert needle in text, needle
     assert "callback_sign" not in text and "hmac" not in text
@@ -654,6 +660,29 @@ def test_shrimp_seed_says_how_to_turn_the_agent_on_only_when_it_is_off_and_never
     (tmp_path / "on").mkdir()
     run, _ = run_seed_shrimp(tmp_path / "on", "DXOS_MQTT_DEVICES=TC:aaa\n", agent_on=True)
     assert "agent enable" not in run.stdout
+
+
+# --- the no-labs smoke (v2 phase 3, task 3) -----------------------------------------------------------------------------------------
+
+
+def test_nolabs_smoke_is_the_last_step_of_the_platform_smoke_job_and_restores_the_web():
+    script = TESTS / "smoke-nolabs.sh"
+    assert script.stat().st_mode & 0o111
+    text = script.read_text(encoding="utf-8")
+    for needle in ('restart_web ""', "/api/agent/autopilot", "/api/agent/app-requests", "/api/mcp/tools", "trap restore_web EXIT", "LABS_BEFORE", "web_status_as", "chưa mở"):
+        assert needle in text, needle
+    # The user API is asked of the web with a session cookie: the gateway has no route for it and a bearer token is not read.
+    assert "$GATEWAY" not in text and "Authorization: Bearer" not in text
+    assert text.index('LABS_BEFORE="${DXOS_LABS-}"') < text.index("source docker/.env.local")  # read before the env file can change it
+    # The web has no healthcheck: both restarts wait for /api/health (up to 60 s) before anything asks it.
+    assert text.index("wait_web() {") < text.index("restart_web() {") and 'curl -sf -o /dev/null "${WEB:-http://localhost:3000}/api/health"' in text
+    assert "seq 1 30" in text and "  wait_web\n}" in text and 'restart_web "" || fail' in text
+    assert "smoke-nolabs.sh" not in (TESTS / "smoke-agentic.sh").read_text(encoding="utf-8")
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    job = ci.split("\n  platform-smoke:", 1)[1].split("\n  browser-core:", 1)[0]
+    steps = [line.split("run: ", 1)[1] for line in job.splitlines() if "run: " in line and "smoke" in line]
+    assert steps[-1] == "bash platform/tests/smoke-nolabs.sh"
+    assert job.index("smoke-outbox.sh") < job.index("smoke-nolabs.sh") < job.index("Docker Logs on Failure")
 
 
 # --- the event box smoke (v2 phase 2, task 5) ----------------------------------------------------------------------------------------

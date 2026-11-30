@@ -158,7 +158,7 @@ export class ChatEngine {
 
   async menu(user: ChatUser): Promise<UpdateResponse> {
     await this.discard(user.telegramUserId)
-    return only([send(user.chatId, TELEGRAM_TEXT.menuPrompt, menuKeyboard(user.tenant.role, this.deps.callbackKey))])
+    return only([send(user.chatId, TELEGRAM_TEXT.menuPrompt, menuKeyboard(user.tenant.role, this.deps.callbackKey, user.packs))])
   }
 
   /** A private text message from a linked user, after the M2 reject reason has had its turn in the handler. */
@@ -294,6 +294,7 @@ export class ChatEngine {
     if (!user || !action.roles.includes(user.tenant.role)) {
       return callbackOnly([], TELEGRAM_TEXT.noPermission(action.titleVi), true)
     }
+    if (this.lacksPack(user, action)) return callbackOnly([], TELEGRAM_TEXT.packMissing(action.titleVi), true)
 
     const isCard = row.step !== null && row.step < 0
     if (expired(row, now)) {
@@ -380,6 +381,7 @@ export class ChatEngine {
     }
     if (row.step < 0) return only([send(chat, TELEGRAM_TEXT.expectChoice)])
     if (!action.roles.includes(user.tenant.role)) return only([send(chat, TELEGRAM_TEXT.noPermission(action.titleVi))])
+    if (this.lacksPack(user, action)) return only([send(chat, TELEGRAM_TEXT.packMissing(action.titleVi))])
 
     const step = action.steps[row.step]
     const state: Meta = { ...row.state }
@@ -514,6 +516,7 @@ export class ChatEngine {
     if (!tool || !tool.roles.includes(user.tenant.role)) {
       return callbackOnly([], TELEGRAM_TEXT.noPermission(tool?.titleVi ?? 'Bản tin'), true)
     }
+    if (this.lacksPack(user, tool)) return callbackOnly([], TELEGRAM_TEXT.packMissing(tool.titleVi), true)
     const speech = this.deps.speech
     if (!speech || !(await speech.ready())) return callbackOnly([send(chat, TELEGRAM_TEXT.listenUnavailable)])
     const bulletin = await speech.latest(user.tenant.htxCode)
@@ -570,6 +573,7 @@ export class ChatEngine {
     const tool = this.toolNamed(name)
     if (!tool) return only([send(chat, TELEGRAM_TEXT.notYet)])
     if (!tool.roles.includes(user.tenant.role)) return only([send(chat, TELEGRAM_TEXT.noPermission(tool.titleVi))])
+    if (this.lacksPack(user, tool)) return only([send(chat, TELEGRAM_TEXT.packMissing(tool.titleVi))])
 
     const result = await tool.run(user, args, now)
     const body = result.lines.length ? result.lines.slice(0, TOOL_LINE_MAX) : [NO_DATA_VI]
@@ -588,6 +592,7 @@ export class ChatEngine {
     const action = this.actionNamed(name)
     if (!action) return only([send(chat, TELEGRAM_TEXT.notYet)])
     if (!action.roles.includes(user.tenant.role)) return only([send(chat, TELEGRAM_TEXT.noPermission(action.titleVi))])
+    if (this.lacksPack(user, action)) return only([send(chat, TELEGRAM_TEXT.packMissing(action.titleVi))])
 
     await this.discard(user.telegramUserId)
     const started = action.start ? await action.start(user, now) : { state: {} }
@@ -736,11 +741,16 @@ export class ChatEngine {
   }
 
   private notUnderstood(user: ChatUser): OutboxReply {
-    return send(user.chatId, TELEGRAM_TEXT.notUnderstood, menuKeyboard(user.tenant.role, this.deps.callbackKey))
+    return send(user.chatId, TELEGRAM_TEXT.notUnderstood, menuKeyboard(user.tenant.role, this.deps.callbackKey, user.packs))
   }
 
   private button(token: string, step: string, text: string): { text: string; callback_data: string } {
     return { text, callback_data: signCallbackDataV2(this.deps.callbackKey, token, step) }
+  }
+
+  /** Tea work (a `pack` on the tool or action) is for a cooperative that has the pack; a user without a packs list is not limited. */
+  private lacksPack(user: ChatUser, entry: { pack?: string }): boolean {
+    return entry.pack !== undefined && user.packs !== undefined && !user.packs.includes(entry.pack)
   }
 
   private actionNamed(name: string | null): ChatAction | undefined {
