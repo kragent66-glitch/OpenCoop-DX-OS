@@ -15,8 +15,11 @@ miniapps/dragon-fruit/
 ├── core.go                  # client gọi lõi: hộ qua Hasura, kho tệp
 ├── store*.go                # giao diện Store và bản pgx (mọi câu SQL ở đây)
 ├── markets.go codes.go certificates.go orchards.go cycles.go dashboard.go
+├── phi.go                   # chốt chặn cách ly đa thị trường (hàm thuần, có test biên ngày)
+├── pesticides.go logs.go prices.go intake.go
 ├── templates/*.html         # html/template, tiếng Việt, không script
 ├── migrations/001_init.sql  # thị trường, PUC, PHC, vườn, đợt hoa, chong đèn
+├── migrations/002_intake_phi.sql # thuốc, cách ly theo thị trường, nhật ký bất biến, loại quả, giá ngày, phiếu cân
 └── *_test.go                # go test ./...
 ```
 
@@ -29,13 +32,27 @@ miniapps/dragon-fruit/
 | `/field/orchards`, `/field/orchards/<mã>` | cả ba vai xem; trưởng HTX và cán bộ thêm, sửa, ngừng | Vườn: số trụ, giống (ruột trắng, ruột đỏ, vỏ vàng), năm trồng, mã vùng trồng, hộ. Trang vườn có các đợt hoa và nhật ký chong đèn |
 | `/manage/orchards/<mã>/cycles` | trưởng HTX, cán bộ | Mở đợt hoa `NATURAL` hoặc `LIGHTING`; **nhiều đợt có thể mở cùng lúc** trên một vườn. Đợt chỉ đi một chiều: đang ra hoa, đang thu, đã đóng |
 | `/field/orchards/<mã>/lighting` | cả ba vai | Ghi chong đèn cho một đợt `LIGHTING` chưa đóng: ngày, số đêm, số trụ thắp (không quá số trụ của vườn), kWh, tiền điện. Chỉ trưởng HTX và cán bộ đánh dấu được "HTX ứng trước tiền điện" |
-| `/dashboards/overview` | trưởng HTX, cán bộ | Thẻ: vườn đang canh tác, tổng số trụ, đợt hoa chưa đóng |
+| `/manage/pesticides` | trưởng HTX, cán bộ | Danh mục thuốc (hoạt chất, đơn vị, thị trường cấm) và **thời gian cách ly riêng cho từng thị trường**. Ô chưa khai hiện "Chưa khai" |
+| `/field/logs` | cả ba vai | Nhật ký canh tác (phun thuốc, bón phân, bao trái, tỉa cành, tưới), ngày làm từ 60 ngày trước tới hôm nay. **Không sửa, không xoá** (trigger của bảng từ chối `UPDATE` và `DELETE`): ghi nhầm thì thêm một dòng đính chính (`corrects_id`), mỗi dòng đính chính được một lần |
+| `/manage/prices` | trưởng HTX, cán bộ | Loại quả (`G1`, `G2`, `G3`, `REJECT` theo khối lượng quả) và bảng giá theo ngày, thị trường, loại |
+| `/intake/tickets` | trưởng HTX, cán bộ | Phiếu cân theo vườn, đợt, thị trường, loại, khối lượng. Qua **chốt chặn cách ly đa thị trường** rồi mới lưu; đơn giá chép cứng từ bảng giá ngày. Hủy phiếu cần lý do |
+| `/dashboards/overview` | trưởng HTX, cán bộ | Thẻ: vườn đang canh tác, tổng số trụ, đợt hoa chưa đóng, thu mua hôm nay (kg), phiếu cân hôm nay |
 
 **Hộ của vườn.** Role của app không đọc được bảng lõi, nên `orchards.household_id` chỉ giữ mã hộ, không phải khoá ngoại. Danh sách và tên hộ đọc qua Hasura bằng token của chính người dùng (như `leaf-purchase`), chỉ cho trưởng HTX và cán bộ; nông hộ xem vườn nhưng không thấy vườn của ai. Lõi không trả lời thì trang hiện mã hộ và một dòng báo.
 
 **Chứng nhận.** Trang không có script, nên trình duyệt gửi tệp cho app (`multipart/form-data`, tối đa 10 MB, đọc thẳng vào bộ nhớ vì gốc hệ tệp chỉ đọc); app nhận diện loại tệp từ chính nội dung (PDF, JPEG, PNG, WebP, không tin tên tệp), xin lõi `POST /files` rồi `PUT` nội dung vào `upload_url`. Tên tệp lưu là `puc-<mã>`, `phc-<mã>` hoặc `vietgap-<mã vườn>`, không dùng tên tệp của người dùng. App chỉ giữ `key`. Tải về: app hỏi `GET /files/status`; chỉ khi `clean` mới xin `POST /files/download-url` và chuyển người xem tới đó; `pending` báo đang quét, `quarantined` báo tệp bị cách ly. `upload_url` là địa chỉ công khai của kho tệp (`MINIO_PUBLIC_ENDPOINT` của web): container của app phải tới được địa chỉ đó, nếu không trang báo "Kho tệp của lõi chưa nhận tệp này".
 
 **Màu.** Khung ngoài là Core Shell. Bên trong trang dùng `/dxos-app.css` chung (sáng và tối) cộng bảng màu thanh long của đặc tả, chỉ ở dạng viền: ruột trắng `#A3155A`, ruột đỏ `#8E1446`, vỏ vàng `#F2C230`, đủ ngày thu `#3F7A1F`, chốt chặn `#C2410C` luôn kèm biểu tượng ⛔. Chữ giữ màu của theme chung nên giữ được độ tương phản WCAG ở cả hai chế độ.
+
+## Chốt chặn cách ly đa thị trường (đặc tả mục 3.1)
+
+Khi lưu phiếu cho vườn `O`, thị trường `M`, ngày thu `H`, kho dữ liệu mở một giao dịch, khoá dòng vườn (`SELECT ... FOR UPDATE`; ghi nhật ký cũng khoá dòng này, nên một lần phun ghi cùng lúc không lọt qua), đọc mọi lần phun của `O` từ `H - 365` đến `H` (bỏ dòng đã có dòng đính chính, đọc dòng đính chính thay), giá đã công bố, rồi gọi hàm thuần `CheckPHI`. Phiếu bị từ chối **409** khi:
+
+1. thuốc đã phun trong 365 ngày bị cấm ở `M`;
+2. thuốc đã phun **chưa khai** thời gian cách ly cho `M` (thiếu dữ liệu thì không đoán);
+3. `H < ngày phun + số ngày cách ly của M`. Thông báo nêu tên thuốc, thị trường và ngày sớm nhất được thu, ví dụ "Ngày sớm nhất được thu: 11/12/2026 (còn 11 ngày)".
+
+Nhiều lần phun cùng chặn thì báo lý do giữ lâu nhất: cấm trước, thiếu dữ liệu sau, rồi lần chờ kết thúc muộn nhất. Ngày biên (`H` đúng bằng ngày phun cộng số ngày cách ly) được thu. Cùng vườn đó cân cho `VN` đã đủ ngày vẫn được nhận. Chưa công bố giá ngày cho loại và thị trường đó cũng là 409. Lỗi chặn hiện viền cam đỏ `#C2410C` và biểu tượng ⛔.
 
 ## Cấu hình
 
