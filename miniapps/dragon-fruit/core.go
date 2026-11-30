@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// The core client of the plugin (docs/miniapps.md, section 10). Standard library only.
+
+const (
+	corePath     = "/api/internal/apps/core"
+	graphqlPath  = "/api/data/graphql"
+	coreTimeout  = 5 * time.Second
+	uploadTimout = 30 * time.Second
+	maxCoreBody  = 1 << 20
+)
+
+// Caller says on whose behalf the core is called: exactly one of the two fields is set.
+type Caller struct {
+	Authorization string // user mode: the user's "Bearer ..." header, unchanged; the core takes the cooperative from the token
+	Htx           string // app mode (background work, the agent): the cooperative named in X-Dxos-Htx
+}
+
+// CoreError is a core answer that is not 2xx.
+type CoreError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *CoreError) Error() string {
+	return fmt.Sprintf("core answered %d %s", e.Status, e.Code)
+}
+
+// Household is one household of the cooperative, as Hasura returns it for the caller's role.
+type Household struct {
+	ID   string
+	Name string
+}
+
+// File scan states of the core (docs/api-contract.md, "Tệp").
+const (
+	FilePending     = "pending"
+	FileClean       = "clean"
+	FileQuarantined = "quarantined"
+)
+
+// Core is what the plugin uses of the core; tests replace it with a fake.
+type Core interface {
+	Households(ctx context.Context, who Caller, role string) ([]Household, error)
+	UploadFile(ctx context.Context, who Caller, filename, contentType string, data []byte) (string, error)
+	FileStatus(ctx context.Context, who Caller, key string) (string, error)
+	DownloadURL(ctx context.Context, who Caller, key string) (string, error)
+}
+
+// CoreClient calls the core through the gateway with the app's own key.
+type CoreClient struct {
+	BaseURL string // default http://apisix:9081
+	Secret  string // DXOS_APP_GATEWAY_SECRET: never logged, never put in an error
+	HTTP    *http.Client
+	Upload  *http.Client // the PUT to the signed upload address: no gateway key goes there
+}
+
+// NewCoreClient builds the client; it does not follow redirects, so the key never goes where a redirect points.
+func NewCoreClient(baseURL, secret string) *CoreClient {
+	if baseURL == "" {
+		baseURL = "http://apisix:9081"
+	}
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &CoreClient{
+		BaseURL: strings.TrimRight(baseURL, "/"),
+		Secret:  secret,
+		HTTP:    &http.Client{Timeout: coreTimeout, CheckRedirect: noRedirect},
+		Upload:  &http.Client{Timeout: uploadTimout, CheckRedirect: noRedirect},
+	}
+}
+
+// do sends one request to the app core API and decodes a 2xx JSON answer into out (nil to ignore it).
+func (c *CoreClient) do(ctx context.Context, who Caller, method, path string, body any, out any) error {
+	if (who.Authorization == "") == (who.Htx == "") {
+		return errors.New("a core call needs exactly one of Authorization (user mode) or Htx (app mode)")
+	}
+	if c.Secret == "" {
+		return errors.New("DXOS_APP_GATEWAY_SECRET is not set")
+	}
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+corePath+path, reader)
+	if err != nil {
+		return errors.New("could not build the core request") // the URL error would repeat the path, which can hold a code
+	}
+	req.Header.Set("X-Dxos-App-Gateway", c.Secret) // tells the gateway which app this is
+	if who.Authorization != "" {
+		req.Header.Set("Authorization", who.Authorization)
+	} else {
+		req.Header.Set("X-Dxos-Htx", who.Htx)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return c.send(c.HTTP, req, out)
+}
+
+// send runs the request and decodes a 2xx JSON answer into out.
+func (c *CoreClient) send(client *http.Client, req *http.Request, out any) error {
+	res, err := client.Do(req)
+	if err != nil {
+		return errors.New("the core did not answer") // never wrap err: it can carry the request URL
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxCoreBody))
+	if err != nil {
+		return errors.New("the core answer could not be read")
+	}
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		var failure struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		_ = json.Unmarshal(data, &failure) // a body that is not the error shape leaves the fields empty
+		return &CoreError{Status: res.StatusCode, Code: failure.Error.Code, Message: failure.Error.Message}
+	}
+	if out == nil || len(data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+// Households reads the households of the caller's cooperative through Hasura, with the user's own token and role:
+// Hasura filters the rows by the token's htx_code (a farmer sees only their own household).
+func (c *CoreClient) Households(ctx context.Context, who Caller, role string) ([]Household, error) {
+	if who.Authorization == "" {
+		return nil, errors.New("households are read with a user token only")
+	}
+	raw, _ := json.Marshal(map[string]string{"query": "query { households(order_by: { name: asc }) { id name } }"})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+graphqlPath, bytes.NewReader(raw))
+	if err != nil {
+		return nil, errors.New("could not build the households request")
+	}
+	req.Header.Set("Authorization", who.Authorization)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-hasura-role", role)
+	var answer struct {
+		Data struct {
+			Households []struct {
+				ID   any    `json:"id"` // a text id or a number, depending on the core's version
+				Name string `json:"name"`
+			} `json:"households"`
+		} `json:"data"`
+		Errors []json.RawMessage `json:"errors"`
+	}
+	if err := c.send(c.HTTP, req, &answer); err != nil {
+		return nil, err
+	}
+	if len(answer.Errors) > 0 {
+		return nil, errors.New("hasura answered with errors")
+	}
+	out := make([]Household, 0, len(answer.Data.Households))
+	for _, h := range answer.Data.Households {
+		if h.ID == nil {
+			continue
+		}
+		out = append(out, Household{ID: fmt.Sprint(h.ID), Name: h.Name})
+	}
+	return out, nil
+}
+
+// UploadFile asks the core for a key and a signed upload address, then puts the bytes there. The key is built by the
+// core (apps/<id>/<htx>/<uuid>/<name>); the scanner checks the file afterwards, so a new file is "pending" first.
+func (c *CoreClient) UploadFile(ctx context.Context, who Caller, filename, contentType string, data []byte) (string, error) {
+	var answer struct {
+		Key       string `json:"key"`
+		UploadURL string `json:"upload_url"`
+	}
+	body := map[string]any{"filename": filename, "content_type": contentType, "size_bytes": len(data)}
+	if err := c.do(ctx, who, http.MethodPost, "/files", body, &answer); err != nil {
+		return "", err
+	}
+	target, err := url.Parse(answer.UploadURL)
+	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || answer.Key == "" {
+		return "", errors.New("the core gave no usable upload address")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target.String(), bytes.NewReader(data))
+	if err != nil {
+		return "", errors.New("could not build the upload request")
+	}
+	req.ContentLength = int64(len(data))
+	req.Header.Set("Content-Type", contentType)
+	if err := c.send(c.Upload, req, nil); err != nil {
+		return "", fmt.Errorf("upload: %w", err)
+	}
+	return answer.Key, nil
+}
+
+// FileStatus answers pending, clean or quarantined.
+func (c *CoreClient) FileStatus(ctx context.Context, who Caller, key string) (string, error) {
+	var answer struct {
+		Status string `json:"status"`
+	}
+	err := c.do(ctx, who, http.MethodGet, "/files/status?"+url.Values{"key": {key}}.Encode(), nil, &answer)
+	return answer.Status, err
+}
+
+// DownloadURL returns a short-lived download address; the core gives one only for a file scanned clean (409 otherwise).
+func (c *CoreClient) DownloadURL(ctx context.Context, who Caller, key string) (string, error) {
+	var answer struct {
+		DownloadURL string `json:"download_url"`
+	}
+	err := c.do(ctx, who, http.MethodPost, "/files/download-url", map[string]string{"key": key}, &answer)
+	return answer.DownloadURL, err
+}
