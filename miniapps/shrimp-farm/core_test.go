@@ -266,3 +266,70 @@ func TestHouseholdsFailsOnAGraphQLErrorOrNoToken(t *testing.T) {
 		t.Error("a 401 is not an answer")
 	}
 }
+
+func TestUploadFileAsksForAKeyThenSendsTheBytesThroughTheGateway(t *testing.T) {
+	type seen struct {
+		method, path, query, contentType, auth, gateway string
+		body                                            []byte
+	}
+	var calls []seen
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		calls = append(calls, seen{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Content-Type"), r.Header.Get("Authorization"), r.Header.Get("X-Dxos-App-Gateway"), body})
+		if r.Method == http.MethodPost {
+			w.WriteHeader(201)
+			_, _ = io.WriteString(w, `{"key":"apps/shrimp-farm/ST/0b0a1c52-6f0e-4c27-9a53-1b1d6d0a7d11/kiem-dich-h1.jpg","upload_url":"http://minio/x","expires_in":300}`)
+			return
+		}
+		w.WriteHeader(201)
+		_, _ = io.WriteString(w, `{"status":"pending"}`)
+	}))
+	t.Cleanup(server.Close)
+	core := NewCoreClient(server.URL, testSecret)
+	content := []byte{0xff, 0xd8, 0xff, 1, 2, 3}
+	key, err := core.UploadFile(context.Background(), Caller{Authorization: "Bearer u"}, "kiem-dich-H1.jpg", "image/jpeg", content)
+	if err != nil || key != "apps/shrimp-farm/ST/0b0a1c52-6f0e-4c27-9a53-1b1d6d0a7d11/kiem-dich-h1.jpg" {
+		t.Fatalf("key = %q, %v", key, err)
+	}
+	if len(calls) != 2 {
+		t.Fatalf("calls = %d, want POST /files then PUT /files/content", len(calls))
+	}
+	first, second := calls[0], calls[1]
+	if first.method != "POST" || first.path != "/api/internal/apps/core/files" || !strings.Contains(string(first.body), `"size_bytes":6`) ||
+		!strings.Contains(string(first.body), `"content_type":"image/jpeg"`) || first.gateway != testSecret || first.auth != "Bearer u" {
+		t.Errorf("first call = %+v", first)
+	}
+	if second.method != "PUT" || second.path != "/api/internal/apps/core/files/content" || second.contentType != "image/jpeg" ||
+		!bytes.Equal(second.body, content) || second.gateway != testSecret || !strings.Contains(second.query, "key=apps%2Fshrimp-farm%2FST%2F") {
+		t.Errorf("second call = %+v", second)
+	}
+}
+
+func TestUploadFileStopsWhenTheCoreRefusesTheKeyOrTheBytes(t *testing.T) {
+	core, _, calls := recordingCore(t, 403, `{"error":{"code":"SERVICE_NOT_DECLARED"}}`)
+	if _, err := core.UploadFile(context.Background(), Caller{Authorization: "Bearer u"}, "a.jpg", "image/jpeg", []byte{1}); err == nil || calls.Load() != 1 {
+		t.Errorf("err = %v after %d calls", err, calls.Load())
+	}
+	empty, _, _ := recordingCore(t, 201, `{}`)
+	if _, err := empty.UploadFile(context.Background(), Caller{Authorization: "Bearer u"}, "a.jpg", "image/jpeg", []byte{1}); err == nil {
+		t.Error("an answer without a key was taken")
+	}
+}
+
+func TestFileStatusAndDownloadURL(t *testing.T) {
+	core, last, _ := recordingCore(t, 200, `{"status":"clean","download_url":"https://s3.example.org/x?sig=1"}`)
+	state, err := core.FileStatus(context.Background(), Caller{Authorization: "Bearer u"}, "apps/shrimp-farm/ST/u/a.jpg")
+	if err != nil || state != "clean" || last.URL.Path != "/api/internal/apps/core/files/status" || last.URL.Query().Get("key") != "apps/shrimp-farm/ST/u/a.jpg" {
+		t.Errorf("status = %q, %v, %s", state, err, last.URL)
+	}
+	link, err := core.FileDownloadURL(context.Background(), Caller{Authorization: "Bearer u"}, "apps/shrimp-farm/ST/u/a.jpg")
+	if err != nil || link != "https://s3.example.org/x?sig=1" || last.Method != "POST" || last.URL.Path != "/api/internal/apps/core/files/download-url" {
+		t.Errorf("download = %q, %v", link, err)
+	}
+	refused, _, _ := recordingCore(t, 409, `{"error":{"code":"FILE_NOT_CLEAN"}}`)
+	_, err = refused.FileDownloadURL(context.Background(), Caller{Authorization: "Bearer u"}, "k")
+	var failure *CoreError
+	if !errors.As(err, &failure) || failure.Status != 409 || failure.Code != "FILE_NOT_CLEAN" {
+		t.Errorf("err = %v", err)
+	}
+}

@@ -100,6 +100,13 @@ type Core interface {
 	// Households reads the households the signed-in user may see, through Hasura with the user's own token and role:
 	// Hasura keeps the cooperative of the token, and a farmer sees only their own household.
 	Households(ctx context.Context, authorization, role string) ([]Household, error)
+
+	// UploadFile asks the core for a key (POST /files), then sends the bytes under it (PUT /files/content). The file
+	// then waits for the scanner: FileStatus says "pending", "clean" or "quarantined".
+	UploadFile(ctx context.Context, who Caller, filename, contentType string, content []byte) (key string, err error)
+	FileStatus(ctx context.Context, who Caller, key string) (string, error)
+	// FileDownloadURL is a short-lived address the browser can fetch the file from; the core gives one only for a clean file.
+	FileDownloadURL(ctx context.Context, who Caller, key string) (string, error)
 }
 
 // Household is one household of the cooperative, as the core keeps it (core.households).
@@ -135,8 +142,20 @@ func NewCoreClient(baseURL, secret string) *CoreClient {
 	}
 }
 
-// do sends one request and decodes a 2xx JSON answer into out (nil to ignore it).
+// do sends one request with a JSON body (nil for none) and decodes a 2xx JSON answer into out (nil to ignore it).
 func (c *CoreClient) do(ctx context.Context, who Caller, method, path string, body any, out any) error {
+	if body == nil {
+		return c.send(ctx, who, method, path, "", nil, out)
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	return c.send(ctx, who, method, path, "application/json", raw, out)
+}
+
+// send sends one request with the given body and content type ("" with a nil body for none).
+func (c *CoreClient) send(ctx context.Context, who Caller, method, path, contentType string, body []byte, out any) error {
 	if (who.Authorization == "") == (who.Htx == "") {
 		return errors.New("a core call needs exactly one of Authorization (user mode) or Htx (app mode)")
 	}
@@ -145,11 +164,7 @@ func (c *CoreClient) do(ctx context.Context, who Caller, method, path string, bo
 	}
 	var reader io.Reader
 	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		reader = bytes.NewReader(raw)
+		reader = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+corePath+path, reader)
 	if err != nil {
@@ -161,8 +176,8 @@ func (c *CoreClient) do(ctx context.Context, who Caller, method, path string, bo
 	} else {
 		req.Header.Set("X-Dxos-Htx", who.Htx)
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	res, err := c.HTTP.Do(req)
 	if err != nil {
@@ -323,6 +338,44 @@ func (c *CoreClient) Households(ctx context.Context, authorization, role string)
 		return nil, errors.New("the data route refused the households query") // Hasura answers 200 with "errors"
 	}
 	return answer.Data.Households, nil
+}
+
+// UploadFile is the two calls of an upload through the gateway (the app cannot reach the upload URL of POST /files).
+func (c *CoreClient) UploadFile(ctx context.Context, who Caller, filename, contentType string, content []byte) (string, error) {
+	var created struct {
+		Key string `json:"key"`
+	}
+	body := map[string]any{"filename": filename, "content_type": contentType, "size_bytes": len(content)}
+	if err := c.do(ctx, who, http.MethodPost, "/files", body, &created); err != nil {
+		return "", err
+	}
+	if created.Key == "" {
+		return "", errors.New("the core gave no file key")
+	}
+	if err := c.send(ctx, who, http.MethodPut, "/files/content?"+url.Values{"key": {created.Key}}.Encode(), contentType, content, nil); err != nil {
+		return "", err
+	}
+	return created.Key, nil
+}
+
+func (c *CoreClient) FileStatus(ctx context.Context, who Caller, key string) (string, error) {
+	var answer struct {
+		Status string `json:"status"`
+	}
+	if err := c.do(ctx, who, http.MethodGet, "/files/status?"+url.Values{"key": {key}}.Encode(), nil, &answer); err != nil {
+		return "", err
+	}
+	return answer.Status, nil
+}
+
+func (c *CoreClient) FileDownloadURL(ctx context.Context, who Caller, key string) (string, error) {
+	var answer struct {
+		URL string `json:"download_url"`
+	}
+	if err := c.do(ctx, who, http.MethodPost, "/files/download-url", map[string]string{"key": key}, &answer); err != nil {
+		return "", err
+	}
+	return answer.URL, nil
 }
 
 // Notify sends an in-app notification to the roles of the cooperative.

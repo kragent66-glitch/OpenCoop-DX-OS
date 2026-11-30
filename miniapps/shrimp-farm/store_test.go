@@ -14,7 +14,7 @@ import (
 // There is no database in the unit tests, so the SQL is checked as text: every statement is a constant,
 // takes its values as $n parameters, and is bound to the cooperative in $1.
 func TestEveryStatementIsParameterisedAndFilteredByCooperative(t *testing.T) {
-	if len(allSQL) != 25 {
+	if len(allSQL) != 35 {
 		t.Fatalf("allSQL lists %d statements; add every new statement to it", len(allSQL))
 	}
 	bound := regexp.MustCompile(`(?i)\bhtx_code = \$1\b`)
@@ -61,7 +61,7 @@ func TestTraceQueryNeverSelectsWhoWroteTheLine(t *testing.T) {
 
 func TestMigrationGivesEveryTableACooperativeColumn(t *testing.T) {
 	var data []byte
-	for _, file := range []string{"migrations/001_init.sql", "migrations/002_canals_and_plans.sql"} {
+	for _, file := range []string{"migrations/001_init.sql", "migrations/002_canals_and_plans.sql", "migrations/003_seed_batches.sql"} {
 		part, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -69,8 +69,8 @@ func TestMigrationGivesEveryTableACooperativeColumn(t *testing.T) {
 		data = append(data, part...)
 	}
 	tables := regexp.MustCompile(`(?s)CREATE TABLE (\w+) \((.*?)\n\);`).FindAllStringSubmatch(string(data), -1)
-	if len(tables) != 5 {
-		t.Fatalf("tables = %d, want ponds, feedings, harvests, canal_routes, crop_plans", len(tables))
+	if len(tables) != 8 {
+		t.Fatalf("tables = %d, want ponds, feedings, harvests, canal_routes, crop_plans, hatcheries, quarantine_certs, seed_batches", len(tables))
 	}
 	for _, table := range tables {
 		if !strings.Contains(table[2], "htx_code") {
@@ -120,5 +120,22 @@ func TestThePlanCheckLocksTheCanalAndComparesBothEnds(t *testing.T) {
 	}
 	if !strings.Contains(sqlPlanClash, "pl.intake_from <= $4::date AND $3::date <= pl.intake_to") || !strings.Contains(sqlPlanClash, "pl.status = 'PLANNED'") {
 		t.Errorf("the overlap test is not the inclusive one on PLANNED plans:\n%s", sqlPlanClash)
+	}
+}
+
+func TestSeedBatchesPointOnlyAtTheirOwnCooperative(t *testing.T) {
+	data, err := os.ReadFile("migrations/003_seed_batches.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fk := range []string{
+		"FOREIGN KEY (htx_code, cert_id) REFERENCES quarantine_certs (htx_code, id)",
+		"FOREIGN KEY (htx_code, plan_id) REFERENCES crop_plans (htx_code, id)",
+		"FOREIGN KEY (htx_code, hatchery_code) REFERENCES hatcheries (htx_code, code)",
+		"FOREIGN KEY (htx_code, pond_code) REFERENCES ponds (htx_code, code)",
+	} {
+		if !strings.Contains(string(data), fk) {
+			t.Errorf("missing %s", fk)
+		}
 	}
 }

@@ -28,13 +28,17 @@ type fakeStore struct {
 	harvests map[string][]Harvest
 	canals   map[string]map[string]CanalRoute
 	plans    map[string][]CropPlan
+	hatch    map[string]map[string]Hatchery
+	certs    map[string][]QuarantineCert
+	batches  map[string][]SeedBatch
 	nextID   int
 	failOn   string // a method name that fails
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{ponds: map[string]map[string]Pond{}, feedings: map[string][]Feeding{}, harvests: map[string][]Harvest{},
-		canals: map[string]map[string]CanalRoute{}, plans: map[string][]CropPlan{}}
+		canals: map[string]map[string]CanalRoute{}, plans: map[string][]CropPlan{}, hatch: map[string]map[string]Hatchery{},
+		certs: map[string][]QuarantineCert{}, batches: map[string][]SeedBatch{}}
 }
 
 func (s *fakeStore) fail(method string) error {
@@ -289,6 +293,103 @@ func (s *fakeStore) SeasonDemands(_ context.Context, htx string) ([]SeasonDemand
 	return out, s.fail("SeasonDemands")
 }
 
+func (s *fakeStore) ListHatcheries(_ context.Context, htx string) ([]Hatchery, error) {
+	var out []Hatchery
+	for _, h := range s.hatch[htx] {
+		out = append(out, h)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
+	return out, s.fail("ListHatcheries")
+}
+
+func (s *fakeStore) GetHatchery(_ context.Context, htx, code string) (Hatchery, bool, error) {
+	h, ok := s.hatch[htx][code]
+	return h, ok, s.fail("GetHatchery")
+}
+
+func (s *fakeStore) SaveHatchery(_ context.Context, htx string, h Hatchery) error {
+	if s.hatch[htx] == nil {
+		s.hatch[htx] = map[string]Hatchery{}
+	}
+	s.hatch[htx][h.Code] = h
+	return s.fail("SaveHatchery")
+}
+
+func (s *fakeStore) HatcheryScores(_ context.Context, htx string) ([]HatcheryScore, error) {
+	by := map[string]*HatcheryScore{}
+	sums := map[string]float64{}
+	for _, b := range s.batches[htx] {
+		sc := by[b.HatcheryCode]
+		if sc == nil {
+			sc = &HatcheryScore{Code: b.HatcheryCode}
+			by[b.HatcheryCode] = sc
+		}
+		sc.Batches++
+		if b.SurvivalPct != nil {
+			sc.Scored++
+			sums[b.HatcheryCode] += *b.SurvivalPct
+		}
+	}
+	var out []HatcheryScore
+	for code, sc := range by {
+		if sc.Scored > 0 {
+			avg := sums[code] / float64(sc.Scored)
+			sc.AvgSurvival = &avg
+		}
+		out = append(out, *sc)
+	}
+	return out, s.fail("HatcheryScores")
+}
+
+func (s *fakeStore) AddCert(_ context.Context, htx string, c QuarantineCert) (string, error) {
+	s.nextID++
+	c.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", s.nextID)
+	s.certs[htx] = append(s.certs[htx], c)
+	return c.ID, s.fail("AddCert")
+}
+
+func (s *fakeStore) ListCerts(_ context.Context, htx string, limit int) ([]QuarantineCert, error) {
+	return append([]QuarantineCert(nil), s.certs[htx]...), s.fail("ListCerts")
+}
+
+func (s *fakeStore) GetCert(_ context.Context, htx, id string) (QuarantineCert, bool, error) {
+	for _, c := range s.certs[htx] {
+		if c.ID == id {
+			return c, true, nil
+		}
+	}
+	return QuarantineCert{}, false, s.fail("GetCert")
+}
+
+func (s *fakeStore) CreateSeedBatch(_ context.Context, htx string, b SeedBatch) (string, error) {
+	if err := s.fail("CreateSeedBatch"); err != nil {
+		return "", err
+	}
+	s.nextID++
+	b.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", s.nextID)
+	for _, c := range s.certs[htx] {
+		if c.ID == b.CertID {
+			b.CertNo = c.CertNo
+		}
+	}
+	s.batches[htx] = append(s.batches[htx], b)
+	return b.ID, nil
+}
+
+func (s *fakeStore) ListSeedBatches(_ context.Context, htx string, limit int) ([]SeedBatch, error) {
+	return append([]SeedBatch(nil), s.batches[htx]...), s.fail("ListSeedBatches")
+}
+
+func (s *fakeStore) SetSurvival(_ context.Context, htx, id string, pct float64) (bool, error) {
+	for i, b := range s.batches[htx] {
+		if b.ID == id {
+			s.batches[htx][i].SurvivalPct = &pct
+			return true, nil
+		}
+	}
+	return false, s.fail("SetSurvival")
+}
+
 // fakeCore records what the plugin asks of the core and answers from fields the test sets.
 type fakeCore struct {
 	registered       []string // "<mode>:<code>"
@@ -306,6 +407,12 @@ type fakeCore struct {
 	households       []Household // what Households answers
 	failHouseholds   error
 	householdRoles   []string // the role of each households call
+	uploads          []fakeUpload
+	fileStates       map[string]string // key -> pending, clean, quarantined
+	failUpload       error
+	failFileStatus   error
+	downloadURL      string
+	failDownload     error
 	eventsCalls      []fakeAudit
 	limits           []int           // the limit of each readings call
 	failReads        map[string]bool // ponds whose readings fail
@@ -410,6 +517,40 @@ func (c *fakeCore) Households(_ context.Context, authorization, role string) ([]
 		return nil, errors.New("no token")
 	}
 	return c.households, c.failHouseholds
+}
+
+type fakeUpload struct {
+	who                   Caller
+	filename, contentType string
+	content               []byte
+	key                   string
+}
+
+func (c *fakeCore) UploadFile(_ context.Context, who Caller, filename, contentType string, content []byte) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.failUpload != nil {
+		return "", c.failUpload
+	}
+	key := fmt.Sprintf("apps/shrimp-farm/ST/00000000-0000-0000-0000-%012d/%s", len(c.uploads)+1, filename)
+	c.uploads = append(c.uploads, fakeUpload{who, filename, contentType, content, key})
+	return key, nil
+}
+
+func (c *fakeCore) FileStatus(_ context.Context, _ Caller, key string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.failFileStatus != nil {
+		return "", c.failFileStatus
+	}
+	if state, ok := c.fileStates[key]; ok {
+		return state, nil
+	}
+	return "pending", nil
+}
+
+func (c *fakeCore) FileDownloadURL(_ context.Context, _ Caller, key string) (string, error) {
+	return c.downloadURL, c.failDownload
 }
 
 func modeOf(who Caller) string {

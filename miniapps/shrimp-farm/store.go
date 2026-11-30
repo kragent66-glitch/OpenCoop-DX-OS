@@ -87,6 +87,53 @@ type PlanClash struct {
 	IntakeTo   time.Time
 }
 
+// Hatchery is a seed supplier; only an approved one can be chosen for a new batch.
+type Hatchery struct {
+	Code      string
+	Name      string
+	Address   string
+	LicenseNo string
+	Approved  bool
+}
+
+// QuarantineCert is a quarantine certificate whose file is kept in the core's file store under FileKey.
+type QuarantineCert struct {
+	ID             string
+	HatcheryCode   string
+	CertNo         string
+	IssuedOn       time.Time // a calendar date
+	FileKey        string
+	Filename       string
+	UploadedBySub  string
+	UploadedByName string
+	CreatedAt      time.Time
+}
+
+// SeedBatch is one stocking of seed into a pond.
+type SeedBatch struct {
+	ID            string
+	PondCode      string
+	PlanID        string // "" when the batch belongs to no plan
+	HatcheryCode  string
+	CertID        string
+	CertNo        string // of the certificate, filled when listing
+	StockedOn     time.Time
+	PostCount     int
+	SeedSize      string
+	SPFVerified   bool
+	SurvivalPct   *float64 // nil until the end of the season
+	CreatedBySub  string
+	CreatedByName string
+}
+
+// HatcheryScore sums the batches of one hatchery: how many, and the mean survival of those that have one.
+type HatcheryScore struct {
+	Code        string
+	Batches     int
+	Scored      int
+	AvgSurvival *float64
+}
+
 // errNoCanal: the pond has no canal route, so its water intake cannot be checked against the other ponds.
 var errNoCanal = errors.New("the pond has no canal route")
 
@@ -149,6 +196,19 @@ type Store interface {
 	// OpenPlans counts the pond's PLANNED plans whose water intake ends on or after the given day.
 	OpenPlans(ctx context.Context, htx, pondCode string, from time.Time) (int, error)
 	SeasonDemands(ctx context.Context, htx string) ([]SeasonDemand, error)
+
+	ListHatcheries(ctx context.Context, htx string) ([]Hatchery, error)
+	GetHatchery(ctx context.Context, htx, code string) (Hatchery, bool, error)
+	SaveHatchery(ctx context.Context, htx string, h Hatchery) error // creates or updates
+	HatcheryScores(ctx context.Context, htx string) ([]HatcheryScore, error)
+
+	AddCert(ctx context.Context, htx string, cert QuarantineCert) (string, error)
+	ListCerts(ctx context.Context, htx string, limit int) ([]QuarantineCert, error)
+	GetCert(ctx context.Context, htx, id string) (QuarantineCert, bool, error)
+
+	CreateSeedBatch(ctx context.Context, htx string, batch SeedBatch) (string, error)
+	ListSeedBatches(ctx context.Context, htx string, limit int) ([]SeedBatch, error)
+	SetSurvival(ctx context.Context, htx, id string, pct float64) (bool, error) // false when there is no such batch
 }
 
 // The SQL of the plugin. Every statement is parameterised, and $1 is always the cooperative (store_test.go checks it).
@@ -188,8 +248,30 @@ AND pl.intake_from <= $4::date AND $3::date <= pl.intake_to
 ORDER BY pl.intake_from, pl.pond_code LIMIT 1`
 	sqlInsertPlan = `INSERT INTO crop_plans (htx_code, pond_code, season_code, intake_from, intake_to, stock_on, seed_quantity, note, created_by_sub, created_by_name)
 VALUES ($1, $2, $3, $4::date, $5::date, $6::date, $7, $8, $9, $10) RETURNING id::text`
-	sqlCancelPlan    = `UPDATE crop_plans SET status = 'CANCELLED' WHERE htx_code = $1 AND id = $2::uuid AND status = 'PLANNED'`
-	sqlOpenPlans     = `SELECT count(*) FROM crop_plans WHERE htx_code = $1 AND pond_code = $2 AND status = 'PLANNED' AND intake_to >= $3::date`
+	sqlCancelPlan     = `UPDATE crop_plans SET status = 'CANCELLED' WHERE htx_code = $1 AND id = $2::uuid AND status = 'PLANNED'`
+	sqlOpenPlans      = `SELECT count(*) FROM crop_plans WHERE htx_code = $1 AND pond_code = $2 AND status = 'PLANNED' AND intake_to >= $3::date`
+	hatcheryColumns   = `code, name, address, license_no, approved`
+	sqlListHatcheries = `SELECT ` + hatcheryColumns + ` FROM hatcheries WHERE htx_code = $1 ORDER BY code`
+	sqlGetHatchery    = `SELECT ` + hatcheryColumns + ` FROM hatcheries WHERE htx_code = $1 AND code = $2`
+	sqlSaveHatchery   = `INSERT INTO hatcheries (htx_code, code, name, address, license_no, approved) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (htx_code, code) DO UPDATE SET name = EXCLUDED.name, address = EXCLUDED.address, license_no = EXCLUDED.license_no, approved = EXCLUDED.approved`
+	sqlHatcheryScores = `SELECT hatchery_code, count(*), count(survival_pct), avg(survival_pct)::float8 FROM seed_batches
+WHERE htx_code = $1 GROUP BY hatchery_code ORDER BY hatchery_code`
+
+	certColumns = `id::text, hatchery_code, cert_no, issued_on, file_key, filename, uploaded_by_sub, uploaded_by_name, created_at`
+	sqlAddCert  = `INSERT INTO quarantine_certs (htx_code, hatchery_code, cert_no, issued_on, file_key, filename, uploaded_by_sub, uploaded_by_name)
+VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8) RETURNING id::text`
+	sqlListCerts = `SELECT ` + certColumns + ` FROM quarantine_certs WHERE htx_code = $1 ORDER BY created_at DESC LIMIT $2`
+	sqlGetCert   = `SELECT ` + certColumns + ` FROM quarantine_certs WHERE htx_code = $1 AND id = $2::uuid`
+
+	sqlCreateSeedBatch = `INSERT INTO seed_batches (htx_code, pond_code, plan_id, hatchery_code, cert_id, stocked_on, post_count, seed_size, spf_verified, created_by_sub, created_by_name)
+VALUES ($1, $2, NULLIF($3, '')::uuid, $4, $5::uuid, $6::date, $7, $8, $9, $10, $11) RETURNING id::text`
+	sqlListSeedBatches = `SELECT b.id::text, b.pond_code, COALESCE(b.plan_id::text, ''), b.hatchery_code, b.cert_id::text, c.cert_no, b.stocked_on,
+b.post_count, b.seed_size, b.spf_verified, b.survival_pct::float8, b.created_by_sub, b.created_by_name
+FROM seed_batches b JOIN quarantine_certs c ON c.htx_code = b.htx_code AND c.id = b.cert_id
+WHERE b.htx_code = $1 ORDER BY b.stocked_on DESC, b.created_at DESC LIMIT $2`
+	sqlSetSurvival = `UPDATE seed_batches SET survival_pct = $3 WHERE htx_code = $1 AND id = $2::uuid`
+
 	sqlSeasonDemands = `SELECT season_code, count(DISTINCT pond_code), sum(seed_quantity)::bigint, min(stock_on) FROM crop_plans
 WHERE htx_code = $1 AND status = 'PLANNED' GROUP BY season_code ORDER BY min(stock_on) DESC LIMIT 20`
 
@@ -227,6 +309,8 @@ var allSQL = []string{
 	sqlLotFeedings, sqlListHarvests, sqlGetHarvest, sqlCountLotsOfDay, sqlInsertHarvest, sqlHarvestTotals, sqlHasData,
 	sqlListCanals, sqlGetCanal, sqlSaveCanal, sqlListPlans, sqlLockCanalOfPond, sqlPlanClash, sqlInsertPlan, sqlCancelPlan,
 	sqlOpenPlans, sqlSeasonDemands,
+	sqlListHatcheries, sqlGetHatchery, sqlSaveHatchery, sqlHatcheryScores, sqlAddCert, sqlListCerts, sqlGetCert,
+	sqlCreateSeedBatch, sqlListSeedBatches, sqlSetSurvival,
 }
 
 const dateLayout = "2006-01-02"
@@ -518,4 +602,97 @@ func (s *PgStore) HasData(ctx context.Context, htx string) (bool, error) {
 	var has bool
 	err := s.pool.QueryRow(ctx, sqlHasData, htx).Scan(&has)
 	return has, err
+}
+
+func scanHatchery(row pgx.Row) (Hatchery, error) {
+	var h Hatchery
+	err := row.Scan(&h.Code, &h.Name, &h.Address, &h.LicenseNo, &h.Approved)
+	return h, err
+}
+
+func (s *PgStore) ListHatcheries(ctx context.Context, htx string) ([]Hatchery, error) {
+	rows, err := s.pool.Query(ctx, sqlListHatcheries, htx)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Hatchery, error) { return scanHatchery(row) })
+}
+
+func (s *PgStore) GetHatchery(ctx context.Context, htx, code string) (Hatchery, bool, error) {
+	h, err := scanHatchery(s.pool.QueryRow(ctx, sqlGetHatchery, htx, code))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Hatchery{}, false, nil
+	}
+	return h, err == nil, err
+}
+
+func (s *PgStore) SaveHatchery(ctx context.Context, htx string, h Hatchery) error {
+	_, err := s.pool.Exec(ctx, sqlSaveHatchery, htx, h.Code, h.Name, h.Address, h.LicenseNo, h.Approved)
+	return err
+}
+
+func (s *PgStore) HatcheryScores(ctx context.Context, htx string) ([]HatcheryScore, error) {
+	rows, err := s.pool.Query(ctx, sqlHatcheryScores, htx)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (HatcheryScore, error) {
+		var h HatcheryScore
+		err := row.Scan(&h.Code, &h.Batches, &h.Scored, &h.AvgSurvival)
+		return h, err
+	})
+}
+
+func scanCert(row pgx.Row) (QuarantineCert, error) {
+	var c QuarantineCert
+	err := row.Scan(&c.ID, &c.HatcheryCode, &c.CertNo, &c.IssuedOn, &c.FileKey, &c.Filename, &c.UploadedBySub, &c.UploadedByName, &c.CreatedAt)
+	return c, err
+}
+
+func (s *PgStore) AddCert(ctx context.Context, htx string, c QuarantineCert) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, sqlAddCert, htx, c.HatcheryCode, c.CertNo, c.IssuedOn.Format(dateLayout), c.FileKey, c.Filename,
+		c.UploadedBySub, c.UploadedByName).Scan(&id)
+	return id, err
+}
+
+func (s *PgStore) ListCerts(ctx context.Context, htx string, limit int) ([]QuarantineCert, error) {
+	rows, err := s.pool.Query(ctx, sqlListCerts, htx, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (QuarantineCert, error) { return scanCert(row) })
+}
+
+func (s *PgStore) GetCert(ctx context.Context, htx, id string) (QuarantineCert, bool, error) {
+	c, err := scanCert(s.pool.QueryRow(ctx, sqlGetCert, htx, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return QuarantineCert{}, false, nil
+	}
+	return c, err == nil, err
+}
+
+func (s *PgStore) CreateSeedBatch(ctx context.Context, htx string, b SeedBatch) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, sqlCreateSeedBatch, htx, b.PondCode, b.PlanID, b.HatcheryCode, b.CertID, b.StockedOn.Format(dateLayout),
+		b.PostCount, b.SeedSize, b.SPFVerified, b.CreatedBySub, b.CreatedByName).Scan(&id)
+	return id, err
+}
+
+func (s *PgStore) ListSeedBatches(ctx context.Context, htx string, limit int) ([]SeedBatch, error) {
+	rows, err := s.pool.Query(ctx, sqlListSeedBatches, htx, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SeedBatch, error) {
+		var b SeedBatch
+		err := row.Scan(&b.ID, &b.PondCode, &b.PlanID, &b.HatcheryCode, &b.CertID, &b.CertNo, &b.StockedOn, &b.PostCount, &b.SeedSize,
+			&b.SPFVerified, &b.SurvivalPct, &b.CreatedBySub, &b.CreatedByName)
+		return b, err
+	})
+}
+
+func (s *PgStore) SetSurvival(ctx context.Context, htx, id string, pct float64) (bool, error) {
+	tag, err := s.pool.Exec(ctx, sqlSetSurvival, htx, id, pct)
+	return tag.RowsAffected() == 1, err
 }

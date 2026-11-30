@@ -282,3 +282,74 @@ func TestPGCanalsAndPlans(t *testing.T) {
 		t.Errorf("the cancelled plan still holds its days: %+v, %v", clash, err)
 	}
 }
+
+func TestPGHatcheriesCertificatesAndSeedBatches(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	suffix := time.Now().Format("150405.000")
+	a, b := "PSA"+suffix[:6]+suffix[7:], "PSB"+suffix[:6]+suffix[7:]
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(store.SaveHatchery(ctx, a, Hatchery{Code: "H1", Name: "Trại 1", Approved: false}))
+	check(store.SaveHatchery(ctx, a, Hatchery{Code: "H1", Name: "Trại 1 sửa", Address: "Bạc Liêu", LicenseNo: "GP1", Approved: true}))
+	check(store.SaveHatchery(ctx, b, Hatchery{Code: "H1", Name: "Trại của HTX khác", Approved: true}))
+	if h, ok, err := store.GetHatchery(ctx, a, "H1"); err != nil || !ok || h.Name != "Trại 1 sửa" || !h.Approved || h.LicenseNo != "GP1" {
+		t.Fatalf("hatchery = %+v, %v, %v", h, ok, err)
+	}
+	if list, _ := store.ListHatcheries(ctx, a); len(list) != 1 {
+		t.Errorf("hatcheries = %+v", list)
+	}
+
+	key := "apps/shrimp-farm/" + a + "/u/kiem-dich-h1.jpg"
+	certID, err := store.AddCert(ctx, a, QuarantineCert{HatcheryCode: "H1", CertNo: "KD 1/2026", IssuedOn: day(2026, 11, 28), FileKey: key, Filename: "kiem-dich-H1.jpg", UploadedBySub: "u1", UploadedByName: "N"})
+	check(err)
+	if _, err := store.AddCert(ctx, a, QuarantineCert{HatcheryCode: "H1", CertNo: "x", IssuedOn: day(2026, 11, 28), FileKey: key, Filename: "f", UploadedBySub: "u", UploadedByName: "n"}); err == nil {
+		t.Error("one file key was stored twice")
+	}
+	if _, err := store.AddCert(ctx, a, QuarantineCert{HatcheryCode: "H9", CertNo: "x", IssuedOn: day(2026, 11, 28), FileKey: key + "2", Filename: "f", UploadedBySub: "u", UploadedByName: "n"}); err == nil {
+		t.Error("a certificate of an unknown hatchery was stored")
+	}
+	if c, ok, err := store.GetCert(ctx, a, certID); err != nil || !ok || c.FileKey != key || !c.IssuedOn.Equal(day(2026, 11, 28)) {
+		t.Fatalf("cert = %+v, %v, %v", c, ok, err)
+	}
+	if _, ok, _ := store.GetCert(ctx, b, certID); ok {
+		t.Error("another cooperative reads the certificate")
+	}
+
+	check(store.SaveCanal(ctx, a, CanalRoute{Code: "K1", Name: "Kênh", IntakeStatus: IntakeOpen}))
+	check(store.SavePond(ctx, a, Pond{Code: "A1", Name: "Ao 1", CanalCode: "K1"}))
+	check(store.SavePond(ctx, b, Pond{Code: "A1", Name: "Ao khác"}))
+	planID, _, err := store.CreatePlan(ctx, a, CropPlan{PondCode: "A1", SeasonCode: "V1", IntakeFrom: day(2026, 12, 1), IntakeTo: day(2026, 12, 2), StockOn: day(2026, 12, 4), SeedQuantity: 10, CreatedBySub: "u", CreatedByName: "n"})
+	check(err)
+	batch := SeedBatch{PondCode: "A1", PlanID: planID, HatcheryCode: "H1", CertID: certID, StockedOn: day(2026, 11, 29), PostCount: 150000, SeedSize: "PL12", SPFVerified: true, CreatedBySub: "u1", CreatedByName: "N"}
+	id, err := store.CreateSeedBatch(ctx, a, batch)
+	check(err)
+	noPlan := batch
+	noPlan.PlanID = ""
+	_, err = store.CreateSeedBatch(ctx, a, noPlan)
+	check(err)
+	// The composite foreign keys refuse a batch of another cooperative that names this cooperative's certificate or plan.
+	if _, err := store.CreateSeedBatch(ctx, b, SeedBatch{PondCode: "A1", HatcheryCode: "H1", CertID: certID, StockedOn: day(2026, 11, 29), PostCount: 1, CreatedBySub: "u", CreatedByName: "n"}); err == nil {
+		t.Error("a batch took the certificate of another cooperative")
+	}
+	list, err := store.ListSeedBatches(ctx, a, 10)
+	if err != nil || len(list) != 2 || list[0].CertNo != "KD 1/2026" || list[0].SurvivalPct != nil {
+		t.Fatalf("batches = %+v, %v", list, err)
+	}
+	if ok, err := store.SetSurvival(ctx, a, id, 72.5); err != nil || !ok {
+		t.Fatalf("survival = %v, %v", ok, err)
+	}
+	if ok, _ := store.SetSurvival(ctx, b, id, 10); ok {
+		t.Error("another cooperative scored the batch")
+	}
+	if _, err := store.SetSurvival(ctx, a, id, 101); err == nil {
+		t.Error("the CHECK let a survival over 100 in")
+	}
+	scores, err := store.HatcheryScores(ctx, a)
+	if err != nil || len(scores) != 1 || scores[0].Batches != 2 || scores[0].Scored != 1 || scores[0].AvgSurvival == nil || *scores[0].AvgSurvival != 72.5 {
+		t.Errorf("scores = %+v, %v", scores, err)
+	}
+}
