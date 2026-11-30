@@ -7,6 +7,7 @@ configuration:
   custom_name: bulletins
 select_permissions:
   # Published rows only; a cooperative's own rows are visible to that cooperative, shared rows (htx_code null) to all.
+  # The _neq '' guard: a token with no htx_code (the claim defaults to "") never matches a row whose code is empty.
   - role: farmer
     permission:
       columns: '*'
@@ -15,7 +16,9 @@ select_permissions:
           - status: {_eq: published}
           - _or:
               - htx_code: {_is_null: true}
-              - htx_code: {_eq: X-Hasura-Htx-Code}
+              - _and:
+                  - htx_code: {_eq: X-Hasura-Htx-Code}
+                  - htx_code: {_neq: ''}
   - role: manager
     permission:
       columns: '*'
@@ -24,7 +27,9 @@ select_permissions:
           - status: {_eq: published}
           - _or:
               - htx_code: {_is_null: true}
-              - htx_code: {_eq: X-Hasura-Htx-Code}
+              - _and:
+                  - htx_code: {_eq: X-Hasura-Htx-Code}
+                  - htx_code: {_neq: ''}
   - role: officer
     permission:
       columns: '*'
@@ -33,4 +38,6 @@ select_permissions:
           - status: {_eq: published}
           - _or:
               - htx_code: {_is_null: true}
-              - htx_code: {_eq: X-Hasura-Htx-Code}
+              - _and:
+                  - htx_code: {_eq: X-Hasura-Htx-Code}
+                  - htx_code: {_neq: ''}
