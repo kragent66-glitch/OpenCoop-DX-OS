@@ -4,6 +4,7 @@
 package main
 
 import (
+	"math"
 	"net/http"
 )
 
@@ -29,5 +30,13 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, c Claims) {
 		{Label: "Tổng số trụ", Value: totals.Pillars, Unit: "trụ", Status: "ok", Href: "/field/orchards"},
 		{Label: "Đợt hoa chưa đóng", Value: totals.OpenCycles, Unit: "đợt", Status: "ok", Href: "/field/orchards"},
 	}
+	tickets, kg, err := s.store.IntakeTotals(r.Context(), c.Htx, s.today())
+	if err != nil {
+		s.serverError(w, "intake totals", err)
+		return
+	}
+	cards = append(cards,
+		card{Label: "Thu mua hôm nay", Value: math.Round(kg*10) / 10, Unit: "kg", Status: "ok", Href: "/intake/tickets"},
+		card{Label: "Phiếu cân hôm nay", Value: tickets, Unit: "phiếu", Status: "ok", Href: "/intake/tickets"})
 	writeJSON(w, http.StatusOK, map[string]any{"cards": cards})
 }
