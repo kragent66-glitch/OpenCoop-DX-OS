@@ -7,8 +7,8 @@ import { AiNote } from '@/components/ui/AiNote'
 import { BulletinCard } from '@/components/features/bulletin/BulletinCard'
 import { WeatherSection } from '@/components/features/bulletin/WeatherSection'
 import { ListenBulletinButton } from '@/components/features/bulletin/ListenBulletinButton'
-import { auth } from '@/auth'
-import { prisma } from '@/infrastructure/db/prisma.client'
+import { CoreGatewayClient } from '@/infrastructure/core/core-gateway.client'
+import { GatewayBulletinReader } from '@/infrastructure/core/gateway-bulletin-reader'
 import { ArrowRight, ChevronUp, Layers, Leaf, Sprout, CloudSun } from 'lucide-react'
 import layout from '@/components/layout/AppShell/manager-page.module.css'
 import styles from './page.module.css'
@@ -56,12 +56,8 @@ export default async function ManagerBulletinPage({ searchParams }: ManagerBulle
   const selectedCategory = searchParams?.category || 'all'
 
   // Load bulletins from DB with dynamic take: published, and the cooperative's own or shared rows
-  const htxCode = (await auth())?.user?.htxCode ?? ''
-  const dbBulletins = await prisma.bulletin.findMany({
-    where: { status: 'published', OR: [{ htx_code: htxCode }, { htx_code: null }] },
-    orderBy: { created_at: 'desc' },
-    take: isViewAll ? 50 : 10,
-  })
+  // Hasura keeps to the published rows of the cooperative in the token and the shared ones.
+  const dbBulletins = await new GatewayBulletinReader(new CoreGatewayClient('manager')).findRecent(isViewAll ? 50 : 10)
 
   // Map DB bulletins to the BulletinCard format, filter out empty ones
   const realBulletins = dbBulletins.map((b) => {

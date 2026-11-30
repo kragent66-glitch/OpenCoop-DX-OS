@@ -296,6 +296,8 @@ Thông báo (chuông web, phát chung, đẩy Mattermost). Người dùng nằm 
 
 **Index:** `(recipient_id, is_read)`; `htx_profile_id`; `created_at`; `(pushed_to_mattermost, type)`
 
+**Hasura (từ v1.33.0):** các vai `farmer`, `officer` và `manager` đọc dòng gửi cho chính mình hoặc thông báo chung (`recipient_id` rỗng) của HTX trong token; không có các cột `htx_profile_id`, `pushed_to_mattermost`, `sender_id` và `tts_text` (`recipient_id` vẫn đọc được vì số chưa đọc lọc theo nó); bộ lọc HTX có thêm điều kiện `htx_code` khác rỗng như mọi bộ lọc HTX khác; chỉ `farmer` được đếm (`allow_aggregations`, cho số chưa đọc). Thông báo `SYSTEM` của n8n không thuộc HTX nào nên không hiện qua Hasura. Vai `accountant` và `agent` không có quyền, trang của `accountant` vẫn đọc bằng Prisma.
+
 ---
 
 ### `disease_reports`
@@ -490,6 +492,8 @@ Các vai của một người trong một HTX (`20261128130000`). Keycloak là n
 | created_at, updated_at | TIMESTAMP(3) | NOT NULL | |
 
 **Index:** khoá duy nhất `(keycloak_user_id, htx_profile_id)`; `htx_profile_id`.
+
+**Hasura (từ v1.33.0):** `manager` và `officer` đọc các dòng của HTX trong token; `farmer` chỉ đọc dòng của chính mình (cùng HTX và `keycloak_user_id` là người dùng trong token); `agent` không đọc gì. Bộ lọc HTX có điều kiện `htx_code` khác rỗng (token không có `htx_code` không khớp HTX nào). Chỉ bốn cột `id`, `keycloak_user_id`, `htx_profile_id`, `roles`, không dùng `*`; không có quyền ghi.
 
 #### `leaf_grades`
 **Schema:** `app_tea`

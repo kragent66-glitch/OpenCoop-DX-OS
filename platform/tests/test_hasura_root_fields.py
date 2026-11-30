@@ -13,7 +13,7 @@ TODAY = {
     "htx_profiles", "households", "parcels", "parcel_crop_cycles", "journal_entries", "journal_activities",
     "disease_reports", "weather_cache", "lots", "lot_parcels", "input_advances", "input_items",
     "fresh_leaf_tickets", "processing_batches", "processing_batch_outputs", "notifications", "chat_history",
-    "market_data", "bulletins", "fx_rates",
+    "market_data", "bulletins", "fx_rates", "htx_memberships",
 }
 
 

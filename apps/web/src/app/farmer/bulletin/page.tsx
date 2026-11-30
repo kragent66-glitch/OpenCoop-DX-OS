@@ -5,7 +5,8 @@ import React from 'react';
 import { auth } from '@/auth';
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope';
 import { prisma } from '@/infrastructure/db/prisma.client';
-import { PrismaBulletinRepository } from '@/infrastructure/db/repositories/PrismaBulletinRepository';
+import { CoreGatewayClient } from '@/infrastructure/core/core-gateway.client';
+import { GatewayBulletinReader } from '@/infrastructure/core/gateway-bulletin-reader';
 import { GetAllLatestBulletinsUseCase } from '@/application/useCases/GetAllLatestBulletinsUseCase';
 import { BulletinView } from '@/components/features/bulletin/BulletinView';
 import { EmptyState } from '@/components/ui';
@@ -19,10 +20,10 @@ export const metadata = {
 }
 
 export default async function FarmerBulletinPage() {
-  const repo = new PrismaBulletinRepository(prisma);
-  const useCase = new GetAllLatestBulletinsUseCase(repo);
+  const session = await auth();
+  const htxCode = session?.user?.htxCode ?? '';
+  const useCase = new GetAllLatestBulletinsUseCase(new GatewayBulletinReader(new CoreGatewayClient(session?.user?.role ?? 'farmer')));
 
-  const htxCode = (await auth())?.user?.htxCode ?? '';
   // The page still opens when the bulletins cannot be read.
   const bulletins = await useCase.execute(htxCode).catch(() => []);
   // Packs that cannot be read leave the tea wording, as before packs existed.

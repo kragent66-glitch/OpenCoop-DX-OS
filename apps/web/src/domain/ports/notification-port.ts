@@ -7,7 +7,8 @@ import { Notification } from '../entities/notification';
 export type NotificationOwner = { htxCode: string | null } | { htxProfileId: string };
 
 export interface NotificationPort {
-  getRecentByUserId(userId: string, htxProfileId: string, limit: number, filter?: string): Promise<Notification[]>;
+  /** `operationalAlerts` false leaves out the n8n alerts that belong to no recipient and no cooperative (the rule of the gateway roles). */
+  getRecentByUserId(userId: string, htxProfileId: string, limit: number, filter?: string, operationalAlerts?: boolean): Promise<Notification[]>;
   markAsRead(userId: string, id?: string): Promise<void>;
   createNotification(data: Omit<Notification, 'id' | 'created_at' | 'is_read'>, owner?: NotificationOwner): Promise<Notification>;
   broadcastDiseaseReport(householdName: string, diseaseName: string, parcelCode: string): Promise<void>;
