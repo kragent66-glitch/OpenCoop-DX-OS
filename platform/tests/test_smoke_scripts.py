@@ -527,7 +527,7 @@ def test_the_st_profile_sql_equals_the_row_of_the_seed():
     assert packs == "{}" and "enabledPacks: []" in st
 
 
-def run_seed_shrimp(tmp_path, env_text, docker_refuses=True, password="s3cret-demo"):
+def run_seed_shrimp(tmp_path, env_text, docker_refuses=True, password="s3cret-demo", agent_on=False, web_up=True):
     """Runs the real seed-shrimp.sh with a fake docker and a fake ./dxos; returns (process, recorded dxos argv)."""
     import os
 
@@ -537,7 +537,9 @@ def run_seed_shrimp(tmp_path, env_text, docker_refuses=True, password="s3cret-de
     (bin_dir / "docker").write_text(
         "#!/bin/sh\n"
         'case "$*" in\n'
-        '  *"ps -q --status running"*) echo cid ;;\n'
+        + ('' if web_up else '  *"ps -q --status running web"*) ;;\n')
+        + '  *"ps -q --status running"*) echo cid ;;\n'
+        f'  *agent_settings*) echo {1 if agent_on else 0} ;;\n'
         f'  *"-e MQTT_PW"*) cat >/dev/null; {refuse} ;;\n'
         '  *seed-demo*) echo "seed-demo ST: ponds=3" ;;\n'
         "  *psql*) cat >/dev/null ;;\n"
@@ -551,7 +553,8 @@ def run_seed_shrimp(tmp_path, env_text, docker_refuses=True, password="s3cret-de
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "SEED_SHRIMP_DXOS": str(tmp_path / "dxos"),
            "SEED_SHRIMP_ENV_FILE": str(env_file), "DEMO_PASSWORD": password}
     run = subprocess.run(["bash", str(SEED_SHRIMP)], capture_output=True, text=True, env=env)
-    return run, (tmp_path / "dxos.calls").read_text().splitlines()
+    calls = tmp_path / "dxos.calls"
+    return run, calls.read_text().splitlines() if calls.exists() else []
 
 
 def test_shrimp_seed_skips_the_readings_and_exits_zero_when_the_broker_has_no_st_account(tmp_path):
@@ -618,7 +621,36 @@ def test_shrimp_seed_counts_only_the_hour_grid_when_it_decides_to_publish():
     assert "extract(epoch from ts)::bigint % 3600 = 0" in stored  # earlier runs' "now" points must not hide a missing hourly point
 
 
-def test_shrimp_seed_skip_message_names_a_dev_and_a_release_stack_and_never_advises_up_sensors_for_release():
+def test_shrimp_seed_skip_message_names_a_dev_and_a_release_stack_and_every_up_sensors_advice_names_the_dev_stack_or_denies_it():
     text = SEED_SHRIMP.read_text(encoding="utf-8")
     assert "stack phát triển: chạy 'make up-sensors'" in text
     assert "stack bản phát hành (make demo-up): chạy lại 'make demo-up OPENTEA_VERSION=" in text
+    for line in code_of(SEED_SHRIMP).splitlines():
+        if "make up-sensors" in line:
+            assert "stack phát triển" in line or "không dùng" in line, line  # never advice for the release stack
+
+
+def test_shrimp_seed_does_not_run_the_env_file_as_shell_and_reads_the_last_quoted_devices_line(tmp_path):
+    text = code_of(SEED_SHRIMP)
+    assert "source " not in text and '. "$ENV_FILE"' not in text and 'eval ' not in text
+    marker = tmp_path / "ran"
+    env = f'DXOS_MQTT_DEVICES=TC:old\nX=$(touch {marker})\nDXOS_MQTT_DEVICES="TC:aaa,ST:topsecret-broker"\n'
+    run, _ = run_seed_shrimp(tmp_path, env)
+    assert not marker.exists()  # a value that is shell code was not run
+    assert "broker từ chối" in run.stdout  # the quoted ST entry of the last line was found, so the (fake) broker was asked and refused it
+    assert "topsecret-broker" not in run.stdout + run.stderr
+
+
+def test_shrimp_seed_needs_the_web_and_says_how_to_start_it(tmp_path):
+    run, calls = run_seed_shrimp(tmp_path, "DXOS_MQTT_DEVICES=ST:pw\n", web_up=False)
+    assert run.returncode != 0 and "make web-up" in run.stderr
+    assert not any(c.startswith("install") for c in calls)
+
+
+def test_shrimp_seed_says_how_to_turn_the_agent_on_only_when_it_is_off_and_never_does_it(tmp_path):
+    run, calls = run_seed_shrimp(tmp_path, "DXOS_MQTT_DEVICES=TC:aaa\n")  # no ST device: the skip path also prints the note
+    assert "./dxos agent enable ST" in run.stdout and "./dxos apps actor enable" in run.stdout
+    assert not any(c.startswith(("agent", "apps")) for c in calls)  # the script never enables anything itself
+    (tmp_path / "on").mkdir()
+    run, _ = run_seed_shrimp(tmp_path / "on", "DXOS_MQTT_DEVICES=TC:aaa\n", agent_on=True)
+    assert "agent enable" not in run.stdout

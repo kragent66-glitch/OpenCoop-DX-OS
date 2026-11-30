@@ -6,12 +6,14 @@
 # sensor per pond with past timestamps, and one more point per sensor stamped "now" (to the second). Pond B1 ends with dissolved oxygen
 # under 4 mg/L in its last three readings, so the pond-watch worker has a case (it judges the last 60 minutes, so the case lasts one hour
 # after the run; run it shortly before the demo).
-#   make demo-seed-shrimp        (run from the repo root; needs the stack, mosquitto and dxos-ingest: `make up-sensors`)
+#   make demo-seed-shrimp        (run from the repo root; needs the stack with the web (`make web-up`), mosquitto and dxos-ingest (`make platform-up` starts them))
 # Re-running is safe: the install and the seed change nothing the second time, and the hourly points sit on the clock-hour grid, so a
 # rerun in the same hour stores no new hourly point. Each run adds one new "now" point per sensor and pond (that is how the demo stays
 # current). DEMO_PASSWORD, when set (make demo-up passes it), is the password given to the three ST accounts, as for the TC ones.
-# Needs a device account ST in DXOS_MQTT_DEVICES of docker/.env.local (ST:<password>); the password is read into a variable and never
-# printed. Without it, or when the broker refuses it, the install and the seed stay and the readings are skipped with a message (exit 0).
+# Needs a device account ST in DXOS_MQTT_DEVICES of docker/.env.local (ST:<password>); only that one line is read (the file is not run as
+# shell), into a variable, and the password is never printed. Without it, or when the broker refuses it, the install and the seed stay and
+# the readings are skipped with a message (exit 0). The script does not turn the AI layer on: when it is off for ST, one line at the end
+# names the two commands the operator runs.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -46,6 +48,12 @@ value() {  # <pond index> <sensor> <k> <pond code>
     printf "%.2f", v }'
 }
 
+# The pond-watch worker and an approved action run only for a cooperative with the agent on: say so when it is off (the owner's choice, never done here).
+agent_note() {
+  [ "$(psql_app "select count(*) from platform.agent_settings where htx_code='$HTX' and enabled" 2>/dev/null || echo 0)" != 0 ] && return 0
+  echo "[agent] Lớp AI chưa bật cho $HTX nên worker pond-watch chưa đề xuất gì. Để có đề xuất oxy thấp: './dxos agent enable $HTX' và './dxos apps actor enable' (stack nhỏ: 'make up-agent' trước)."
+}
+
 # Without a broker account the readings cannot be published: say how to add it, and leave the rest of the demo as it is.
 skip_readings() {  # <reason>
   echo "[readings] Bỏ qua số đo MQTT của $HTX: $1"
@@ -53,10 +61,13 @@ skip_readings() {  # <reason>
   echo "  - stack phát triển: chạy 'make up-sensors' (tạo lại broker), sau đó 'make demo-seed-shrimp';"
   echo "  - stack bản phát hành (make demo-up): chạy lại 'make demo-up OPENTEA_VERSION=<cùng phiên bản>', không dùng 'make up-sensors' vì nó dùng tệp compose phát triển."
   echo "  Cài đặt và dữ liệu ao đã xong."
+  agent_note
   exit 0
 }
 
 [ -n "$($COMPOSE ps -q --status running postgres)" ] || die "postgres is not running (make platform-up)"
+# seed-demo registers the ponds through the core, which is the web.
+[ -n "$($COMPOSE ps -q --status running web)" ] || die "web chưa chạy (stack phát triển: make web-up; bản phát hành: make demo-up): lệnh này đăng ký ao qua lõi, tức là web."
 # The base seed (apps/web/prisma/seed.ts) creates ST. A database seeded before ST existed must not run it again (it rebuilds the TC lot A3
 # and breaks the demo data on top), so the same row (platform/demo/st-htx.sql) is added here when it is missing.
 $COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -q < platform/demo/st-htx.sql >/dev/null
@@ -71,13 +82,12 @@ echo "[seed-demo $HTX]"
 $COMPOSE -f "$RUNTIME/apps/$APP.compose.yml" exec -T "app-$APP" "/$APP" seed-demo "$HTX"
 
 echo "[readings]"
-# The broker password of ST: in a subshell, so the other variables of the file are not kept.
-# shellcheck disable=SC1090,SC1091  # the file is the owner's, not in the repo
-MQTT_PW=$(set -a; source "$ENV_FILE" >/dev/null 2>&1 || true; printf '%s' "${DXOS_MQTT_DEVICES:-}" | tr ',' '\n' | sed -n "s/^$HTX://p")
+# The broker password of ST: only the last DXOS_MQTT_DEVICES line is read (the owner's file is not run as shell), quotes stripped.
+MQTT_PW=$(sed -n 's/^DXOS_MQTT_DEVICES=//p' "$ENV_FILE" 2>/dev/null | tail -n 1 | sed -e "s/^[\"']//" -e "s/[\"']\$//" | tr ',' '\n' | sed -n "s/^$HTX://p") || true
 [ -n "$MQTT_PW" ] || skip_readings "docker/.env.local chưa có tài khoản thiết bị $HTX."
 export MQTT_PW
-[ -n "$($COMPOSE ps -q --status running mosquitto)" ] || skip_readings "broker mosquitto chưa chạy (make up-sensors)."
-[ -n "$($COMPOSE ps -q --status running dxos-ingest)" ] || skip_readings "dxos-ingest chưa chạy (make up-sensors)."
+[ -n "$($COMPOSE ps -q --status running mosquitto)" ] || skip_readings "broker mosquitto chưa chạy (stack phát triển: make up-sensors; bản phát hành: chạy lại make demo-up)."
+[ -n "$($COMPOSE ps -q --status running dxos-ingest)" ] || skip_readings "dxos-ingest chưa chạy (stack phát triển: make up-sensors; bản phát hành: chạy lại make demo-up)."
 NOW=$(date +%s)
 NEWEST=$((NOW - NOW % 3600))
 OLDEST=$((NEWEST - (HOURS - 1) * 3600))
@@ -127,3 +137,4 @@ for _ in $(seq 1 6); do
 done
 [ "$(stored_now)" -ge "$NOW_EXPECTED" ] || die "only $(stored_now) of $NOW_EXPECTED current readings were stored (see telemetry.ingest_rejects)"
 echo "readings: $EXPECTED hourly and $NOW_EXPECTED current readings stored for $HTX (up to $(iso "$NOW")); pond B1 ends under 4 mg/L dissolved oxygen"
+agent_note
