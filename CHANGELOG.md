@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Apps scoped by industry pack (v2.0 phase 1, task 7):** a manifest can declare `pack` (`^[a-z][a-z0-9-]{1,30}$`, needs `requires.core: ">=1.29.0"`, refused for `generated: true` apps). An installed app with a pack is visible to a cooperative only when the pack is in `htx_profiles.enabled_packs`, in one place per query: `PrismaInstalledAppRepository.list` (menus, dashboard cards, the store's created apps) and `isEnabledFor` (the `/apps/<id>/` proxy, the internal app API, the season figures), `PrismaAppStoreRepository.snapshot` (store listing, detail, install requests; `platform.app_catalog.pack` is new) and `PrismaAppActionRepository.listAgentApps` (an app with a pack is named only for the cooperatives that have it). A cooperative with no profile row sees only apps without a pack. `leaf-purchase`, `tea-cupping`, `tea-shop`, `tea-tour` and `workshop-hygiene` declare `pack: tea-core` (patch version bumps, `requires.core >=1.29.0`); `TC` and `LB` see them as before.
+
 ## [1.29.0] - 2026-11-30
 
 ### Added
