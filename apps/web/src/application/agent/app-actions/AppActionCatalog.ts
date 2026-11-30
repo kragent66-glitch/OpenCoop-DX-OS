@@ -4,7 +4,7 @@
 import type { Origin, Risk } from '@/domain/agent/proposal'
 import type { ActionDefinition, ApproverRole, Bound, IntakeHints, PhotoMode, StarterRole } from '../action-catalog'
 import type { AppActionCall } from './apps-actor-client'
-import { buildPayloadSchema, fillPreview } from './app-action-schema'
+import { buildPayloadSchema, fillPreview, payloadFields } from './app-action-schema'
 
 export interface AgentActionManifest {
   name: string
@@ -91,6 +91,7 @@ function toDefinition(appId: string, checksPath: string | null, action: AgentAct
     ...(action.intake && { intake: toIntake(action.intake) }),
     channels: ['web', 'telegram'],
     payloadSchema: buildPayloadSchema(action.payload),
+    payloadFields: payloadFields(action.payload),
     editableFields: action.editable ?? [],
     humanOnlyFields: [],
     subjectTable: null,
