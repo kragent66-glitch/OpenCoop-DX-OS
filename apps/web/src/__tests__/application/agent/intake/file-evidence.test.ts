@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { createHash } from 'crypto'
+import { PolicyCheckUnavailableError } from '@/domain/errors'
 import { canonicalJson, sha256Hex } from '@/domain/agent/evidence'
 import { EVIDENCE_LOADERS, intakeFileEvidence, isEvidenceStale } from '@/application/agent/actions/journal-evidence'
 
@@ -33,9 +34,9 @@ describe('the file evidence loader', () => {
     await expect(EVIDENCE_LOADERS.file('ST', KEY)).resolves.toBeNull()
   })
 
-  it('does not hide a storage outage as a missing file', async () => {
+  it('does not hide a storage outage as a missing file: it is "could not check" (503, try again)', async () => {
     get.mockRejectedValue(new Error('connection refused'))
-    await expect(EVIDENCE_LOADERS.file('ST', KEY)).rejects.toThrow('connection refused')
+    await expect(EVIDENCE_LOADERS.file('ST', KEY)).rejects.toBeInstanceOf(PolicyCheckUnavailableError)
   })
 })
 

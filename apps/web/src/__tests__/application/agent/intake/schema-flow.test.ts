@@ -52,15 +52,16 @@ describe('the photo step', () => {
     expect(buildSchemaSteps(await feedingDefinition()).some((s) => s.kind === 'photo')).toBe(false)
   })
 
-  it('comes last, optional for photo: optional and required for photo: required', async () => {
-    for (const [mode, required] of [['optional', false], ['required', true]] as const) {
-      const steps = buildSchemaSteps(await feedingDefinition({ photo: mode }))
-      expect(steps.at(-1)).toEqual({ field: PHOTO_FIELD, kind: 'photo', required })
-    }
+  it('is absent for photo: optional (an attached photo is kept without a question)', async () => {
+    expect(buildSchemaSteps(await feedingDefinition({ photo: 'optional' })).some((s) => s.kind === 'photo')).toBe(false)
+  })
+
+  it('comes last and required for photo: required', async () => {
+    expect(buildSchemaSteps(await feedingDefinition({ photo: 'required' })).at(-1)).toEqual({ field: PHOTO_FIELD, kind: 'photo', required: true })
   })
 
   it('is never an argument A7 may fill', async () => {
-    const { payload, dropped } = validateExtractedArgs(await feedingDefinition({ photo: 'optional' }), { [PHOTO_FIELD]: 'intake/ST/x.jpg' })
+    const { payload, dropped } = validateExtractedArgs(await feedingDefinition({ photo: 'required' }), { [PHOTO_FIELD]: 'intake/ST/x.jpg' })
     expect(payload).toEqual({})
     expect(dropped).toEqual([PHOTO_FIELD])
   })

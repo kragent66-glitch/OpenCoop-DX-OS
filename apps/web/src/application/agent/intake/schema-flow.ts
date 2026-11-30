@@ -52,10 +52,11 @@ function stepOf(definition: ActionDefinition, name: string, field: Field): Schem
   }
 }
 
-/** The steps of a plugin action in the order of its payload properties, then the photo when the action takes one. Pure. */
+/** The steps of a plugin action in the order of its payload properties, then the photo when the action requires one. Pure. */
 export function buildSchemaSteps(definition: ActionDefinition): SchemaStep[] {
   const steps = Object.entries(definition.payloadFields ?? {}).map(([name, field]) => stepOf(definition, name, field))
-  if (definition.photo && definition.photo !== 'none') steps.push({ field: PHOTO_FIELD, kind: 'photo', required: definition.photo === 'required' })
+  // Only a required photo is asked; an optional one is kept when it came with the sentence and never asked for.
+  if (definition.photo === 'required') steps.push({ field: PHOTO_FIELD, kind: 'photo', required: definition.photo === 'required' })
   return steps
 }
 

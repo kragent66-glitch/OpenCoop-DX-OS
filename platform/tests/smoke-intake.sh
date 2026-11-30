@@ -28,6 +28,7 @@ IN_PROVIDER_WAS=$(psql_app "select provider from platform.agent_settings where h
 IN_HASHES=""
 IN_MSG_BASE=$(( $(date +%s) % 1000000 * 10 ))  # message ids of the sentences this smoke sends itself
 
+# The photo objects of the drafts stay under intake/ST/ in agrimarket-private: harmless on the throwaway CI stack, and the proposals that cite them are deleted below.
 intake_cleanup() {
   local props="select id from platform.agent_proposals where htx_code='ST' and kind='$IN_KIND'"
   psql_app "delete from platform.telegram_outbox where proposal_id in ($props) or (chat_id in ($TG_ST_FARMER, $TG_ST_MANAGER) and created_at >= '$IN_T0')" >/dev/null 2>&1 || true
@@ -83,20 +84,13 @@ intake_approve() {  # <chat> <proposal uuid>
 }
 # The id of the open proposal made from a message: intake_proposal <sender sub> <chat> <message id>
 intake_proposal() { psql_app "select id from platform.agent_proposals where htx_code='ST' and kind='$IN_KIND' and requested_by='$1' and source_ref='telegram:$2:$3'"; }
-# A sentence to the sent draft: the optional photo is skipped (or came with the message), the card is confirmed.
-#   intake_send <chat> <message id> <text> <skip|attached>
+# A sentence (or a captioned photo) to the sent draft: the photo is optional and never asked, so the card follows at once; it is confirmed.
+#   intake_send <chat> <message id> <text> <text|photo>
 intake_send() {
   local n
-  if [ "$4" = skip ]; then
-    n=$(tg_count "$1" "Gửi một ảnh minh chứng")
-    intake_say "$1" "$2" "$3"
-    tg_expect "$1" "Gửi một ảnh minh chứng" "$n" || fail "the sentence '$3' did not reach the photo step within 90 s (intake smoke)"
-    tg_answer "$1" button "Bỏ qua" "Không bấm Xác nhận"
-  else
-    n=$(tg_count "$1" "Không bấm Xác nhận")
-    tg_photo_caption "$1" "$3"
-    tg_expect "$1" "Không bấm Xác nhận" "$n" || fail "the photo with '$3' did not reach the card within 90 s (intake smoke)"
-  fi
+  n=$(tg_count "$1" "Không bấm Xác nhận")
+  if [ "$4" = photo ]; then tg_photo_caption "$1" "$3"; else intake_say "$1" "$2" "$3"; fi
+  tg_expect "$1" "Không bấm Xác nhận" "$n" || fail "'$3' did not reach the card within 90 s (intake smoke)"
   tg_answer "$1" button "Xác nhận" "Đã gửi để duyệt"
 }
 # Links one Telegram account to a smoke user with a one-time code (stored as its SHA-256 only), then /start.
@@ -134,7 +128,7 @@ wait_psql "select exists(select 1 from platform.service_heartbeats where service
 
 # The done-when: a farmer's sentence becomes a feeding line under the farmer's name, approved by one tap, with the audit chain whole.
 IN_MSG1=$((IN_MSG_BASE + 1))
-intake_send "$TG_ST_FARMER" "$IN_MSG1" "ao A1 cho ăn 12 kg thức ăn số 2" skip
+intake_send "$TG_ST_FARMER" "$IN_MSG1" "ao A1 cho ăn 12 kg thức ăn số 2" text
 IN_P1=$(intake_proposal "$IN_FARMER_SUB" "$TG_ST_FARMER" "$IN_MSG1")
 [ -n "$IN_P1" ] || fail "the confirmed card made no proposal (intake smoke)"
 assert_eq "$(psql_app "select origin || ' ' || status || ' ' || (payload->>'pond_code') || ' ' || (payload->>'amount_kg') || ' ' || (payload->>'feed_type') from platform.agent_proposals where id='$IN_P1'")" \
@@ -150,10 +144,9 @@ tg_expect "$TG_ST_FARMER" "Đã ghi:" "$N_REPLY" || fail "the farmer was not tol
 pass "the farmer gets 'Đã ghi:' in Telegram after the approval"
 
 # The same message once more, after its draft was decided: the source dedupes it, so no second proposal and no second line.
-n=$(tg_count "$TG_ST_FARMER" "Gửi một ảnh minh chứng")
+n=$(tg_count "$TG_ST_FARMER" "Không bấm Xác nhận")
 intake_say "$TG_ST_FARMER" "$IN_MSG1" "ao A1 cho ăn 12 kg thức ăn số 2"
-tg_expect "$TG_ST_FARMER" "Gửi một ảnh minh chứng" "$n" || fail "the repeated message did not reach the photo step (intake smoke)"
-tg_answer "$TG_ST_FARMER" button "Bỏ qua" "Không bấm Xác nhận"
+tg_expect "$TG_ST_FARMER" "Không bấm Xác nhận" "$n" || fail "the repeated message did not reach the card (intake smoke)"
 tg_answer "$TG_ST_FARMER" button "Xác nhận" "đã được gửi để duyệt trước đó"
 assert_eq "$(psql_app "select count(*) from platform.agent_proposals where htx_code='ST' and kind='$IN_KIND' and source_ref='telegram:$TG_ST_FARMER:$IN_MSG1'")" "1" "the same Telegram message again is still one proposal"
 
@@ -172,7 +165,7 @@ psql_app "delete from platform.telegram_conversations where telegram_user_id=$TG
 
 # A manager sends a low draft of their own and approves it: allowed, because it is low risk and not money.
 IN_MSG3=$((IN_MSG_BASE + 3))
-intake_send "$TG_ST_MANAGER" "$IN_MSG3" "ao A2 cho ăn 5 kg thức ăn số 1" skip
+intake_send "$TG_ST_MANAGER" "$IN_MSG3" "ao A2 cho ăn 5 kg thức ăn số 1" text
 IN_P3=$(intake_proposal "$IN_MANAGER_SUB" "$TG_ST_MANAGER" "$IN_MSG3")
 [ -n "$IN_P3" ] || fail "the manager's confirmed card made no proposal (intake smoke)"
 intake_approve "$TG_ST_MANAGER" "$IN_P3"
@@ -180,7 +173,7 @@ wait_psql "select status from platform.agent_proposals where id='$IN_P3'" "execu
 assert_eq "$(psql_app "select count(*) from app_shrimp_farm.feedings where htx_code='ST' and pond_code='A2' and amount_kg=5 and recorded_by_sub='$IN_MANAGER_SUB'")" "1" "a manager's own low draft, approved by the same manager, is written under their name"
 
 # A photo with a caption: the caption is the sentence and the photo rides along as a file evidence row under intake/ST/.
-intake_send "$TG_ST_FARMER" 0 "ao A1 cho ăn 7 kg thức ăn số 3" attached
+intake_send "$TG_ST_FARMER" 0 "ao A1 cho ăn 7 kg thức ăn số 3" photo
 IN_P4=$(psql_app "select id from platform.agent_proposals where htx_code='ST' and kind='$IN_KIND' and requested_by='$IN_FARMER_SUB' and payload->>'amount_kg'='7'")
 [ -n "$IN_P4" ] || fail "the photo with a caption made no proposal (intake smoke)"
 assert_eq "$(psql_app "select jsonb_array_length(evidence->'rows') || ' ' || (evidence->'rows'->0->>'table') || ' ' || ((evidence->'rows'->0->>'id') like 'intake/ST/%')::text from platform.agent_proposals where id='$IN_P4'")" \

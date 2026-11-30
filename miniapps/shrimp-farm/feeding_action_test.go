@@ -137,6 +137,12 @@ func TestPondActiveCheckAnswersOkOrTheReason(t *testing.T) {
 	mustStatus(t, checkRequest(server, "?pond_code=A1", "farmer"), http.StatusInternalServerError)
 }
 
+func TestFeedingConstantsMatchTheManifest(t *testing.T) {
+	if maxActionFeedChars != 60 || !ValidPondCode(strings.Repeat("a", 40)) || ValidPondCode(strings.Repeat("a", 41)) {
+		t.Errorf("the feed_type limit (%d) and the pond code length must equal the manifest's 60 and 40", maxActionFeedChars)
+	}
+}
+
 func TestFeedingActionMatchesTheManifest(t *testing.T) {
 	manifest, err := os.ReadFile("app.yaml")
 	if err != nil {
@@ -144,7 +150,7 @@ func TestFeedingActionMatchesTheManifest(t *testing.T) {
 	}
 	for _, want := range []string{"version: 0.3.0", `core: ">=1.36.0"`, "checks_path: /agent/checks", "name: record_feeding",
 		"path: /agent/actions/record-feeding", "origins: [user]", "starters: [farmer, officer, manager]", "editable: [amount_kg]",
-		"photo: optional", "max: 200", "checks: [pond_active]", "ao A1 cho ăn 12 kg thức ăn số 2",
+		"photo: optional", "max: 200", "feed_type: { type: string, minLength: 1, maxLength: 60 }", "pond_code: { type: string, minLength: 1, maxLength: 40 }", "checks: [pond_active]", "ao A1 cho ăn 12 kg thức ăn số 2",
 		"Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg.", "Ghi nhật ký cho ăn"} {
 		if !strings.Contains(string(manifest), want) {
 			t.Errorf("app.yaml lacks %q", want)

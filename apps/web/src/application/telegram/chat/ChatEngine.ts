@@ -412,7 +412,7 @@ export class ChatEngine {
       const action = this.actionNamed(intent.name, user.tenant.htxCode)
       if (!action) return [this.notUnderstood(user)]
       const { slots, extra } = action.prefill ? action.prefill(intent.args) : { slots: sanitizeArgs(action.args, intent.args), extra: {} }
-      const takesPhoto = action.steps.some((step) => step.kind === 'photo' && step.slot === PHOTO_KEY)
+      const takesPhoto = action.photo !== undefined
       return (await this.startAction(user, action.name, slots, now, { extra: { ...extra, ...(photoKey && takesPhoto && { [PHOTO_KEY]: photoKey }) }, sourceRef })).replies
     }
     return [this.notUnderstood(user)]

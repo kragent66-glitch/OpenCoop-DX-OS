@@ -164,55 +164,67 @@ describe('the pending photo when the assistant answers', () => {
   })
 })
 
+describe('sending a draft while the photo store is down', () => {
+  it('tells the sender to try again and sends nothing', async () => {
+    const { make, drafts, photos } = build({ photo: 'optional' })
+    const engine = await make()
+    const PHOTO = 'intake/ST/11111111-1111-1111-1111-111111111111.jpg'
+    photos.get.mockRejectedValue(new Error('minio down'))
+    const card = await engine.applyIntent(FARMER, intent(ARGS), NOW, SOURCE, PHOTO)
+    const done = await press(engine, buttons(card as never).find((b) => b.text === 'Xác nhận')!)
+    expect(text(done.replies as never)).toContain('Chưa đọc được ảnh đính kèm')
+    expect(drafts.execute).not.toHaveBeenCalled()
+  })
+})
+
 describe('the photo step of a flow', () => {
-  it('an optional photo is asked last with Bỏ qua; sending one stores it under intake/ and shows the card', async () => {
-    const { make, rows, photos } = build({ photo: 'optional' })
+  it('an optional photo is not a step: the card comes straight away and has no evidence row', async () => {
+    const { make, drafts } = build({ photo: 'optional' })
+    const engine = await make()
+    const card = await engine.applyIntent(FARMER, intent(ARGS), NOW, SOURCE)
+    expect(text(card as never)).toContain('Ao A1: 12 kg pellet')
+    expect(buttons(card as never).map((b) => b.text)).not.toContain('Bỏ qua')
+    await press(engine, buttons(card as never).find((b) => b.text === 'Xác nhận')!)
+    expect((drafts.execute.mock.calls[0][0] as { evidence: { rows: unknown[] } }).evidence.rows).toEqual([])
+  })
+
+  it('a required photo is asked last with no Bỏ qua; a typed answer is refused; a png is stored under intake/ and shows the card', async () => {
+    const { make, rows, photos } = build({ photo: 'required' })
     const engine = await make()
     const asked = await engine.applyIntent(FARMER, intent(ARGS), NOW, SOURCE)
-    expect(buttons(asked as never).map((b) => b.text)).toEqual(['Bỏ qua', 'Huỷ'])
+    expect(buttons(asked as never).map((b) => b.text)).toEqual(['Huỷ'])
+    expect(text((await engine.onText(FARMER, 'xong', NOW)).replies as never)).toBe(TELEGRAM_TEXT.expectPhoto)
     const card = await engine.onPhoto(FARMER, image('image/png'), NOW)
     expect(photos.put).toHaveBeenCalledWith(expect.stringMatching(/^intake\/ST\/[0-9a-f-]{36}\.png$/), BYTES, 'image/png')
     expect(text(card.replies as never)).toContain('Ao A1: 12 kg pellet')
     expect(rows.get('42')!.state.__photo).toBe(photos.put.mock.calls[0][0])
   })
 
-  it('Bỏ qua goes to the card with no evidence row', async () => {
-    const { make, drafts } = build({ photo: 'optional' })
-    const engine = await make()
-    const asked = await engine.applyIntent(FARMER, intent(ARGS), NOW, SOURCE)
-    const card = await press(engine, buttons(asked as never).find((b) => b.text === 'Bỏ qua')!)
-    await press(engine, buttons(card.replies as never).find((b) => b.text === 'Xác nhận')!)
-    expect((drafts.execute.mock.calls[0][0] as { evidence: { rows: unknown[] } }).evidence.rows).toEqual([])
-  })
-
-  it('a required photo has no Bỏ qua and a typed answer is refused', async () => {
-    const { make } = build({ photo: 'required' })
-    const engine = await make()
-    const asked = await engine.applyIntent(FARMER, intent(ARGS), NOW, SOURCE)
-    expect(buttons(asked as never).map((b) => b.text)).toEqual(['Huỷ'])
-    expect(text((await engine.onText(FARMER, 'xong', NOW)).replies as never)).toBe(TELEGRAM_TEXT.expectPhoto)
+  it('a required photo that came with the sentence is not asked again', async () => {
+    const { make, stored } = build({ photo: 'required' })
+    stored.set('intake/ST/11111111-1111-1111-1111-111111111111.jpg', BYTES)
+    const replies = await (await make()).applyIntent(FARMER, intent(ARGS), NOW, SOURCE, 'intake/ST/11111111-1111-1111-1111-111111111111.jpg')
+    expect(text(replies as never)).toContain('Ao A1: 12 kg pellet')
   })
 
   it('cancelling the flow removes the stored photo', async () => {
-    const { make, photos, stored } = build({ photo: 'optional' })
+    const { make, photos, stored } = build({ photo: 'required' })
     const engine = await make()
-    const asked = await engine.applyIntent(FARMER, intent(ARGS), NOW, SOURCE)
+    await engine.applyIntent(FARMER, intent(ARGS), NOW, SOURCE)
     await engine.onPhoto(FARMER, image(), NOW)
     const key = photos.put.mock.calls[0][0]
     expect(stored.has(key)).toBe(true)
     await engine.discard('42')
     expect(photos.delete).toHaveBeenCalledWith(key)
-    expect(asked).toBeTruthy()
   })
 
   it('a refused or repeated draft removes its photo, a sent one keeps it', async () => {
     for (const [outcome, kept] of [[{ deduped: true }, false], [{ id: 'p1' }, true], [new PolicyBlockedError([{ rule: 'bounds', reason_vi: 'x' }]), false]] as const) {
-      const { make, photos, drafts, stored } = build({ photo: 'optional' })
+      const { make, photos, drafts, stored } = build({ photo: 'required' })
       if (outcome instanceof Error) drafts.execute.mockRejectedValueOnce(outcome)
       else drafts.execute.mockResolvedValueOnce(outcome)
       const engine = await make()
-      const asked = await engine.applyIntent(FARMER, intent(ARGS), NOW, SOURCE)
-      expect(asked).toBeTruthy()
+      await engine.applyIntent(FARMER, intent(ARGS), NOW, SOURCE)
       const card = await engine.onPhoto(FARMER, image(), NOW)
       await press(engine, buttons(card.replies as never).find((b) => b.text === 'Xác nhận')!)
       const key = photos.put.mock.calls[0][0]

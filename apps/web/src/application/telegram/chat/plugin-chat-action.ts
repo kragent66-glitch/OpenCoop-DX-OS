@@ -3,9 +3,9 @@
 
 import { z } from 'zod'
 import { evidenceDigest } from '@/domain/agent/evidence'
-import { intakeFileEvidence } from '@/application/agent/actions/journal-evidence'
+import { PHOTO_UNREADABLE_VI, intakeFileEvidence } from '@/application/agent/actions/journal-evidence'
 import { intakePhotoKey } from '@/infrastructure/storage/intake-photo-key'
-import { PolicyBlockedError, ValidationError } from '@/domain/errors'
+import { PolicyBlockedError, PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
 import type { ActionDefinition } from '@/application/agent/action-catalog'
 import { evaluateProposalPolicy } from '@/application/agent/policy'
 import type { CreateUserDraftUseCase } from '@/application/agent/intake/CreateUserDraftUseCase'
@@ -28,7 +28,15 @@ export interface PluginChatActionDeps {
 }
 
 const PHOTO_PROMPT_VI = 'Gửi một ảnh minh chứng.'
-const PHOTO_PROMPT_OPTIONAL_VI = 'Gửi một ảnh minh chứng, hoặc bấm Bỏ qua.'
+
+/** A storage failure while reading the photo is "try again" with its own text, not the generic failure. */
+async function readPhoto(photos: { get(key: string): Promise<Buffer> }, key: string): Promise<Buffer> {
+  try {
+    return await photos.get(key)
+  } catch {
+    throw new PolicyCheckUnavailableError(PHOTO_UNREADABLE_VI)
+  }
+}
 
 const stringOf = (value: unknown): string => String(value)
 
@@ -36,9 +44,9 @@ function flowStep(step: SchemaStep, definition: ActionDefinition): FlowStep {
   if (step.kind === 'photo') {
     return {
       slot: step.field,
-      promptVi: step.required ? PHOTO_PROMPT_VI : PHOTO_PROMPT_OPTIONAL_VI,
+      promptVi: PHOTO_PROMPT_VI,
       kind: 'photo',
-      optional: !step.required,
+      optional: false,
       photoKey: (user, mimeType = 'image/jpeg') => intakePhotoKey(user.tenant.htxCode, mimeType),
     }
   }
@@ -91,8 +99,7 @@ function toChoiceText(definition: ActionDefinition, payload: Record<string, unkn
  */
 export function pluginChatAction(definition: ActionDefinition, deps: PluginChatActionDeps): ChatAction {
   const steps = buildSchemaSteps(definition)
-  // The photo is asked even when it is optional (the sender can skip it); other optional fields are not.
-  const asked = steps.filter((step) => step.required || step.kind === 'photo')
+  const asked = steps.filter((step) => step.required)
   const askedFields = new Set(asked.map((step) => step.field))
   const schema = z.record(z.unknown()).transform((raw) => restoreTypes(definition, raw)).pipe(definition.payloadSchema)
 
@@ -104,6 +111,7 @@ export function pluginChatAction(definition: ActionDefinition, deps: PluginChatA
     routes: [],
     args: [],
     steps: asked.map((step) => flowStep(step, definition)),
+    ...(definition.photo && definition.photo !== 'none' && { photo: definition.photo }),
     payloadSchema: schema as unknown as ChatAction['payloadSchema'],
     consequenceVi: definition.risk === 'high' ? 'Việc này sẽ được gửi cho người duyệt trước khi ghi.' : null,
     prefill(args) {
@@ -129,7 +137,7 @@ export function pluginChatAction(definition: ActionDefinition, deps: PluginChatA
     async execute(payload, user, chat, now, meta) {
       const photoKey = meta?.photoKey
       try {
-        const rows = photoKey ? [intakeFileEvidence(photoKey, await chat.photos.get(photoKey))] : []
+        const rows = photoKey ? [intakeFileEvidence(photoKey, await readPhoto(chat.photos, photoKey))] : []
         const result = await deps.drafts.execute({
           tenant: user.tenant,
           userName: user.userName,

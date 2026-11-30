@@ -447,6 +447,12 @@ def test_intake_smoke_defines_every_helper_above_its_first_use():
         assert min(calls) == defined, name
 
 
+def test_intake_smoke_never_waits_for_a_photo_step():
+    # photo: optional is not a step (only photo: required is), so the sentence goes straight to the card.
+    text = (TESTS / "smoke-intake.sh").read_text(encoding="utf-8")
+    assert "Gửi một ảnh minh chứng" not in text and '"Bỏ qua"' not in text
+
+
 def test_intake_smoke_covers_the_done_when_and_the_refusals():
     text = (TESTS / "smoke-intake.sh").read_text(encoding="utf-8")
     for needle in ("ao A1 cho ăn 12 kg thức ăn số 2", "recorded_by_sub", "audit.verify_chain()", "Đã ghi:", "intake_approve",

@@ -73,7 +73,8 @@ export interface ActionDefinition<P extends Record<string, unknown> = Record<str
   subjects(payload: P, evidence?: Evidence): string[]
   /** Refuses a proposal that could never run (M13: a generated app of another cooperative). Throws ValidationError. */
   validate?(payload: P, ctx: { htxCode: string }): Promise<void>
-  isStale(payload: P, evidence: Evidence, ctx: ActionStalenessContext): Promise<boolean>
+  /** `true` or a Vietnamese reason: stale. A storage or check failure is thrown as PolicyCheckUnavailableError (503, the proposal stays open). */
+  isStale(payload: P, evidence: Evidence, ctx: ActionStalenessContext): Promise<boolean | string>
   execute(payload: P, approver: Tenant, ctx?: ExecuteContext): Promise<Record<string, unknown>>
 }
 

@@ -5,6 +5,10 @@ import type { Origin, Risk } from '@/domain/agent/proposal'
 import type { ActionDefinition, ApproverRole, Bound, IntakeHints, PhotoMode, StarterRole } from '../action-catalog'
 import type { AppActionCall } from './apps-actor-client'
 import { buildPayloadSchema, fillPreview, payloadFields } from './app-action-schema'
+import { PolicyCheckUnavailableError } from '@/domain/errors'
+import { isEvidenceStale } from '../actions/journal-evidence'
+
+const PHOTO_STALE_VI = 'Ảnh đính kèm đã bị xoá, bị cách ly hoặc đã thay đổi.'
 
 export interface AgentActionManifest {
   name: string
@@ -105,9 +109,16 @@ function toDefinition(appId: string, checksPath: string | null, action: AgentAct
     subjects(_payload, evidence) {
       return (evidence?.rows ?? []).filter((row) => row.table === table).map((row) => row.id)
     },
-    // The app re-checks its own rules when the action runs.
-    async isStale() {
-      return false
+    // The app re-checks its own rules when the action runs. The core re-reads the photo it holds as evidence: a photo
+    // that is gone (deleted, quarantined) or changed makes the draft stale; a storage failure is not "stale".
+    async isStale(_payload, evidence, ctx) {
+      const files = (evidence?.rows ?? []).filter((row) => row.table === 'file')
+      if (files.length === 0) return false
+      try {
+        return (await isEvidenceStale({ ...evidence, rows: files }, ctx.htxCode, ctx.loaders)) ? PHOTO_STALE_VI : false
+      } catch {
+        throw new PolicyCheckUnavailableError('Chưa kiểm tra được ảnh đính kèm. Vui lòng thử lại sau.')
+      }
     },
     async execute(payload, approver, ctx) {
       const { _labels, ...body } = payload as Record<string, unknown>

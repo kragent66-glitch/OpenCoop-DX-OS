@@ -198,6 +198,8 @@ export interface ChatAction<P extends Record<string, unknown> = Record<string, u
    * Absent: the args are cut down to `args` hints, as for every built-in action.
    */
   prefill?(args: Record<string, unknown>): { slots: Record<string, unknown>; extra: Record<string, unknown> }
+  /** A plugin action that takes a photo with the sentence (`required` also asks for it as a step). */
+  photo?: 'optional' | 'required'
   /** Reasons to show on the card before the sender confirms; `blocked` takes the confirm button away. */
   review?(payload: P, user: ChatUser): Promise<{ lines: string[]; blocked: boolean }>
   /** Runs before the first step: initial state, or a reply that ends the flow (for example nothing to approve). */

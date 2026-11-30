@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { createHash } from 'crypto'
+import { PolicyCheckUnavailableError } from '@/domain/errors'
 import { canonicalJson, sha256Hex, utcTimestamp } from '@/domain/agent/evidence'
 import type { Evidence, EvidenceRow } from '@/domain/agent/proposal'
 import { PrismaAgentSettingsRepository } from '@/infrastructure/db/agent/PrismaAgentSettingsRepository'
@@ -115,6 +116,7 @@ export function intakeFileEvidence(key: string, bytes: Buffer): EvidenceRow {
   return { table: 'file', id: key, sha256: sha256Hex(canonicalJson(values)), values }
 }
 
+export const PHOTO_UNREADABLE_VI = 'Chưa đọc được ảnh đính kèm. Vui lòng thử lại sau.'
 const objectMissing = (err: unknown): boolean => ['NoSuchKey', 'NotFound'].includes((err as { code?: string }).code ?? '')
 
 export type EvidenceLoader = (htxCode: string, id: string) => Promise<Record<string, unknown> | null>
@@ -168,14 +170,14 @@ export const EVIDENCE_LOADERS: EvidenceLoaders = {
     return row ? ticketValues(row) : null
   },
   // A photo of a draft: the key must carry this cooperative's code, and the object must still be in the bucket (a
-  // quarantined one is gone, so the proposal turns stale). Storage failures other than "missing" are not hidden.
+  // quarantined one is gone, so the proposal turns stale). Any other storage failure is "could not check" (PolicyCheckUnavailableError), never null: create answers 503, decide leaves the proposal open.
   file: async (htxCode, key) => {
     if (!isIntakeKeyOf(htxCode, key)) return null
     try {
       return intakeFileValues(key, await new TelegramPhotoStore().get(key))
     } catch (err) {
       if (objectMissing(err)) return null
-      throw err
+      throw new PolicyCheckUnavailableError(PHOTO_UNREADABLE_VI)
     }
   },
   // Shared reference data: every cooperative reads the same rows, so the cooperative is not checked.
