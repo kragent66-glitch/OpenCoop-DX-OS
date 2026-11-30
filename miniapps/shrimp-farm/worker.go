@@ -101,6 +101,12 @@ func (s *Server) pondWatch(w http.ResponseWriter, r *http.Request, c Claims) {
 		messageVI(w, http.StatusBadGateway, "Chưa đọc được số đo của ao nào từ lõi.")
 		return
 	}
+	// The reminders need no core call: they come from the app's own tables, after the oxygen alerts.
+	reminders, err := s.reminderSuggestions(r, c, active, maxSuggestions-len(found))
+	if err != nil {
+		s.logf("pond-watch: reminders: %v", err) // the oxygen alerts still go out
+	}
+	found = append(found, reminders...)
 	writeJSON(w, http.StatusOK, map[string]any{"suggestions": found})
 }
 

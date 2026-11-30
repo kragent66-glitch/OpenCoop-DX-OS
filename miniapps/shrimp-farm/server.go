@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
 	mux.HandleFunc("GET /agent/pond-watch", s.protected(agentRoute, []string{"agent"}, s.pondWatch))
 	mux.HandleFunc("POST /agent/actions/notify-low-oxygen", s.protected(actorRoute, office, s.notifyLowOxygen))
+	mux.HandleFunc("POST /agent/actions/notify-pond-reminder", s.protected(actorRoute, office, s.notifyPondReminder))
 	mux.HandleFunc("GET /public/{htx}/lot/{code}", s.traceLot) // a visitor: no token, no cooperative but the path's
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
