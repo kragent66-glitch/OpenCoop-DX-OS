@@ -242,11 +242,12 @@ Mini-app là app cài thêm qua `app.yaml` và `./dxos`, không sửa lõi. Bả
 
 | App | Phiên bản | Việc làm |
 | --- | --- | --- |
-| `tea-shop` (Cửa hàng chè) | 0.4.0 | Bán lẻ; lấy hàng từ tồn kho lô qua Core Action API |
-| `tea-tour` (Đặt tour đồi chè) | 0.2.0 | Tour và đặt chỗ trên đồi chè |
+| `tea-shop` (Cửa hàng chè) | 0.4.1 | Bán lẻ; lấy hàng từ tồn kho lô qua Core Action API |
+| `tea-tour` (Đặt tour đồi chè) | 0.2.1 | Tour và đặt chỗ trên đồi chè |
 | `custom-books` (Sổ tự tạo) | 0.3.0 | Sổ ghi chép trưởng HTX tự tạo từ mẫu, không cần lập trình |
 | `hello` (Xin chào) | 0.1.0 | App mẫu tối giản để bắt đầu |
-| `hello-node` (Xin chào, Node.js) | 0.1.0 | App mẫu bằng Node.js cho người không dùng Python |
+| `hello-node` (Xin chào, Node.js) | 0.2.0 | App mẫu bằng Node.js cho người không dùng Python |
+| `shrimp-farm` (Nuôi tôm) | 0.1.0 | Plugin Go đầu tiên và ngành thứ hai: ao, nhật ký cho ăn, lô thu hoạch có trang truy xuất công khai, worker báo oxy thấp; chỉ bật cho HTX tôm (`ST`) |
 
 Các app `leaf-purchase`, `farm-supply`, `htx-dashboard` và `hub-mobile` đã đóng băng: vẫn nằm trong repo, không được quảng bá, và kho app ẩn chúng khi `DXOS_LABS` tắt. Nghiệp vụ của ba app đầu đã chuyển vào lõi; `hub-mobile` là trang tải app điện thoại, cũng đang đóng băng.
 
