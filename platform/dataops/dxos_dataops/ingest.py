@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
+from psycopg.types.json import Jsonb
 
 from .config import Config
 from .payload import Kinds, Rejected, parse_message
@@ -32,10 +33,25 @@ VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"""
 INSERT_ASSET_SQL = """
 INSERT INTO telemetry.asset_readings (htx_code, asset_kind, asset_code, sensor, ts, value)
 VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"""
+# One event per (asset, sensor, direction) in 15 minutes: the upsert changes a row only when the last one is old enough.
+ALERT_SQL = """
+INSERT INTO telemetry.alert_state (htx_code, asset_type, asset_code, sensor, direction, last_emitted_at)
+VALUES (%s, %s, %s, %s, %s, %s)
+ON CONFLICT (htx_code, asset_type, asset_code, sensor, direction) DO UPDATE SET last_emitted_at = EXCLUDED.last_emitted_at
+WHERE telemetry.alert_state.last_emitted_at <= %s - interval '15 minutes'
+RETURNING 1"""
+EMIT_SQL = "SELECT core.emit_event('telemetry.reading.threshold_crossed', %s, %s, %s)"
 KINDS_SQL = "SELECT kind, sensors FROM telemetry.asset_kinds WHERE active"
 REJECT_SQL = """
 INSERT INTO telemetry.ingest_rejects (topic, payload, reason, htx_code)
 VALUES (%s, %s, %s, %s)"""
+
+
+def _bounds(sensor: dict) -> tuple:
+    """(min, max), plus the alert as a third item only when the sensor declares one."""
+    bounds = (float(sensor["min"]), float(sensor["max"]))
+    alert = {side: float(value) for side, value in sensor["alert"].items()} if "alert" in sensor else None
+    return bounds + (alert,) if alert else bounds
 
 
 class KindCache:
@@ -51,8 +67,8 @@ class KindCache:
             kinds: Kinds = {}
             for kind, sensors in self.get_db().execute(KINDS_SQL).fetchall():
                 try:
-                    kinds[kind] = {s["name"]: (float(s["min"]), float(s["max"])) for s in sensors}
-                except (KeyError, TypeError, ValueError):
+                    kinds[kind] = {s["name"]: _bounds(s) for s in sensors}
+                except (AttributeError, KeyError, TypeError, ValueError):
                     # Hand-written SQL only; raising here would look like a database error and stall every message.
                     log.warning("skipping malformed asset kind '%s'", kind)
             self.kinds = kinds
@@ -77,9 +93,39 @@ def handle_message(db, topic: str, payload: bytes, now: datetime, kinds=None) ->
         return rej.reason
     if reading.kind in ("plot", "batch"):
         cur = db.execute(INSERT_BATCH_SQL if is_batch else INSERT_SQL, (reading.htx_code, reading.parcel_code, reading.sensor, reading.ts, reading.value))
-    else:
+        return "stored" if cur.rowcount == 1 else "duplicate"
+    with db.transaction():  # the reading and its event commit together, or neither does
         cur = db.execute(INSERT_ASSET_SQL, (reading.htx_code, reading.kind, reading.parcel_code, reading.sensor, reading.ts, reading.value))
-    return "stored" if cur.rowcount == 1 else "duplicate"
+        if cur.rowcount != 1:
+            return "duplicate"
+        crossed = _crossed(reading)
+        if crossed is not None:
+            try:
+                with db.transaction():  # a savepoint: a failed event leaves the reading
+                    _emit_threshold(db, reading, now, *crossed)
+            except Exception:
+                log.exception("threshold event failed for %s", topic)
+                db.execute(REJECT_SQL, (topic, payload[:MAX_REJECT_PAYLOAD], "event_failed", reading.htx_code))
+    return "stored"
+
+
+def _crossed(reading) -> tuple[str, float] | None:
+    """(direction, bound) when the value is outside the sensor's declared alert, else None."""
+    alert = reading.alert or {}
+    if "below" in alert and reading.value < alert["below"]:
+        return "below", alert["below"]
+    if "above" in alert and reading.value > alert["above"]:
+        return "above", alert["above"]
+    return None
+
+
+def _emit_threshold(db, reading, now: datetime, direction: str, bound: float) -> None:
+    key = (reading.htx_code, reading.kind, reading.parcel_code, reading.sensor, direction)
+    if db.execute(ALERT_SQL, key + (now, now)).fetchone() is None:
+        return  # an event for this asset, sensor and direction went out in the last 15 minutes
+    body = {"asset_type": reading.kind, "asset_code": reading.parcel_code, "sensor": reading.sensor, "value": reading.value,
+            "bound": bound, "direction": direction, "reading_at": reading.ts.isoformat()}
+    db.execute(EMIT_SQL, (reading.htx_code, f"{reading.kind}:{reading.parcel_code}", Jsonb(body)))
 
 
 class Worker:
