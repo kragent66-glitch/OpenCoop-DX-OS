@@ -287,8 +287,13 @@ func themeOf(r *http.Request) string {
 
 // render executes the page into a buffer first, so a template error never sends half a page.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page, title, errMsg, notice string, data any) {
+	s.renderView(w, r, status, page, View{Title: title, Error: errMsg, Notice: notice, Data: data})
+}
+
+// renderView is render with the whole view given, for a page that marks its error as a gate refusal.
+func (s *Server) renderView(w http.ResponseWriter, r *http.Request, status int, page string, view View) {
 	var out bytes.Buffer
-	view := View{Title: title, Theme: themeOf(r), Error: errMsg, Notice: notice, Data: data}
+	view.Theme = themeOf(r)
 	if err := s.pages[page].ExecuteTemplate(&out, "layout", view); err != nil {
 		s.serverError(w, "render "+page, err)
 		return
