@@ -28,13 +28,18 @@ routes:
   protected:
     /manage: [manager, officer]
     /field: [manager, officer, farmer]
+    /intake: [manager, officer]
     /dashboards: [manager, officer]
 dashboards:
   - { id: overview, title_vi: Tổng quan vườn thanh long, path: /dashboards/overview, roles: [manager, officer] }
 menu:
   - { label: Vườn thanh long, path: /field/orchards, roles: [manager, officer, farmer] }
+  - { label: Nhật ký canh tác, path: /field/logs, roles: [manager, officer, farmer] }
+  - { label: Phiếu cân, path: /intake/tickets, roles: [manager, officer] }
   - { label: Thị trường, path: /manage/markets, roles: [manager, officer] }
   - { label: Mã vùng trồng và đóng gói, path: /manage/codes, roles: [manager, officer] }
+  - { label: Thuốc và cách ly, path: /manage/pesticides, roles: [manager, officer] }
+  - { label: Bảng giá, path: /manage/prices, roles: [manager, officer] }
 store:
   category: production
   icon: clipboard-list
@@ -42,11 +47,15 @@ store:
     Ứng dụng cho HTX thanh long xuất khẩu. Mỗi vườn ghi số trụ, giống (ruột trắng, ruột đỏ, vỏ vàng) và mã vùng trồng (PUC). Một vườn có thể mở nhiều đợt hoa cùng lúc: đợt hoa tự nhiên và đợt chong đèn trái vụ chồng lên nhau. Nhật ký chong đèn ghi số đêm, số trụ thắp, điện tiêu thụ và tiền điện HTX ứng trước.
 
     HTX khai danh mục thị trường (VN, CN, EU, US, JP, KR) và thị trường nào cần mã vùng trồng, mã cơ sở đóng gói (PHC). Bản scan chứng nhận VietGAP, PUC, PHC được lưu qua kho tệp của lõi, có quét virus; chỉ tệp đã quét sạch mới tải về được.
+
+    Mỗi loại thuốc có thời gian cách ly riêng cho từng thị trường. Khi cân, ứng dụng kiểm mọi lần phun của vườn trong 365 ngày: thuốc bị cấm ở thị trường đó, thuốc chưa khai thời gian cách ly cho thị trường đó, hoặc chưa đủ ngày cách ly đều bị chặn, kèm tên thuốc và ngày sớm nhất được thu. Cùng vườn đó vẫn cân được cho thị trường đã đủ ngày. Nhật ký canh tác không sửa được, chỉ thêm dòng đính chính. Đơn giá được chép cứng từ bảng giá ngày vào phiếu lúc cân.
   data:
     - Thị trường xuất khẩu (mã, tên, yêu cầu PUC và PHC)
     - Mã vùng trồng và cơ sở đóng gói (mã, thị trường được phép, hiệu lực, chứng nhận)
     - Vườn (mã, tên, diện tích, số trụ, giống, năm trồng, hộ)
     - Đợt hoa và nhật ký chong đèn (ngày, số đêm, số trụ, điện, tiền điện)
+    - Thuốc và thời gian cách ly theo thị trường, nhật ký canh tác (ngày, vườn, công việc, thuốc, liều, người ghi)
+    - Loại quả, bảng giá ngày, phiếu cân (vườn, thị trường, loại, khối lượng, đơn giá, thành tiền)
   personal_data: Mã hộ của vườn và người ghi nhật ký chong đèn, chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai.
   core_reads:
     - Danh sách hộ qua Hasura bằng token của người dùng
