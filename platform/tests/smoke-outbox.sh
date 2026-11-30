@@ -93,10 +93,16 @@ assert_eq "$(psql_app "select count(*) from core.outbox_failures where consumer 
 psql_app "delete from core.outbox_subscriptions where name = '$EVIL'; delete from core.outbox_cursors where consumer = '$EVIL'" >/dev/null
 
 # 4. Households and parcels of their own in the two cooperatives, today's prices, and the subscription of the stub.
+# households.phone is unique across cooperatives: one phone each, not used by the seeds (0900000001 to 04), the zalo smoke (99) or anything else.
+declare -A PHONE=([tc]=0900000097 [lb]=0900000096)
 for pair in TC:tc LB:lb; do
   code="${pair%%:*}"; low="${pair##*:}"
+  # A rerun finds the same id and skips; the phone is the same too, so it cannot meet its own constraint.
   psql_app "insert into households (id, name, phone, htx_profile_id, updated_at) values
-    ('hh_outbox_$low', 'Household Outbox Smoke $code', '0900000098', (select id from htx_profiles where htx_code = '$code'), now()) on conflict (id) do nothing" >/dev/null
+    ('hh_outbox_$low', 'Household Outbox Smoke $code', '${PHONE[$low]}', (select id from htx_profiles where htx_code = '$code'), now()) on conflict (id) do nothing" >/dev/null
+  # The seed makes leaf grades for TC only; a ticket needs an active grade of its own cooperative.
+  psql_app "insert into leaf_grades (id, htx_profile_id, name, sort_order, active, updated_at) values
+    ('lg_outbox_$low', (select id from htx_profiles where htx_code = '$code'), 'Loại 1 (outbox smoke)', 99, true, now()) on conflict (htx_profile_id, name) do nothing" >/dev/null
   psql_app "insert into parcels (id, parcel_code, household_id, crop_type, area_ha, status, updated_at) values
     ('pc_outbox_$low', 'P-$code-OUTBOX', 'hh_outbox_$low', 'Chè Trung du', 0.5, 'TENDING', now()) on conflict (id) do update set status = 'TENDING'" >/dev/null
 done
@@ -116,7 +122,8 @@ ticket() {  # <tc|lb>: writes a leaf ticket through the web and prints its id
 }
 ./dxos events subscribe "$SUB" 'tea.leaf_ticket.created' "http://$STUB:8080/hook" >/dev/null
 pass "the stub is subscribed with ./dxos events subscribe"
-./dxos events list | grep -q "^$SUB	" && pass "./dxos events list shows the subscription" || fail "./dxos events list does not show $SUB"
+EVENTS_LIST="$(./dxos events list)"  # captured first: grep -q ending the pipe early would make a pipefail failure
+grep -q "^$SUB	" <<<"$EVENTS_LIST" && pass "./dxos events list shows the subscription" || fail "./dxos events list does not show $SUB"
 
 # 5. A ticket written through the web is a core.outbox row at once; the stub gets two tickets once each and in order.
 BASE="$(psql_app "select coalesce(max(id), 0) from core.outbox")"
@@ -152,7 +159,11 @@ stub_post /control '{"reject_htx": null}'
 # 8. The agents: the agent of TC reads its events, the agent of LB none of them; nobody reads an event without a cooperative.
 AGENTS_TOUCHED=1
 $COMPOSE stop dxos-agent >/dev/null  # the running agent would read and acknowledge these events first
+# Both agents start from the box as it was before the tickets of this smoke (BASE): a page of 100 oldest-first events would not reach
+# the new ones on a stack with a long history.
 psql_app "delete from core.outbox_cursors where consumer in ('agent:TC', 'agent:LB')" >/dev/null
+psql_app "insert into core.outbox_cursors (consumer, last_txid, last_id)
+  select v.c, coalesce((select txid from core.outbox where id = $BASE), '0'::xid8), $BASE from (values ('agent:TC'), ('agent:LB')) v(c)" >/dev/null
 ./dxos agent enable TC >/dev/null; ./dxos agent enable LB >/dev/null
 client_token() {  # <HTX>
   local creds cid csec

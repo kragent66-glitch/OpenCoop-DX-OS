@@ -677,6 +677,20 @@ def test_outbox_smoke_parses_is_executable_and_covers_the_brief():
     assert "set -x" not in text
 
 
+def test_outbox_smoke_households_have_distinct_phones_that_no_other_script_uses():
+    """households.phone is unique across cooperatives: the TC and the LB household of the smoke must not share one (CI failed on that)."""
+    import re
+
+    text = code_of(SMOKE_OUTBOX)
+    phones = re.findall(r"\[(?:tc|lb)\]=(0\d{9})", text)
+    assert len(phones) == 2 and len(set(phones)) == 2, phones
+    assert "'${PHONE[$low]}'" in text and "0900000098" not in text  # the insert uses the table, no literal left over
+    others = "".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "platform").rglob("*")) if p.suffix in {".sh", ".sql", ".py"} and p != SMOKE_OUTBOX and p.name != "test_smoke_scripts.py")
+    others += (ROOT / "apps" / "web" / "prisma" / "seed.ts").read_text(encoding="utf-8")
+    for phone in phones:
+        assert phone not in others, phone
+
+
 def test_outbox_smoke_runs_in_the_platform_smoke_job_after_the_web_starts_and_is_not_part_of_the_agentic_smoke():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     job = ci.split("\n  platform-smoke:", 1)[1].split("\n  browser-core:", 1)[0]
