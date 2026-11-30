@@ -79,6 +79,7 @@ type Ticket struct {
 	VoidReason    string
 	RecordedBySub string
 	CreatedAt     time.Time
+	InBatch       bool // the ticket went into a packing batch: it is fixed from then on
 }
 
 // IntakeFacts is what the gate of a ticket reads inside the transaction: the sprays of the orchard for the market and
@@ -179,7 +180,7 @@ RETURNING id::text, phi_verified_at, created_at`
 
 	ticketColumns = `t.id::text, t.orchard_id::text, o.code, COALESCE(t.cycle_id::text, ''), COALESCE(c.cycle_code, ''), t.household_id,
 t.market_code, t.grade_code, t.harvested_on, t.weight_kg, t.unit_price_vnd, t.amount_vnd, t.phi_verified_at, t.voided, t.void_reason,
-t.recorded_by_sub, t.created_at`
+t.recorded_by_sub, t.created_at, EXISTS (SELECT 1 FROM batch_tickets b WHERE b.htx_code = t.htx_code AND b.ticket_id = t.id)`
 	ticketFrom = ` FROM intake_tickets t JOIN orchards o ON o.htx_code = t.htx_code AND o.id = t.orchard_id
 LEFT JOIN flowering_cycles c ON c.htx_code = t.htx_code AND c.id = t.cycle_id`
 	sqlListTickets = `SELECT ` + ticketColumns + ticketFrom + ` WHERE t.htx_code = $1 AND t.harvested_on = $2::date
@@ -362,7 +363,7 @@ func (s *PgStore) CreateTicket(ctx context.Context, htx string, t Ticket, gate f
 func scanTicket(row pgx.Row) (Ticket, error) {
 	var t Ticket
 	err := row.Scan(&t.ID, &t.OrchardID, &t.OrchardCode, &t.CycleID, &t.CycleCode, &t.HouseholdID, &t.Market, &t.Grade, &t.HarvestedOn,
-		&t.WeightKg, &t.UnitPriceVND, &t.AmountVND, &t.PHIVerifiedAt, &t.Voided, &t.VoidReason, &t.RecordedBySub, &t.CreatedAt)
+		&t.WeightKg, &t.UnitPriceVND, &t.AmountVND, &t.PHIVerifiedAt, &t.Voided, &t.VoidReason, &t.RecordedBySub, &t.CreatedAt, &t.InBatch)
 	return t, err
 }
 
@@ -384,6 +385,9 @@ func (s *PgStore) GetTicket(ctx context.Context, htx, id string) (Ticket, bool, 
 
 func (s *PgStore) VoidTicket(ctx context.Context, htx, id, reason string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, sqlVoidTicket, htx, id, reason)
+	if isRaised(err) {
+		return false, errTicketPacked // the trigger of a ticket in a batch
+	}
 	return tag.RowsAffected() == 1, err
 }
 
