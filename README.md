@@ -371,26 +371,27 @@ Nếu bạn giữ dịch vụ tuỳ chọn ở trạng thái tắt, dừng lại
 
 ### Lùi về bản trước
 
-Từ 1.33.0 về 1.32.0 không cần script: 1.33.0 không thêm migration, chỉ đổi metadata Hasura, nên đặt `PREV=1.32.0` ở khối dưới (khối bỏ qua SQL lùi, khởi động bản cũ và khởi động lại Hasura để nạp metadata của nó). Từ 1.32.0 về 1.31.0 không cần script: các bảng `core.outbox*` và ràng buộc `source` của `platform.system_alerts` mà 1.32.0 thêm không làm 1.31.x hỏng; chỉ cần dừng `opentea-outbox` (`docker rm -f opentea-outbox`) rồi khởi động bản cũ. Chỉ dùng khi một bản có script lùi (v1.31.0: `scripts/schema-move-rollback-tea.sql`; v1.30.0: `scripts/schema-move-rollback-core.sql`; cả hai có trong gói phát hành). Từ 1.31.0 về 1.30.x chạy script chè; về 1.29.x chạy script chè rồi script lõi (script lõi từ chối khi schema `app_tea` còn bảng; chỉ nó mới đặt lại `search_path`). Thứ tự luôn là: dừng những gì ghi vào cơ sở dữ liệu, chạy SQL lùi, rồi khởi động bản trước từ thư mục của chính nó và khởi động lại Hasura (Hasura đọc metadata từ thư mục nó được khởi động và chỉ lúc khởi động; metadata 1.31.0 ghi `schema: app_tea` và metadata 1.30.0 ghi `schema: core` sẽ không khớp với bảng đã về `public`). Mỗi khối dưới đây chạy các script đó qua `docker exec` vào container postgres, sau khi đã dừng web và n8n, nên không cần `psql` trên máy chủ. Chọn khối theo loại cài đặt (cách nhận biết ở mục trên).
+Từ 1.33.0 về 1.32.0 không cần script: 1.33.0 không thêm migration, chỉ đổi metadata Hasura, nên đặt `PREV=1.32.0` ở khối dưới (khối bỏ qua SQL lùi, khởi động bản cũ và khởi động lại Hasura để nạp metadata của nó). Từ 1.33.0 về 1.31.0 (hoặc từ 1.32.0) không cần script (đặt `PREV=1.31.0`; khối gỡ `opentea-outbox` vì bản cũ không có nó): các bảng `core.outbox*` và ràng buộc `source` của `platform.system_alerts` mà 1.32.0 thêm không làm 1.31.x hỏng; chỉ cần dừng `opentea-outbox` (`docker rm -f opentea-outbox`) rồi khởi động bản cũ. Script lùi chỉ có ở hai bản (v1.31.0: `scripts/schema-move-rollback-tea.sql`; v1.30.0: `scripts/schema-move-rollback-core.sql`; cả hai có trong gói phát hành). Từ 1.31.0 về 1.30.x chạy script chè; về 1.29.x chạy script chè rồi script lõi (script lõi từ chối khi schema `app_tea` còn bảng; chỉ nó mới đặt lại `search_path`). Thứ tự luôn là: dừng những gì ghi vào cơ sở dữ liệu, chạy SQL lùi, rồi khởi động bản trước từ thư mục của chính nó và khởi động lại Hasura (Hasura đọc metadata từ thư mục nó được khởi động và chỉ lúc khởi động; metadata 1.31.0 ghi `schema: app_tea` và metadata 1.30.0 ghi `schema: core` sẽ không khớp với bảng đã về `public`). Mỗi khối dưới đây chạy các script đó qua `docker exec` vào container postgres, sau khi đã dừng web và n8n, nên không cần `psql` trên máy chủ. Chọn khối theo loại cài đặt (cách nhận biết ở mục trên).
 
-Mỗi khối dưới đây đặt `PREV` ở dòng đầu rồi suy mọi lệnh sau từ nó, và chạy trong một subshell `( set -e; ... )`: lệnh nào lỗi thì các lệnh sau không chạy và terminal của bạn không bị đóng. `PREV` là 1.32.0 để lùi về 1.32.x (không script), 1.30.0 để lùi về 1.30.x (chỉ script chè), hoặc một bản 1.29.x (script chè rồi script lõi; khối tự quyết từ `PREV`).
+Mỗi khối dưới đây đặt `PREV` ở dòng đầu rồi suy mọi lệnh sau từ nó, và chạy trong một subshell `( set -e; ... )`: lệnh nào lỗi thì các lệnh sau không chạy và terminal của bạn không bị đóng. `PREV` là 1.32.0 để lùi về 1.32.x (không script), 1.31.0 để lùi về 1.31.x (không script, gỡ `opentea-outbox`), 1.30.0 để lùi về 1.30.x (chỉ script chè), hoặc một bản 1.29.x (script chè rồi script lõi; khối tự quyết từ `PREV`).
 
 **A. Bản clone mã nguồn, image dựng từ mã nguồn:**
 
 ```bash
 # thư mục gốc của bản clone (bản 1.33.0)
-PREV=1.30.0   # hoặc 1.32.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
+PREV=1.30.0   # hoặc 1.32.0, 1.31.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
 (
 set -e
 git rev-parse -q --verify "refs/tags/v$PREV" >/dev/null || { echo "Không có tag v$PREV: đặt PREV đúng phiên bản, ví dụ 1.29.0" >&2; false; }
 make web-stop
 make stop-extras          # dừng cả n8n; web-stop chỉ dừng web
 case "$PREV" in
-  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.32.0 và 1.31.x giữ nguyên bố cục schema: không SQL
+  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.32.x và 1.31.x giữ nguyên bố cục schema: không SQL
 esac
 case "$PREV" in
   1.29.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql ;;   # chỉ khi lùi về 1.29.x, và luôn sau script chè
 esac
+case "$PREV" in 1.29.*|1.30.*|1.31.*) docker rm -f opentea-outbox ;; esac   # bản cũ hơn 1.32.0 không có dxos-outbox, và `up -d` không gỡ container mồ côi
 git checkout "v$PREV"
 make platform-up
 make web-up
@@ -402,18 +403,19 @@ make web-up
 
 ```bash
 # thư mục gốc của bản clone (bản 1.33.0)
-PREV=1.30.0   # hoặc 1.32.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
+PREV=1.30.0   # hoặc 1.32.0, 1.31.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
 (
 set -e
 git rev-parse -q --verify "refs/tags/v$PREV" >/dev/null || { echo "Không có tag v$PREV: đặt PREV đúng phiên bản, ví dụ 1.29.0" >&2; false; }
 make web-stop
 make stop-extras
 case "$PREV" in
-  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.32.0 và 1.31.x giữ nguyên bố cục schema: không SQL
+  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.32.x và 1.31.x giữ nguyên bố cục schema: không SQL
 esac
 case "$PREV" in
   1.29.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql ;;   # chỉ khi lùi về 1.29.x, và luôn sau script chè
 esac
+case "$PREV" in 1.29.*|1.30.*|1.31.*) docker rm -f opentea-outbox ;; esac   # bản cũ hơn 1.32.0 không có dxos-outbox, và `up -d` không gỡ container mồ côi
 git checkout "v$PREV"
 make demo-up OPENTEA_VERSION="$PREV"   # không dùng make platform-up / make web-up ở đây: chúng tạo lại postgres và các dịch vụ từ tệp compose dev, không có tệp release và không có --env-file
 docker restart opentea-hasura opentea-apisix   # demo-up của 1.29.0 không khởi động lại Hasura (container không bị tạo lại), nên nó còn giữ metadata mới với bảng ở schema khác; với 1.30.0 dòng này vô hại
@@ -424,7 +426,7 @@ docker restart opentea-hasura opentea-apisix   # demo-up của 1.29.0 không kh�
 
 ```bash
 # thư mục của gói 1.33.0
-PREV=1.30.0   # hoặc 1.32.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
+PREV=1.30.0   # hoặc 1.32.0, 1.31.0, 1.29.0: bản muốn quay về (đúng số phiên bản, không phải mẫu 1.29.x)
 (
 set -e
 [ -d "../opentea-dx-os-$PREV" ] || { echo "Không thấy ../opentea-dx-os-$PREV: giải nén gói $PREV cạnh gói này trước" >&2; false; }
@@ -432,11 +434,12 @@ export OPENTEA_VERSION=1.33.0          # tệp release bắt buộc biến này,
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 $COMPOSE stop web n8n
 case "$PREV" in
-  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.32.0 và 1.31.x giữ nguyên bố cục schema: không SQL
+  1.29.*|1.30.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-tea.sql ;;   # 1.32.x và 1.31.x giữ nguyên bố cục schema: không SQL
 esac
 case "$PREV" in
   1.29.*) docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -v ON_ERROR_STOP=1' < scripts/schema-move-rollback-core.sql ;;   # chỉ khi lùi về 1.29.x, và luôn sau script chè
 esac
+case "$PREV" in 1.29.*|1.30.*|1.31.*) docker rm -f opentea-outbox ;; esac   # bản cũ hơn 1.32.0 không có dxos-outbox, và `up -d` không gỡ container mồ côi
 cd "../opentea-dx-os-$PREV"
 export OPENTEA_VERSION="$PREV"
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
@@ -444,6 +447,8 @@ $COMPOSE up -d --no-build              # cũng bật lại n8n và các dịch v
 $COMPOSE restart hasura apisix         # nạp metadata của bản cũ
 )
 ```
+
+Lùi về 1.32.x trên loại A hoặc B: `make stop-extras` đã bỏ đăng ký n8n (`n8n-notifications`) và `make platform-up` / `make demo-up` của 1.32.0 không đăng ký lại, nên Mattermost chỉ đẩy theo lịch 15 phút; chạy `make up-workflow` (sau khi nó kiểm n8n) để n8n nhận lại `core.notification.created`. Loại C không bỏ đăng ký nào (khối của nó không chạy `stop-extras`), nên đăng ký còn nguyên.
 
 ## 🧪 Kiểm thử và chất lượng
 
