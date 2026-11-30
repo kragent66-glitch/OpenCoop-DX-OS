@@ -261,7 +261,8 @@ type View struct {
 	Title   string
 	Theme   string // "light", "dark" or "" (follow the system)
 	Error   string
-	Blocked bool // the error is a gate that refused (spec, section 3): shown with the blocking colour and an icon
+	Blocked bool   // the error is a gate that refused (spec, section 3): shown with the blocking colour and an icon
+	Style   string // the address of the app's stylesheet; renderView fills in the one for signed-in pages
 	Notice  string
 	Data    any
 }
@@ -297,6 +298,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 func (s *Server) renderView(w http.ResponseWriter, r *http.Request, status int, page string, view View) {
 	var out bytes.Buffer
 	view.Theme = themeOf(r)
+	if view.Style == "" {
+		view.Style = appPrefix + fieldStylePath
+	}
 	if err := s.pages[page].ExecuteTemplate(&out, "layout", view); err != nil {
 		s.serverError(w, "render "+page, err)
 		return

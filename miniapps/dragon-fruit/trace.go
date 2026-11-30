@@ -137,7 +137,7 @@ func (s *Server) traceLot(w http.ResponseWriter, r *http.Request) {
 			page.QR, page.QRURL = template.HTML(svg), address // #nosec: the SVG is drawn here from booleans, no input text is in it
 		}
 	}
-	s.render(w, r, http.StatusOK, "trace", "Truy xuất lô "+lot.LotCode, "", "", page)
+	s.renderView(w, r, http.StatusOK, "trace", View{Title: "Truy xuất lô " + lot.LotCode, Data: page, Style: appPrefix + publicStylePath(htx)})
 }
 
 // chainOf picks the newest lot event (the list is newest first) and the verdict.
