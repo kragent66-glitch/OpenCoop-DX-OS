@@ -40,6 +40,8 @@ menu:
   - { label: Mã vùng trồng và đóng gói, path: /manage/codes, roles: [manager, officer] }
   - { label: Thuốc và cách ly, path: /manage/pesticides, roles: [manager, officer] }
   - { label: Bảng giá, path: /manage/prices, roles: [manager, officer] }
+  - { label: Đóng gói và lô xuất, path: /intake/lots, roles: [manager, officer] }
+  - { label: Cài đặt, path: /manage/settings, roles: [manager, officer] }
 store:
   category: production
   icon: clipboard-list
@@ -49,6 +51,8 @@ store:
     HTX khai danh mục thị trường (VN, CN, EU, US, JP, KR) và thị trường nào cần mã vùng trồng, mã cơ sở đóng gói (PHC). Bản scan chứng nhận VietGAP, PUC, PHC được lưu qua kho tệp của lõi, có quét virus; chỉ tệp đã quét sạch mới tải về được.
 
     Mỗi loại thuốc có thời gian cách ly riêng cho từng thị trường. Khi cân, ứng dụng kiểm mọi lần phun của vườn trong 365 ngày: thuốc bị cấm ở thị trường đó, thuốc chưa khai thời gian cách ly cho thị trường đó, hoặc chưa đủ ngày cách ly đều bị chặn, kèm tên thuốc và ngày sớm nhất được thu. Cùng vườn đó vẫn cân được cho thị trường đã đủ ngày. Nhật ký canh tác không sửa được, chỉ thêm dòng đính chính. Đơn giá được chép cứng từ bảng giá ngày vào phiếu lúc cân.
+
+    Phiếu cân được đóng thành mẻ theo đúng một thị trường; khối lượng thành phẩm không vượt đầu vào, hao hụt quá ngưỡng của HTX (mặc định 8%) phải ghi lý do và báo trưởng HTX. Mỗi mẻ thành một lô xuất DF-<HTX>-<ngày>-<số> khi mọi vườn có mã vùng trồng và cơ sở có mã đóng gói hợp lệ cho thị trường; một vườn không đạt là chặn cả lô. Lô được ghi vào chuỗi kiểm toán SHA-256 của lõi, có tem in kèm mã QR và trang truy xuất công khai không hiện tên hộ hay giá mua.
   data:
     - Thị trường xuất khẩu (mã, tên, yêu cầu PUC và PHC)
     - Mã vùng trồng và cơ sở đóng gói (mã, thị trường được phép, hiệu lực, chứng nhận)
@@ -56,7 +60,9 @@ store:
     - Đợt hoa và nhật ký chong đèn (ngày, số đêm, số trụ, điện, tiền điện)
     - Thuốc và thời gian cách ly theo thị trường, nhật ký canh tác (ngày, vườn, công việc, thuốc, liều, người ghi)
     - Loại quả, bảng giá ngày, phiếu cân (vườn, thị trường, loại, khối lượng, đơn giá, thành tiền)
-  personal_data: Mã hộ của vườn và người ghi nhật ký chong đèn, chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai.
+    - Mẻ đóng gói (thị trường, cơ sở, khối lượng vào và ra, hao hụt, lý do, số thùng) và lô xuất (mã lô, mã vùng trồng, mã cơ sở đóng gói, kho lạnh)
+  personal_data: Mã hộ của vườn, người ghi nhật ký canh tác và chong đèn, giá mua trên phiếu cân; chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai hay trong chuỗi kiểm toán.
   core_reads:
     - Danh sách hộ qua Hasura bằng token của người dùng
     - Trạng thái quét và đường dẫn tải của tệp chứng nhận
+    - Sự kiện kiểm toán của lô và tình trạng chuỗi kiểm toán
