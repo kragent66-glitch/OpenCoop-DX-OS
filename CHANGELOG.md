@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Database integration tests in CI (v2.0 phase 2, task 1):** `bash scripts/db-integration.sh [jest args]` starts a throwaway Postgres from `platform/postgres` (unique name, `127.0.0.1`, free port), applies the init scripts, `prisma migrate deploy`, the init scripts again and `prisma db seed` (the order of `make platform-up`, plus the seed the demo-seed suite needs), exports the thirteen test URLs and runs `jest src/__tests__/db --runInBand`; the container is removed on every exit path. The CI job "Database Integration Tests" (`db-integration`) runs it with `--ci`, gated on the stack scope like the smokes, so the release gate includes it. `scripts/ci-change-scope.sh` counts `apps/web/src/__tests__/db/` as stack. The new suite `database-layout-postgres.integration.test.ts` pins every model's table in its schema, the `dxos_audit_row` triggers of `03-audit-triggers.sql`, the append-only triggers of the ledger and sales payments, `telemetry.registered_assets` (a plot and a batch) and that `prisma migrate diff` shows no table or column drift. Details in `docs/dev-setup.md`.
+- **Platform smoke:** three assertions (every table of `03-audit-triggers.sql` has `dxos_audit_row`; `telemetry.registered_assets` reads `parcels` and `processing_batches`; Hasura reports no inconsistent metadata). The PASS count that `apps-smoke` compares goes from 149 to 152.
+- **Reserved app schemas:** `RESERVED_SCHEMAS = {core, app_tea}` in the CLI; `./dxos validate`, `install` and the store catalogue sync refuse an app whose `schema_name(id)` is reserved (id `tea`). `tea-shop`, `tea-tour` and an id that maps to `app_core` stay valid.
+
+### Fixed
+
+- **The agent respects industry packs:** `get_enabled_apps()` drops an app whose manifest `pack` is not in the cooperative's `htx_profiles.enabled_packs` (the rule the web applies); the Hasura `agent` role may read `enabled_packs` on `htx_profiles`. Upgrade notes: reload Hasura metadata (restart `hasura`) after pulling this change.
+
 ## [1.29.0] - 2026-11-30
 
 ### Added
