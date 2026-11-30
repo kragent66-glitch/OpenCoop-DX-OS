@@ -19,6 +19,7 @@ type Store interface {
 	OrchardStore
 	IntakeStore
 	PackingStore
+	ColdStore
 }
 
 // The SQL of the plugin lives in the store_*.go files. Every statement is a constant, parameterised, and $1 is always
