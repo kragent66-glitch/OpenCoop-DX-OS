@@ -92,4 +92,8 @@ END $$;
 -- Only the owner role calls them (the web connects as it); no other role gets to write an event or run the trigger function.
 REVOKE EXECUTE ON FUNCTION core.emit_event(text, text, text, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION core.outbox_reject_change() FROM PUBLIC;
+
+-- The dispatcher (dxos-outbox) writes the system alert of an event it gave up on, with its own source.
+ALTER TABLE platform.system_alerts DROP CONSTRAINT IF EXISTS system_alerts_source_check;
+ALTER TABLE platform.system_alerts ADD CONSTRAINT system_alerts_source_check CHECK (source IN ('n8n', 'agent', 'web', 'outbox'));
 \endif
