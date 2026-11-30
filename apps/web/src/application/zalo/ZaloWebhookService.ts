@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+import { hashLinkCode } from '@/domain/telegram/link-code'
+import type { ZaloInboundEvent } from '@/domain/zalo/webhook-signature'
+import type { ZaloInboundRepository, ZaloLink } from '@/domain/zalo/ports/ZaloInboundRepository'
+
+export const TIMESTAMP_WINDOW_MS = 5 * 60 * 1000
+export const LINK_INSTRUCTIONS =
+  'Bạn chưa liên kết tài khoản. Mở trang Hồ sơ trong ứng dụng, bấm "Kết nối Zalo" để lấy mã, rồi gửi mã đó cho OA này. Mã chỉ dùng một lần và hết hạn sau 10 phút.'
+export const LINKED_REPLY = 'Đã liên kết tài khoản. Bạn có thể nhắn cho OA này.'
+// 96-bit codes are 12 random bytes in base64url: exactly 16 characters, so other chatter never costs a database read.
+const CODE_SHAPE = /^[A-Za-z0-9_-]{16}$/
+
+export type ZaloWebhookResult =
+  | { outcome: 'duplicate' | 'stale_timestamp' | 'ignored' | 'intake' | 'image_pending' }
+  | { outcome: 'linked' | 'link_instructions'; reply: string }
+
+/** The seam Task 6b fills: text from a linked sender goes to the plugin intake and the Zalo chat flow. */
+export interface ZaloIntake {
+  onText(link: ZaloLink, msgId: string, text: string): Promise<void>
+}
+
+export const noZaloIntake: ZaloIntake = { onText: async () => undefined }
+
+/** Decides one verified inbound event: replay window, duplicate, link code, link check, then the intake seam. */
+export class ZaloWebhookService {
+  constructor(
+    private readonly repo: ZaloInboundRepository,
+    private readonly intake: ZaloIntake = noZaloIntake,
+    private readonly now: () => Date = () => new Date()
+  ) {}
+
+  async handleEvent(event: ZaloInboundEvent): Promise<ZaloWebhookResult> {
+    const now = this.now()
+    if (!Number.isFinite(event.timestampMs) || Math.abs(now.getTime() - event.timestampMs) > TIMESTAMP_WINDOW_MS) return { outcome: 'stale_timestamp' }
+    // Only a linked sender's image is downloaded (media pending); an unlinked one is recorded for dedupe and gets the instructions.
+    const link = event.kind === 'image' ? await this.repo.activeLinkByZaloUser(event.zaloUserId) : null
+    const imageUrl = link ? event.imageUrl : null
+    const fresh = await this.repo.recordInbound({ msgId: event.msgId, zaloUserId: event.zaloUserId, kind: event.kind, imageUrl }, now)
+    if (!fresh) return { outcome: 'duplicate' }
+    if (event.kind === 'text') return this.handleText(event.zaloUserId, event.msgId, event.text)
+    if (!link) return { outcome: 'link_instructions', reply: LINK_INSTRUCTIONS }
+    // The caption is read like any text of a linked sender.
+    if (event.text.trim()) await this.intake.onText(link, event.msgId, event.text.trim())
+    return { outcome: 'image_pending' }
+  }
+
+  async handleText(zaloUserId: string, msgId: string, text: string): Promise<ZaloWebhookResult> {
+    const body = text.trim()
+    if (!body) return { outcome: 'ignored' }
+    if (CODE_SHAPE.test(body)) {
+      const now = this.now()
+      const owner = await this.repo.consumeLinkCode(hashLinkCode(body), now)
+      if (owner) {
+        await this.repo.replaceLink({ zaloUserId, userId: owner.userId, userName: owner.userName, role: owner.role, htxCode: owner.htxCode }, now)
+        return { outcome: 'linked', reply: LINKED_REPLY }
+      }
+    }
+    const link = await this.repo.activeLinkByZaloUser(zaloUserId)
+    if (!link) return { outcome: 'link_instructions', reply: LINK_INSTRUCTIONS }
+    await this.intake.onText(link, msgId, body)
+    return { outcome: 'intake' }
+  }
+}

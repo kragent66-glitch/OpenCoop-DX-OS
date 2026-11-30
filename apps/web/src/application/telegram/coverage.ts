@@ -213,6 +213,11 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'GET /api/telegram/status',
     'POST /api/telegram/link',
     'DELETE /api/telegram/link',
+    // Zalo link management and the Zalo OA webhook: not through Telegram.
+    'POST /api/zalo/link',
+    'DELETE /api/zalo/link',
+    'GET /api/zalo/link/status',
+    'POST /api/public/zalo/webhook',
     'POST /api/telegram/group-link',
     'POST /api/telegram/webapp/session',
     'GET /api/mcp/tools',

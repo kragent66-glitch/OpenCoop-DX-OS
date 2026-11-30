@@ -199,16 +199,18 @@ export class PrismaZaloRepository implements ZaloRepository {
   }
 
   async credentials(): Promise<StoredCredentials | null> {
-    const rows = await prisma.$queryRaw<{ access_token_enc: string; refresh_token_enc: string; expires_at: Date; updated_at: Date }[]>`
-      SELECT access_token_enc, refresh_token_enc, expires_at, updated_at FROM platform.zalo_credentials WHERE id = 1`
+    const rows = await prisma.$queryRaw<{ access_token_enc: string; refresh_token_enc: string; expires_at: Date; updated_at: Date; app_id: string | null; webhook_secret_enc: string | null }[]>`
+      SELECT access_token_enc, refresh_token_enc, expires_at, updated_at, app_id, webhook_secret_enc FROM platform.zalo_credentials WHERE id = 1`
     const r = rows[0]
-    return r ? { accessTokenEnc: r.access_token_enc, refreshTokenEnc: r.refresh_token_enc, expiresAt: r.expires_at, updatedAt: r.updated_at } : null
+    return r ? { accessTokenEnc: r.access_token_enc, refreshTokenEnc: r.refresh_token_enc, expiresAt: r.expires_at, updatedAt: r.updated_at, appId: r.app_id, webhookSecretEnc: r.webhook_secret_enc } : null
   }
 
-  async saveCredentials(i: { accessTokenEnc: string; refreshTokenEnc: string; expiresAt: Date }, actor: string): Promise<void> {
+  async saveCredentials(i: { accessTokenEnc: string; refreshTokenEnc: string; expiresAt: Date; appId?: string | null; webhookSecretEnc?: string | null }, actor: string): Promise<void> {
     await this.write(actor, (tx) => tx.$executeRaw`
-      INSERT INTO platform.zalo_credentials (id, access_token_enc, refresh_token_enc, expires_at) VALUES (1, ${i.accessTokenEnc}, ${i.refreshTokenEnc}, ${i.expiresAt})
+      INSERT INTO platform.zalo_credentials (id, access_token_enc, refresh_token_enc, expires_at, app_id, webhook_secret_enc)
+      VALUES (1, ${i.accessTokenEnc}, ${i.refreshTokenEnc}, ${i.expiresAt}, ${i.appId ?? null}, ${i.webhookSecretEnc ?? null})
       ON CONFLICT (id) DO UPDATE SET access_token_enc = EXCLUDED.access_token_enc, refresh_token_enc = EXCLUDED.refresh_token_enc,
-        expires_at = EXCLUDED.expires_at, updated_at = now()`)
+        expires_at = EXCLUDED.expires_at, app_id = COALESCE(EXCLUDED.app_id, platform.zalo_credentials.app_id),
+        webhook_secret_enc = COALESCE(EXCLUDED.webhook_secret_enc, platform.zalo_credentials.webhook_secret_enc), updated_at = now()`)
   }
 }

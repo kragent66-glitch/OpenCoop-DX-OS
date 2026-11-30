@@ -17,7 +17,7 @@ async function getCredentials() {
 async function putCredentials(request: Request) {
   const admin = await requirePlatformAdmin()
   const body = zaloTokensSchema.parse(await jsonBody(request))
-  await zaloCredentials().save(body, `user:${admin.userId}`)
+  await zaloCredentials().save(body, `user:${admin.userId}`, { appId: body.app_id, webhookSecret: body.webhook_secret })
   return NextResponse.json({ data: await zaloCredentials().summary() })
 }
 

@@ -9,6 +9,9 @@ export const zaloTokensSchema = z.object({
   access_token: z.string().min(1).max(4096),
   refresh_token: z.string().min(1).max(4096),
   expires_at: z.string().datetime({ offset: true }),
+  // The inbound webhook (platform admin only): the Zalo app id and the signing key of the OA events.
+  app_id: z.string().trim().regex(/^[0-9]{1,32}$/).optional(),
+  webhook_secret: z.string().min(1).max(256).optional(),
 }).strict()
 
 export const zaloSettingsSchema = z.object({
