@@ -67,3 +67,20 @@ def test_stale_column_and_table_fail(tmp_path):
     result = run(*pair(tmp_path, doc))
     assert result.returncode == 1
     assert "owners.ghost" in result.stdout and "users" in result.stdout
+
+
+def test_doc_states_the_schema_each_table_lives_in(tmp_path):
+    schema = SCHEMA.replace('@@map("owners")', '@@map("owners")\n  @@schema("core")')
+    (tmp_path / "schema.prisma").write_text(schema, encoding="utf-8")
+    pair_files = (tmp_path / "schema.prisma", tmp_path / "doc.md")
+    # No statement means `public`: the doc is wrong about owners.
+    (tmp_path / "doc.md").write_text(DOC_OK, encoding="utf-8")
+    result = run(*pair_files)
+    assert result.returncode == 1 and "owners" in result.stdout and "core" in result.stdout
+    # A statement that agrees passes.
+    (tmp_path / "doc.md").write_text(DOC_OK.replace("### `owners`\n", "### `owners`\n**Schema:** `core`\n"), encoding="utf-8")
+    assert run(*pair_files).returncode == 0
+    # A statement that disagrees with the schema fails.
+    (tmp_path / "doc.md").write_text(DOC_OK.replace("### `owners`\n", "### `owners`\n**Schema:** `core`\n").replace("### `lots`\n", "### `lots`\n**Schema:** `core`\n"), encoding="utf-8")
+    result = run(*pair_files)
+    assert result.returncode == 1 and "lots" in result.stdout

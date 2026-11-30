@@ -3,11 +3,11 @@
 **ORM:** Prisma 5.x · **DB:** PostgreSQL 16 (PostGIS + pgvector) · **Schema file:** `apps/web/prisma/schema.prisma`
 
 > [!IMPORTANT]
-> **Nguồn sự thật thực thi:** `apps/web/prisma/schema.prisma` (schema `public`) và `platform/postgres/init/*.sql` (các schema `audit`, `telemetry`, `platform`), cộng với các schema `app_<id>` của Mini-app Tầng 3.
-> Từ v1.24.0 các bảng `public` dưới đây khớp từng cột với `schema.prisma` (tên bảng theo `@@map`, tên cột theo tên trường, kiểu theo Postgres mà Prisma sinh); `python3 scripts/check-schema-doc.py` kiểm tên bảng và cột trong CI. **Người dùng nằm ở Keycloak, không có bảng `users`**: các cột `*_by_id`, `recipient_id`, `user_id`, `keycloak_user_id` giữ Keycloak ID dạng chuỗi và không có khoá ngoại. Các sai lệch còn lại so với thiết kế gốc xem `DEV-010` trong [deviation-register.md](./deviation-register.md) và lộ trình hợp nhất trong [product-roadmap.md](./product-roadmap.md).
+> **Nguồn sự thật thực thi:** `apps/web/prisma/schema.prisma` (các schema `public` và `core`) và `platform/postgres/init/*.sql` (các schema `audit`, `telemetry`, `platform`), cộng với các schema `app_<id>` của Mini-app Tầng 3.
+> Từ v1.24.0 các bảng `public` dưới đây khớp từng cột với `schema.prisma` (tên bảng theo `@@map`, tên cột theo tên trường, kiểu theo Postgres mà Prisma sinh); `python3 scripts/check-schema-doc.py` kiểm tên bảng và cột trong CI. **Từ v1.30.0 tám bảng lõi (`htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`) nằm ở schema `core`** (migration `20261130110000_core_schema`, chỉ đổi schema, không chép dòng nào); mỗi mục bảng ghi schema của nó bằng dòng `**Schema:**`, mục không ghi là `public`, và `check-schema-doc.py` đối chiếu dòng đó với `@@schema`. Enum, hai hàm trigger chỉ-ghi-thêm và `_prisma_migrations` vẫn ở `public`. Role chủ có `search_path = "$user", public, core, app_tea` nên SQL không ghi schema vẫn tìm thấy bảng; `DATABASE_URL` không được mang `?schema=`. Đường lùi: `scripts/schema-move-rollback-core.sql`. **Người dùng nằm ở Keycloak, không có bảng `users`**: các cột `*_by_id`, `recipient_id`, `user_id`, `keycloak_user_id` giữ Keycloak ID dạng chuỗi và không có khoá ngoại. Các sai lệch còn lại so với thiết kế gốc xem `DEV-010` trong [deviation-register.md](./deviation-register.md) và lộ trình hợp nhất trong [product-roadmap.md](./product-roadmap.md).
 
 > **Rule:** n8n is the ONLY writer to `market_data`, `weather_cache`, `bulletins`, `fx_rates` tables.
-> All other core `public` tables are written by Next.js API routes via Prisma (and protected by `audit.events` hash-chain triggers).
+> All other core tables (`public` and `core`) are written by Next.js API routes via Prisma (and protected by `audit.events` hash-chain triggers).
 
 ---
 
@@ -66,6 +66,7 @@ erDiagram
 ## Tables
 
 ### `htx_profiles`
+**Schema:** `core`
 HTX (Hợp tác xã) master profile. Khoá cô lập đa tenant (`htx_code`, hỗ trợ nhiều HTX trên cùng một triển khai SaaS hoặc cụm Liên minh Tỉnh).
 
 | Column | Type | Constraints | Description |
@@ -90,6 +91,7 @@ HTX (Hợp tác xã) master profile. Khoá cô lập đa tenant (`htx_code`, h�
 ---
 
 ### `households`
+**Schema:** `core`
 Nông hộ thành viên HTX.
 
 | Column | Type | Constraints | Description |
@@ -266,6 +268,7 @@ Bảng nối: thửa nào thuộc lô nào (M-M).
 ---
 
 ### `notifications`
+**Schema:** `core`
 Thông báo (chuông web, phát chung, đẩy Mattermost). Người dùng nằm ở Keycloak nên `recipient_id` là Keycloak ID, không có khoá ngoại.
 
 | Column | Type | Constraints | Description |
@@ -336,6 +339,7 @@ Danh mục nhãn duy nhất cho sâu bệnh chè (`20261128180000_disease_labels
 ---
 
 ### `market_data`
+**Schema:** `core`
 Dữ liệu thị trường thô từ API ngoài. *(chỉ n8n ghi)*
 
 | Column | Type | Constraints | Description |
@@ -373,7 +377,8 @@ Cache thời tiết theo thửa (Open-Meteo, mỗi giờ). *(chỉ n8n ghi)*
 ---
 
 ### `bulletins`
-Bản tin thị trường do AI tổng hợp. *(n8n + Ollama ghi; agent đăng bản của HTX)* Agent `bulletin.publish` đánh dấu các dòng mới nhất cũ của HTX là không mới nhất rồi thêm một dòng có `htx_code`. Nơi đọc (`/api/bulletin`, `/api/tts`, trang manager và officer, Hasura `public_bulletins`) hiện dòng đã đăng của HTX trước, rồi mới đến dòng chung mới nhất.
+**Schema:** `core`
+Bản tin thị trường do AI tổng hợp. *(n8n + Ollama ghi; agent đăng bản của HTX)* Agent `bulletin.publish` đánh dấu các dòng mới nhất cũ của HTX là không mới nhất rồi thêm một dòng có `htx_code`. Nơi đọc (`/api/bulletin`, `/api/tts`, trang manager và officer, Hasura `bulletins`) hiện dòng đã đăng của HTX trước, rồi mới đến dòng chung mới nhất.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
@@ -392,6 +397,7 @@ Bản tin thị trường do AI tổng hợp. *(n8n + Ollama ghi; agent đăng b
 ---
 
 ### `fx_rates`
+**Schema:** `core`
 Tỷ giá USD/VND (Frankfurter API). *(chỉ n8n ghi)*
 
 | Column | Type | Constraints | Description |
@@ -403,6 +409,7 @@ Tỷ giá USD/VND (Frankfurter API). *(chỉ n8n ghi)*
 ---
 
 ### `chat_history`
+**Schema:** `core`
 Lịch sử chat của trợ lý (thị trường hoặc kỹ thuật). Người dùng nằm ở Keycloak nên `user_id` là Keycloak ID, không có khoá ngoại.
 
 | Column | Type | Constraints | Description |
@@ -459,6 +466,7 @@ Số ngày cách ly theo nhãn thật mà một HTX đã đối chiếu; thay m�
 **Index:** khoá duy nhất `(htx_profile_id, pesticide_product_id)`.
 
 #### `htx_memberships`
+**Schema:** `core`
 Các vai của một người trong một HTX (`20261128130000`). Keycloak là nguồn sự thật; `requireTenant()` đồng bộ dòng này từ token. Trigger kiểm toán: có.
 
 | Column | Type | Constraints | Description |
