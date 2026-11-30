@@ -881,3 +881,25 @@ def test_a_generated_app_may_use_none_of_the_new_keys(valid):
 def test_shrimp_farm_0_1_0_stays_valid():
     root = Path(__file__).resolve().parents[3]
     assert errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.33.0") == []
+
+
+def test_checks_path_may_not_end_with_a_slash(valid):
+    errs = errors(checks_manifest(valid, checks_path="/agent/checks/"), core=GUARD_FLOOR)
+    assert any("agent.checks_path" in e for e in errs)
+
+
+def test_a_generated_check_uri_may_not_equal_another_agent_path(valid):
+    # /agent + pond_active = /agent/pond_active, which the suggestions route already owns
+    data = checks_manifest(valid, checks_path="/agent")
+    data["agent"]["suggestions"] = "/agent/pond_active"
+    assert any("pond_active" in e and "/agent/pond_active" in e for e in errors(data, core=GUARD_FLOOR))
+    data = checks_manifest(valid, checks_path="/agent")
+    data["agent"]["actions"][0]["path"] = "/agent/pond_active"
+    assert any("/agent/pond_active" in e for e in errors(data, core=GUARD_FLOOR))
+    data = checks_manifest(valid, checks_path="/agent", workers=[{"name": "watch", "path": "/agent/pond_active", "every_minutes": 30}])
+    assert any("/agent/pond_active" in e for e in errors(data, core=GUARD_FLOOR))
+
+
+def test_an_empty_guardrails_block_still_needs_its_floor(valid):
+    assert any("requires.core" in e and "guardrails" in e for e in errors(v2(valid, "1.33.0", {"guardrails": {}}), core=GUARD_FLOOR))
+    assert not any("requires.core" in e for e in errors(v2(valid, GUARD_FLOOR, {"guardrails": {}}), core=GUARD_FLOOR))

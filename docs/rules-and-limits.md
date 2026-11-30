@@ -547,7 +547,8 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 | `payload` | chỉ các từ khoá `type`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `required`, `additionalProperties: false`; tối đa 20 thuộc tính |
 
 - Hành động của app chỉ chạy sau một quyết định, như mọi loại đề xuất khác; không đường nào bỏ qua quyết định ngoài chế độ tự vận hành (mục 3.15).
-- Web chạy hành động bằng token của client `dxos-apps-actor` (không có vai trò nào) kèm ba header `X-DXOS-Acting-*` về người duyệt. Gateway xoá ba header này ở mọi route app, trừ route hành động chỉ nhận client đó; app chỉ tin header khi `azp` của token là `dxos-apps-actor`.
+- Web chạy hành động bằng token của client `dxos-apps-actor` (không có vai trò nào) kèm ba header `X-DXOS-Acting-*` về người duyệt. Với bản nháp của người dùng, web thêm bốn header `X-DXOS-Requested-By-Sub/-Name/-Role` và `X-DXOS-Requested-At` (người gửi; tên mã hoá phần trăm, ≤ 200 ký tự). Gateway xoá cả bảy header này ở mọi route app, trừ route hành động và route kiểm chỉ nhận client đó; app chỉ tin header khi `azp` của token là `dxos-apps-actor`.
+- Khoá manifest v2 (từ 1.34.0): tối đa 3 tên kiểm mỗi hành động (`^[a-z][a-z0-9_]{1,30}$`), `guardrails.bounds.<trường>.reason_vi` ≤ 200 ký tự, `intake` tối đa 5 câu ví dụ ≤ 120 ký tự và mô tả trường ≤ 120 ký tự, `checks_path` không kết thúc bằng `/`. Route kiểm trả `{ok: boolean}` trong 3 giây; câu trả lời khác hoặc quá hạn là "chưa kiểm được", không bao giờ cho qua.
 - Lỗi 4xx của app ghi `failed` kèm câu tiếng Việt của app và không tự thử lại. Gỡ app, hoặc tắt app cho HTX, làm các đề xuất đang mở của app chuyển `expired`.
 - App do AI sinh ra (`generated: true`) không được khai hành động; `./dxos validate` từ chối.
 

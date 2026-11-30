@@ -121,7 +121,7 @@ export class AppsActorClient {
       const token = await this.accessToken()
       const { _labels, ...flat } = call.payload as Record<string, string | number | boolean>
       const query = new URLSearchParams(Object.entries(flat).map(([key, value]) => [key, String(value)])).toString()
-      const res = await this.fetchImpl(`${this.env.CORE_GATEWAY_URL}/apps/${call.appId}${call.checksPath}/${call.name}${query && `?${query}`}`, {
+      const res = await this.fetchImpl(`${this.env.CORE_GATEWAY_URL}/apps/${call.appId}${call.checksPath.replace(/\/+$/, '')}/${call.name}${query && `?${query}`}`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${token}`, ...actingHeaders(call.actor) },
         redirect: 'manual',

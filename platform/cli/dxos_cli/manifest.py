@@ -28,7 +28,7 @@ GUARD_CORE = (1, 34, 0)
 EVENT_KEYS_CORE = (1, 35, 0)
 INTAKE_CORE = (1, 36, 0)
 _ACTION_KEY_FLOORS = {"editable": GUARD_CORE, "food_safety": GUARD_CORE, "origins": INTAKE_CORE, "starters": INTAKE_CORE,
-                      "intake": INTAKE_CORE, "photo": INTAKE_CORE}
+                      "intake": INTAKE_CORE, "photo": INTAKE_CORE, "guardrails": GUARD_CORE}
 THRESHOLD_TOPIC = "telemetry.reading.threshold_crossed"
 N8N_ID_MAX = 36  # workflow_entity.id is varchar(36) in n8n
 ENTITY_KEYS = ("id", "type", "name")  # a sensor of these names would overwrite the NGSI-LD entity's own key
@@ -231,8 +231,16 @@ def _guardrail_errors(data: dict, routes: dict) -> list[str]:
             out.append(f"'agent.checks_path': đường dẫn '{checks_path}' phải nằm dưới một tiền tố cần đăng nhập trong 'routes.protected'")
         if any(covers(p, checks_path) for p in public):
             out.append(f"'agent.checks_path': đường dẫn '{checks_path}' không được nằm dưới một đường dẫn công khai")
-        if checks_path in [agent.get("suggestions")] + [w.get("path") for w in workers] + [a.get("path") for a in actions]:
+        if checks_path.endswith("/"):
+            out.append(f"'agent.checks_path': đường dẫn '{checks_path}' không được kết thúc bằng '/'")
+        others = [agent.get("suggestions")] + [w.get("path") for w in workers] + [a.get("path") for a in actions]
+        if checks_path in others:
             out.append(f"'agent.checks_path': đường dẫn '{checks_path}' trùng với một đường dẫn agent khác")
+        names = [n for a in actions if isinstance(a.get("guardrails"), dict) for n in (a["guardrails"].get("checks") or []) if isinstance(n, str)]
+        for name in dict.fromkeys(names):  # each check is its own route: /<checks_path>/<name>
+            uri = f"{checks_path.rstrip('/')}/{name}"
+            if uri in others:
+                out.append(f"'agent.checks_path': route kiểm '{name}' có đường dẫn '{uri}' trùng với một đường dẫn agent khác")
     app_id = data.get("id")
     own = re.compile(rf"^app\.{re.escape(app_id)}\.(\*|[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)?)$") if isinstance(app_id, str) else None
     for n, worker in enumerate(workers):
@@ -336,7 +344,6 @@ def _new_key_errors(data: dict) -> list[str]:
     sensors = [s for t in kinds for s in (t.get("sensors") if isinstance(t.get("sensors"), list) else []) if isinstance(s, dict)]
     guards = [a["guardrails"] for a in actions if isinstance(a.get("guardrails"), dict)]
     v2_keys = [(f"agent.actions.{key}", floor) for key, floor in _ACTION_KEY_FLOORS.items() if any(key in a for a in actions)]
-    v2_keys += [(f"agent.actions.guardrails.{key}", GUARD_CORE) for key in ("bounds", "checks") if any(key in g for g in guards)]
     v2_keys += [(key, floor) for key, present, floor in (
         ("agent.checks_path", "checks_path" in agent, GUARD_CORE), ("agent.workers.on", any("on" in w for w in workers), EVENT_KEYS_CORE),
         ("telemetry.asset_types.sensors.alert", any("alert" in s for s in sensors), EVENT_KEYS_CORE)) if present]

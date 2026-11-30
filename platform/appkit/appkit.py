@@ -222,8 +222,11 @@ class Claims:
 def _requested_by(given: dict) -> RequestedBy | None:
     """The four X-DXOS-Requested-* headers (actor v2), or None unless every one is valid."""
     sub, role, at = (given.get(f"x-dxos-requested-{n}", "") for n in ("by-sub", "by-role", "at"))
+    raw = given.get("x-dxos-requested-by-name", "")
+    if re.search(r"%(?![0-9A-Fa-f]{2})", raw):  # a malformed escape: refuse it, as the Go helper does
+        return None
     try:
-        name = unquote(given.get("x-dxos-requested-by-name", ""), errors="strict")
+        name = unquote(raw, errors="strict")
         stamp = datetime.fromisoformat(at) if _REQUESTED_AT.fullmatch(at) else None
     except ValueError:  # bad UTF-8 in the name, or a date that is not a calendar day
         return None

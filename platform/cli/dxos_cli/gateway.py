@@ -98,7 +98,7 @@ def app_routes(manifest: dict, secret: str) -> list[dict]:
         # One GET route per distinct check name, like an action route but read-only: the web asks before it proposes or decides.
         names = list(dict.fromkeys(n for a in agent["actions"] for n in (a.get("guardrails") or {}).get("checks", [])))
         for n, name in enumerate(names, 1):
-            out.append({"id": f"app-{app_id}-check-{n}", "uri": f"/apps/{app_id}{agent['checks_path']}/{name}", "methods": ["GET"],
+            out.append({"id": f"app-{app_id}-check-{n}", "uri": f"/apps/{app_id}{agent['checks_path'].rstrip('/')}/{name}", "methods": ["GET"],
                         "priority": 100, **common,
                         "plugins": {"openid-connect": actor,
                                     "proxy-rewrite": {"regex_uri": regex_uri, "headers": {"set": gateway}}}})
@@ -181,7 +181,7 @@ def sync_gateway(repo_root: Path) -> None:
             rewrite = route.setdefault("plugins", {}).setdefault("proxy-rewrite", {})
             headers = rewrite.setdefault("headers", {})
             headers.setdefault("set", {})[GATEWAY_HEADER] = secret  # a fragment older than the secret gets it too
-            if not ("-actor-" in route["id"] or "-check-" in route["id"]):  # a fragment written before the acting headers existed gets them removed too
+            if not re.fullmatch(rf"app-{re.escape(app_id)}-(actor|check)-\d+", route["id"]):  # a fragment written before the acting headers existed gets them removed too
                 removed = headers.setdefault("remove", [])
                 removed += [h for h in ACTING_HEADERS if h not in removed]
         fragments[app_id] = routes

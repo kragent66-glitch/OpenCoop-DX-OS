@@ -530,3 +530,21 @@ def test_sync_adds_the_requested_by_headers_to_an_old_fragment(tmp_path, manifes
     sync_gateway(repo)
     merged = by_id(yaml.safe_load((repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8"))["routes"])
     assert all(merged[r["id"]]["plugins"]["proxy-rewrite"]["headers"]["remove"] == ACTING for r in routes)
+
+
+def test_a_trailing_slash_on_checks_path_does_not_double_the_slash(check_manifest):
+    check_manifest["agent"]["checks_path"] = "/agent/checks/"
+    routes = by_id(app_routes(check_manifest, SECRET))
+    assert routes["app-shrimp-farm-check-1"]["uri"] == "/apps/shrimp-farm/agent/checks/pond_active"
+
+
+def test_sync_adds_requested_by_headers_on_routes_of_an_app_whose_id_contains_check(tmp_path, manifest):
+    manifest["id"] = "quality-check-log"
+    repo = make_repo(tmp_path)
+    routes = app_routes(manifest, SECRET)
+    for route in routes:
+        route["plugins"]["proxy-rewrite"]["headers"]["remove"] = ACTING[:3]
+    write_fragment(repo, "quality-check-log", routes)
+    sync_gateway(repo)
+    merged = by_id(yaml.safe_load((repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8"))["routes"])
+    assert all(merged[r["id"]]["plugins"]["proxy-rewrite"]["headers"]["remove"] == ACTING for r in routes)

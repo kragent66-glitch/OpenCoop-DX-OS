@@ -144,10 +144,10 @@ def test_requested_by_is_read_next_to_the_actor_token_with_the_name_decoded():
 def test_requested_by_round_trips_what_the_web_encodes():
     from urllib.parse import quote
 
-    name = "Thức ăn số 2 & 3/4 — Hoa"
-    encoded = quote(name, safe="!~*'()")  # what encodeURIComponent produces
-    claims = appkit.read_claims(ACTOR, {**ACTING, **REQUESTED, "x-dxos-requested-by-name": encoded})
-    assert claims.requested_by.name == name
+    for name in ("Thức ăn số 2 & 3/4 — Hoa", "100% + 50%", "a+b c%d"):
+        encoded = quote(name, safe="!~*'()")  # what encodeURIComponent produces
+        claims = appkit.read_claims(ACTOR, {**ACTING, **REQUESTED, "x-dxos-requested-by-name": encoded})
+        assert claims.requested_by.name == name
 
 
 def test_requested_by_is_none_without_headers_and_is_never_a_refusal():
@@ -158,7 +158,7 @@ def test_requested_by_is_none_without_headers_and_is_never_a_refusal():
 def test_requested_by_needs_all_four_valid_headers():
     long_name = "x" * 201
     for bad in ({"x-dxos-requested-by-sub": ""}, {"x-dxos-requested-by-sub": "s" * 129}, {"x-dxos-requested-by-name": ""},
-                {"x-dxos-requested-by-name": long_name}, {"x-dxos-requested-by-name": "%FF%FE"}, {"x-dxos-requested-by-role": "agent"},
+                {"x-dxos-requested-by-name": long_name}, {"x-dxos-requested-by-name": "%FF%FE"}, {"x-dxos-requested-by-name": "%zz"}, {"x-dxos-requested-by-name": "50%"}, {"x-dxos-requested-by-name": "a%2"}, {"x-dxos-requested-by-role": "agent"},
                 {"x-dxos-requested-by-role": ""}, {"x-dxos-requested-at": "2026-12-01 03:04:05"}, {"x-dxos-requested-at": "2026-12-01T03:04:05+07:00"},
                 {"x-dxos-requested-at": "not a date"}, {"x-dxos-requested-at": "2026-13-45T03:04:05Z"}):
         claims = appkit.read_claims(ACTOR, {**ACTING, **REQUESTED, **bad})

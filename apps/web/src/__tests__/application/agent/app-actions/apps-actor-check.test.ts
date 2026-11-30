@@ -57,6 +57,12 @@ describe('AppsActorClient.check', () => {
     expect(calls[1].url.split('?')[1]).toContain('%26') // the & of the value does not split the query
   })
 
+  it('does not double the slash of a checks path that ends with one', async () => {
+    const { client, calls } = makeClient(json(200, { ok: true }))
+    await client.check({ ...call, checksPath: '/agent/checks/' })
+    expect(calls[1].url).toBe('http://gw:9081/apps/shrimp-farm/agent/checks/pond_active?pond_code=A1&amount_kg=20')
+  })
+
   const bad: [string, unknown][] = [
     ['a 200 that is not JSON', { ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <') } }],
     ['a 200 without ok', json(200, { reason_vi: 'x' })],
@@ -102,7 +108,7 @@ describe('AppsActorClient.check', () => {
 })
 
 describe('AppsActorClient.call with a requester (actor v2)', () => {
-  const requestedBy = { sub: 'kc-1', name: 'Nguyễn Thị Hoa & Co', role: 'farmer' as const, at: '2026-12-01T03:04:05.000Z' }
+  const requestedBy = { sub: 'kc-1', name: '100% + 50% Nguyễn Thị Hoa & Co', role: 'farmer' as const, at: '2026-12-01T03:04:05.000Z' }
   const run = (extra: object) => {
     const { client, calls } = makeClient(json(200, { done: true }))
     return client.call({ appId: 'a', path: '/p', body: {}, approver: actor, ...extra }).then(() => calls[1].init.headers as Record<string, string>)
