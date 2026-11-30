@@ -195,7 +195,7 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
         {data.enabled ? (
           <>
             <p className={styles.note}>
-              Bật bởi {data.enabled_by_name ?? 'trưởng HTX'}. Đề xuất rủi ro thấp đủ điều kiện tự chạy ở lượt kế tiếp; ai cũng có thể chặn trước đó.
+              Bật bởi {data.enabled_by_name ?? 'trưởng HTX'}. Đề xuất rủi ro thấp đủ điều kiện tự chạy ở lượt kế tiếp; ai cũng có thể từ chối hoặc chặn trước đó.
             </p>
             <dl className={styles.stats}>
               <div className={styles.stat}><dt>Đã tự chạy hôm nay</dt><dd>{data.today.ran}/{data.daily_cap}</dd></div>
@@ -206,7 +206,11 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
               <ul className={styles.list} aria-label="Việc đã tự chạy hôm nay">
                 {items.map((item) => (
                   <li key={item.proposal_id} className={styles.row}>
-                    <a className={styles.kindTitle} href={`/manager/ai?proposal=${item.proposal_id}`}>{item.preview}</a>
+                    {role === 'manager' ? (
+                      <a className={styles.kindTitle} href={`/manager/ai?proposal=${item.proposal_id}`}>{item.preview}</a>
+                    ) : (
+                      <span className={styles.kindTitle}>{item.preview}</span>
+                    )}
                     <span className={styles.meta}>{item.title_vi}</span>
                     <span className={item.status === 'failed' ? styles.rateWarning : styles.meta}>
                       {new Date(item.ran_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}
@@ -228,7 +232,7 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
             ) : (
               <>
                 <p className={styles.note}>
-                  Khi bật, các việc dưới đây tự chạy ở lượt kế tiếp. Bạn và cán bộ nhận tin Telegram và có thể chặn trước đó.
+                  Khi bật, các việc dưới đây tự chạy ở lượt kế tiếp. Bạn và cán bộ có thể từ chối hoặc chặn việc trước lần chạy đó.
                 </p>
 
                 <KindGroup title="Tự chạy" hint="Chỉ việc rủi ro thấp, chạy ở lượt kế tiếp khi tự vận hành bật. Tiền, an toàn thực phẩm và việc rủi ro vừa hoặc cao luôn cần người duyệt." kinds={data.kinds} />

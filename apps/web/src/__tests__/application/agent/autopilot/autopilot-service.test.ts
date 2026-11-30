@@ -128,6 +128,20 @@ describe('AutopilotService.enable', () => {
     expect(notifier.enabled).toHaveBeenCalledWith('TC', 'Lan', [], 20)
   })
 
+  test('re-enabling keeps what the unlocked_kinds column already held', async () => {
+    const { service, repo } = build({ ...disabledConfig('TC'), unlockedKinds: ['miniapp.install'] })
+    await service.enable({ ...enableInput, unlockedKinds: ['journal.reject'] })
+    expect(repo.enable).toHaveBeenCalledWith('TC', expect.objectContaining({ unlockedKinds: ['miniapp.install'] }))
+  })
+
+  test('the enable screen lists no kind the manager may not approve, as the tick would refuse it', async () => {
+    const officerOnly: AgentAppRecord = { appId: 'desk', htxCodes: ['TC'], agent: { actions: [{ ...note, name: 'ping', risk: 'low', approver_roles: ['officer'] }] } }
+    const catalog = new AppActionCatalog({ listAgentApps: async () => [officerOnly], expireOrphaned: async () => 0 }, async () => ({}))
+    await catalog.ensure()
+    const view = await build(disabledConfig('TC'), [], catalog).service.view('TC')
+    expect(view.kinds.map((k) => k.kind)).toEqual(['notification.internal'])
+  })
+
   test('a sign-in older than five minutes, or unknown, needs a fresh one and writes nothing', async () => {
     const { service, repo } = build(disabledConfig('TC'))
     await expect(service.enable({ ...enableInput, authTime: nowSeconds - 301 })).rejects.toBeInstanceOf(ReauthRequiredError)

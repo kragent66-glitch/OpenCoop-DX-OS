@@ -313,7 +313,7 @@ Trợ lý chỉ hoạt động trong chat riêng giữa bot và một tài kho�
 - **Ghi dữ liệu:** chỉ khi chính tài khoản đó bấm Xác nhận trên thẻ của mình. Vai trò, HTX và trạng thái bật của tài khoản được đọc lại khi xử lý tin và khi bấm Xác nhận; bị hạ quyền hay đổi HTX thì không ghi gì (`noPermission`).
 - **Ảnh và vị trí:** ảnh lớn hơn 5 MB hoặc tải lỗi không được ghi; vị trí chỉ dùng để tìm thửa gần nhất (công cụ `nearby`).
 - **LLM (agent A7) chỉ thấy:** câu người dùng nhắn (đã che số điện thoại, e-mail và số giấy tờ khi dùng nhà cung cấp bên ngoài), ngày hôm nay theo giờ Việt Nam, tên HTX và các gói đang bật (prompt `m5-a7-v2` không nêu ngành nào), và danh sách tên công cụ và hành động; công cụ và hành động việc chè chỉ có trong danh sách khi HTX bật `tea-core`. Không gửi ảnh, vị trí, kết quả công cụ hay dữ liệu trả lời.
-- **Lệnh chưa có:** `/tuvanhanh`, `/dung` trả lời `notYet`. `/chiendich` gửi chiến dịch hôm nay của HTX (mục 3.12), hoặc `Hôm nay chưa có chiến dịch.`.
+- **Lệnh tự vận hành:** `/tuvanhanh` (trạng thái) và `/dung` (dừng) trả lời cho quản lý và cán bộ, không cần `DXOS_LABS` (mục 3.17). `/chiendich` gửi chiến dịch hôm nay của HTX (mục 3.12), hoặc `Hôm nay chưa có chiến dịch.`.
 
 ### 3.12 Chiến dịch ngày (A9, M7)
 
@@ -422,9 +422,9 @@ Chế độ tắt mặc định cho mỗi HTX. Khi trưởng HTX bật, đề xu
 
 **Việc nào tự chạy** (`eligibility.ts` là nơi duy nhất). Cần đủ: `origin: 'agent'`, `risk` thấp, loại `auto`, không `money`, không `food_safety`, không verdict `require_human` đã lưu, người duyệt của loại gồm `manager`, và đã qua thử việc. Loại `unlockable` và `never` không bao giờ tự chạy; bản nháp `origin: 'user'` (từ chat hoặc MCP) cũng không. Hiện chỉ `notification.internal` và hành động low của app đã bật cho HTX đủ điều kiện; `agent.settings.update`, `notification.households`, `strategy.adopt`, `miniapp.install` và mọi loại vừa hoặc cao đều chờ người. `journal.approve`, `harvest.approve` và hành động có `money` luôn cần người (xem §4.2). Màn hình bật chỉ liệt kê các loại đủ điều kiện, và API bật bỏ qua `unlocked_kinds` gửi lên.
 
-**Không còn cửa sổ chặn theo rủi ro:** việc đủ điều kiện chạy ở lần tick kế tiếp (cửa sổ 0). Cửa sổ 15 phút, 2 giờ và 48 giờ của medium, high, `money` và `strategy.adopt` đã bỏ. Trước lần tick, bất kỳ người duyệt nào cũng chặn được bằng nút `Chặn` trên Telegram hoặc `POST /api/agent/proposals/{id}/block`; đề xuất bị chặn quay về chờ duyệt như thường. Chặn sau khi đã chạy trả lời `Đã chạy, không chặn được nữa.`
+**Không còn cửa sổ chặn theo rủi ro:** việc đủ điều kiện chạy ở lần tick kế tiếp (cửa sổ 0). Cửa sổ 15 phút, 2 giờ và 48 giờ của medium, high, `money` và `strategy.adopt` đã bỏ. Việc low không còn tin `Sẽ tự chạy lúc` với nút `Chặn` (tin đó chỉ gửi cho đề xuất còn mang cửa sổ cũ); đề xuất mới nhận tin duyệt thường. Trước lần tick, người duyệt bấm `Từ chối` trên Telegram hoặc gọi `POST /api/agent/proposals/{id}/block` trên web để chặn; đề xuất bị chặn quay về chờ duyệt như thường. Chặn sau khi đã chạy trả lời `Đã chạy, không chặn được nữa.`
 
-**Tick:** mỗi lần tối đa 20 việc và tổng ngân sách 8 giây. Việc chưa tới được trả lại (`run_claimed_at = NULL`, giữ `run_at`) để tick sau chạy, không việc nào chạy hai lần. Một chính sách chặn trả việc về cho người; một kiểm tra của app không trả lời thì giữ `run_at` và tick sau thử lại.
+**Tick:** mỗi lần tối đa 20 việc và tổng ngân sách 8 giây (mốc không bắt đầu thêm việc mới, không phải giới hạn thời gian thực: việc đang chạy được làm xong; agent chờ tick tối đa 30 giây). Việc chưa tới được trả lại (`run_claimed_at = NULL`, giữ `run_at`) để tick sau chạy, không việc nào chạy hai lần. Một chính sách chặn trả việc về cho người; một kiểm tra của app không trả lời thì giữ `run_at` và tick sau thử lại.
 
 **Giới hạn ngày:** tối đa 50 lần tự chạy mỗi ngày (HTX đặt thấp hơn được), và tối đa 2 tin tự động tới mỗi nông hộ mỗi ngày; tin gửi nông hộ do tự chạy kết thúc bằng `(Tin do AI của HTX gửi)`.
 
@@ -440,7 +440,7 @@ Chế độ tắt mặc định cho mỗi HTX. Khi trưởng HTX bật, đề xu
 
 **Bật:** chỉ quản lý, và phải đăng nhập lại trong 5 phút gần nhất. Màn hình bật hiện tỉ lệ khớp 30 ngày của từng loại low. **Thử việc (chặn cứng):** một loại chỉ tự chạy khi có ít nhất 10 quyết định của người trong 30 ngày (không tính đề xuất hết hạn, không tính lần tự chạy) và khớp từ 90%; chưa đủ thì đề xuất của loại đó quay về cho người duyệt ở lần tick. Nội dung màn hình được lưu trong sự kiện audit `autopilot.enabled`. Ở chế độ thường, mỗi đề xuất vẫn ghi `shadow_auto` (nó có tự chạy nếu chế độ bật hay không) mà không đổi đường đi của đề xuất.
 
-**Giám sát:** tin `Sẽ tự chạy lúc <HH:mm>` kèm nút `Chặn` và `Xem`; trang cài đặt AI của quản lý liệt kê từng việc đã tự chạy hôm nay (loại, tóm tắt một dòng, giờ, liên kết `/manager/ai?proposal=<id>`); `/tuvanhanh` cho trạng thái và số liệu hôm nay; tin chiến dịch 06:00 bắt đầu bằng `Chiến dịch hôm nay sẽ tự chạy`; báo cáo 18:00 có mục `Tự vận hành`.
+**Giám sát:** tin `Sẽ tự chạy lúc <HH:mm>` kèm nút `Chặn` và `Xem` chỉ còn cho đề xuất mang cửa sổ cũ; trang cài đặt AI của quản lý và báo cáo 18:00 trên Telegram liệt kê từng việc đã tự chạy hôm nay (giờ, loại, tóm tắt một dòng; tối đa 10 dòng rồi `và N việc khác`; liên kết `/manager/ai?proposal=<id>` khi có `DXOS_WEB_PUBLIC_URL`); `/tuvanhanh` cho trạng thái và số liệu hôm nay; tin chiến dịch 06:00 bắt đầu bằng `Chiến dịch hôm nay sẽ tự chạy`; báo cáo 18:00 có mục `Tự vận hành`.
 
 ### 3.18 Tin thoại Telegram (M15)
 

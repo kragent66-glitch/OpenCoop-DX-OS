@@ -6,7 +6,7 @@ import type { AppActionCatalog } from '@/application/agent/app-actions/AppAction
 import { vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
 import type { KindMatchRate, StopReason } from '@/domain/agent/autopilot'
 import { MATCH_WINDOW_MS, MAX_DAILY_CAP, MIN_PROBATION_MATCH_RATE, REAUTH_MAX_AGE_SECONDS, probationPassed } from '@/domain/agent/autopilot'
-import type { AutopilotRepository } from '@/domain/agent/ports/AutopilotRepository'
+import type { AutopilotDayItemRecord, AutopilotRepository } from '@/domain/agent/ports/AutopilotRepository'
 import { ValidationError } from '@/domain/errors'
 import { windowFor } from './eligibility'
 
@@ -76,7 +76,13 @@ export interface EnableInput {
 
 /** The kinds the mode may run on its own (spec §4.3): low risk, `auto`, neither money nor food safety. */
 function isAutoKind(definition: ActionDefinition): boolean {
-  return definition.risk === 'low' && definition.autonomy === 'auto' && !definition.money && !definition.foodSafety
+  return (
+    definition.risk === 'low' &&
+    definition.autonomy === 'auto' &&
+    !definition.money &&
+    !definition.foodSafety &&
+    definition.approverRoles.includes('manager') // the tick runs it as the manager who enabled the mode
+  )
 }
 
 function kindViews(definitions: ActionDefinition[], rates: KindMatchRate[]): AutopilotKindView[] {
@@ -95,6 +101,22 @@ function kindViews(definitions: ActionDefinition[], rates: KindMatchRate[]): Aut
       probation_passed: probationPassed(rate),
     }
   })
+}
+
+/** One auto-run as a line of the screen and of the 18:00 report; an unreadable payload keeps the title as its line. */
+export function describeRunItem(
+  row: AutopilotDayItemRecord,
+  findApp: (kind: string) => ActionDefinition | undefined
+): AutopilotRunItem {
+  const definition = Object.prototype.hasOwnProperty.call(ACTION_CATALOG, row.kind) ? ACTION_CATALOG[row.kind] : findApp(row.kind)
+  let preview = definition?.titleVi ?? row.kind
+  try {
+    const lines = definition?.preview(row.payload) ?? []
+    if (lines.length > 0) preview = lines.join(' ').slice(0, 200)
+  } catch {
+    // A payload the preview cannot read keeps the title as its line.
+  }
+  return { proposal_id: row.id, kind: row.kind, title_vi: definition?.titleVi ?? row.kind, preview, ran_at: row.decidedAt.toISOString(), status: row.status }
 }
 
 /** The enable screen, the status, and the turn on and off of autonomous mode on the web (contract C4). */
@@ -116,17 +138,7 @@ export class AutopilotService {
 
   private async runItems(htxCode: string, dayStart: Date): Promise<AutopilotRunItem[]> {
     const rows = await this.deps.autopilot.dayItems(htxCode, dayStart)
-    return rows.map((row) => {
-      const definition = Object.prototype.hasOwnProperty.call(ACTION_CATALOG, row.kind) ? ACTION_CATALOG[row.kind] : this.deps.apps?.find(row.kind, htxCode)
-      let preview = definition?.titleVi ?? row.kind
-      try {
-        const lines = definition?.preview(row.payload) ?? []
-        if (lines.length > 0) preview = lines.join(' ').slice(0, 200)
-      } catch {
-        // A payload the preview cannot read keeps the title as its line.
-      }
-      return { proposal_id: row.id, kind: row.kind, title_vi: definition?.titleVi ?? row.kind, preview, ran_at: row.decidedAt.toISOString(), status: row.status }
-    })
+    return rows.map((row) => describeRunItem(row, (kind) => this.deps.apps?.find(kind, htxCode)))
   }
 
   async view(htxCode: string): Promise<AutopilotView> {
@@ -179,7 +191,8 @@ export class AutopilotService {
     await this.deps.autopilot.enable(input.htxCode, {
       userId: input.userId,
       userName: input.userName,
-      unlockedKinds: [],
+      // Ignored from the request; the column keeps what it held (it is filtered when read).
+      unlockedKinds: (await this.deps.autopilot.get(input.htxCode)).unlockedKinds,
       dailyCap: input.dailyCap,
       snapshot,
     })

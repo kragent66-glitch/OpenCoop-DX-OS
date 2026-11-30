@@ -130,6 +130,14 @@ describe('AutopilotSection', () => {
     expect(screen.getByRole('link', { name: /Cảm biến không gửi số đo/ })).toHaveAttribute('href', '/manager/ai?proposal=p-1')
   })
 
+  test('an officer sees the runs as plain text: the inbox the link opens is for managers', async () => {
+    const items = [{ proposal_id: 'p-1', kind: 'notification.internal', title_vi: 'Thông báo nội bộ', preview: 'Cảm biến không gửi số đo', ran_at: '2026-11-27T04:30:00.000Z', status: 'executed' }]
+    fetchJsonMock.mockResolvedValue({ data: status({ enabled: true, can_enable: false, today: { ran: 1, blocked: 0, pending: 0, items } }) })
+    render(<AutopilotSection role="officer" />)
+    expect(await screen.findByText('Cảm biến không gửi số đo')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
   test('an officer sees the status and Dừng ngay only', async () => {
     fetchJsonMock.mockResolvedValue({ data: status({ enabled: true, can_enable: false, enabled_by_name: 'Lan' }) })
     render(<AutopilotSection role="officer" />)
