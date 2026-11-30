@@ -60,21 +60,29 @@ maybe('database layout on a real Postgres', () => {
     expect(models.filter((m) => !have.has(`${m.schema}.${m.table}`)).map((m) => `${m.schema}.${m.table}`)).toEqual([])
   })
 
+  // The trigger of a table is looked up in the schema its model names, so the check survives a move of the table.
+  const triggersOn = async (tgname: string, tables: string[]) => {
+    const schemaOf = new Map(modelTables().map((m) => [m.table, m.schema]))
+    const found = await rows<{ schema: string; rel: string; tgname: string }>(
+      `SELECT n.nspname AS schema, c.relname AS rel, t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace WHERE NOT t.tgisinternal`)
+    return tables.flatMap((table) => {
+      const schema = schemaOf.get(table)
+      if (!schema) return [`${table}: no model in schema.prisma`]
+      const names = found.filter((f) => f.schema === schema && f.rel === table).map((f) => f.tgname)
+      return names.includes(tgname) ? [] : [`${schema}.${table}: no ${tgname}`]
+    })
+  }
+
   it('captures every audited table with the dxos_audit_row trigger', async () => {
     const tables = auditedTables()
     expect(tables.length).toBeGreaterThan(25)
-    const found = await rows<{ rel: string }>(
-      `SELECT c.relname AS rel FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE t.tgname = 'dxos_audit_row' AND NOT t.tgisinternal AND n.nspname = 'public'`)
-    const have = new Set(found.map((r) => r.rel))
-    expect(tables.filter((t) => !have.has(t))).toEqual([])
+    expect(await triggersOn('dxos_audit_row', tables)).toEqual([])
   })
 
   it.each(['member_ledger_entries', 'sales_payments'])('keeps %s append-only', async (table) => {
-    const found = await rows<{ tgname: string }>(
-      `SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE c.relname = '${table}' AND NOT t.tgisinternal`)
-    const names = found.map((r) => r.tgname)
-    expect(names).toEqual(expect.arrayContaining([`${table}_append_only`, `${table}_no_truncate`]))
+    expect(await triggersOn(`${table}_append_only`, [table])).toEqual([])
+    expect(await triggersOn(`${table}_no_truncate`, [table])).toEqual([])
   })
 
   it('lists the plot and the batch of a cooperative in telemetry.registered_assets', async () => {
@@ -97,13 +105,14 @@ maybe('database layout on a real Postgres', () => {
     }
   })
 
-  // Drift check: `prisma migrate diff` needs no shadow database when it compares a live database with the datamodel.
-  it('has no table or column drift between the database and schema.prisma', () => {
-    const out = execFileSync('npx', ['prisma', 'migrate', 'diff', '--from-url', url as string, '--to-schema-datamodel', schemaFile, '--script'],
-      { cwd: webRoot, encoding: 'utf8' })
-    const drift = out.split('\n').filter((line) => /CREATE TABLE|DROP TABLE|ADD COLUMN|DROP COLUMN/.test(line))
-    // Index and constraint differences are tolerated; print them so a reviewer sees them.
-    if (out.trim() && !/empty migration/i.test(out)) console.log(`prisma migrate diff:\n${out}`)
-    expect(drift).toEqual([])
+  // Drift check: `prisma migrate diff` needs no shadow database when it compares a live database with the datamodel. The URL
+  // reaches it through DATABASE_URL (the datasource), never through argv. Only index and constraint statements are tolerated;
+  // any other statement (a table, a column, a column type or default, a type) fails.
+  it('has no drift between the database and schema.prisma beyond indexes and constraints', () => {
+    const out = execFileSync('npx', ['prisma', 'migrate', 'diff', '--from-schema-datasource', schemaFile, '--to-schema-datamodel', schemaFile, '--script'],
+      { cwd: webRoot, encoding: 'utf8', env: { ...process.env, DATABASE_URL: url } })
+    const statements = out.split('\n').filter((l) => !l.startsWith('--')).join('\n').split(';').map((x) => x.trim()).filter(Boolean)
+    const tolerated = /^(CREATE (UNIQUE )?INDEX|DROP INDEX|ALTER INDEX|ALTER TABLE "?[\w.]+"? (ADD|DROP) CONSTRAINT)\b/
+    expect(statements.filter((x) => !tolerated.test(x))).toEqual([])
   })
 })
