@@ -85,9 +85,8 @@ maybe('core.outbox and core.emit_event on a real Postgres', () => {
   })
 
   it('a payload of 4097 bytes is refused and one of 4096 bytes is accepted', async () => {
-    // jsonb text of {"k":"<n a>"} is 8 bytes plus the value.
-    const sized = (bytes: number) => ({ k: 'a'.repeat(bytes - 8) })
-    expect(JSON.stringify(sized(4096)).length).toBe(4096)
+    // The limit counts the jsonb text, which writes `{"k": "..."}` with a space: 9 bytes around the value.
+    const sized = (bytes: number) => ({ k: 'a'.repeat(bytes - 9) })
     await expect(prisma.$transaction((tx) => emitEvent(tx, { topic: topic('big'), htxCode: 'TC', payload: sized(4097) }))).rejects.toThrow(/payload/)
     await prisma.$transaction((tx) => emitEvent(tx, { topic: topic('edge'), htxCode: 'TC', payload: sized(4096) }))
     expect(await rowsOf(topic('edge'))).toHaveLength(1)
