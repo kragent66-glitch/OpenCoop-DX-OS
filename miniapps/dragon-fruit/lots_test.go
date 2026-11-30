@@ -23,6 +23,7 @@ func lotsFixture(t *testing.T) (*Server, *fakeStore, *fakeCore) {
 	_ = store.SaveGrowingArea(bg, "BT", GrowingArea{Code: "BT-HTN-001", AllowedMarkets: []string{"CN", "EU"}, ValidFrom: day("2026-01-01"), ValidTo: day("2027-12-31")})
 	_ = store.SaveGrowingArea(bg, "BT", GrowingArea{Code: "BT-HTN-002", AllowedMarkets: []string{"VN"}, ValidFrom: day("2026-01-01"), ValidTo: day("2027-12-31")})
 	_ = store.SaveFacility(bg, "BT", Facility{Code: "BT-PHC-01", Name: "Nhà đóng gói", AllowedMarkets: []string{"CN", "EU"}, ValidTo: day("2027-06-30")})
+	_ = store.SaveColdRoom(bg, "BT", ColdRoom{Code: "KL-01", Name: "Kho lạnh 1", MinTempC: 5, MaxTempC: 8})
 	for code, puc := range map[string]string{"A": "BT-HTN-001", "B": "BT-HTN-001", "C": "BT-HTN-002"} {
 		_ = store.SaveOrchard(bg, "BT", Orchard{Code: code, Name: "Vườn " + code, HouseholdID: "hh-" + code, PillarCount: 1000, Variety: "white",
 			PlantedYear: 2020, PUCID: store.areas["BT"][puc].ID})
@@ -231,7 +232,7 @@ func TestPublicTraceSaysWhenTheChainCannotBeRead(t *testing.T) {
 	core.failEvents = errNoCore
 	mustContain(t, do(server, "GET", "/public/BT/lot/"+lot.QRToken, "", nil), "Chưa kiểm tra được chuỗi kiểm toán")
 	core.failEvents, core.auditResult = nil, AuditResult{ChainIntact: false, Events: []AuditEvent{{Op: auditOpLot, EventHash: "ff"}}}
-	server.audit = newAuditCache(server.cfg.Now, auditCacheTTL, auditCacheMax)
+	server.audit = newTTLCache[AuditResult](server.cfg.Now, auditCacheTTL, auditCacheMax)
 	mustContain(t, do(server, "GET", "/public/BT/lot/"+lot.QRToken, "", nil), "Chuỗi kiểm toán có vấn đề")
 }
 
@@ -248,7 +249,7 @@ func TestLabelHasTheLotAndItsQRCode(t *testing.T) {
 
 func TestAuditCacheDropsTheOldest(t *testing.T) {
 	now := testNow
-	cache := newAuditCache(func() time.Time { return now }, auditCacheTTL, 2)
+	cache := newTTLCache[AuditResult](func() time.Time { return now }, auditCacheTTL, 2)
 	cache.put("a", AuditResult{ChainIntact: true})
 	cache.put("b", AuditResult{})
 	cache.put("c", AuditResult{})

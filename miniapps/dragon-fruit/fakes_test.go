@@ -36,6 +36,7 @@ type fakeStore struct {
 	failOn     string       // a method name that fails
 	in         *fakeIntake  // the part of PR 2, made on first use
 	pk         *fakePacking // the part of PR 3, made on first use
+	cd         *fakeCold    // the part of PR 4, made on first use
 }
 
 func newFakeStore() *fakeStore {
@@ -284,6 +285,15 @@ type fakeCore struct {
 	failAudit     error
 	failEvents    error
 	failNotify    error
+	registered    []string // "<mode>:<code>" of each cold room registered
+	retired       []string
+	failRegister  error
+	coldLatest    map[string]ColdLatest
+	failLatest    error
+	latestCalls   []Caller
+	coldReadings  map[string][]Reading // "<code>/<sensor>"
+	failReadings  error
+	readingCalls  []Caller
 }
 
 type fakeUpload struct {
