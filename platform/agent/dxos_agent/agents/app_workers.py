@@ -128,10 +128,14 @@ def _call_for_event(gateway, app_id: str, agent: Mapping[str, Any], name: str, p
     params = {"event_id": event.get("id"), "topic": event.get("topic"), "subject": event.get("subject") or ""}
     try:
         proposals = proposals_from(app_id, declared_actions(agent), gateway.get_app_worker(app_id, path, params))
-        return submit_rule_run(gateway, AGENT_PREFIX + app_id, proposals, skip_statuses=(400,), trigger="event")
     except Exception as exc:
         log.exception("%s: worker %s failed for event %s", app_id, name, event.get("id"))
         _record_failed_run(gateway, AGENT_PREFIX + app_id, name, event, exc)
+        return None
+    try:
+        return submit_rule_run(gateway, AGENT_PREFIX + app_id, proposals, skip_statuses=(400,), trigger="event")
+    except Exception:
+        log.exception("%s: worker %s: submitting for event %s failed", app_id, name, event.get("id"))  # submit_rule_run already recorded its failed run
         return None
 
 

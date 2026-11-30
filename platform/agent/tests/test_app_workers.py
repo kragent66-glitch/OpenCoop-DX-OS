@@ -8,6 +8,7 @@ import pytest
 from dxos_agent.agents.app_suggestions import run_app_suggestions
 from dxos_agent.agents.app_workers import MAX_WORKER_CALLS_PER_PAGE, allowed_on, dispatch_event_workers, run_app_workers
 from dxos_agent.schedule import IntervalSchedule
+from dxos_agent.client import GatewayHTTPError
 from test_app_suggestions import NOW, SUGGESTION, AppGateway
 
 WORKER = {"name": "tank-watch", "path": "/agent/tank-watch", "every_minutes": 30}
@@ -298,3 +299,24 @@ def test_an_app_without_workers_or_with_bad_entries_is_skipped_quietly():
     gateway = EventGateway(odd, {})
 
     assert dispatch_event_workers(gateway, [threshold_event()], odd) == [] and gateway.worker_calls == []
+
+
+def test_a_failure_while_submitting_leaves_exactly_one_failed_run():
+    gateway = EventGateway([pond_app()], {"shrimp-farm": [SUGGESTION]})
+
+    def boom(proposal):
+        raise GatewayHTTPError("web down", 500)
+
+    gateway.submit_proposal = boom
+
+    assert dispatch_event_workers(gateway, [threshold_event()], gateway.apps) == []
+
+    assert [f["status"] for f in gateway.finished] == ["failed"] and len(gateway.runs) == 1
+
+
+def test_a_failure_before_any_run_started_leaves_one_failed_run():
+    gateway = EventGateway([pond_app()], {"shrimp-farm": RuntimeError("app down")})
+
+    dispatch_event_workers(gateway, [threshold_event()], gateway.apps)
+
+    assert len(gateway.runs) == 1 and [f["status"] for f in gateway.finished] == ["failed"]

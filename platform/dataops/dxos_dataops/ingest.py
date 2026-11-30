@@ -47,10 +47,19 @@ INSERT INTO telemetry.ingest_rejects (topic, payload, reason, htx_code)
 VALUES (%s, %s, %s, %s)"""
 
 
-def _bounds(sensor: dict) -> tuple:
-    """(min, max), plus the alert as a third item only when the sensor declares one."""
+def _bounds(kind: str, sensor: dict) -> tuple | None:
+    """(min, max), plus the alert as a third item only when the sensor declares one.
+
+    A malformed alert drops this sensor only (None, logged): its readings are rejected, the other sensors of the kind stay.
+    """
     bounds = (float(sensor["min"]), float(sensor["max"]))
-    alert = {side: float(value) for side, value in sensor["alert"].items()} if "alert" in sensor else None
+    if "alert" not in sensor:
+        return bounds
+    try:
+        alert = {side: float(value) for side, value in sensor["alert"].items()}
+    except (AttributeError, TypeError, ValueError):
+        log.warning("skipping sensor '%s' of asset kind '%s': malformed alert", sensor["name"], kind)
+        return None
     return bounds + (alert,) if alert else bounds
 
 
@@ -67,7 +76,7 @@ class KindCache:
             kinds: Kinds = {}
             for kind, sensors in self.get_db().execute(KINDS_SQL).fetchall():
                 try:
-                    kinds[kind] = {s["name"]: _bounds(s) for s in sensors}
+                    kinds[kind] = {s["name"]: b for s in sensors if (b := _bounds(kind, s)) is not None}
                 except (AttributeError, KeyError, TypeError, ValueError):
                     # Hand-written SQL only; raising here would look like a database error and stall every message.
                     log.warning("skipping malformed asset kind '%s'", kind)

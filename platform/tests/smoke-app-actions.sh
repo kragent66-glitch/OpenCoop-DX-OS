@@ -163,5 +163,11 @@ M9S_EVENT_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 SF_PW="$M9S_DEVICES_PW" $COMPOSE exec -T -e SF_PW mosquitto sh -c 'exec mosquitto_pub -h localhost -u ST -P "$SF_PW" -q 1 -t "$1" -m "$2"' sh \
   htx/ST/pond/A1/dissolved_oxygen "{\"ts\":\"$M9S_EVENT_TS\",\"value\":3.2}" || fail "ST publish for pond A1 failed"
 wait_psql "select count(*) from platform.agent_proposals p join platform.agent_runs r on r.id = p.run_id where p.htx_code='ST' and p.kind='$M9S_KIND' and p.status='proposed' and p.payload->>'pond_code'='A1' and r.trigger = 'event'" "1" 45 \
-  || fail "no open $M9S_KIND proposal of an event run for pond A1 of ST within 90 s of a reading of 3.2 mg/L"
+  || { echo "diagnosis: outbox rows of the topic for pond:A1 (latest 3):"
+       psql_app "select id, occurred_at from core.outbox where htx_code='ST' and topic='telemetry.reading.threshold_crossed' and subject='pond:A1' order by id desc limit 3"
+       echo "diagnosis: alert_state row of pond A1:"
+       psql_app "select sensor, direction, last_emitted_at from telemetry.alert_state where htx_code='ST' and asset_code='A1'"
+       echo "diagnosis: last agent_runs of app:shrimp-farm:"
+       psql_app "select trigger, status, started_at from platform.agent_runs where htx_code='ST' and agent='app:shrimp-farm' order by started_at desc limit 3"
+       fail "no open $M9S_KIND proposal of an event run for pond A1 of ST within 90 s of a reading of 3.2 mg/L (diagnosis above: no outbox row = the ingest emitted nothing; a row but no run = the agent was slow or the worker failed)"; }
 pass "a reading under the alert of pond A1 becomes an open proposal of an event run within 90 s"

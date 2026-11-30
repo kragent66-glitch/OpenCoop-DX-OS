@@ -460,7 +460,11 @@ def test_the_kind_cache_carries_the_alert_and_keeps_two_value_bounds_without_one
     assert cache() == {"pond": {"dissolved_oxygen": (0.0, 20.0, {"below": 4.0}), "ph": (0.0, 14.0)}}
 
 
-def test_a_malformed_alert_skips_its_kind_only():
-    rows = (("bad", [{"name": "x", "unit": "u", "min": 0, "max": 1, "alert": {"below": "low"}}]),
-            ("worse", [{"name": "x", "unit": "u", "min": 0, "max": 1, "alert": [1]}]))
-    assert KindCache(lambda: AlertDb([], {}, [], kinds=rows), Clock())() == {}
+def test_a_malformed_alert_drops_only_that_sensor_and_logs_it(caplog):
+    good = {"name": "ph", "unit": "pH", "min": 0, "max": 14}
+    rows = (("pond", [good, {"name": "x", "unit": "u", "min": 0, "max": 1, "alert": {"below": "low"}},
+                      {"name": "y", "unit": "u", "min": 0, "max": 1, "alert": [1]}]),)
+    with caplog.at_level("WARNING"):
+        assert KindCache(lambda: AlertDb([], {}, [], kinds=rows), Clock())() == {"pond": {"ph": (0.0, 14.0)}}
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("'x'" in m and "'pond'" in m for m in messages) and any("'y'" in m for m in messages)
