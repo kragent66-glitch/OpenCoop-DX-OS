@@ -26,6 +26,7 @@ type Pond struct {
 	AreaM2          int
 	Active          bool
 	HouseholdID     string // core.households.id, "" when no household is set
+	HouseholdUserID string // the household's account, copied from the core when the household is set; "" when none
 	CanalCode       string // the canal route the pond takes water from, "" when none is set
 	FarmingMode     string // ModeIntensive or ModeExtensive
 	RegNo           string // the aquaculture registration number, "" when none
@@ -134,6 +135,70 @@ type HatcheryScore struct {
 	AvgSurvival *float64
 }
 
+// Drug is one entry of the cooperative's drug catalogue.
+type Drug struct {
+	Code             string
+	Name             string
+	ActiveIngredient string
+	WithdrawalDays   int
+	Approved         bool
+}
+
+// Pond event kinds.
+const (
+	EventDrug      = "DRUG"
+	EventLime      = "LIME"
+	EventProbiotic = "PROBIOTIC"
+	EventWaterIn   = "WATER_IN"
+	EventWaterOut  = "WATER_OUT"
+	EventOther     = "OTHER"
+)
+
+// PondEvent is one line of the pond log; a correction names the line it replaces in CorrectsID.
+type PondEvent struct {
+	ID             string
+	PondCode       string
+	EventOn        time.Time
+	Kind           string
+	DrugCode       string // DRUG lines only
+	WithdrawalDays int    // DRUG lines only: the drug's days when the line was written
+	Dose           string
+	Note           string
+	RecordedBySub  string
+	RecordedByName string
+	OnBehalf       bool
+	CorrectsID     string
+	CreatedAt      time.Time
+	Corrected      bool // another line corrects this one
+}
+
+// Incident is a report of sick shrimp in one pond.
+type Incident struct {
+	ID             string
+	PondCode       string
+	ReportedOn     time.Time
+	Symptoms       string
+	Suspected      string
+	VetReported    bool
+	PhotoKeys      []string
+	Status         string // OPEN or CLOSED
+	ReportedBySub  string
+	ReportedByName string
+	ClosedByName   string
+	ClosedOn       *time.Time
+}
+
+// Advisory is what the cooperative tells the ponds of one canal about taking water.
+type Advisory struct {
+	ID            string
+	CanalCode     string
+	IssuedOn      time.Time
+	IntakeStatus  string
+	Source        string
+	Message       string
+	CreatedByName string
+}
+
 // errNoCanal: the pond has no canal route, so its water intake cannot be checked against the other ponds.
 var errNoCanal = errors.New("the pond has no canal route")
 
@@ -209,21 +274,43 @@ type Store interface {
 	CreateSeedBatch(ctx context.Context, htx string, batch SeedBatch) (string, error)
 	ListSeedBatches(ctx context.Context, htx string, limit int) ([]SeedBatch, error)
 	SetSurvival(ctx context.Context, htx, id string, pct float64) (bool, error) // false when there is no such batch
+
+	ListDrugs(ctx context.Context, htx string) ([]Drug, error)
+	GetDrug(ctx context.Context, htx, code string) (Drug, bool, error)
+	SaveDrug(ctx context.Context, htx string, d Drug) error
+
+	// AddPondEvent saves the line and, in the same transaction, sets the pond's withdrawal_until again from every DRUG
+	// line that no other line corrects. errAlreadyCorrected when the line it corrects already has a correction.
+	AddPondEvent(ctx context.Context, htx string, e PondEvent) error
+	ListPondEvents(ctx context.Context, htx, pondCode string, limit int) ([]PondEvent, error)
+	GetPondEvent(ctx context.Context, htx, id string) (PondEvent, bool, error)
+
+	// CreateIncident saves the report and locks the pond (disease_lock) in one transaction.
+	CreateIncident(ctx context.Context, htx string, inc Incident) (string, error)
+	ListIncidents(ctx context.Context, htx string, limit int) ([]Incident, error)
+	GetIncident(ctx context.Context, htx, id string) (Incident, bool, error)
+	// CloseIncident closes an OPEN report; the pond stays locked while it has another OPEN one. False when there is no
+	// OPEN report with that id.
+	CloseIncident(ctx context.Context, htx, id, closedBy string, on time.Time) (bool, error)
+
+	// AddAdvisory saves the advisory and sets the canal's water_intake_status to it, in one transaction.
+	AddAdvisory(ctx context.Context, htx string, a Advisory) error
+	ListAdvisories(ctx context.Context, htx string, limit int) ([]Advisory, error)
 }
 
 // The SQL of the plugin. Every statement is parameterised, and $1 is always the cooperative (store_test.go checks it).
 const (
 	pondColumns = `code, name, area_m2, active, COALESCE(household_id, ''), COALESCE(canal_route_code, ''), farming_mode,
-aquaculture_reg_no, vietgap_certified, disease_lock, withdrawal_until`
+aquaculture_reg_no, vietgap_certified, disease_lock, withdrawal_until, COALESCE(household_user_id, '')`
 	sqlListPonds      = `SELECT ` + pondColumns + ` FROM ponds WHERE htx_code = $1 ORDER BY code`
 	sqlGetPond        = `SELECT ` + pondColumns + ` FROM ponds WHERE htx_code = $1 AND code = $2`
 	sqlDeactivatePond = `UPDATE ponds SET active = false WHERE htx_code = $1 AND code = $2`
 	// disease_lock and withdrawal_until are never written from the pond form.
-	sqlSavePond = `INSERT INTO ponds (htx_code, code, name, area_m2, active, household_id, canal_route_code, farming_mode, aquaculture_reg_no, vietgap_certified)
-VALUES ($1, $2, $3, $4, true, NULLIF($5, ''), NULLIF($6, ''), $7, $8, $9)
+	sqlSavePond = `INSERT INTO ponds (htx_code, code, name, area_m2, active, household_id, canal_route_code, farming_mode, aquaculture_reg_no, vietgap_certified, household_user_id)
+VALUES ($1, $2, $3, $4, true, NULLIF($5, ''), NULLIF($6, ''), $7, $8, $9, NULLIF($10, ''))
 ON CONFLICT (htx_code, code) DO UPDATE SET name = EXCLUDED.name, area_m2 = EXCLUDED.area_m2, active = true,
 household_id = EXCLUDED.household_id, canal_route_code = EXCLUDED.canal_route_code, farming_mode = EXCLUDED.farming_mode,
-aquaculture_reg_no = EXCLUDED.aquaculture_reg_no, vietgap_certified = EXCLUDED.vietgap_certified`
+aquaculture_reg_no = EXCLUDED.aquaculture_reg_no, vietgap_certified = EXCLUDED.vietgap_certified, household_user_id = EXCLUDED.household_user_id`
 
 	canalColumns  = `code, name, tide_zone, water_intake_status`
 	sqlListCanals = `SELECT ` + canalColumns + ` FROM canal_routes WHERE htx_code = $1 ORDER BY code`
@@ -272,6 +359,47 @@ FROM seed_batches b JOIN quarantine_certs c ON c.htx_code = b.htx_code AND c.id 
 WHERE b.htx_code = $1 ORDER BY b.stocked_on DESC, b.created_at DESC LIMIT $2`
 	sqlSetSurvival = `UPDATE seed_batches SET survival_pct = $3 WHERE htx_code = $1 AND id = $2::uuid`
 
+	drugColumns  = `code, name, active_ingredient, withdrawal_days, approved`
+	sqlListDrugs = `SELECT ` + drugColumns + ` FROM aquaculture_drugs WHERE htx_code = $1 ORDER BY code`
+	sqlGetDrug   = `SELECT ` + drugColumns + ` FROM aquaculture_drugs WHERE htx_code = $1 AND code = $2`
+	sqlSaveDrug  = `INSERT INTO aquaculture_drugs (htx_code, code, name, active_ingredient, withdrawal_days, approved) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (htx_code, code) DO UPDATE SET name = EXCLUDED.name, active_ingredient = EXCLUDED.active_ingredient,
+withdrawal_days = EXCLUDED.withdrawal_days, approved = EXCLUDED.approved`
+
+	// Locks the pond row, so two lines of one pond written together set withdrawal_until one after the other.
+	sqlLockPond     = `SELECT code FROM ponds WHERE htx_code = $1 AND code = $2 FOR UPDATE`
+	sqlAddPondEvent = `INSERT INTO pond_events (htx_code, pond_code, event_on, kind, drug_code, withdrawal_days, dose, note, recorded_by_sub, recorded_by_name, on_behalf, corrects_id)
+VALUES ($1, $2, $3::date, $4, NULLIF($5, ''), $6, $7, $8, $9, $10, $11, NULLIF($12, '')::uuid)`
+	// The last day of the withdrawal: the latest use plus its days, over the DRUG lines that are not corrected.
+	sqlSetWithdrawal = `UPDATE ponds SET withdrawal_until = (
+SELECT max(e.event_on + e.withdrawal_days) FROM pond_events e
+WHERE e.htx_code = $1 AND e.pond_code = $2 AND e.kind = 'DRUG'
+AND NOT EXISTS (SELECT 1 FROM pond_events c WHERE c.htx_code = e.htx_code AND c.corrects_id = e.id))
+WHERE htx_code = $1 AND code = $2`
+	pondEventColumns = `e.id::text, e.pond_code, e.event_on, e.kind, COALESCE(e.drug_code, ''), COALESCE(e.withdrawal_days, 0), e.dose, e.note,
+e.recorded_by_sub, e.recorded_by_name, e.on_behalf, COALESCE(e.corrects_id::text, ''), e.created_at,
+EXISTS (SELECT 1 FROM pond_events c WHERE c.htx_code = e.htx_code AND c.corrects_id = e.id)`
+	sqlListPondEvents = `SELECT ` + pondEventColumns + ` FROM pond_events e WHERE e.htx_code = $1 AND ($2::text = '' OR e.pond_code = $2)
+ORDER BY e.event_on DESC, e.created_at DESC LIMIT $3`
+	sqlGetPondEvent = `SELECT ` + pondEventColumns + ` FROM pond_events e WHERE e.htx_code = $1 AND e.id = $2::uuid`
+
+	incidentColumns   = `id::text, pond_code, reported_on, symptoms, suspected, vet_reported, photo_keys, status, reported_by_sub, reported_by_name, closed_by_name, closed_on`
+	sqlCreateIncident = `INSERT INTO disease_incidents (htx_code, pond_code, reported_on, symptoms, suspected, vet_reported, photo_keys, reported_by_sub, reported_by_name)
+VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9) RETURNING id::text`
+	sqlLockDisease   = `UPDATE ponds SET disease_lock = true WHERE htx_code = $1 AND code = $2`
+	sqlListIncidents = `SELECT ` + incidentColumns + ` FROM disease_incidents WHERE htx_code = $1 ORDER BY (status = 'OPEN') DESC, reported_on DESC, created_at DESC LIMIT $2`
+	sqlGetIncident   = `SELECT ` + incidentColumns + ` FROM disease_incidents WHERE htx_code = $1 AND id = $2::uuid`
+	sqlCloseIncident = `UPDATE disease_incidents SET status = 'CLOSED', closed_by_name = $3, closed_on = $4::date
+WHERE htx_code = $1 AND id = $2::uuid AND status = 'OPEN' RETURNING pond_code`
+	sqlUnlockDisease = `UPDATE ponds SET disease_lock = EXISTS (SELECT 1 FROM disease_incidents i WHERE i.htx_code = $1 AND i.pond_code = $2 AND i.status = 'OPEN')
+WHERE htx_code = $1 AND code = $2`
+
+	sqlAddAdvisory = `INSERT INTO water_advisories (htx_code, canal_code, issued_on, intake_status, source, message, created_by_name)
+VALUES ($1, $2, $3::date, $4, $5, $6, $7)`
+	sqlSetCanalIntake = `UPDATE canal_routes SET water_intake_status = $3 WHERE htx_code = $1 AND code = $2`
+	sqlListAdvisories = `SELECT id::text, canal_code, issued_on, intake_status, source, message, created_by_name FROM water_advisories
+WHERE htx_code = $1 ORDER BY issued_on DESC, created_at DESC LIMIT $2`
+
 	sqlSeasonDemands = `SELECT season_code, count(DISTINCT pond_code), sum(seed_quantity)::bigint, min(stock_on) FROM crop_plans
 WHERE htx_code = $1 AND status = 'PLANNED' GROUP BY season_code ORDER BY min(stock_on) DESC LIMIT 20`
 
@@ -311,6 +439,9 @@ var allSQL = []string{
 	sqlOpenPlans, sqlSeasonDemands,
 	sqlListHatcheries, sqlGetHatchery, sqlSaveHatchery, sqlHatcheryScores, sqlAddCert, sqlListCerts, sqlGetCert,
 	sqlCreateSeedBatch, sqlListSeedBatches, sqlSetSurvival,
+	sqlListDrugs, sqlGetDrug, sqlSaveDrug, sqlLockPond, sqlAddPondEvent, sqlSetWithdrawal, sqlListPondEvents, sqlGetPondEvent,
+	sqlCreateIncident, sqlLockDisease, sqlListIncidents, sqlGetIncident, sqlCloseIncident, sqlUnlockDisease,
+	sqlAddAdvisory, sqlSetCanalIntake, sqlListAdvisories,
 }
 
 const dateLayout = "2006-01-02"
@@ -352,7 +483,7 @@ func (s *PgStore) Close() { s.pool.Close() }
 func scanPond(row pgx.Row) (Pond, error) {
 	var p Pond
 	err := row.Scan(&p.Code, &p.Name, &p.AreaM2, &p.Active, &p.HouseholdID, &p.CanalCode, &p.FarmingMode, &p.RegNo, &p.VietGAP,
-		&p.DiseaseLock, &p.WithdrawalUntil)
+		&p.DiseaseLock, &p.WithdrawalUntil, &p.HouseholdUserID)
 	return p, err
 }
 
@@ -377,7 +508,7 @@ func (s *PgStore) SavePond(ctx context.Context, htx string, p Pond) error {
 	if mode == "" {
 		mode = ModeIntensive
 	}
-	_, err := s.pool.Exec(ctx, sqlSavePond, htx, p.Code, p.Name, p.AreaM2, p.HouseholdID, p.CanalCode, mode, p.RegNo, p.VietGAP)
+	_, err := s.pool.Exec(ctx, sqlSavePond, htx, p.Code, p.Name, p.AreaM2, p.HouseholdID, p.CanalCode, mode, p.RegNo, p.VietGAP, p.HouseholdUserID)
 	return err
 }
 
@@ -695,4 +826,174 @@ func (s *PgStore) ListSeedBatches(ctx context.Context, htx string, limit int) ([
 func (s *PgStore) SetSurvival(ctx context.Context, htx, id string, pct float64) (bool, error) {
 	tag, err := s.pool.Exec(ctx, sqlSetSurvival, htx, id, pct)
 	return tag.RowsAffected() == 1, err
+}
+
+func scanDrug(row pgx.Row) (Drug, error) {
+	var d Drug
+	err := row.Scan(&d.Code, &d.Name, &d.ActiveIngredient, &d.WithdrawalDays, &d.Approved)
+	return d, err
+}
+
+func (s *PgStore) ListDrugs(ctx context.Context, htx string) ([]Drug, error) {
+	rows, err := s.pool.Query(ctx, sqlListDrugs, htx)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Drug, error) { return scanDrug(row) })
+}
+
+func (s *PgStore) GetDrug(ctx context.Context, htx, code string) (Drug, bool, error) {
+	d, err := scanDrug(s.pool.QueryRow(ctx, sqlGetDrug, htx, code))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Drug{}, false, nil
+	}
+	return d, err == nil, err
+}
+
+func (s *PgStore) SaveDrug(ctx context.Context, htx string, d Drug) error {
+	_, err := s.pool.Exec(ctx, sqlSaveDrug, htx, d.Code, d.Name, d.ActiveIngredient, d.WithdrawalDays, d.Approved)
+	return err
+}
+
+func (s *PgStore) AddPondEvent(ctx context.Context, htx string, e PondEvent) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var code string
+	if err := tx.QueryRow(ctx, sqlLockPond, htx, e.PondCode).Scan(&code); err != nil {
+		return err
+	}
+	var days *int
+	if e.Kind == EventDrug {
+		days = &e.WithdrawalDays
+	}
+	_, err = tx.Exec(ctx, sqlAddPondEvent, htx, e.PondCode, e.EventOn.Format(dateLayout), e.Kind, e.DrugCode, days, e.Dose, e.Note,
+		e.RecordedBySub, e.RecordedByName, e.OnBehalf, e.CorrectsID)
+	if isUniqueViolation(err) {
+		return errAlreadyCorrected
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, sqlSetWithdrawal, htx, e.PondCode); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func scanPondEvent(row pgx.Row) (PondEvent, error) {
+	var e PondEvent
+	err := row.Scan(&e.ID, &e.PondCode, &e.EventOn, &e.Kind, &e.DrugCode, &e.WithdrawalDays, &e.Dose, &e.Note, &e.RecordedBySub,
+		&e.RecordedByName, &e.OnBehalf, &e.CorrectsID, &e.CreatedAt, &e.Corrected)
+	return e, err
+}
+
+func (s *PgStore) ListPondEvents(ctx context.Context, htx, pondCode string, limit int) ([]PondEvent, error) {
+	rows, err := s.pool.Query(ctx, sqlListPondEvents, htx, pondCode, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (PondEvent, error) { return scanPondEvent(row) })
+}
+
+func (s *PgStore) GetPondEvent(ctx context.Context, htx, id string) (PondEvent, bool, error) {
+	e, err := scanPondEvent(s.pool.QueryRow(ctx, sqlGetPondEvent, htx, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PondEvent{}, false, nil
+	}
+	return e, err == nil, err
+}
+
+func (s *PgStore) CreateIncident(ctx context.Context, htx string, inc Incident) (string, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	keys := inc.PhotoKeys
+	if keys == nil {
+		keys = []string{}
+	}
+	var id string
+	err = tx.QueryRow(ctx, sqlCreateIncident, htx, inc.PondCode, inc.ReportedOn.Format(dateLayout), inc.Symptoms, inc.Suspected,
+		inc.VetReported, keys, inc.ReportedBySub, inc.ReportedByName).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, sqlLockDisease, htx, inc.PondCode); err != nil {
+		return "", err
+	}
+	return id, tx.Commit(ctx)
+}
+
+func scanIncident(row pgx.Row) (Incident, error) {
+	var i Incident
+	err := row.Scan(&i.ID, &i.PondCode, &i.ReportedOn, &i.Symptoms, &i.Suspected, &i.VetReported, &i.PhotoKeys, &i.Status,
+		&i.ReportedBySub, &i.ReportedByName, &i.ClosedByName, &i.ClosedOn)
+	return i, err
+}
+
+func (s *PgStore) ListIncidents(ctx context.Context, htx string, limit int) ([]Incident, error) {
+	rows, err := s.pool.Query(ctx, sqlListIncidents, htx, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Incident, error) { return scanIncident(row) })
+}
+
+func (s *PgStore) GetIncident(ctx context.Context, htx, id string) (Incident, bool, error) {
+	i, err := scanIncident(s.pool.QueryRow(ctx, sqlGetIncident, htx, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Incident{}, false, nil
+	}
+	return i, err == nil, err
+}
+
+func (s *PgStore) CloseIncident(ctx context.Context, htx, id, closedBy string, on time.Time) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var pond string
+	err = tx.QueryRow(ctx, sqlCloseIncident, htx, id, closedBy, on.Format(dateLayout)).Scan(&pond)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, sqlUnlockDisease, htx, pond); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+func (s *PgStore) AddAdvisory(ctx context.Context, htx string, a Advisory) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, sqlAddAdvisory, htx, a.CanalCode, a.IssuedOn.Format(dateLayout), a.IntakeStatus, a.Source, a.Message, a.CreatedByName); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, sqlSetCanalIntake, htx, a.CanalCode, a.IntakeStatus); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *PgStore) ListAdvisories(ctx context.Context, htx string, limit int) ([]Advisory, error) {
+	rows, err := s.pool.Query(ctx, sqlListAdvisories, htx, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Advisory, error) {
+		var a Advisory
+		err := row.Scan(&a.ID, &a.CanalCode, &a.IssuedOn, &a.IntakeStatus, &a.Source, &a.Message, &a.CreatedByName)
+		return a, err
+	})
 }

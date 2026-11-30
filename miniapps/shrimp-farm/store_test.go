@@ -14,7 +14,7 @@ import (
 // There is no database in the unit tests, so the SQL is checked as text: every statement is a constant,
 // takes its values as $n parameters, and is bound to the cooperative in $1.
 func TestEveryStatementIsParameterisedAndFilteredByCooperative(t *testing.T) {
-	if len(allSQL) != 35 {
+	if len(allSQL) != 52 {
 		t.Fatalf("allSQL lists %d statements; add every new statement to it", len(allSQL))
 	}
 	bound := regexp.MustCompile(`(?i)\bhtx_code = \$1\b`)
@@ -61,7 +61,7 @@ func TestTraceQueryNeverSelectsWhoWroteTheLine(t *testing.T) {
 
 func TestMigrationGivesEveryTableACooperativeColumn(t *testing.T) {
 	var data []byte
-	for _, file := range []string{"migrations/001_init.sql", "migrations/002_canals_and_plans.sql", "migrations/003_seed_batches.sql"} {
+	for _, file := range []string{"migrations/001_init.sql", "migrations/002_canals_and_plans.sql", "migrations/003_seed_batches.sql", "migrations/004_pond_health.sql"} {
 		part, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -69,8 +69,8 @@ func TestMigrationGivesEveryTableACooperativeColumn(t *testing.T) {
 		data = append(data, part...)
 	}
 	tables := regexp.MustCompile(`(?s)CREATE TABLE (\w+) \((.*?)\n\);`).FindAllStringSubmatch(string(data), -1)
-	if len(tables) != 8 {
-		t.Fatalf("tables = %d, want ponds, feedings, harvests, canal_routes, crop_plans, hatcheries, quarantine_certs, seed_batches", len(tables))
+	if len(tables) != 12 {
+		t.Fatalf("tables = %d, want the 12 tables of migrations 001 to 004", len(tables))
 	}
 	for _, table := range tables {
 		if !strings.Contains(table[2], "htx_code") {
@@ -137,5 +137,16 @@ func TestSeedBatchesPointOnlyAtTheirOwnCooperative(t *testing.T) {
 		if !strings.Contains(string(data), fk) {
 			t.Errorf("missing %s", fk)
 		}
+	}
+}
+
+func TestWithdrawalIsSetAgainFromTheUncorrectedDrugLines(t *testing.T) {
+	for _, want := range []string{"max(e.event_on + e.withdrawal_days)", "e.kind = 'DRUG'", "NOT EXISTS (SELECT 1 FROM pond_events c WHERE c.htx_code = e.htx_code AND c.corrects_id = e.id)"} {
+		if !strings.Contains(sqlSetWithdrawal, want) {
+			t.Errorf("sqlSetWithdrawal lacks %q", want)
+		}
+	}
+	if !strings.HasSuffix(sqlLockPond, "FOR UPDATE") {
+		t.Error("the pond row is not locked before withdrawal_until is set again")
 	}
 }

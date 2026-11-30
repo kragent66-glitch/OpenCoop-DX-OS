@@ -353,3 +353,101 @@ func TestPGHatcheriesCertificatesAndSeedBatches(t *testing.T) {
 		t.Errorf("scores = %+v, %v", scores, err)
 	}
 }
+
+func TestPGPondHealth(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	suffix := time.Now().Format("150405.000")
+	a, b := "PHA"+suffix[:6]+suffix[7:], "PHB"+suffix[:6]+suffix[7:]
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(store.SaveCanal(ctx, a, CanalRoute{Code: "K1", Name: "Kênh", IntakeStatus: IntakeOpen}))
+	check(store.SavePond(ctx, a, Pond{Code: "A1", Name: "Ao 1", CanalCode: "K1", HouseholdID: "hh1", HouseholdUserID: "kc1"}))
+	if p, _, _ := store.GetPond(ctx, a, "A1"); p.HouseholdUserID != "kc1" {
+		t.Errorf("household account = %q", p.HouseholdUserID)
+	}
+	check(store.SaveDrug(ctx, a, Drug{Code: "D1", Name: "Thuốc A", WithdrawalDays: 5, Approved: true}))
+	check(store.SaveDrug(ctx, a, Drug{Code: "D2", Name: "Thuốc B", WithdrawalDays: 10, Approved: true}))
+	if err := store.SaveDrug(ctx, a, Drug{Code: "D3", Name: "x", WithdrawalDays: 400}); err == nil {
+		t.Error("the CHECK let 400 withdrawal days in")
+	}
+	line := func(kind, drug string, days int, on time.Time, corrects string) PondEvent {
+		return PondEvent{PondCode: "A1", Kind: kind, DrugCode: drug, WithdrawalDays: days, EventOn: on, RecordedBySub: "u", RecordedByName: "n", CorrectsID: corrects}
+	}
+	check(store.AddPondEvent(ctx, a, line(EventDrug, "D1", 5, day(2026, 11, 20), "")))
+	check(store.AddPondEvent(ctx, a, line(EventDrug, "D2", 10, day(2026, 11, 18), "")))
+	check(store.AddPondEvent(ctx, a, line(EventLime, "", 0, day(2026, 11, 21), "")))
+	if p, _, _ := store.GetPond(ctx, a, "A1"); p.WithdrawalUntil == nil || !p.WithdrawalUntil.Equal(day(2026, 11, 28)) {
+		t.Fatalf("withdrawal_until = %v, want 28 Nov (18 Nov + 10)", p.WithdrawalUntil)
+	}
+	if err := store.AddPondEvent(ctx, a, line(EventLime, "D1", 5, day(2026, 11, 21), "")); err == nil {
+		t.Error("a LIME line with a drug passed the CHECK")
+	}
+	events, err := store.ListPondEvents(ctx, a, "A1", 10)
+	check(err)
+	var d2 string
+	for _, e := range events {
+		if e.DrugCode == "D2" {
+			d2 = e.ID
+		}
+	}
+	check(store.AddPondEvent(ctx, a, line(EventOther, "", 0, day(2026, 11, 18), d2)))
+	if p, _, _ := store.GetPond(ctx, a, "A1"); p.WithdrawalUntil == nil || !p.WithdrawalUntil.Equal(day(2026, 11, 25)) {
+		t.Fatalf("after correcting D2, withdrawal_until = %v, want 25 Nov (20 Nov + 5)", p.WithdrawalUntil)
+	}
+	if err := store.AddPondEvent(ctx, a, line(EventOther, "", 0, day(2026, 11, 18), d2)); !errors.Is(err, errAlreadyCorrected) {
+		t.Errorf("second correction: %v", err)
+	}
+	if e, ok, _ := store.GetPondEvent(ctx, a, d2); !ok || !e.Corrected {
+		t.Errorf("corrected line = %+v", e)
+	}
+	if _, ok, _ := store.GetPondEvent(ctx, b, d2); ok {
+		t.Error("another cooperative reads the line")
+	}
+
+	id1, err := store.CreateIncident(ctx, a, Incident{PondCode: "A1", ReportedOn: day(2026, 11, 30), Symptoms: "nổi đầu", PhotoKeys: []string{"k1", "k2"}, ReportedBySub: "u", ReportedByName: "n"})
+	check(err)
+	id2, err := store.CreateIncident(ctx, a, Incident{PondCode: "A1", ReportedOn: day(2026, 11, 30), Symptoms: "chết rải rác", ReportedBySub: "u", ReportedByName: "n"})
+	check(err)
+	if p, _, _ := store.GetPond(ctx, a, "A1"); !p.DiseaseLock {
+		t.Fatal("the pond is not locked")
+	}
+	if inc, ok, _ := store.GetIncident(ctx, a, id1); !ok || len(inc.PhotoKeys) != 2 || inc.Status != "OPEN" {
+		t.Errorf("incident = %+v", inc)
+	}
+	if ok, _ := store.CloseIncident(ctx, b, id1, "x", day(2026, 12, 1)); ok {
+		t.Error("another cooperative closed the report")
+	}
+	ok, err := store.CloseIncident(ctx, a, id1, "Quản lý", day(2026, 12, 1))
+	if err != nil || !ok {
+		t.Fatalf("close = %v, %v", ok, err)
+	}
+	if p, _, _ := store.GetPond(ctx, a, "A1"); !p.DiseaseLock {
+		t.Error("the pond was unlocked while another report is open")
+	}
+	if ok, _ := store.CloseIncident(ctx, a, id1, "Quản lý", day(2026, 12, 1)); ok {
+		t.Error("a closed report was closed again")
+	}
+	_, _ = store.CloseIncident(ctx, a, id2, "Quản lý", day(2026, 12, 1))
+	if p, _, _ := store.GetPond(ctx, a, "A1"); p.DiseaseLock {
+		t.Error("the pond is locked with no open report")
+	}
+	list, _ := store.ListIncidents(ctx, a, 10)
+	if len(list) != 2 || list[0].ClosedOn == nil {
+		t.Errorf("incidents = %+v", list)
+	}
+
+	check(store.AddAdvisory(ctx, a, Advisory{CanalCode: "K1", IssuedOn: day(2026, 11, 30), IntakeStatus: IntakeBlocked, Source: "Chi cục", Message: "Chặn", CreatedByName: "n"}))
+	if c, _, _ := store.GetCanal(ctx, a, "K1"); c.IntakeStatus != IntakeBlocked {
+		t.Errorf("canal = %+v", c)
+	}
+	if err := store.AddAdvisory(ctx, b, Advisory{CanalCode: "K1", IssuedOn: day(2026, 11, 30), IntakeStatus: IntakeOpen, Message: "x", CreatedByName: "n"}); err == nil {
+		t.Error("another cooperative advised this canal")
+	}
+	if adv, _ := store.ListAdvisories(ctx, a, 5); len(adv) != 1 || adv[0].Source != "Chi cục" {
+		t.Errorf("advisories = %+v", adv)
+	}
+}

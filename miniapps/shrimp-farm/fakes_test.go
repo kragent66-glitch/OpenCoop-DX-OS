@@ -31,6 +31,10 @@ type fakeStore struct {
 	hatch    map[string]map[string]Hatchery
 	certs    map[string][]QuarantineCert
 	batches  map[string][]SeedBatch
+	drugs    map[string]map[string]Drug
+	events   map[string][]PondEvent
+	incid    map[string][]Incident
+	advis    map[string][]Advisory
 	nextID   int
 	failOn   string // a method name that fails
 }
@@ -38,7 +42,8 @@ type fakeStore struct {
 func newFakeStore() *fakeStore {
 	return &fakeStore{ponds: map[string]map[string]Pond{}, feedings: map[string][]Feeding{}, harvests: map[string][]Harvest{},
 		canals: map[string]map[string]CanalRoute{}, plans: map[string][]CropPlan{}, hatch: map[string]map[string]Hatchery{},
-		certs: map[string][]QuarantineCert{}, batches: map[string][]SeedBatch{}}
+		certs: map[string][]QuarantineCert{}, batches: map[string][]SeedBatch{}, drugs: map[string]map[string]Drug{},
+		events: map[string][]PondEvent{}, incid: map[string][]Incident{}, advis: map[string][]Advisory{}}
 }
 
 func (s *fakeStore) fail(method string) error {
@@ -388,6 +393,144 @@ func (s *fakeStore) SetSurvival(_ context.Context, htx, id string, pct float64) 
 		}
 	}
 	return false, s.fail("SetSurvival")
+}
+
+func (s *fakeStore) ListDrugs(_ context.Context, htx string) ([]Drug, error) {
+	var out []Drug
+	for _, d := range s.drugs[htx] {
+		out = append(out, d)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
+	return out, s.fail("ListDrugs")
+}
+
+func (s *fakeStore) GetDrug(_ context.Context, htx, code string) (Drug, bool, error) {
+	d, ok := s.drugs[htx][code]
+	return d, ok, s.fail("GetDrug")
+}
+
+func (s *fakeStore) SaveDrug(_ context.Context, htx string, d Drug) error {
+	if s.drugs[htx] == nil {
+		s.drugs[htx] = map[string]Drug{}
+	}
+	s.drugs[htx][d.Code] = d
+	return s.fail("SaveDrug")
+}
+
+func (s *fakeStore) eventCorrected(htx, id string) bool {
+	for _, e := range s.events[htx] {
+		if e.CorrectsID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// AddPondEvent follows the real one: one correction per line, and withdrawal_until is set again from the DRUG lines
+// that are not corrected.
+func (s *fakeStore) AddPondEvent(_ context.Context, htx string, e PondEvent) error {
+	if err := s.fail("AddPondEvent"); err != nil {
+		return err
+	}
+	if e.CorrectsID != "" && s.eventCorrected(htx, e.CorrectsID) {
+		return errAlreadyCorrected
+	}
+	s.nextID++
+	e.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", s.nextID)
+	s.events[htx] = append(s.events[htx], e)
+	var until *time.Time
+	for _, x := range s.events[htx] {
+		if x.PondCode == e.PondCode && x.Kind == EventDrug && !s.eventCorrected(htx, x.ID) {
+			end := x.EventOn.AddDate(0, 0, x.WithdrawalDays)
+			if until == nil || end.After(*until) {
+				until = &end
+			}
+		}
+	}
+	p := s.ponds[htx][e.PondCode]
+	p.WithdrawalUntil = until
+	s.ponds[htx][e.PondCode] = p
+	return nil
+}
+
+func (s *fakeStore) ListPondEvents(_ context.Context, htx, pondCode string, limit int) ([]PondEvent, error) {
+	var out []PondEvent
+	for _, e := range s.events[htx] {
+		if pondCode == "" || e.PondCode == pondCode {
+			e.Corrected = s.eventCorrected(htx, e.ID)
+			out = append(out, e)
+		}
+	}
+	return out, s.fail("ListPondEvents")
+}
+
+func (s *fakeStore) GetPondEvent(_ context.Context, htx, id string) (PondEvent, bool, error) {
+	for _, e := range s.events[htx] {
+		if e.ID == id {
+			e.Corrected = s.eventCorrected(htx, id)
+			return e, true, nil
+		}
+	}
+	return PondEvent{}, false, s.fail("GetPondEvent")
+}
+
+func (s *fakeStore) CreateIncident(_ context.Context, htx string, inc Incident) (string, error) {
+	if err := s.fail("CreateIncident"); err != nil {
+		return "", err
+	}
+	s.nextID++
+	inc.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", s.nextID)
+	inc.Status = "OPEN"
+	s.incid[htx] = append(s.incid[htx], inc)
+	p := s.ponds[htx][inc.PondCode]
+	p.DiseaseLock = true
+	s.ponds[htx][inc.PondCode] = p
+	return inc.ID, nil
+}
+
+func (s *fakeStore) ListIncidents(_ context.Context, htx string, limit int) ([]Incident, error) {
+	return append([]Incident(nil), s.incid[htx]...), s.fail("ListIncidents")
+}
+
+func (s *fakeStore) GetIncident(_ context.Context, htx, id string) (Incident, bool, error) {
+	for _, i := range s.incid[htx] {
+		if i.ID == id {
+			return i, true, nil
+		}
+	}
+	return Incident{}, false, s.fail("GetIncident")
+}
+
+func (s *fakeStore) CloseIncident(_ context.Context, htx, id, closedBy string, on time.Time) (bool, error) {
+	for n, i := range s.incid[htx] {
+		if i.ID == id && i.Status == "OPEN" {
+			s.incid[htx][n].Status, s.incid[htx][n].ClosedByName, s.incid[htx][n].ClosedOn = "CLOSED", closedBy, &on
+			open := false
+			for _, other := range s.incid[htx] {
+				open = open || (other.PondCode == i.PondCode && other.Status == "OPEN")
+			}
+			p := s.ponds[htx][i.PondCode]
+			p.DiseaseLock = open
+			s.ponds[htx][i.PondCode] = p
+			return true, nil
+		}
+	}
+	return false, s.fail("CloseIncident")
+}
+
+func (s *fakeStore) AddAdvisory(_ context.Context, htx string, a Advisory) error {
+	if err := s.fail("AddAdvisory"); err != nil {
+		return err
+	}
+	s.advis[htx] = append(s.advis[htx], a)
+	c := s.canals[htx][a.CanalCode]
+	c.IntakeStatus = a.IntakeStatus
+	s.canals[htx][a.CanalCode] = c
+	return nil
+}
+
+func (s *fakeStore) ListAdvisories(_ context.Context, htx string, limit int) ([]Advisory, error) {
+	return append([]Advisory(nil), s.advis[htx]...), s.fail("ListAdvisories")
 }
 
 // fakeCore records what the plugin asks of the core and answers from fields the test sets.

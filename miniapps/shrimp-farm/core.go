@@ -80,8 +80,10 @@ type AuditResult struct {
 	ChainIntact bool         `json:"chain_intact"`
 }
 
-// Notification is the body of POST /notifications; the app sets the audience, the link and the channels.
+// Notification is the body of POST /notifications; the app sets the audience, the link and the channels. Exactly one of
+// Roles and Users is set; Users holds at most maxNotifyUsers account ids.
 type Notification struct {
+	Users []string
 	Roles []string
 	Title string
 	Body  string
@@ -111,13 +113,17 @@ type Core interface {
 
 // Household is one household of the cooperative, as the core keeps it (core.households).
 type Household struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	KeycloakUserID string `json:"keycloak_user_id"` // "" when the household has no account; the notification audience
 }
+
+// maxNotifyUsers is the most people one POST /notifications may name.
+const maxNotifyUsers = 20
 
 const (
 	graphqlPath     = "/api/data/graphql"
-	householdsQuery = `query { households(order_by: { name: asc }) { id name } }`
+	householdsQuery = `query { households(order_by: { name: asc }) { id name keycloak_user_id } }`
 )
 
 // CoreClient calls the core through the gateway with the app's own key.
@@ -380,8 +386,12 @@ func (c *CoreClient) FileDownloadURL(ctx context.Context, who Caller, key string
 
 // Notify sends an in-app notification to the roles of the cooperative.
 func (c *CoreClient) Notify(ctx context.Context, who Caller, n Notification) error {
+	audience := map[string]any{"roles": n.Roles}
+	if len(n.Users) > 0 {
+		audience = map[string]any{"users": n.Users}
+	}
 	body := map[string]any{
-		"audience": map[string]any{"roles": n.Roles},
+		"audience": audience,
 		"title_vi": n.Title,
 		"body_vi":  n.Body,
 		"channels": []string{"in_app", "telegram"},
