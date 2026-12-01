@@ -1,0 +1,35 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Khối vườn</h1>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Mã khối</th><th>Tên khối</th><th>Hộ</th><th>Diện tích (m²)</th><th>Số cây</th><th>Giống</th><th>Mã vùng trồng</th><th>GlobalGAP</th><th>Được thu từ</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Mã khối">{{.Block.Code}}</td>
+<td data-label="Tên khối">{{.Block.Name}}{{if not .Block.Active}} (đã ngừng){{end}}</td>
+<td data-label="Hộ">{{if .Household}}{{.Household}}{{else if .Block.HouseholdID}}Chưa đọc được{{else}}Chưa gắn{{end}}</td>
+<td data-label="Diện tích (m²)">{{grouped .Block.AreaM2}}</td>
+<td data-label="Số cây">{{grouped .Block.TreeCount}}</td>
+<td data-label="Giống">{{.Block.Variety}}</td>
+<td data-label="Mã vùng trồng">{{if .Block.PUC}}{{.Block.PUC}}{{else}}Chưa ghi{{end}}</td>
+<td data-label="GlobalGAP">{{if .Block.GlobalGAP}}{{.Block.GlobalGAP}}{{else}}Chưa ghi{{end}}</td>
+<td data-label="Được thu từ">{{if .ClearFrom}}<span class="pill">{{.ClearFrom}}{{if .InPeriod}} (còn cách ly){{end}}</span>{{else}}Chưa phun{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có khối vườn nào.</p>
+{{end}}{{if .CanEdit}}<h2>Thêm hoặc sửa khối</h2>
+<p>Nhập mã khối đã có để sửa khối đó; mọi ô dưới đây được lưu lại. Gắn khối với một hộ để hộ đó ghi được nhật ký phun cho khối của mình.</p>
+<form method="post" action="{{$.Action "/blocks"}}">
+<label>Mã khối <input name="code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
+<label>Tên khối <input name="name" maxlength="80" required></label>
+{{if .HouseholdsKnown}}<label>Hộ <select name="household_id"><option value="">Chưa gắn</option>{{range .Households}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+{{else}}<p class="notice">Chưa đọc được danh sách nông hộ từ lõi, nên hộ giữ nguyên.</p>
+{{end}}<label>Diện tích (m²) <input name="area_m2" type="number" min="0" step="1" value="0" required></label>
+<label>Số cây <input name="tree_count" type="number" min="0" step="1" value="0" required></label>
+<label>Giống <input name="variety" maxlength="60" placeholder="Vải thiều Thanh Hà"></label>
+<label>Mã số vùng trồng <input name="puc_code" maxlength="40"></label>
+<label>Số chứng nhận GlobalGAP <input name="globalgap_cert_no" maxlength="60"></label>
+<button type="submit">Lưu khối</button>
+</form>
+{{end}}{{end}}{{end}}

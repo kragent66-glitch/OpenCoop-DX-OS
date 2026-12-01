@@ -1,0 +1,28 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Lô thu hoạch</h1>
+{{with .Data}}{{if .Lots}}<table>
+<thead><tr><th>Mã lô</th><th>Khối</th><th>Ngày thu</th><th>Số kg</th><th>Mã vùng trồng</th><th>Tình trạng</th><th>Lô xuất khẩu</th></tr></thead>
+<tbody>
+{{range .Lots}}<tr>
+<td data-label="Mã lô">{{.Code}}</td>
+<td data-label="Khối">{{.BlockCode}}</td>
+<td data-label="Ngày thu">{{viday .HarvestedOn}}</td>
+<td data-label="Số kg">{{grouped .QuantityKg}}</td>
+<td data-label="Mã vùng trồng">{{if .PUC}}{{.PUC}}{{else}}Chưa ghi{{end}}</td>
+<td data-label="Tình trạng">{{if .PhiBreach}}<strong class="error">Vi phạm thời gian cách ly</strong>{{else}}<span class="pill">Đạt</span>{{end}}</td>
+<td data-label="Lô xuất khẩu">{{if .ExportBatchCode}}<a href="{{$.Href (printf "/batches/%s" .ExportBatchCode)}}">{{.ExportBatchCode}}</a>{{else}}Chưa vào lô{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có lô thu hoạch nào.</p>
+{{end}}<h2>Ghi lô thu hoạch</h2>
+{{if .Blocks}}<p>Ngày thu từ {{viday .Min}} đến {{viday .Today}}. Khối còn trong thời gian cách ly thì chưa ghi được lô.</p>
+<form method="post" action="{{$.Action "/lots"}}">
+<label>Khối <select name="block_code" required>{{range .Blocks}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Ngày thu <input name="harvested_on" type="date" min="{{.Min}}" max="{{.Today}}" value="{{.Today}}" required></label>
+<label>Số kg <input name="quantity_kg" type="number" min="1" max="100000" step="1" required></label>
+<button type="submit">Ghi lô</button>
+</form>
+{{else}}<p class="notice">Chưa có khối vườn nào đang hoạt động.</p>
+{{end}}{{end}}{{end}}

@@ -1,0 +1,26 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Danh mục thuốc</h1>
+<p>Chỉ thuốc đã duyệt mới chọn được khi ghi nhật ký phun. Số ngày cách ly (PHI) quyết định ngày sớm nhất được thu; đổi số này chỉ ảnh hưởng các lần phun ghi sau.</p>
+{{with .Data}}{{if .Products}}<table>
+<thead><tr><th>Tên thuốc</th><th>Hoạt chất</th><th>Cách ly</th><th>Duyệt</th><th></th></tr></thead>
+<tbody>
+{{range .Products}}<tr>
+<td data-label="Tên thuốc">{{.Name}}</td>
+<td data-label="Hoạt chất">{{.ActiveIngredient}}</td>
+<td data-label="Cách ly">{{.PhiDays}} ngày</td>
+<td data-label="Duyệt"><span class="pill">{{if .Approved}}Đã duyệt{{else}}Chưa duyệt{{end}}</span></td>
+<td data-label=""><form method="post" action="{{$.Action (printf "/products/%s/approval" .ID)}}"><input type="hidden" name="approved" value="{{if .Approved}}false{{else}}true{{end}}"><button type="submit">{{if .Approved}}Tắt{{else}}Duyệt{{end}}</button></form></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có thuốc nào trong danh mục.</p>
+{{end}}<h2>Thêm hoặc sửa thuốc</h2>
+<p>Nhập đúng tên thuốc đã có để sửa số ngày cách ly. Thuốc mới được duyệt ngay.</p>
+<form method="post" action="{{$.Action "/products"}}">
+<label>Tên thuốc <input name="name" maxlength="120" required></label>
+<label>Hoạt chất <input name="active_ingredient" maxlength="120" required></label>
+<label>Số ngày cách ly <input name="phi_days" type="number" min="0" max="90" step="1" required></label>
+<button type="submit">Lưu thuốc</button>
+</form>
+{{end}}{{end}}

@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: lychee-orchard
+name: Vải thiều xuất khẩu
+description: Quản lý vườn vải thiều xuất khẩu của HTX, gồm khối vườn, danh mục thuốc, nhật ký phun, khoá thời gian cách ly khi ghi lô thu hoạch và lô xuất khẩu có hồ sơ chiếu xạ.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.36.0", services: [audit, notify, events] }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+  healthcheck: ["CMD", "/lychee-orchard", "healthcheck"]
+database:
+  migrations: migrations
+routes:
+  protected:
+    /blocks: [farmer, officer, manager]
+    /sprays: [farmer, officer, manager]
+    /products: [officer, manager]
+    /lots: [officer, manager]
+    /batches: [officer, manager]
+menu:
+  - { label: Khối vườn, path: /blocks, roles: [farmer, officer, manager] }
+  - { label: Nhật ký phun, path: /sprays, roles: [farmer, officer, manager] }
+  - { label: Danh mục thuốc, path: /products, roles: [officer, manager] }
+  - { label: Lô thu hoạch, path: /lots, roles: [officer, manager] }
+  - { label: Lô xuất khẩu, path: /batches, roles: [officer, manager] }
+store:
+  category: production
+  icon: leaf
+  about: |
+    Ứng dụng cho HTX trồng vải thiều xuất khẩu. Mỗi khối vườn thuộc một hộ; nhật ký phun ghi thuốc, liều pha và số bình, và mỗi lần phun cho biết ngày sớm nhất được thu (ngày phun cộng số ngày cách ly của thuốc).
+
+    Khoá cách ly: lô thu hoạch chỉ ghi được khi ngày thu không sớm hơn ngày hết cách ly lớn nhất của mọi lần phun chưa huỷ của khối, kể cả lần phun ghi muộn. Ngày thu chỉ được lùi tối đa 3 ngày, ngày phun tối đa 7 ngày. Một lần phun ghi sau khi đã có lô thì lô đó được đánh dấu vi phạm và không vào được lô xuất khẩu; trưởng HTX huỷ được một lần phun ghi nhầm và cờ được tính lại. Luật này chạy trong ứng dụng dưới khoá dòng khối vườn, không phải ràng buộc của cơ sở dữ liệu.
+
+    Lô xuất khẩu gom tối đa 40 lô thu hoạch cho một thị trường; thị trường Hoa Kỳ và Úc cần đủ hồ sơ chiếu xạ mới đóng được lô. Khi đóng lô, ứng dụng ghi kiểm toán và phát sự kiện export_batch.closed (sản lượng gộp theo hộ, không tên, không tiền). Nông hộ chỉ ghi nhật ký phun trên khối của chính hộ mình.
+  data:
+    - Khối vườn (mã, tên, diện tích, số cây, giống, mã số vùng trồng, số chứng nhận GlobalGAP, hộ và tài khoản của hộ)
+    - Danh mục thuốc (tên, hoạt chất, số ngày cách ly, đã duyệt chưa)
+    - Nhật ký phun (khối, ngày, thuốc, liều pha, số bình, người ghi, dòng đã huỷ và lý do)
+    - Lô thu hoạch (khối, ngày thu, số kg, mã vùng trồng, số GlobalGAP, cờ vi phạm cách ly, người ghi)
+    - Lô xuất khẩu (thị trường, cơ sở đóng gói, các lô thu hoạch, hồ sơ chiếu xạ)
+  personal_data: Tên người ghi nhật ký phun, lô thu hoạch và lô xuất khẩu; hộ của mỗi khối (mã hộ và mã tài khoản). Chỉ hiện trong ứng dụng cho người có quyền.
+  core_reads:
+    - Danh sách nông hộ của HTX qua Hasura, bằng token của người dùng, để chọn hộ của khối vườn
+    - Ghi sự kiện vào chuỗi kiểm toán (lô thu hoạch, huỷ lần phun, vi phạm cách ly, đóng lô xuất khẩu)
+    - Phát sự kiện export_batch.closed khi đóng lô xuất khẩu
