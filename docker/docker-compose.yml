@@ -266,7 +266,7 @@ services:
     restart: always
     mem_limit: 2g
     read_only: true
-    tmpfs: ["/tmp:size=64m"]
+    tmpfs: ["/tmp:size=64m,mode=1777"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 128
@@ -512,7 +512,7 @@ services:
     restart: always
     mem_limit: 128m
     read_only: true
-    tmpfs: ["/tmp:size=16m"]  # heartbeat file
+    tmpfs: ["/tmp:size=16m,mode=1777"]  # heartbeat file
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 64
@@ -568,7 +568,7 @@ services:
     restart: always
     mem_limit: 64m
     read_only: true
-    tmpfs: ["/tmp:size=1m"]  # heartbeat file
+    tmpfs: ["/tmp:size=1m,mode=1777"]  # heartbeat file
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 64
@@ -597,7 +597,7 @@ services:
     restart: always
     mem_limit: 128m
     read_only: true
-    tmpfs: ["/tmp:size=16m"]  # heartbeat file
+    tmpfs: ["/tmp:size=16m,mode=1777"]  # heartbeat file
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 64
@@ -644,7 +644,7 @@ services:
     profiles: ["telegram-test"]
     restart: "no"
     read_only: true
-    tmpfs: ["/tmp:size=16m"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command: ["python", "-m", "dxos_telegram.stub_bot_api"]
@@ -661,7 +661,7 @@ services:
     restart: always
     mem_limit: 128m
     read_only: true
-    tmpfs: ["/tmp:size=16m"]  # heartbeat file
+    tmpfs: ["/tmp:size=16m,mode=1777"]  # heartbeat file
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 64
@@ -705,7 +705,7 @@ services:
     profiles: ["zalo-test"]
     restart: "no"
     read_only: true
-    tmpfs: ["/tmp:size=16m"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command: ["python", "-m", "dxos_zalo.stub_zns_api"]
@@ -721,7 +721,7 @@ services:
     profiles: ["stt-test"]
     restart: "no"
     read_only: true
-    tmpfs: ["/tmp:size=16m"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     user: "65534:65534"
@@ -745,7 +745,7 @@ services:
     profiles: ["llm-test"]
     restart: "no"
     read_only: true
-    tmpfs: ["/tmp:size=16m"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     user: "65534:65534"
@@ -878,7 +878,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    tmpfs: ["/tmp"]
+    tmpfs: ["/tmp:mode=1777"]
     networks:
       - dxos-builder-net
 

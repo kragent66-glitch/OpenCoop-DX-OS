@@ -6,26 +6,34 @@
 
   <p><strong>Hệ điều hành chuyển đổi số mã nguồn mở đa hợp tác xã</strong></p>
 
-  <p><em>Lõi OS dùng chung đa ngành (Chè, Tôm, Vải, Lúa...) · Xưởng AI Agentic · Plugin qua <code>app.yaml</code> · Truy xuất QR ký số</em></p>
+  <p><em>1 Lõi chung (100% OSI) → 3 Ứng dụng ngang (Luật HTX 2023) → 5 Ngành dọc (Go / Python / Node) · Xưởng AI Agentic · Truy xuất QR ký số</em></p>
 
-  <p>🌐 <a href="https://app.ahvlabs.com"><strong>Dùng thử bản demo</strong></a> · <a href="https://opentea.ahvlabs.com/"><strong>Trang giới thiệu</strong></a> · <a href="https://opentea.ahvlabs.com/en/">English</a> · <a href="https://opentea.ahvlabs.com/docs/">Tài liệu trực tuyến</a></p>
+  <p>
+    🇻🇳 <strong>Tiếng Việt</strong> ·
+    🇬🇧 <a href="./README.en.md"><strong>English</strong></a> ·
+    🌐 <a href="https://app.ahvlabs.com"><strong>Dùng thử bản demo</strong></a> ·
+    📋 <a href="./docs/judging-guide.md"><strong>Hướng dẫn chấm thi &amp; PoF</strong></a> ·
+    🎬 <a href="./docs/demo-and-qa.md"><strong>Kịch bản Demo 12 phút &amp; Q&amp;A</strong></a>
+  </p>
 
   <br>
 
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](./LICENSE)
-  [![OSI core](https://img.shields.io/badge/Lõi-OSI_(MIT%2FApache--2.0%2FPostgreSQL)-2E7D32?style=for-the-badge)](./DEPENDENCIES.md)
+  [![OSI core](https://img.shields.io/badge/Lõi-100%25_OSI_(MIT%2FApache--2.0%2FPostgreSQL)-2E7D32?style=for-the-badge)](./DEPENDENCIES.md)
+  [![REUSE 3.3](https://img.shields.io/badge/REUSE-3.3-2E7D32?style=for-the-badge)](./REUSE.toml)
+  [![Release](https://img.shields.io/badge/Release-v1.42.0-0D47A1?style=for-the-badge)](./CHANGELOG.md)
   [![Docker Ready](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](./docker/docker-compose.yml)
   [![Next.js](https://img.shields.io/badge/Web-Next.js_14-000000?style=for-the-badge&logo=next.js&logoColor=white)](./apps/web)
-  [![FastAPI](https://img.shields.io/badge/AI-FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](./apps/disease-api)
+  [![SDK](https://img.shields.io/badge/SDK-Go_%7C_Python_%7C_Node-009688?style=for-the-badge)](./platform/cli)
   [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL_16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](./apps/web/prisma/schema.prisma)
   [![Keycloak](https://img.shields.io/badge/Auth-Keycloak-4D4D4D?style=for-the-badge&logo=keycloak&logoColor=white)](./docker/keycloak)
 
   <br>
 
-  [Vì sao](#-vì-sao-mã-nguồn-mở) •
+  [Giao diện](#-giao-diện-thực-tế) •
+  [Mô hình 3 tầng](#-mô-hình-3-tầng-1-lõi--3-app-ngang--5-ngành-dọc) •
   [Tính năng](#-tính-năng) •
-  [Vai trò](#-vai-trò-và-chuyển-vai-trò) •
-  [Kiến trúc](#-kiến-trúc-hệ-thống) •
+  [Hướng dẫn chấm thi](./docs/judging-guide.md) •
   [Bắt đầu](#-bắt-đầu-nhanh) •
   [Mini-app](#-mini-app) •
   [Phát hành](#-bản-phát-hành-releases) •
@@ -35,53 +43,108 @@
 
 ---
 
+## 🖼️ Giao diện thực tế
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/web/director-board.png" alt="Bảng điều hành Trưởng HTX" />
+      <br />
+      <sub><strong>Bảng điều hành Trưởng HTX</strong>: sản lượng ngày, giá thu mua, công nợ &amp; cảnh báo cách ly</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/web/app-store.png" alt="Kho ứng dụng Tầng 3 OpenCoop DX-OS" />
+      <br />
+      <sub><strong>Kho ứng dụng Tầng 3</strong>: cài/gỡ mini-app qua <code>app.yaml</code> (Sổ tự tạo, Cửa hàng, Đặt tour, Vật tư…)</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/web/lot-trace.png" alt="Trang truy xuất nguồn gốc QR công khai" />
+      <br />
+      <sub><strong>Truy xuất QR công khai <code>/q/&lt;mã lô&gt;</code></strong>: 4 lớp dữ liệu đã khóa kiểm toán &amp; tuân thủ PHI</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/web/settlement-slip.png" alt="Phiếu quyết toán xã viên kèm mã VietQR" />
+      <br />
+      <sub><strong>Phiếu quyết toán &amp; VietQR</strong>: tự động đối trừ công nợ trên sổ cái chỉ ghi thêm</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🧭 Mô hình 3 tầng: 1 Lõi → 3 App ngang → 5 Ngành dọc
+
+OpenCoop DX-OS là hệ điều hành chuyển đổi số mã nguồn mở (**MIT**, Lõi **100% OSI**) cho các hợp tác xã và tổ chức đa ngành tại Việt Nam theo định hướng v2.0 ([ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md)). Các ứng dụng ngành dọc chạy độc lập như mini-app qua `./dxos install` và giao tiếp với Lõi qua cổng APISIX, `dxos-cli` SDK (Go / Python / Node) và `core.outbox` — **không sửa mã nguồn Lõi**.
+
+```mermaid
+flowchart TB
+    subgraph T1["Tầng 1 · Lõi Open-Core dùng chung (100% OSI · cô lập theo htx_code)"]
+        KC["Keycloak 24 (OIDC · RBAC · Multi-role)"]
+        APISIX["Apache APISIX (Fail-Closed Gateway · HMAC)"]
+        PG["PostgreSQL 16 (core.* + PostGIS + pgvector) + Hasura RLS"]
+        BUS["dxos-outbox (Go Event Bus) + audit.events (SHA-256)"]
+        IO["SeaweedFS + ClamAV + Mosquitto MQTT / NGSI-LD Telemetry"]
+        AI["AI Command Center v2 (Ollama + A7 Intake) + dxos-cli SDK (Go / Python / Node)"]
+    end
+
+    subgraph T2["Tầng 2 · 3 Ứng dụng ngang dùng chung (Luật HTX 2023)"]
+        BOOKS["custom-books (Sổ tự tạo no-code)"]
+        FIN["coop-finance (Tài chính & quyết toán)"]
+        LEDGER["coop-ledger (Sổ cái xã viên chỉ ghi thêm)"]
+    end
+
+    subgraph T3["Tầng 3 · 5 Plugin ngành dọc độc lập (cắm/rút qua ./dxos, không sửa Lõi)"]
+        TEA["tea-core + ocop-dossier / tea-cupping / workshop-hygiene (TS / Python)"]
+        SHRIMP["shrimp-farm (Go FROM scratch · HTX ST)"]
+        LYCHEE["lychee-orchard (Go FROM scratch · HTX LN)"]
+        RICE["rice-coop (Go FROM scratch · HTX MX)"]
+        DRAGON["dragon-fruit (Go FROM scratch · HTX BT)"]
+    end
+
+    T1 --> T2
+    T1 --> T3
+    T3 -.->|"core.outbox & /api/internal/app-core/*"| T2
+```
+
+> 📋 **Dành cho Giám khảo OLP PMNM 2026:** Xem đối chiếu đầy đủ **6 tiêu chí PoF (50 điểm)**, **4 lệnh kiểm chứng 4 nguyên lý**, **giấy phép OSI vs tùy chọn** tại [`docs/judging-guide.md`](./docs/judging-guide.md) và kịch bản trình diễn + Q&A tại [`docs/demo-and-qa.md`](./docs/demo-and-qa.md).
+
 ## 🌱 Vì sao mã nguồn mở
 
-OpenCoop DX-OS là hệ điều hành chuyển đổi số mã nguồn mở cho các hợp tác xã đa ngành tại Việt Nam (Chè, Tôm, Vải, Lúa, Làng nghề...), phát triển trên định hướng kiến trúc v2.0 ([ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md)), với **OpenTea** là Domain Plugin tham chiếu đầu tiên cho chuỗi giá trị chè. Hệ thống nối **ban quản trị HTX**, **kế toán**, **cán bộ kỹ thuật** và **xã viên** trên một Lõi dùng chung cô lập theo từng HTX (`htx_code`), kết hợp Xưởng AI Agentic hỗ trợ nhập liệu và kiểm toán minh bạch.
+Hơn 30.000 hợp tác xã và hàng trăm nghìn đơn vị sản xuất tại Việt Nam thường kẹt giữa phần mềm rời rạc (tạo ốc đảo dữ liệu) hoặc phần mềm đóng gói cứng (bị khóa nhà cung cấp, chi phí cấp phép cao). OpenCoop DX-OS tách phần hạ tầng dùng chung thành một **Lõi Open-Core** (`MIT`, thành phần lõi **100% OSI**) tự cài trên Docker Compose, cô lập từng hợp tác xã theo `htx_code`, và cho phép gắn từng ngành dọc qua `app.yaml` mà không viết lại Lõi. Phần không phải OSI (`n8n`, API LLM ngoài) là tùy chọn hoàn toàn — hệ thống chạy đầy đủ khi tắt chúng.
 
-Mã nguồn được phát hành theo **MIT**. Các thành phần làm nên lõi của hệ thống đều có giấy phép OSI, nên một HTX hay một đơn vị khác có thể tự chạy, kiểm tra và sửa đổi toàn bộ phần lõi. Phần không phải OSI chỉ là các tích hợp tuỳ chọn, và hệ thống chạy đầy đủ khi không có chúng.
-
-Kiến trúc theo hướng **Hexagonal (Ports & Adapters)** ở tầng nghiệp vụ, và **mini-app** ở tầng mở rộng: một app được cài bằng `./dxos` mà không sửa lõi.
+Kiến trúc theo hướng **Hexagonal (Ports & Adapters)** ở tầng nghiệp vụ, **Zero-Trust Fail-Closed** ở cổng API, và **Human-in-the-Loop** ở lớp AI Agentic.
 
 ## ✨ Tính năng
 
-Danh sách theo phiên bản trong [CHANGELOG.md](./CHANGELOG.md). Lộ trình và các giai đoạn GĐ0–GĐ4 nằm trong [docs/product-roadmap.md](./docs/product-roadmap.md).
+Chi tiết từng phiên bản trong [CHANGELOG.md](./CHANGELOG.md), lộ trình v1.x tại [docs/product-roadmap.md](./docs/product-roadmap.md) và định hướng v2.0 tại [docs/product-roadmap-v2.md](./docs/product-roadmap-v2.md).
 
-**Từ v1.18.0 đến v1.20.0 (GĐ1–GĐ2): sổ sách và truy xuất**
+| Tầng | Phân hệ tiêu biểu (`v1.42.0`) | Đã kiểm chứng |
+| --- | --- | --- |
+| **Tầng 1 · Lõi chung** | SSO Keycloak đa vai trò, cổng APISIX, Hasura RLS, `core.outbox` (`dxos-outbox`), kiểm toán chuỗi băm `audit.events` (SHA-256), lưu trữ `SeaweedFS + ClamAV`, telemetry MQTT/NGSI-LD, `/api/internal/app-core/*`, SDK `dxos-cli` (**Go / Python / Node**), **AI Command Center v2** (duyệt lô, rào chắn chính sách, `Autopilot` việc rủi ro thấp, `A7` hội thoại đa lượt), Telegram & Zalo relay. | CI Quality Gate, `db-integration`, `sdk-quickstart` (Go/Node/Py) |
+| **Tầng 2 · 3 App ngang** | `custom-books` (sổ ghi chép tự định nghĩa không cần code), `coop-finance` (tài chính HTX theo Luật HTX 2023, `FOR UPDATE`), `coop-ledger` (sổ cái xã viên chỉ ghi thêm + VietQR). | `apps-smoke`, Unit & DB integration tests |
+| **Tầng 3 · 5 Ngành dọc** | `tea-core` + `ocop-dossier` + `tea-cupping` + `workshop-hygiene` (chè & OCOP · `TC`); `shrimp-farm` (nuôi tôm & MQTT oxy hòa tan · `ST`); `lychee-orchard` (vải thiều xuất khẩu & khóa cách ly PHI/chiếu xạ · `LN`); `rice-coop` (lúa ST25 & đo ngập-khô xen kẽ AWD · `MX`); `dragon-fruit` (thanh long đa thị trường PHI/PUC/PHC & kho lạnh · `BT`). | CI `sector-acceptance` (15m15s xanh trên 4 HTX độc lập `TC/ST/LN/MX`), E2E Playwright |
 
-| Phân hệ | Đã có |
-| --- | --- |
-| ⚖️ **Cân búp và giá thu mua** | Trưởng HTX công bố giá theo từng loại búp trong ngày. Kế toán ghi phiếu cân theo hộ, thửa và loại (trừ mưa và tạp chất, tính kg và tiền). Thửa đang cách ly không cân được. Phiếu in 80 mm. |
-| 💰 **Vật tư, sổ thành viên, quyết toán** | Ghi vật tư ứng trước cho hộ. Trưởng HTX chốt kỳ với bảng tổng; mỗi hộ nhận `Tiền búp − Nợ vật tư = Thực lĩnh`. Phiếu A5 có mã VietQR để chuyển khoản. Sổ chỉ ghi thêm; sửa bằng dòng điều chỉnh. |
-| 🏭 **Mẻ sao sấy và lô hàng** | Mẻ gom các phiếu cân, ghi khối lượng chè khô theo cấp. Tỉ lệ tươi/khô 4,50–5,00 : 1; mẻ ngoài khoảng phải có giải trình. Lô được đóng từ tồn chè khô của mẻ đã xong. |
-| 📜 **Chứng nhận** | Lưu VietGAP, OCOP, hữu cơ và chứng nhận khác (PDF, JPG, PNG tới 10 MB). Thu hồi được; trang công khai hiện trạng thái thu hồi. |
-| 🏷️ **Một trang QR công khai** | `/q/<mã lô>` hiện bốn lớp: nguồn gốc, an toàn thuốc theo từng phiếu, mẻ sao và chứng nhận. Tên người được ẩn trừ khi trưởng HTX cho hiện. |
+<details>
+<summary><strong>Chi tiết gói tham chiếu đầu tiên OpenTea (v1.18.0 – v1.23.0)</strong></summary>
 
-**Từ v1.21.0 (GĐ3): điều hành và bán hàng**
+- ⚖️ **Cân búp và giá thu mua**: công bố giá theo ngày/loại; phiếu cân trừ mưa và tạp chất; khóa thửa đang cách ly thuốc BVTV; in phiếu 80 mm.
+- 💰 **Vật tư, sổ thành viên, quyết toán**: chốt kỳ `Tiền búp − Nợ vật tư = Thực lĩnh`, phiếu A5 kèm mã **VietQR**, sổ chỉ ghi thêm.
+- 🏭 **Mẻ sao sấy và lô hàng**: kiểm tra tỉ lệ tươi/khô 4,50–5,00 : 1; xuất trang truy xuất QR công khai `/q/<mã lô>` gồm 4 lớp và chứng nhận VietGAP/OCOP/hữu cơ (thu hồi được).
+- 📊 **Bảng điều hành, bán buôn, AI**: dự báo 14 ngày xưởng sao sấy, agent đối soát `A13` 05:45 mỗi sáng kèm bằng chứng, trợ lý đọc PDF có lớp chữ, nghe giọng đọc Piper TTS, nhận diện sâu bệnh 14 nhãn (`ai-models/tea/MODEL_CARD.md`) và Zalo ZNS 4 mẫu tin.
 
-- **Bảng điều hành cho trưởng HTX** (`/manager/dashboard`): sản lượng cân hôm nay so với hôm qua, giá, số tiền còn nợ thành viên, tồn chè khô theo cấp, công nợ thương lái và các cảnh báo đỏ. Kế toán có bảng điều hành riêng cho các khối tiền.
-- **Bán hàng từ tồn kho lô**: đơn bán buôn cho đối tác theo kg và giá, trừ tồn theo gam, thanh toán không vượt đơn, hạn thanh toán mặc định 30 ngày. Chỉ trưởng HTX huỷ được đơn, và chỉ khi chưa thanh toán.
-- **Báo cáo mùa vụ và năm** (`/manager/reports`): in A4, mỗi mục tải được dạng CSV.
-
-**Từ v1.22.0 và v1.23.0 (GĐ4): đối soát, dự báo, trợ lý và nhận diện sâu bệnh**
-
-- **Agent đối soát** (chạy 05:45 mỗi sáng): đề xuất hai cảnh báo cho cán bộ và trưởng HTX, mỗi cảnh báo kèm bằng chứng. Agent không đổi dữ liệu. Hai ngưỡng gồm: ứng thuốc mà không có nhật ký phun trong 10 ngày; phiếu cân vượt 1.800 kg/ha × 1,35 trên một thửa trong một lứa.
-- **Dự báo 14 ngày** cho xưởng sao sấy: kg búp tươi và chè khô theo tuần và theo thửa. Thửa không có lịch sử được tính theo định mức.
-- **Trợ lý kỹ thuật đọc PDF**: đọc các tệp PDF có lớp chữ trong thư viện HTX; câu trả lời dựa trên bốn đoạn khớp nhất và nêu tên tệp. PDF quét không được đọc.
-- **Nghe**: nút đọc to giá, hướng dẫn nhật ký, kế hoạch chăm sóc và số dư. Nút không đọc số tài khoản ngân hàng.
-- **Zalo ZNS cho thành viên**: bốn loại tin (giá búp, phiếu cân, hết thời gian cách ly, kết quả quyết toán) qua một Official Account chung của nền tảng và relay `dxos-zalo`. Mỗi HTX bật, chọn loại tin, giờ im lặng và hạn mức tháng. Hộ không đồng ý thì không nhận tin.
-- **Nhận diện sâu bệnh**: 14 nhãn (năm dịch hại chủ lực, lá khoẻ, không phải lá chè, khác). Cán bộ chọn nhãn khi xác nhận báo cáo. Mô hình có sổ đăng ký phiên bản và sha256; mô hình không khớp sổ thì không được nạp. Trưởng HTX bật hoặc tắt việc dùng ảnh đã xác nhận để huấn luyện.
-- **Tổng hợp chất lượng mô hình**: các cổng kiểm định nêu rõ trong [ai-models/tea/MODEL_CARD.md](./ai-models/tea/MODEL_CARD.md). Với ảnh chè Thái Nguyên, độ chính xác thực tế chưa được đo đầy đủ.
+</details>
 
 ## 🧭 Vai trò và chuyển vai trò
 
 | Vai trò | Ai | Làm gì chính |
 | --- | --- | --- |
-| `platform_admin` | Quản trị nền tảng | Quản lý HTX, danh mục thuốc BVTV, cấu hình AI và ngân sách từng HTX, mẫu tin và token Zalo. |
-| `manager` | Trưởng HTX | Công bố giá, duyệt nhật ký và đơn, chốt quyết toán, bảng điều hành, bán buôn, chứng nhận, thành viên, Kho ứng dụng. |
-| `accountant` | Kế toán (bàn cân) | Ghi phiếu cân, vật tư ứng trước, sổ thành viên, phiếu chuyển khoản, bảng điều hành về tiền. |
-| `officer` | Cán bộ kỹ thuật | Duyệt nhật ký, xác nhận báo cáo bệnh, lịch thu hoạch, mẻ sao sấy, lô hàng. |
-| `farmer` | Nông hộ | Nhật ký, lịch thu hoạch và thời gian cách ly, chẩn đoán bệnh, số dư và phiếu cân của mình, nhận tin Zalo. |
+| `platform_admin` | Quản trị nền tảng | Quản lý các HTX, danh mục vật tư/thuốc chuẩn, cấu hình AI và ngân sách từng HTX, mẫu tin và kênh tích hợp. |
+| `manager` | Trưởng HTX | Quản trị hồ sơ HTX, cài/gỡ mini-app từ Kho ứng dụng, công bố bảng tin, duyệt đề xuất AI, chốt kỳ quyết toán và bán buôn. |
+| `accountant` | Kế toán | Ghi phiếu thu mua/cân hàng, vật tư ứng trước, sổ thành viên, phiếu chuyển khoản VietQR, theo dõi công nợ. |
+| `officer` | Cán bộ kỹ thuật | Duyệt nhật ký sản xuất, xác nhận kiểm tra hiện trường/bệnh hại, quản lý lịch mùa vụ, chế biến và xuất lô QR. |
+| `farmer` | Xã viên / Nông hộ | Ghi nhật ký sản xuất (web/Telegram), theo dõi lịch thu hoạch & thời gian cách ly, xem số dư & phiếu quyết toán, nhận thông báo. |
 
 Một tài khoản có thể giữ nhiều vai trò trong cùng một HTX và chuyển vai trò từ menu. Dữ liệu được lọc theo mã HTX trong token của người dùng: mỗi HTX chỉ thấy dữ liệu của mình.
 
@@ -503,10 +566,13 @@ OpenCoop-DX-OS/
 
 ## 📚 Tài liệu
 
+- 📋 **[Hướng dẫn chấm thi & Đối chiếu PoF (OLP 2026)](./docs/judging-guide.md)** — đối chiếu 6 tiêu chí PoF (50đ), 4 lệnh kiểm chứng 4 nguyên lý DX-OS và ma trận giấy phép OSI vs tùy chọn.
+- 🎬 **[Kịch bản Demo 12 phút & Bộ Q&A](./docs/demo-and-qa.md)** — kịch bản 1 mạch xuyên suốt, phân công 3 thành viên và trả lời thẳng các câu hỏi phản biện.
+- 🇬🇧 **[English Overview](./README.en.md)** — tóm tắt kiến trúc 3 tầng, giấy phép và lệnh chạy kiểm chứng bằng tiếng Anh.
 - 🗂️ **[Mục lục tài liệu](./docs/README.md)** — bản đồ tài liệu theo vai trò.
-- 📖 **[Project context](./docs/project-context.md)** — công nghệ, thuật ngữ ngành chè và các luật cốt lõi.
-- 🧭 **[Lộ trình sản phẩm v1.x](./docs/product-roadmap.md)** — giai đoạn GĐ0–GĐ4 chuỗi giá trị chè.
 - 🚀 **[Lộ trình sản phẩm v2.0 (OpenCoop DX-OS)](./docs/product-roadmap-v2.md)** & **[ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md)** — định hướng đa HTX, plugin ngành & Xưởng AI Agentic.
+- 📖 **[Project context](./docs/project-context.md)** — công nghệ, thuật ngữ và các bất biến cốt lõi.
+- 🧭 **[Lộ trình sản phẩm v1.x](./docs/product-roadmap.md)** — giai đoạn GĐ0–GĐ4 gói tham chiếu OpenTea.
 - 🏛️ **[Rules and limits](./docs/rules-and-limits.md)** — ràng buộc nghiệp vụ và giới hạn đã biết.
 - 🔌 **[API contract](./docs/api-contract.md)** — endpoint của web app và gateway.
 - 🗄️ **[Database schema](./docs/database-schema.md)** — cấu trúc PostgreSQL, đối chiếu với `schema.prisma`.
