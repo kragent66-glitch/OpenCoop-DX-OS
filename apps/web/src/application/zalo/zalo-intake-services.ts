@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 import { ensureAppActions, getAction, type StarterRole } from '@/application/agent/action-catalog'
 import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
 import { pluginChatAction } from '@/application/telegram/chat/plugin-chat-action'
@@ -9,6 +10,7 @@ import { assistantRequests, userDrafts } from '@/application/telegram/telegram-s
 import type { AssistantRequestRow } from '@/domain/telegram/ports/AssistantRequestRepository'
 import type { ZaloLink } from '@/domain/zalo/ports/ZaloInboundRepository'
 import { KeycloakLiveRoleReader } from '@/infrastructure/auth/dxos-web-roles.client'
+import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
 import { PrismaZaloConversationRepository } from '@/infrastructure/db/zalo/PrismaZaloConversationRepository'
 import { TelegramPhotoStore } from '@/infrastructure/storage/telegram-photo-store'
@@ -21,10 +23,15 @@ import { zaloCsOutbox, zaloInboundRepository } from './zalo-services'
 /** The draft use case of the chat, answering on Zalo: the sender hears the outcome on the channel they wrote from. */
 const zaloDrafts = () => ({ execute: (input: Parameters<ReturnType<typeof userDrafts>['execute']>[0]) => userDrafts().execute({ ...input, replyChannel: 'zalo' }) })
 
-export function zaloIntakeEngine(): ZaloIntakeEngine {
+/** `said` collects the texts sent by this engine, for the session history. */
+export function zaloIntakeEngine(said?: string[]): ZaloIntakeEngine {
   return new ZaloIntakeEngine({
     conversations: new PrismaZaloConversationRepository(),
-    reply: (htxCode, zaloUserId, text) => zaloCsOutbox().enqueue([{ htxCode, zaloUserId, kind: 'chat', text }]),
+    sessions: new ChatSessionService(new PostgresChatSessionRepository()),
+    reply: (htxCode, zaloUserId, text) => {
+      said?.push(text)
+      return zaloCsOutbox().enqueue([{ htxCode, zaloUserId, kind: 'chat', text }])
+    },
     // Plugin actions that take drafts from users only; the built-in tea flows are Telegram-only (spec 4.6).
     actionOf: (htxCode, name) => {
       const definition = getAction(name, htxCode)
@@ -86,12 +93,17 @@ export function zaloPhotoSink(): ZaloPhotoSink {
 }
 
 /** The assistant's answer for a Zalo request: the live user is read again, then the engine starts the flow. */
-export async function applyZaloIntent(row: AssistantRequestRow, intent: Intent, now: Date): Promise<void> {
+export async function applyZaloIntent(row: AssistantRequestRow, intent: Intent, now: Date): Promise<string> {
   const zaloUserId = row.zaloUserId ?? ''
   const link = zaloUserId ? await zaloInboundRepository().activeLinkByZaloUser(zaloUserId) : null
-  if (!link || link.userId !== row.userId) return
+  if (!link || link.userId !== row.userId) return ''
   await ensureAppActions()
   const user = await resolveUser(link)
-  if (!user) return tell(link.htxCode, zaloUserId, NO_PERMISSION_VI)
-  await zaloIntakeEngine().applyIntent(user, intent, now, row.id)
+  if (!user) {
+    await tell(link.htxCode, zaloUserId, NO_PERMISSION_VI)
+    return NO_PERMISSION_VI
+  }
+  const said: string[] = []
+  await zaloIntakeEngine(said).applyIntent(user, intent, now, row.id)
+  return said.join('\n')
 }

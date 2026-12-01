@@ -15,7 +15,6 @@ import type {
   AppendChatMessageInput,
   ChatSessionRepository,
   OpenChatSessionInput,
-  UpdateSessionFlowInput,
 } from '@/domain/agent/ports/ChatSessionRepository'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
@@ -167,18 +166,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
     return rows.reverse().map(mapMessage)
   }
 
-  async updateFlowState(input: UpdateSessionFlowInput): Promise<void> {
-    await prisma.$executeRaw`
-      UPDATE platform.chat_sessions
-      SET active_flow = ${input.activeFlow},
-          active_step = ${input.activeStep},
-          collected_slots = ${JSON.stringify(input.collectedSlots)}::jsonb,
-          updated_at = now()
-      WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
-    `
-  }
-
-  async closeOpenSession(
+  async clearFlowState(
     htxCode: string,
     channel: ChatSessionChannel,
     externalUserId: string,
@@ -186,30 +174,77 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
   ): Promise<void> {
     await prisma.$executeRaw`
       UPDATE platform.chat_sessions
+      SET active_flow = NULL, active_step = NULL, collected_slots = '{}'::jsonb, updated_at = now()
+      WHERE htx_code = ${htxCode} AND channel = ${channel} AND external_user_id = ${externalUserId}
+        AND workflow_kind = ${workflowKind} AND status = 'open'
+    `
+  }
+
+  async eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number> {
+    const externalUserId = who.externalUserId ?? null
+    const userId = who.userId ?? null
+    if (externalUserId === null && userId === null) return 0
+    return prisma.$transaction(async (tx) => {
+      const deleted = await tx.$executeRaw`
+        DELETE FROM platform.chat_messages
+        WHERE session_id IN (
+          SELECT id FROM platform.chat_sessions
+          WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
+        )
+      `
+      await tx.$executeRaw`
+        UPDATE platform.chat_sessions
+        SET status = 'closed', active_flow = NULL, active_step = NULL, collected_slots = '{}'::jsonb, updated_at = now()
+        WHERE channel = ${channel} AND status = 'open' AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
+      `
+      return deleted
+    })
+  }
+
+  async deleteMessagesOlderThan(htxCode: string, cutoff: Date): Promise<number> {
+    return prisma.$executeRaw`
+      DELETE FROM platform.chat_messages WHERE htx_code = ${htxCode} AND created_at < ${cutoff}
+    `
+  }
+
+  async closeIdleSession(htxCode: string, sessionId: string, idleBefore: Date): Promise<boolean> {
+    // By id and still idle: a concurrent message that already closed this one and opened a new session is left alone.
+    const closed = await prisma.$executeRaw`
+      UPDATE platform.chat_sessions
       SET status = 'closed',
           active_flow = NULL,
           active_step = NULL,
           updated_at = now()
-      WHERE htx_code = ${htxCode}
-        AND channel = ${channel}
-        AND external_user_id = ${externalUserId}
-        AND workflow_kind = ${workflowKind}
+      WHERE id = ${sessionId}::uuid
+        AND htx_code = ${htxCode}
         AND status = 'open'
+        AND last_message_at < ${idleBefore}
     `
+    return closed > 0
   }
 
   async listUnsummarized(htxCode: string, minDelta: number, limit: number, maxTurns: number): Promise<UnsummarizedSessionSlice[]> {
     const safeLimit = Math.max(1, Math.min(limit, 20))
     const safeTurns = Math.max(1, Math.min(maxTurns, 40))
+    // Leases the sessions (10 minutes) so an overlapping cycle or a second agent process skips them.
     const sessions = await prisma.$queryRaw<SessionDbRow[]>`
-      SELECT ${SESSION_COLUMNS}
-      FROM platform.chat_sessions
-      WHERE htx_code = ${htxCode}
-        AND status = 'open'
-        AND (turn_count - summarized_turn) >= ${minDelta}
-      ORDER BY last_message_at ASC
-      LIMIT ${safeLimit}
+      WITH picked AS (
+        SELECT id AS picked_id FROM platform.chat_sessions
+        WHERE htx_code = ${htxCode}
+          AND status = 'open'
+          AND (turn_count - summarized_turn) >= ${minDelta}
+          AND (summary_claimed_at IS NULL OR summary_claimed_at < now() - interval '10 minutes')
+        ORDER BY last_message_at ASC
+        LIMIT ${safeLimit}
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE platform.chat_sessions
+      SET summary_claimed_at = now()
+      FROM picked
+      WHERE id = picked.picked_id
+      RETURNING ${SESSION_COLUMNS}
     `
+    sessions.sort((a, b) => a.last_message_at.getTime() - b.last_message_at.getTime())
     const out: UnsummarizedSessionSlice[] = []
     for (const row of sessions) {
       const msgs = await prisma.$queryRaw<{ turn_index: number; role: ChatMessageRole; content: string }[]>`
@@ -237,9 +272,11 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
     const updated = await prisma.$queryRaw<{ id: string }[]>`
       UPDATE platform.chat_sessions
       SET summary = ${summary},
-          summarized_turn = GREATEST(summarized_turn, ${summarizedTurn}),
+          summarized_turn = ${summarizedTurn},
+          summary_claimed_at = NULL,
           updated_at = now()
       WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode}
+        AND summarized_turn < ${summarizedTurn} AND ${summarizedTurn} <= turn_count
       RETURNING id::text AS id
     `
     return updated.length > 0

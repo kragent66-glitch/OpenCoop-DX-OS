@@ -68,15 +68,29 @@ const FEED_DEF: ActionDefinition = {
   execute: async () => ({ status: 'executed' }),
 }
 
+const NOTE_DEF: ActionDefinition = {
+  ...FEED_DEF,
+  kind: 'app.shrimp-farm.write_note',
+  titleVi: 'Ghi chú',
+  payloadSchema: z.object({ note: z.string().min(1).max(100) }),
+  payloadFields: { note: { type: 'string', required: true, schema: z.string().min(1).max(100) } },
+  guardrails: { appId: 'shrimp-farm', checksPath: null, bounds: {}, checks: [] },
+  intake: { fields: { note: { descriptionVi: 'Ghi chú gì?' } }, examplesVi: ['ghi chú ao A1'] },
+  preview: (p) => [`Ghi chú: ${String(p.note)}`],
+}
+
 function buildTelegram(opts: { online?: boolean } = {}) {
   const rows = new Map<string, TelegramConversation>()
   const followUps: { text: string; followUp: FollowUpFlowContext }[] = []
   const drafts = { execute: jest.fn(async () => ({ id: 'proposal-1' })) }
   const feedAction = pluginChatAction(FEED_DEF, { drafts })
+  const noteAction = pluginChatAction(NOTE_DEF, { drafts })
+  const sessions = { endFlow: jest.fn(async () => undefined) }
+  let seq = 0
   const submit = jest.fn(async () => opts.online !== false)
   const submitFollowUp = jest.fn(async (_u: ChatUser, text: string, _now: Date, followUp: FollowUpFlowContext) => {
     followUps.push({ text, followUp })
-    return opts.online !== false
+    return opts.online !== false ? `fu-${++seq}` : null
   })
   const requests: AssistantSubmitter = { submit, submitFollowUp }
   const engine = new ChatEngine({
@@ -88,13 +102,14 @@ function buildTelegram(opts: { online?: boolean } = {}) {
     },
     tools: [],
     actions: [],
-    appActions: (_htx, name) => (name === FEED_DEF.kind ? feedAction : undefined),
+    appActions: (_htx, name) => (name === FEED_DEF.kind ? feedAction : name === NOTE_DEF.kind ? noteAction : undefined),
     photos: { put: jest.fn(), get: jest.fn(), delete: jest.fn() },
     requests,
+    sessions,
     callbackKey: KEY,
     proposalMessages: jest.fn(async () => []),
   })
-  return { engine, rows, followUps, drafts }
+  return { engine, rows, followUps, drafts, sessions }
 }
 
 describe('Conversational multi-turn intake v2', () => {
@@ -200,7 +215,8 @@ describe('Conversational multi-turn intake v2', () => {
       parseAssistantIntent({ type: 'unknown', reset: true, reply_vi: 'Dạ đã huỷ phiếu đang nhập ạ.' }),
       NOW
     )
-    expect(cancelled[0].text).toBe('Dạ đã huỷ phiếu đang nhập ạ.')
+    // The model's free text never reaches the user: a cancel has its fixed text.
+    expect(cancelled[0].text).toBe(TELEGRAM_TEXT.flowCancelled)
     expect(rows.has('101')).toBe(false)
 
     // When agent is offline (submitFollowUp returns false), natural text at choice step falls back to deterministic expectChoice
@@ -208,6 +224,101 @@ describe('Conversational multi-turn intake v2', () => {
     await offline.engine.applyIntent(FARMER, { type: 'action', name: FEED_DEF.kind, args: {} }, NOW)
     const res = await offline.engine.onText(FARMER, 'ao A1 nhé', NOW)
     expect(res.replies[0].text).toBe(TELEGRAM_TEXT.expectChoice)
+  })
+
+  describe('grounded replies (I3)', () => {
+    const question = parseAssistantIntent({ type: 'unknown', reply_vi: 'Được ạ, hái được rồi.' })
+
+    it('a free answer is never shown, with or without an open flow', async () => {
+      const idle = buildTelegram()
+      const none = await idle.engine.applyIntent(FARMER, question, NOW)
+      expect(none[0].text).toBe(TELEGRAM_TEXT.notUnderstood)
+
+      const open = buildTelegram()
+      await open.engine.applyIntent(FARMER, { type: 'action', name: FEED_DEF.kind, args: { pond_code: 'A1' } }, NOW)
+      const mid = await open.engine.applyIntent(FARMER, question, NOW)
+      expect(mid.map((r) => r.text).join('\n')).not.toContain('Được ạ')
+    })
+
+    it('a reply_vi on an action is shown only together with the draft it continues', async () => {
+      const { engine } = buildTelegram()
+      const replies = await engine.applyIntent(FARMER, { type: 'action', name: FEED_DEF.kind, args: { pond_code: 'A1' }, replyVi: 'Anh cho em biết loại thức ăn nhé?' }, NOW)
+      expect(replies[0].text).toContain('Anh cho em biết loại thức ăn nhé?')
+      expect(replies[0].text).toContain('Loại')
+    })
+  })
+
+  describe('session lifecycle (C1)', () => {
+    const startFlow = async (t: ReturnType<typeof buildTelegram>) => {
+      await t.engine.applyIntent(FARMER, { type: 'action', name: FEED_DEF.kind, args: { pond_code: 'A1', feed_type: 'Số 2', amount_kg: 12 } }, NOW)
+      return t.rows.get('101')!.token!
+    }
+
+    it('Huỷ clears the flow state of the session', async () => {
+      const t = buildTelegram()
+      const token = await startFlow(t)
+      await t.engine.onCallback(FARMER, { telegramUserId: '101', c: token, s: 'cancel', chatId: 101, messageId: 1 }, NOW)
+      expect(t.sessions.endFlow).toHaveBeenCalledWith('ST', 'telegram', '101')
+    })
+
+    it('Gửi (confirm) clears the flow state of the session', async () => {
+      const t = buildTelegram()
+      const token = await startFlow(t)
+      await t.engine.onCallback(FARMER, { telegramUserId: '101', c: token, s: 'ok', chatId: 101, messageId: 1 }, NOW)
+      expect(t.drafts.execute).toHaveBeenCalledTimes(1)
+      expect(t.sessions.endFlow).toHaveBeenCalledWith('ST', 'telegram', '101')
+    })
+
+    it('a natural reset and an expired flow clear it too', async () => {
+      const t = buildTelegram()
+      await startFlow(t)
+      await t.engine.applyIntent(FARMER, parseAssistantIntent({ type: 'unknown', reset: true }), NOW)
+      expect(t.sessions.endFlow).toHaveBeenCalledTimes(1)
+
+      const e = buildTelegram()
+      await startFlow(e)
+      const later = new Date(NOW.getTime() + 60 * 60 * 1000)
+      await e.engine.onText(FARMER, 'ao A1', later)
+      expect(e.sessions.endFlow).toHaveBeenCalledWith('ST', 'telegram', '101')
+    })
+
+    it('a natural cancel on a text step ends the flow instead of becoming the answer', async () => {
+      const t = buildTelegram()
+      await t.engine.applyIntent(FARMER, { type: 'action', name: NOTE_DEF.kind, args: {} }, NOW)
+      const res = await t.engine.onText(FARMER, 'Thôi huỷ', NOW)
+      expect(res.replies[0].text).toBe(TELEGRAM_TEXT.flowCancelled)
+      expect(t.rows.has('101')).toBe(false)
+    })
+  })
+
+  describe('follow-up guard (I6)', () => {
+    it('the answer of a follow-up is dropped when its flow is gone (Huỷ was pressed meanwhile)', async () => {
+      const t = buildTelegram()
+      await t.engine.applyIntent(FARMER, { type: 'action', name: FEED_DEF.kind, args: { pond_code: 'A1', feed_type: 'Số 2', amount_kg: 12 } }, NOW)
+      await t.engine.onText(FARMER, 'đổi thành 15 ký', NOW)
+      const token = t.rows.get('101')!.token!
+      await t.engine.onCallback(FARMER, { telegramUserId: '101', c: token, s: 'cancel', chatId: 101, messageId: 1 }, NOW)
+      const late = await t.engine.applyIntent(FARMER, { type: 'action', name: FEED_DEF.kind, args: { amount_kg: 15 } }, NOW, undefined, undefined, { requestId: 'fu-1', followUp: true })
+      expect(late).toEqual([])
+      expect(t.rows.has('101')).toBe(false)
+    })
+
+    it('two quick follow-ups: only the answer of the latest one is applied', async () => {
+      const t = buildTelegram()
+      await t.engine.applyIntent(FARMER, { type: 'action', name: FEED_DEF.kind, args: { pond_code: 'A1', feed_type: 'Số 2', amount_kg: 12 } }, NOW)
+      await t.engine.onText(FARMER, 'đổi thành 15 ký', NOW) // fu-1
+      await t.engine.onText(FARMER, 'à thôi 20 ký', NOW) // fu-2
+      const first = await t.engine.applyIntent(FARMER, { type: 'action', name: FEED_DEF.kind, args: { amount_kg: 15 } }, NOW, undefined, undefined, { requestId: 'fu-1', followUp: true })
+      expect(first).toEqual([])
+      const second = await t.engine.applyIntent(FARMER, { type: 'action', name: FEED_DEF.kind, args: { amount_kg: 20 } }, NOW, undefined, undefined, { requestId: 'fu-2', followUp: true })
+      expect(second[0].text).toContain('20 kg')
+    })
+
+    it('a fresh request is not held back by the guard', async () => {
+      const t = buildTelegram()
+      const replies = await t.engine.applyIntent(FARMER, { type: 'action', name: FEED_DEF.kind, args: { pond_code: 'A1' } }, NOW, undefined, undefined, { requestId: 'r1', followUp: false })
+      expect(replies[0].text).toContain('Loại')
+    })
   })
 
   it('supports Zalo mid-flow slot merge, card edit, and boundsReasonVi enforcement', async () => {

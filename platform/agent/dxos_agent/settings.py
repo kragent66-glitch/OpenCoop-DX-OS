@@ -103,13 +103,11 @@ def _typed(value: Any, default: Any) -> Any:
 
 
 def fetch_settings(gateway: CoreGatewayClient, default_provider: str = OLLAMA) -> AgentSettings:
-    """Read the settings; on failure keep external default active if explicitly configured without a local budget cap."""
+    """Read the settings; on failure the budget is unknown, which counts as spent, so paid providers wait for the next cycle."""
     try:
         return AgentSettings.from_payload(gateway.get_settings())
     except Exception:
-        log.warning("Agent settings unavailable; using %s defaults for this cycle", default_provider)
-        if default_provider in ("anthropic", "openai"):
-            return AgentSettings(budget_exhausted=False, budget_has_limit=False)
+        log.warning("Agent settings unavailable; this cycle uses the local provider only (default was %s)", default_provider)
         return AgentSettings()
 
 

@@ -10,6 +10,8 @@ import { RecordZaloConsentUseCase } from './ZaloConsentUseCases'
 import { WithdrawalEndedScan } from './WithdrawalEndedScan'
 import { PrismaZaloInboundRepository } from '@/infrastructure/db/zalo/PrismaZaloInboundRepository'
 import { ZaloLinkService } from './ZaloLinkService'
+import { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
 import { PrismaZaloCsOutboxRepository } from '@/infrastructure/db/zalo/PrismaZaloCsOutboxRepository'
 import { PrismaNotificationRepository } from '@/infrastructure/db/notification/prisma-notification-repository'
 import { ZaloCsOutbox } from './ZaloCsOutbox'
@@ -24,7 +26,7 @@ export const withdrawalEndedScan = (): WithdrawalEndedScan => new WithdrawalEnde
 export const zaloConsents = (): RecordZaloConsentUseCase => new RecordZaloConsentUseCase(zaloRepository())
 
 export const zaloInboundRepository = (): PrismaZaloInboundRepository => new PrismaZaloInboundRepository()
-export const zaloLinkService = (): ZaloLinkService => new ZaloLinkService(zaloInboundRepository())
+export const zaloLinkService = (): ZaloLinkService => new ZaloLinkService(zaloInboundRepository(), undefined, new ChatSessionService(new PostgresChatSessionRepository()))
 /** The chat engine pulls in the Telegram services, which use this file: it is loaded on first use. */
 const lazyIntake: ZaloIntake = {
   onText: async (link, msgId, text) => (await import('./zalo-intake-services')).zaloIntake().onText(link, msgId, text),

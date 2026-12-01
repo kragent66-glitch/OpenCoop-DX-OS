@@ -1,16 +1,23 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Rolling Vietnamese conversation summarizer (v2.5 Wave 1)."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
+import logging
 from typing import Any, Mapping
 
 from ..client import CoreGatewayClient
 from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, compute_input_hash
 from ..providers.pricing import estimate_cost_usd
+from ..schedule import DailySchedule
 from ..settings import AgentSettings, choose_providers
 
+log = logging.getLogger("dxos_agent")
+
 AGENT_NAME = "assistant"
+BACKOFF_BASE = timedelta(minutes=5)
+BACKOFF_MAX = timedelta(hours=1)
+GATEWAY_PAGE_MAX = 20  # the web route caps `limit` at 20
 PROMPT_VERSION = "v2-5-summary-v1"
 
 SUMMARY_SCHEMA: dict[str, Any] = {
@@ -18,7 +25,7 @@ SUMMARY_SCHEMA: dict[str, Any] = {
     "required": ["summary_vi"],
     "additionalProperties": False,
     "properties": {
-        "summary_vi": {"type": "string", "maxLength": 1000},
+        "summary_vi": {"type": "string", "maxLength": 1200},
     },
 }
 
@@ -31,7 +38,7 @@ Hãy gộp `previous_summary` (nếu có) với các lượt mới trong `turns`
 3. Vướng mắc hoặc thông tin còn thiếu
 4. Bước tiếp theo
 
-Trả về duy nhất JSON: {"summary_vi": "..."} (tối đa 900 ký tự)."""
+Trả về duy nhất JSON: {"summary_vi": "..."} (tối đa 1200 ký tự)."""
 
 
 def _sanitize_slice(item: Mapping[str, Any]) -> dict[str, Any]:
@@ -48,7 +55,7 @@ def _sanitize_slice(item: Mapping[str, Any]) -> dict[str, Any]:
         )
     return {
         "workflow_kind": str(item.get("workflow_kind") or "intake"),
-        "previous_summary": str(item.get("previous_summary") or "")[:800],
+        "previous_summary": str(item.get("previous_summary") or "")[:1200],
         "turns": turns[:20],
     }
 
@@ -90,7 +97,7 @@ def _summarize_one(
     active = provider
     try:
         active, result = _complete(provider, fallback, messages)
-        summary_vi = str(result.data.get("summary_vi") or "").strip()[:1000]
+        summary_vi = str(result.data.get("summary_vi") or "").strip()[:1200]
         if not summary_vi:
             raise ValueError("empty summary_vi returned by model")
         cost = estimate_cost_usd(result.model, result.tokens_in, result.tokens_out) if active.external else 0.0
@@ -124,16 +131,42 @@ def run_session_summaries_once(
     now: datetime | None = None,
     default_provider: str = "ollama",
     limit: int = 5,
+    backoff: dict[str, tuple[int, datetime]] | None = None,
 ) -> int:
-    """Summarize pending sessions for one cooperative; returns count of sessions updated."""
+    """Summarize pending sessions for one cooperative; returns count of sessions updated.
+
+    One failing session never stops the others: it is paused (5 min, doubling, up to 1 h) in `backoff`, which the caller
+    keeps across cycles. The page asked for is widened by the paused sessions so they cannot starve the rest."""
     now = now or datetime.now(timezone.utc)
-    del now
-    sessions = gateway.get_unsummarized_sessions(limit=limit)
+    backoff = backoff if backoff is not None else {}
+    sessions = gateway.get_unsummarized_sessions(limit=min(limit + len(backoff), GATEWAY_PAGE_MAX))
     if not sessions:
         return 0
     provider, fallback = choose_providers(settings, AGENT_NAME, providers, default_provider=default_provider)
     updated = 0
     for item in sessions:
-        if _summarize_one(gateway, item, provider, fallback):
-            updated += 1
+        session_id = str(item.get("session_id") or "")
+        paused = backoff.get(session_id)
+        if paused and now < paused[1]:
+            continue
+        try:
+            if _summarize_one(gateway, item, provider, fallback):
+                updated += 1
+            backoff.pop(session_id, None)
+        except Exception:
+            failures = (paused[0] if paused else 0) + 1
+            pause = min(BACKOFF_BASE * 2 ** (failures - 1), BACKOFF_MAX)
+            backoff[session_id] = (failures, now + pause)
+            log.exception("Session summary failed for %s; paused for %s", session_id, pause)
+        if updated >= limit:
+            break
     return updated
+
+
+def run_session_retention(gateway: CoreGatewayClient, schedule: DailySchedule, now: datetime) -> int:
+    """Once a day the web deletes this cooperative's raw chat messages older than 90 days; returns how many."""
+    if not schedule.is_due(now):
+        return 0
+    deleted = gateway.purge_old_chat_messages()
+    schedule.record(now)  # only after a run that did not fail, so a failed run is retried
+    return deleted

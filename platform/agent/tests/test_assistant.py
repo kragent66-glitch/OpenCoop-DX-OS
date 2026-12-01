@@ -203,7 +203,7 @@ def test_plugin_intake_is_fenced_as_data_and_capped_and_the_prompt_says_it_is_no
 
 def test_session_context_is_fenced_and_conversational_fields_are_preserved():
     session = {
-        "summary": "s" * 1000,
+        "summary": "s" * 1500,
         "recent_turns": [{"role": "user", "text": f"t{i}"} for i in range(8)],
         "active_flow": "app.shrimp-farm.record_feeding",
         "active_step": "amount_kg",
@@ -218,7 +218,7 @@ def test_session_context_is_fenced_and_conversational_fields_are_preserved():
     gateway, seen = _run_plugin(_plugin_request(text="đổi thành 15 ký nhé", session=session), answer)
     user_payload = json.loads(seen[0][1].content)
     assert user_payload["session"]["trust"] == "untrusted"
-    assert len(user_payload["session"]["summary"]) == 800
+    assert len(user_payload["session"]["summary"]) == 1200
     assert len(user_payload["session"]["recent_turns"]) == 6
     assert user_payload["session"]["active_flow"] == "app.shrimp-farm.record_feeding"
     assert gateway.results[0]["intent"] == {
@@ -229,7 +229,7 @@ def test_session_context_is_fenced_and_conversational_fields_are_preserved():
     }
 
 
-def test_mid_flow_reset_intent_preserves_reset_and_reply_vi():
+def test_mid_flow_reset_intent_keeps_reset_and_drops_free_text():
     answer = {
         "type": "unknown",
         "name": "",
@@ -241,8 +241,13 @@ def test_mid_flow_reset_intent_preserves_reset_and_reply_vi():
         _plugin_request(text="thôi bỏ đi em", session={"active_flow": "app.shrimp-farm.record_feeding"}),
         answer,
     )
-    assert gateway.results[0]["intent"] == {
-        "type": "unknown",
-        "reset": True,
-        "reply_vi": "Dạ đã huỷ phiếu đang nhập ạ.",
-    }
+    assert gateway.results[0]["intent"] == {"type": "unknown", "reset": True}
+
+
+def test_a_free_answer_to_a_question_never_leaves_the_agent():
+    answer = {"type": "unknown", "name": "", "args": {}, "reply_vi": "Được ạ, hái được rồi."}
+    gateway, _ = _run_plugin(_plugin_request(text="phun thuốc hôm qua thì hôm nay hái được chưa?", session={}), answer)
+    assert gateway.results[0]["intent"] == {"type": "unknown"}
+    from dxos_agent.agents import assistant
+
+    assert "không trả lời câu hỏi" in assistant.SYSTEM_PROMPT.lower()

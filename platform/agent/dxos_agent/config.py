@@ -8,11 +8,11 @@ from pathlib import Path
 from .providers.anthropic import normalize_anthropic_base_url
 
 DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5"
-DEFAULT_AHV_MODEL = "minimax/MiniMax-M3"
 
 
 def _default_anthropic_model(base_url: str) -> str:
-    return DEFAULT_AHV_MODEL if "ahvchat.com" in base_url.lower() else DEFAULT_ANTHROPIC_MODEL
+    """The generic default for every host (no vendor-specific guess); a gateway that serves other models sets DXOS_ANTHROPIC_MODEL."""
+    return DEFAULT_ANTHROPIC_MODEL
 
 
 @dataclass(frozen=True)

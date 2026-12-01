@@ -3,6 +3,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { formatVnDate } from '@/application/agent/actions/journal-labels'
+import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 import { DomainError } from '@/domain/errors'
 import { isLabsEnabled } from '@/lib/labs'
 import { logger } from '@/lib/logger'
@@ -11,11 +12,11 @@ import type { TelegramConversation, TelegramRepository } from '@/domain/telegram
 import { TELEGRAM_BUTTON, TELEGRAM_TEXT } from '../messages'
 import type { OutboxReply, UpdateResponse } from '../TelegramUpdateHandler'
 import type { ReplyButton } from '../TelegramUpdateHandler'
-import { PHOTO_FIELD } from '@/application/agent/intake/schema-flow'
+import { CARD_STEP, PHOTO_FIELD } from '@/application/agent/intake/schema-flow'
 import { intakePhotoKey } from '@/infrastructure/storage/intake-photo-key'
 import { menuKeyboard, MENU_LABEL, type MenuKey } from './menu'
 import { editButton } from './mini-app'
-import { normalizeText } from './normalize'
+import { NATURAL_CANCEL, normalizeText } from './normalize'
 import { commandOf, routeText } from './router'
 import type { BulletinSpeech } from './speech'
 import type {
@@ -55,6 +56,8 @@ const PREFILL_KEY = '__prefill'
 /** The photo of a plugin draft (a key under `intake/`): sent with the sentence, or answered at the photo step. */
 const PHOTO_KEY = PHOTO_FIELD
 const KEPT_META = [SOURCE_KEY, PREFILL_KEY, PHOTO_KEY]
+/** The follow-up request a flow waits for: only its own answer may change the flow. */
+const FOLLOW_UP_KEY = '__followup_request_id'
 const CARD_FIRST = -1
 const CARD_SECOND = -2
 
@@ -75,7 +78,8 @@ export interface FollowUpFlowContext {
 export interface AssistantSubmitter {
   /** `messageId` is the Telegram message of the sentence; it names the draft a plugin action may produce. `photoKey` is the photo sent with it. */
   submit(user: ChatUser, text: string, now: Date, messageId?: number, photoKey?: string): Promise<boolean>
-  submitFollowUp?(user: ChatUser, text: string, now: Date, followUp: FollowUpFlowContext, messageId?: number): Promise<boolean>
+  /** The id of the request made, or null when the agent is offline or the text is too long. */
+  submitFollowUp?(user: ChatUser, text: string, now: Date, followUp: FollowUpFlowContext, messageId?: number): Promise<string | null>
 }
 
 export interface ProposalMessage {
@@ -102,6 +106,15 @@ export interface ChatEngineDeps {
   photoIntake?: (user: ChatUser) => Promise<boolean>
   /** Loads the plugin actions before a flow of one is resumed (the catalogue of a fresh process starts empty). */
   warmApps?: () => Promise<void>
+  /** Clears the flow state kept for the assistant when a flow ends (sent, cancelled, expired). */
+  sessions?: Pick<ChatSessionService, 'endFlow'>
+}
+
+/** Which request an assistant answer belongs to, so a follow-up answer that is no longer current is dropped. */
+export interface AnsweredRequest {
+  requestId: string
+  /** The request was made inside an open flow (its context carried the flow). */
+  followUp: boolean
 }
 
 export interface CallbackPress {
@@ -199,7 +212,7 @@ export class ChatEngine {
   constructor(private readonly deps: ChatEngineDeps) {}
 
   async menu(user: ChatUser): Promise<UpdateResponse> {
-    await this.discard(user.telegramUserId)
+    await this.discard(user.telegramUserId, user.tenant.htxCode)
     return only([send(user.chatId, TELEGRAM_TEXT.menuPrompt, menuKeyboard(user.tenant.role, this.deps.callbackKey, user.packs))])
   }
 
@@ -212,9 +225,9 @@ export class ChatEngine {
     if (open?.kind === 'flow') {
       if (command) {
         // A command replaces the flow it interrupts.
-        await this.discard(user.telegramUserId)
+        await this.discard(user.telegramUserId, user.tenant.htxCode)
       } else if (expired(open, now)) {
-        await this.discard(user.telegramUserId)
+        await this.discard(user.telegramUserId, user.tenant.htxCode)
         return only([send(user.chatId, TELEGRAM_TEXT.flowExpired)])
       } else {
         return this.textInFlow(user, open, text, now)
@@ -248,13 +261,13 @@ export class ChatEngine {
     }
     if (open?.kind !== 'flow' || open.flow === null) return only([send(chat, TELEGRAM_TEXT.photoOutsideFlow)])
     if (expired(open, now)) {
-      await this.discard(user.telegramUserId)
+      await this.discard(user.telegramUserId, user.tenant.htxCode)
       return only([send(chat, TELEGRAM_TEXT.flowExpired)])
     }
     if (open.flow === 'ask') return only([send(chat, TELEGRAM_TEXT.expectText)])
     const action = this.actionNamed(open.flow, user.tenant.htxCode)
     if (!action || open.step === null) {
-      await this.discard(user.telegramUserId)
+      await this.discard(user.telegramUserId, user.tenant.htxCode)
       return only([send(chat, TELEGRAM_TEXT.flowExpired)])
     }
     if (open.step < 0) return only([send(chat, TELEGRAM_TEXT.expectChoice)])
@@ -347,12 +360,12 @@ export class ChatEngine {
 
     const isCard = row.step !== null && row.step < 0
     if (expired(row, now)) {
-      await this.discard(press.telegramUserId)
+      await this.discard(press.telegramUserId, user?.tenant.htxCode)
       const text = isCard ? TELEGRAM_TEXT.cardExpired : TELEGRAM_TEXT.flowExpired
       return callbackOnly([edit(chat, press.messageId, text)], text, true)
     }
     if (press.s === 'cancel') {
-      await this.discard(press.telegramUserId)
+      await this.discard(press.telegramUserId, user?.tenant.htxCode)
       return callbackOnly([edit(chat, press.messageId, TELEGRAM_TEXT.flowCancelled)])
     }
     if (isCard) return this.cardPress(user, row, action, press, now)
@@ -392,8 +405,8 @@ export class ChatEngine {
   }
 
   /** Runs an intent the assistant returned (contract C7). The caller sends the replies through the outbox. */
-  async applyIntent(user: ChatUser, intent: Intent, now: Date, sourceRef?: string, photoKey?: string): Promise<OutboxReply[]> {
-    const replies = await this.runIntent(user, intent, now, sourceRef, photoKey)
+  async applyIntent(user: ChatUser, intent: Intent, now: Date, sourceRef?: string, photoKey?: string, answering?: AnsweredRequest): Promise<OutboxReply[]> {
+    const replies = await this.runIntent(user, intent, now, sourceRef, photoKey, answering)
     if (photoKey) await this.dropPhotoUnlessHeld(user, photoKey)
     return replies
   }
@@ -409,15 +422,17 @@ export class ChatEngine {
     }
   }
 
-  private async runIntent(user: ChatUser, intent: Intent, now: Date, sourceRef?: string, photoKey?: string): Promise<OutboxReply[]> {
+  private async runIntent(user: ChatUser, intent: Intent, now: Date, sourceRef?: string, photoKey?: string, answering?: AnsweredRequest): Promise<OutboxReply[]> {
     const open = await this.deps.repo.conversationOf(user.telegramUserId)
     const openLive = open?.kind === 'flow' && !expired(open, now) ? open : null
+    // The answer to a request made inside a flow counts only while that very request is the one the flow waits for.
+    if (answering?.followUp && (!openLive || openLive.state[FOLLOW_UP_KEY] !== answering.requestId)) return []
     if (intent.reset) {
-      await this.discard(user.telegramUserId)
+      await this.discard(user.telegramUserId, user.tenant.htxCode)
       return [
         send(
           user.chatId,
-          intent.replyVi ?? TELEGRAM_TEXT.flowCancelled,
+          TELEGRAM_TEXT.flowCancelled,
           menuKeyboard(user.tenant.role, this.deps.callbackKey, user.packs)
         ),
       ]
@@ -462,10 +477,8 @@ export class ChatEngine {
       }
       return this.annotateActionReplies(user, action, intent, response.replies, now)
     }
-    if (intent.replyVi) {
-      if (openLive) return [send(user.chatId, intent.replyVi)]
-      return [send(user.chatId, intent.replyVi, menuKeyboard(user.tenant.role, this.deps.callbackKey, user.packs))]
-    }
+    // Never a free answer of the model: it only coordinates (a question about the business is not answered here).
+    if (openLive) return [send(user.chatId, TELEGRAM_TEXT.notUnderstood)]
     return [this.notUnderstood(user)]
   }
 
@@ -513,11 +526,11 @@ export class ChatEngine {
     }
     const action = this.actionNamed(row.flow, user.tenant.htxCode)
     if (!action || row.step === null) {
-      await this.discard(user.telegramUserId)
+      await this.discard(user.telegramUserId, user.tenant.htxCode)
       return only([send(chat, TELEGRAM_TEXT.flowExpired)])
     }
     if (row.step < 0) {
-      const handled = await this.tryFollowUp(user, row, action.name, '__card__', text, now)
+      const handled = await this.tryFollowUp(user, row, action.name, CARD_STEP, text, now)
       if (handled) return handled
       return only([send(chat, TELEGRAM_TEXT.expectChoice)])
     }
@@ -528,6 +541,10 @@ export class ChatEngine {
     const state: Meta = { ...row.state }
     switch (step.kind) {
       case 'text':
+        if (NATURAL_CANCEL.has(normalizeText(text).trim())) {
+          await this.discard(user.telegramUserId, user.tenant.htxCode)
+          return only([send(chat, TELEGRAM_TEXT.flowCancelled)])
+        }
         if (text.length > step.maxLength) return only([send(chat, TELEGRAM_TEXT.tooLong(step.maxLength))])
         if (step.minLength !== undefined && text.length < step.minLength) return only([send(chat, TELEGRAM_TEXT.tooShort(step.minLength))])
         state[step.slot] = text
@@ -593,14 +610,14 @@ export class ChatEngine {
       row.state[PREFILL_KEY] && typeof row.state[PREFILL_KEY] === 'object'
         ? (row.state[PREFILL_KEY] as Meta)
         : {}
-    const ok = await this.deps.requests.submitFollowUp(user, text, now, {
+    const requestId = await this.deps.requests.submitFollowUp(user, text, now, {
       activeFlow,
       activeStep,
       collectedSlots: { ...prevPrefill, ...payloadOf(row.state) },
     })
-    if (!ok) return null
+    if (!requestId) return null
     const ttl = row.step !== null && row.step < 0 ? CARD_TTL_MS : FLOW_TTL_MS
-    await this.deps.repo.setFlow({ ...flowInputOf(row), expiresAt: new Date(now.getTime() + ttl) })
+    await this.deps.repo.setFlow({ ...flowInputOf(row), state: { ...row.state, [FOLLOW_UP_KEY]: requestId }, expiresAt: new Date(now.getTime() + ttl) })
     return only([send(user.chatId, TELEGRAM_TEXT.thinking)])
   }
 
@@ -677,6 +694,7 @@ export class ChatEngine {
   ): Promise<UpdateResponse> {
     const chat = press.chatId
     await this.deps.repo.deleteConversation(press.telegramUserId)
+    await this.deps.sessions?.endFlow(user.tenant.htxCode, 'telegram', press.telegramUserId)
     const payload = action.payloadSchema.safeParse(payloadOf(row.state))
     if (!payload.success) {
       await this.dropPhotos(row)
@@ -723,7 +741,7 @@ export class ChatEngine {
   private async menuPress(user: ChatUser, press: CallbackPress, now: Date): Promise<UpdateResponse> {
     if (press.s === 'listen') return this.listenPress(user)
     if (!(MENU_KEYS as string[]).includes(press.s)) return callbackOnly([], TELEGRAM_TEXT.staleButton, true)
-    await this.discard(press.telegramUserId)
+    await this.discard(press.telegramUserId, user?.tenant.htxCode)
     let result: UpdateResponse
     switch (press.s as MenuKey) {
       case 'today':
@@ -893,7 +911,7 @@ export class ChatEngine {
     const chat = user.chatId
     const payload = action.payloadSchema.safeParse(payloadOf(state))
     if (!payload.success) {
-      await this.discard(user.telegramUserId)
+      await this.discard(user.telegramUserId, user.tenant.htxCode)
       return only([send(chat, TELEGRAM_TEXT.executeFailed('Thiếu thông tin'))])
     }
     const preview = await action.preview(payload.data, user)
@@ -967,10 +985,12 @@ export class ChatEngine {
   }
 
   /** Ends a person's open conversation. A flow's stored photos go with it: they belong to no executed action. */
-  async discard(telegramUserId: string): Promise<void> {
+  async discard(telegramUserId: string, htxCode?: string): Promise<void> {
     const row = await this.deps.repo.conversationOf(telegramUserId)
     if (row?.kind === 'flow') await this.dropPhotos(row)
     await this.deps.repo.deleteConversation(telegramUserId)
+    // The flow is over for good: nothing of it may reach the next request of this person (not when a new flow starts: its next turn sets its own state).
+    if (row?.kind === 'flow' && htxCode) await this.deps.sessions?.endFlow(htxCode, 'telegram', telegramUserId)
   }
 
   private notUnderstood(user: ChatUser): OutboxReply {

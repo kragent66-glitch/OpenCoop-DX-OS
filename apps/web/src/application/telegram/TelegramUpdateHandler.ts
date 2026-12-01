@@ -18,6 +18,8 @@ import type { LiveRoleReader, LiveUserState } from '@/domain/telegram/ports/Live
 import type { AssistantRequestRepository } from '@/domain/telegram/ports/AssistantRequestRepository'
 import type { TelegramLink, TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import type { Tenant } from '@/lib/api/tenant'
+import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { logger } from '@/lib/logger'
 import { AssistantRequests } from './assistant/AssistantRequests'
 import { ChatEngine, PHOTO_MAX_BYTES, type IncomingPhoto, type ProposalMessage } from './chat/ChatEngine'
 import { ChatUserResolver } from './chat/ChatUserResolver'
@@ -90,7 +92,7 @@ export interface ChatServices {
   warmApps?: () => Promise<void>
   photoIntake?: (user: ChatUser) => Promise<boolean>
   /** Optional centralized chat session memory & rolling summary service (v2.5 Wave 1). */
-  sessions?: { recordUserTurnAndBuildContext: NonNullable<ConstructorParameters<typeof AssistantRequests>[4]>['recordUserTurnAndBuildContext'] }
+  sessions?: Pick<ChatSessionService, 'recordUserTurnAndBuildContext'> & Partial<Pick<ChatSessionService, 'endFlow' | 'eraseForUser'>>
 }
 
 /** The daily campaign's reads, its approve-all and drop, and its message for `/chiendich` (M7, contract C6). */
@@ -197,6 +199,7 @@ export class TelegramUpdateHandler {
       appActions: deps.chat.appActions,
       warmApps: deps.chat.warmApps,
       photoIntake: deps.chat.photoIntake,
+      ...(deps.chat.sessions?.endFlow && { sessions: { endFlow: deps.chat.sessions.endFlow.bind(deps.chat.sessions) } }),
     })
   }
 
@@ -323,6 +326,7 @@ export class TelegramUpdateHandler {
   private async unlinkUser(telegramUserId: string, chatId: number): Promise<UpdateResponse> {
     await this.chat.discard(telegramUserId)
     const removed = await this.deps.repo.unlinkUser({ telegramUserId })
+    await this.deps.chat.sessions?.eraseForUser?.('telegram', { externalUserId: telegramUserId }).catch((err: unknown) => logger.error('Telegram: could not erase the chat messages of an unlinked member', { err }))
     return { replies: [reply(chatId, removed ? TELEGRAM_TEXT.unlinked : TELEGRAM_TEXT.notLinked)] }
   }
 

@@ -240,3 +240,60 @@ describe('AssistantResultUseCase', () => {
     expect(enqueue.mock.calls[0][0][0].text).toBe(TELEGRAM_TEXT.noPermission('Trợ lý Telegram'))
   })
 })
+
+describe('session flow state of a request', () => {
+  const sessions = () => ({ recordUserTurnAndBuildContext: jest.fn(async () => ({ sessionId: 's1', context: { summary: '', recent_turns: [], active_flow: null, active_step: null, collected_slots: {} } })) })
+
+  test('a fresh sentence passes an empty flow state, so yesterday\'s slots never reach a new request', async () => {
+    const requests = requestRepo()
+    const memory = sessions()
+    const service = new AssistantRequests(requests, { heartbeatLastSeen: async () => NOW }, undefined, undefined, memory)
+    await service.submit(FARMER, 'cho ao A2 ăn', NOW)
+    expect(memory.recordUserTurnAndBuildContext).toHaveBeenCalledWith(
+      expect.objectContaining({ activeFlow: null, activeStep: null, collectedSlots: {} })
+    )
+  })
+
+  test('a Zalo fresh sentence does the same, and a follow-up keeps the open flow', async () => {
+    const requests = requestRepo()
+    ;(requests as { createForZalo?: unknown }).createForZalo = jest.fn(async () => 'z-req')
+    const memory = sessions()
+    const service = new AssistantRequests(requests, { heartbeatLastSeen: async () => NOW }, undefined, undefined, memory)
+    const user = { zaloUserId: 'z-1', tenant: { htxCode: 'TC', userId: 'u-farmer', role: 'farmer' } }
+    await service.submitZalo(user, 'cho ao A2 ăn', NOW)
+    expect(memory.recordUserTurnAndBuildContext).toHaveBeenLastCalledWith(expect.objectContaining({ activeFlow: null, collectedSlots: {} }))
+    await service.submitZaloFollowUp(user, '15 kg', NOW, { activeFlow: 'f', activeStep: '__card__', collectedSlots: { a: 1 } })
+    expect(memory.recordUserTurnAndBuildContext).toHaveBeenLastCalledWith(expect.objectContaining({ activeFlow: 'f', collectedSlots: { a: 1 } }))
+  })
+
+  test('a Telegram follow-up returns the id of its request', async () => {
+    const requests = requestRepo()
+    const service = new AssistantRequests(requests, { heartbeatLastSeen: async () => NOW })
+    expect(await service.submitFollowUp(FARMER, '15 kg', NOW, { activeFlow: 'f', activeStep: 's', collectedSlots: {} })).toBe('new-id')
+    expect(await new AssistantRequests(requests, { heartbeatLastSeen: async () => null }).submitFollowUp(FARMER, 'x', NOW, { activeFlow: 'f', activeStep: 's', collectedSlots: {} })).toBeNull()
+  })
+
+  test('the engine is told which request it answers and whether it continues an open flow', async () => {
+    const requests = requestRepo([
+      { id: 'fresh' },
+      { id: 'cont', sessionContext: { summary: '', recent_turns: [], active_flow: 'journal.create', active_step: 'parcel_id', collected_slots: {} } },
+    ])
+    const engine = { applyIntent: jest.fn(async (..._args: unknown[]) => []) }
+    const { useCase } = resultUseCase({ requests, engine: engine as never })
+    await useCase.execute('TC', 'fresh', { type: 'unknown' }, null, NOW)
+    await useCase.execute('TC', 'cont', { type: 'unknown' }, null, NOW)
+    expect(engine.applyIntent.mock.calls[0][5]).toEqual({ requestId: 'fresh', followUp: false })
+    expect(engine.applyIntent.mock.calls[1][5]).toEqual({ requestId: 'cont', followUp: true })
+  })
+
+  test('the assistant turn of a Zalo request is the text the member was actually sent', async () => {
+    const requests = requestRepo([{ id: 'z1', channel: 'zalo', zaloUserId: 'z-1', telegramUserId: null, chatId: null, sessionId: 's1' }])
+    const recordAssistantTurn = jest.fn(async () => undefined)
+    const useCase = new AssistantResultUseCase({
+      requests, links: {} as never, users: {} as never, engine: {} as never, enqueue: jest.fn(),
+      zalo: { applyIntent: jest.fn(async () => 'Bao nhiêu kg?') }, sessions: { recordAssistantTurn },
+    })
+    await useCase.execute('TC', 'z1', { type: 'action', name: 'app.x.y', args: {}, replyVi: 'không hiển thị' }, null, NOW)
+    expect(recordAssistantTurn).toHaveBeenCalledWith('TC', 's1', 'Bao nhiêu kg?', expect.anything())
+  })
+})

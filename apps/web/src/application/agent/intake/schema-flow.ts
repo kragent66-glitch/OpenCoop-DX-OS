@@ -6,6 +6,9 @@ import type { ActionDefinition } from '../action-catalog'
 /** The field of the photo step: a `__` name, so it is never a payload field and A7 cannot fill it. */
 export const PHOTO_FIELD = '__photo'
 
+/** The `active_step` of a flow that waits at its confirmation card; the engines and the assistant prompt share it. */
+export const CARD_STEP = '__card__'
+
 /** One question of the chat flow of a plugin action, derived from its payload schema (spec §4.5, step 4). */
 export interface SchemaStep {
   field: string

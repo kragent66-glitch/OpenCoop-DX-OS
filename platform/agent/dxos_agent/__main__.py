@@ -17,7 +17,7 @@ from . import __version__
 from .agents import app_builder, app_suggestions, app_workers, bulletin, cross_check, daily_campaign, disease_watch, field_watch, harvest_ready, improvement, staff_tasks, strategy
 from .agents.assistant import run_assistant_once
 from .agents.digest import DigestSchedule, run_digest
-from .agents.session_summarizer import run_session_summaries_once
+from .agents.session_summarizer import run_session_retention, run_session_summaries_once
 from .agents.journal_review import (
     AGENT_NAME as JOURNAL_REVIEW_AGENT,
     fetch_pending_entries,
@@ -44,6 +44,7 @@ APP_SUGGESTIONS_INTERVAL = timedelta(minutes=30)  # the web repeats no app propo
 HARVEST_READY_AT = time(5, 30)  # Vietnam time; early, so A9 at 06:00 reads its warnings
 DISEASE_WATCH_AT = time(5, 40)  # Vietnam time
 CROSS_CHECK_AT = time(5, 45)  # Vietnam time, after A3 and before A8 and A9
+SESSION_RETENTION_AT = time(3, 30)  # Vietnam time, a quiet hour
 STAFF_TASKS_AT = time(5, 50)  # Vietnam time, after A4 and A3 and before A9, which reads the tasks
 CAMPAIGN_AT = time(6, 0)  # Vietnam time, after A2, A4 and A3 (contract C5)
 BULLETIN_AT = time(5, 0)  # Vietnam time
@@ -121,6 +122,9 @@ class _CooperativeRuntime:
     bulletin: DailySchedule = field(default_factory=lambda: DailySchedule(BULLETIN_AT))
     improvement: WeeklySchedule = field(default_factory=lambda: WeeklySchedule(IMPROVEMENT_AT))
     app_builder_backoff: app_builder.RequestBackoff = field(default_factory=app_builder.RequestBackoff)
+    # Session id -> (failures, retry after): a session whose summary fails is paused, the others go on.
+    session_retention: DailySchedule = field(default_factory=lambda: DailySchedule(SESSION_RETENTION_AT))
+    summary_backoff: dict[str, tuple[int, datetime]] = field(default_factory=dict)
     strategy: SeasonSchedule = field(default_factory=lambda: SeasonSchedule(STRATEGY_AT))
     # The bulletin's LLM call can take minutes on a CPU server, so it runs on its own thread (one at a time).
     bulletin_thread: threading.Thread | None = None
@@ -135,6 +139,8 @@ def _reported(cfg: Config, providers: dict[str, LLMProvider]) -> list[str]:
     if cfg.provider_name == "replay":
         names += [name for name, key in (("anthropic", cfg.anthropic_api_key), ("openai", cfg.openai_api_key)) if key]
     return names
+
+
 
 
 def _build_providers(cfg: Config, token_client: KeycloakTokenClient) -> dict[str, LLMProvider]:
@@ -508,7 +514,14 @@ def run_once(
                     settings,
                     now,
                     default_provider=cfg.provider_name,
+                    backoff=runtime.summary_backoff,
                 ),
+            )
+        if hasattr(runtime.gateway, "purge_old_chat_messages"):
+            _guarded(
+                "session retention",
+                creds.htx_code,
+                lambda: run_session_retention(runtime.gateway, runtime.session_retention, now),
             )
         # Cheap when the mode is off; the web re-checks every condition, so a failed tick only delays the run.
         _guarded("autopilot tick", creds.htx_code, runtime.gateway.post_autopilot_tick)
