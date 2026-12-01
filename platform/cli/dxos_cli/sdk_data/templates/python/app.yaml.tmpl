@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: __YEAR__ __PUBLISHER__
+apiVersion: dxos/v1
+id: __APP_ID__
+name: "__APP_NAME__"
+description: Plugin tạo bằng dxos init.
+version: 0.1.0
+license: MIT
+publisher: "__PUBLISHER__"
+requires: { core: ">=1.27.0" }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+routes:
+  protected:
+    /: [farmer, officer, accountant, manager]
+menu:
+  - { label: "__APP_NAME__", path: /, roles: [farmer, officer, accountant, manager] }
+store:
+  category: production
+  icon: sparkles
+  about: |
+    Đây là plugin khung do dxos init tạo ra; tác giả cần viết lại phần mô tả này.
+
+    Trang đầu chỉ chào người đang đăng nhập bằng tên, mã HTX và vai trò. Plugin chưa lưu gì và chưa đọc dữ liệu nào của HTX.

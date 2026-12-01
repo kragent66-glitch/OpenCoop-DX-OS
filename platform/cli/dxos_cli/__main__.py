@@ -6,33 +6,17 @@ import sys
 import time
 from pathlib import Path
 
-import psycopg
+try:
+    import psycopg
+except ModuleNotFoundError:  # the SDK commands (`dxos`) never need it
+    sys.exit("Lệnh vận hành cần psycopg: chạy pip install 'dxos-cli[operator]'")
 import yaml
 
-from dxos_cli import builder, commands, outbox, store, workflows
+from dxos_cli import builder, commands, outbox, store
 from dxos_cli.gateway import GatewayError, sync_gateway
 from dxos_cli.manifest import ManifestError, load_manifest, read_core_version, repo_root, validate_manifest
+from dxos_cli.sdk import cmd_validate  # one implementation, shared with the pip package
 from dxos_cli.steps import InstallError
-from dxos_cli.store_assets import check_store_files
-
-
-def cmd_validate(dirs: list[str]) -> int:
-    core = read_core_version(repo_root())
-    failed = False
-    for raw in dirs:
-        try:
-            manifest = load_manifest(Path(raw))
-            errors = validate_manifest(manifest, core, set())
-            if not errors:
-                errors = check_store_files(Path(raw), manifest) + workflows.check_files(Path(raw), manifest)
-        except ManifestError as exc:
-            errors = [str(exc)]
-        for message in errors:
-            print(f"{raw}: {message}", file=sys.stderr)
-        failed = failed or bool(errors)
-        if not errors:
-            print(f"{raw}: hợp lệ")
-    return 1 if failed else 0
 
 
 def cmd_manifest_id(raw: str) -> int:

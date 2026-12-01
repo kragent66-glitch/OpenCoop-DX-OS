@@ -140,9 +140,9 @@ Một lần chạy đầy đủ (không có mẫu đường dẫn) còn thử đ
 
 **Schema `core` và `DATABASE_URL`.** Tám bảng `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data` nằm ở schema `core`; migration đặt `search_path = "$user", public, core, app_tea` cho role chủ trong cơ sở dữ liệu này nên SQL không ghi schema (n8n, script, smoke, `./dxos`) vẫn chạy. Kết nối đang mở giữ đường dẫn cũ tới khi nối lại, nên sau `migrate` phải khởi động lại các dịch vụ (`make platform-up` khởi động lại `hasura`, `apisix` và `n8n` đang chạy; `make web-stop` dừng web trước khi migrate trên cài đặt đang chạy). `DATABASE_URL` không được có `?schema=`: Prisma ghim `search_path` về một schema và SQL thô không thấy bảng đã dời (web bỏ tham số này và cảnh báo một lần; bộ lọc không bắt khoá mã hoá phần trăm như `sch%65ma=` và `options=-c search_path=...`, hai dạng này vẫn ghim đường dẫn). SQL mới ghi `core.<bảng>` khi cần chắc chắn, không ghi `public.<bảng lõi>`. Từ v1.31.0 hai mươi tám bảng chè (`parcels`, `lots`, `member_ledger_entries`, ...; danh sách trong `scripts/schema-move-rollback-tea.sql`) nằm ở schema `app_tea` theo đúng cách đó: SQL mới ghi `app_tea.<bảng>`, không ghi `public.<bảng chè>`.
 
-### Nâng cấp từ 1.29.0 lên 1.39.0
+### Nâng cấp từ 1.29.0 lên 1.41.0
 
-Một cài đặt đi thẳng từ 1.29.x lên 1.39.0 áp mọi thay đổi dưới đây trong một lần (một lần `migrate` chạy cả hai migration). Lệnh từng bước cho ba loại cài đặt nằm ở README, mục "Nâng cấp một cài đặt đang chạy" (và "Lùi về bản trước"); ghi chú đầy đủ của từng bản nằm ở "Upgrade notes" của [CHANGELOG.md](../CHANGELOG.md). Web cũ không được chạy trong lúc `migrate` (hai migration đổi schema của bảng), và sao lưu cơ sở dữ liệu trước.
+Một cài đặt đi thẳng từ 1.29.x lên 1.41.0 áp mọi thay đổi dưới đây trong một lần (một lần `migrate` chạy cả hai migration). Lệnh từng bước cho ba loại cài đặt nằm ở README, mục "Nâng cấp một cài đặt đang chạy" (và "Lùi về bản trước"); ghi chú đầy đủ của từng bản nằm ở "Upgrade notes" của [CHANGELOG.md](../CHANGELOG.md). Web cũ không được chạy trong lúc `migrate` (hai migration đổi schema của bảng), và sao lưu cơ sở dữ liệu trước.
 
 | Bản | Cơ sở dữ liệu và dịch vụ | Việc làm tay |
 | --- | --- | --- |
@@ -156,8 +156,10 @@ Một cài đặt đi thẳng từ 1.29.x lên 1.39.0 áp mọi thay đổi dư�
 | 1.37.0 | `09-telegram.sql` thêm `platform.assistant_requests.channel` và `zalo_user_id` (`telegram_user_id`, `chat_id` thành nullable dưới một CHECK mà dòng cũ thoả); `10-zalo.sql` thêm bảng `zalo_links` (có kiểm toán), `zalo_link_codes`, `zalo_inbound`, `zalo_conversations`, `zalo_cs_outbox` và hai cột `app_id`, `webhook_secret_enc` của `zalo_credentials`. Route công khai `zalo-webhook` và plugin `client-control` ở cổng. Không migration, không dịch vụ mới | Lượt `platform-init` phải chạy trước khi web mới khởi động (web chọn các cột mới của `zalo_credentials`); rồi `make gateway-sync` và khởi động lại `apisix`. Nhận tin từ Zalo vẫn đóng (503 `ZALO_INBOUND_NOT_VERIFIED`) cho tới khi hàm kiểm chữ ký được điền từ tài liệu chính thức; xem "Upgrade notes" của 1.37.0 trong CHANGELOG |
 | 1.38.0 | Không migration, không bảng hay cột mới của lõi, không dịch vụ mới. Giao diện Trung tâm duyệt v2 (hai làn, duyệt lô, chip luật, ảnh bằng chứng); route mới của lõi cho app `PUT /files/content` (dịch vụ `files`); metadata Hasura: vai `accountant` đọc `households` và `htx_profiles` của HTX mình. Ba app mới hoặc nâng cấp trong repo: `shrimp-farm` 0.7.0 (migration `002` đến `005` của chính app), `coop-finance` 0.1.0, `coop-ledger` 0.1.0 | Khởi động lại Hasura để nạp metadata (`make platform-up` / `make demo-up` làm; gói phát hành thì `restart hasura apisix`). App `shrimp-farm` đã cài: `./dxos upgrade miniapps/shrimp-farm` sau khi web đã lên 1.38.0 (manifest đòi lõi từ 1.38.0 vì tải tệp chứng nhận cần route mới). Không bước nào khác cho Trung tâm duyệt |
 | 1.39.0 | Không migration, không bảng hay cột mới, không dịch vụ mới, không đổi metadata Hasura. Chỉ mã web: trang Nông hộ (`/manager/households`, `/officer/households`) và API `/api/farm/households` thành lõi cho mọi HTX (HTX không có `tea-core` chỉ thấy hội viên và liên hệ, danh sách hội viên bỏ cột thửa và diện tích); `manager` tạo được hộ (cả Telegram `household.add` cho `officer` và `manager`); `accountant` không còn `PUT` hộ (403); đổi số điện thoại của hộ đã liên kết tài khoản trả 409 `HOUSEHOLD_PHONE_LOCKED` | Dựng hoặc kéo lại image web (`make web-up` / `make demo-up`; gói phát hành thì `pull web` rồi `up -d`). Không bước nào khác; không cần khởi động lại Hasura |
+| 1.40.0 | Không migration, không bảng hay cột mới, không dịch vụ mới, không đổi metadata Hasura. Chỉ thêm gói pip `dxos-cli` (`platform/cli`, lệnh `dxos init`, `validate`, `reuse`, `dev`) cho người viết plugin ngoài repo; `psycopg` chuyển sang extra `operator` của gói (image CLI vận hành vẫn cài nó từ `requirements.txt`); bash `./dxos` không đổi | Không có. Người viết plugin cài gói theo `platform/cli/README.md` (thẻ `v1.40.0`) |
+| 1.41.0 | Không migration của lõi, không bảng hay cột mới của lõi, không dịch vụ mới, không đổi tệp init hay metadata Hasura. Thêm plugin `lychee-orchard` 0.1.0 (schema `app_lychee_orchard` do migration `001_init.sql` của chính nó tạo khi cài; không cài mặc định), HTX mẫu `LN` (`platform/demo/ln-htx.sql`), job CI `sector-acceptance`, và `db-integration` chạy thêm test Postgres của vải | Không có. Muốn có demo: `make demo-seed-lychee` (đã nằm trong `make demo-up`); trên realm Keycloak đang chạy ba tài khoản `manager_ln`, `officer_ln`, `farmer_ln` do `./dxos demo accounts` tạo, không phải nhập lại realm |
 
-Lùi về bản trước: về 1.38.x, 1.37.x, 1.36.x, 1.35.x, 1.34.x, 1.33.x và 1.32.x không cần SQL (1.39.0 và 1.38.0 không đổi cơ sở dữ liệu của lõi; 1.37.0 chỉ thêm bảng và cột mà bản cũ bỏ qua; 1.36.0 chỉ thêm hai cột nullable mà bản cũ bỏ qua; 1.35.0 chỉ thêm một bảng mà bản cũ không đọc; 1.34.0 chỉ thêm cột nullable mà web cũ bỏ qua; 1.33.0 không đổi cơ sở dữ liệu); về 1.30.x chạy script lùi của chè; về 1.29.x chạy script chè rồi script lõi. Lệnh nằm ở README, mục "Lùi về bản trước".
+Lùi về bản trước: về 1.40.x, 1.39.x, 1.38.x, 1.37.x, 1.36.x, 1.35.x, 1.34.x, 1.33.x và 1.32.x không cần SQL (1.41.0, 1.40.0, 1.39.0 và 1.38.0 không đổi cơ sở dữ liệu của lõi; 1.37.0 chỉ thêm bảng và cột mà bản cũ bỏ qua; 1.36.0 chỉ thêm hai cột nullable mà bản cũ bỏ qua; 1.35.0 chỉ thêm một bảng mà bản cũ không đọc; 1.34.0 chỉ thêm cột nullable mà web cũ bỏ qua; 1.33.0 không đổi cơ sở dữ liệu); về 1.30.x chạy script lùi của chè; về 1.29.x chạy script chè rồi script lõi. Lệnh nằm ở README, mục "Lùi về bản trước".
 
 ## Demo sân khấu 10 phút
 
@@ -173,7 +175,7 @@ make demo-seed                 # dữ liệu demo: giá lá hôm nay, phiếu c�
 
 ### Tài khoản demo
 
-`./dxos demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]` chỉ tác động lên `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc`, `farmer_tc` và, khi gọi đích danh (từ v1.29.0), `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST (tên khác bị từ chối; danh sách mặc định vẫn là năm tài khoản của TC, `make demo-seed-shrimp` gọi đích danh ba tài khoản ST và chuyển `DEMO_PASSWORD` nếu có). Với từng tài khoản lệnh tạo nếu thiếu, đảm bảo vai realm và `htx_code` (TC hoặc ST), xoá `requiredActions` đang treo (ví dụ `CONFIGURE_TOTP`) và in từng thay đổi. Mật khẩu chỉ đổi khi có `--password`; thiết bị OTP chỉ bị gỡ khi có `--reset-otp`. Lệnh không tự chạy; anh chạy khi cần. Mật khẩu mặc định của realm là `Test1234!`.
+`./dxos demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]` chỉ tác động lên `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc`, `farmer_tc` và, khi gọi đích danh (từ v1.29.0), `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST (tên khác bị từ chối; danh sách mặc định vẫn là năm tài khoản của TC, `make demo-seed-shrimp` gọi đích danh ba tài khoản ST và chuyển `DEMO_PASSWORD` nếu có). Với từng tài khoản lệnh tạo nếu thiếu, đảm bảo vai realm và `htx_code` (TC hoặc ST), xoá `requiredActions` đang treo (ví dụ `CONFIGURE_TOTP`) và in từng thay đổi. Mật khẩu chỉ đổi khi có `--password`; thiết bị OTP chỉ bị gỡ khi có `--reset-otp`. Lệnh không tự chạy; anh chạy khi cần. Từ giai đoạn 4 (v2) gọi đích danh được thêm `manager_ln`, `officer_ln`, `farmer_ln` của HTX vải thiều mẫu LN (HTX `LN`; `farmer_ln` có id cố định `6f2c9a10-1b3d-4e5f-8a01-0000000000c1`, nối với hộ `hh_ln_1`). Mật khẩu mặc định của realm là `Test1234!`.
 
 ### HTX tôm mẫu ST (từ v1.29.0)
 
@@ -193,6 +195,35 @@ Kịch bản: đăng nhập `manager_st`; thanh bên không có chữ "chè", T�
 
 Ghi nhật ký cho ăn bằng một câu nhắn (từ v1.36.0, `shrimp-farm` 0.3.0; cần `./dxos agent enable ST`, `./dxos apps actor enable`, bot Telegram đã bật và hai tài khoản đã liên kết với Telegram): `farmer_st` nhắn "ao A1 cho ăn 12 kg thức ăn số 2" cho bot (hoặc gửi ảnh kèm chú thích đó); trợ lý tách ao, loại thức ăn và số kg, hiện thẻ Xác nhận (ảnh kèm chú thích được giữ làm bằng chứng; `optional` không bao giờ bị hỏi). `manager_st` nhận thẻ duyệt một chạm; sau khi duyệt, dòng nhật ký xuất hiện ở Nhật ký cho ăn với người ghi là `farmer_st`, và `farmer_st` nhận "Đã ghi: …". Số kg trên 200 bị chặn ngay trong chat kèm lý do. Kiểm chứng tự động: `platform/tests/smoke-intake.sh` (chạy trong `smoke-agentic.sh`).
 
+### HTX vải thiều mẫu LN (từ giai đoạn 4 của v2)
+
+HTX thứ tư của bộ dữ liệu mẫu là `LN` ("HTX Vải thiều Lục Ngạn", Xã Phượng Sơn, Huyện Lục Ngạn, Tỉnh Bắc Giang): không có gói ngành nào. LN không nằm trong dữ liệu gốc (`npm run seed`), nên hồ sơ HTX và ba hộ `hh_ln_1`, `hh_ln_2`, `hh_ln_3` (điện thoại `0900500001` đến `0900500003`; hộ 1 nối với `farmer_ln`) do `platform/demo/ln-htx.sql` thêm, chạy lại an toàn.
+
+```bash
+make demo-seed-lychee          # thêm LN, ba tài khoản _ln, cài lychee-orchard cho LN, 4 khối, 4 lần phun, 2 lô thu, 1 lô xuất khẩu US
+```
+
+Lệnh (`platform/demo/seed-lychee.sh`) làm theo thứ tự: kiểm `postgres` và `web` đang chạy, nạp `ln-htx.sql`, `./dxos demo accounts manager_ln officer_ln farmer_ln` (có mật khẩu khi chạy qua `make demo-up DEMO_PASSWORD=...`), `./dxos install miniapps/lychee-orchard --htx LN`, `lychee-orchard seed-demo LN` trong container, rồi một dòng về lớp AI nếu nó chưa bật cho LN (là lựa chọn của chủ hệ thống). Không có cảm biến nên không có bước MQTT. Ngày của dữ liệu tính từ ngày chạy: khối `B2` (phun Azoxystrobin 3 ngày trước, cách ly 14 ngày) đang trong thời gian cách ly nên không ghi được lô; khối `B4` hết cách ly vào ngày mai (ca nhắc của worker `phi-watch`); lô xuất khẩu `US` đang mở chưa có hồ sơ chiếu xạ nên chưa đóng được. `make demo-up` gọi nó trước bước ST. Mật khẩu ba tài khoản là `Test1234!` khi realm vừa được nhập.
+
+Kịch bản: đăng nhập `manager_ln`; thanh bên không có chữ "chè", Tổng quan hiện thẻ "Khối đang hoạt động"; Khối vườn hiện `B2` còn cách ly; ghi lô cho `B2` bị từ chối kèm lý do, ghi lô cho `B1` hôm nay được; đóng lô xuất khẩu `US` bị nhắc hồ sơ chiếu xạ, ghi hồ sơ rồi đóng được. Kiểm chứng tự động: phần `[lychee-orchard acceptance]` của `platform/tests/smoke-sectors.sh` và `apps/web/tests/e2e/story/lychee-orchard.spec.ts`, cả hai trong job CI `sector-acceptance`.
+
+#### Job CI `sector-acceptance`
+
+Job riêng ở cuối `.github/workflows/ci.yml` (không sửa `apps-smoke`, `browser-store`): dựng stack như `browser-store`, rồi `bash platform/tests/smoke-sectors.sh` (mục `[households: every cooperative]` cần trang Nông hộ dùng chung của 1.39.0, mục `[lychee-orchard acceptance]`), `seed-shrimp.sh`, `seed-lychee.sh` và truyện trình duyệt. Smoke chạy trước vì nó cài rồi gỡ (`--purge`) plugin; phần còn lại để app ở trạng thái đã cài. `timeout-minutes: 45`. Ngân sách ước tính trước lần chạy đầu (giai đoạn 4 thay bằng số đo và chỉnh trần; nếu tổng đo được trên 35 phút thì tách thành hai job). Số tham chiếu từ lần chạy thành công gần nhất của `main`: `apps-smoke` 35,3 phút, `browser-store` 24,9, `platform-smoke` 25,1.
+
+| Phần | Ước tính (phút) |
+|---|---|
+| Dựng stack, seed, `make web-up`, Chromium (cùng chuỗi `browser-store`) | 8 |
+| Smoke households | 1 |
+| Smoke vải, gồm build image Go | 4 |
+| Smoke lúa, gồm build image Go (giai đoạn sau) | 4 |
+| Seed ST, LN, MX (image đã có trong cache lớp của runner) | 5 |
+| Hai truyện trình duyệt (vải, lúa) | 4 |
+| Kiểm cuối bốn ngành | 1 |
+| Tổng | 27; trần `timeout-minutes: 45` |
+
+Khi chỉ có phần vải (bản này) tổng ước tính khoảng 19 phút.
+
 ### Kịch bản theo vai
 
 - **Quản lý (`manager_tc`)**: Tổng quan, mục giá lá (`/manager/leaf-prices`) thấy giá hôm nay của ba hạng; Mẻ sao (`/manager/processing`) mở mẻ đã xong, tỉ lệ 4,75 trong dải 4,5 đến 5,0; Lô (`/manager/lots`) mở `TC-CHE-A3-001`; Chứng nhận (`/manager/certificates`) thấy VietGAP mẫu còn hạn; Quyết toán (`/manager/settlements`) mở kỳ đã chốt, xem phiếu của hộ Hoàng Văn Tâm có mã VietQR và khoản ứng phân NPK đã trừ.
@@ -207,3 +238,17 @@ Ghi nhật ký cho ăn bằng một câu nhắn (từ v1.36.0, `shrimp-farm` 0.3
   ```
 
   Lệnh dùng đúng hàm mà lịch hằng ngày gọi (cùng ngưỡng cài đặt của HTX), không kiểm tra lịch. Mỗi khoản ứng và mỗi bậc vượt định mức chỉ được báo một lần, nên chạy lại không tạo thêm đề xuất. Xem đề xuất ở `/manager/ai` hoặc `/officer/ai`.
+
+## Phát hành
+
+Danh sách kiểm sau khi gắn thẻ `vX.Y.Z` (gói pip `dxos-cli` được cài từ thẻ, không đăng PyPI; số phiên bản của gói là `platform/cli/dxos_cli/sdk_data/core-version.txt`, đồng bộ bằng `make sdk-sync` mỗi lần tăng phiên bản lõi). Chạy trong một venv sạch, ngoài repo:
+
+```bash
+python3 -m venv /tmp/dxos-check && . /tmp/dxos-check/bin/activate
+pip install "dxos-cli @ git+https://github.com/maiychrus25/OpenCoop-DX-OS@vX.Y.Z#subdirectory=platform/cli"
+dxos --version                                   # dxos-cli X.Y.Z
+cd "$(mktemp -d)" && dxos init demo --template python --publisher x
+dxos validate demo
+```
+
+Bước này không nằm trong CI vì thẻ chưa có khi CI chạy.

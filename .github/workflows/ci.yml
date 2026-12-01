@@ -349,6 +349,7 @@ jobs:
             miniapps/dragon-fruit/go.sum
             miniapps/coop-finance/go.sum
             miniapps/coop-ledger/go.sum
+            miniapps/lychee-orchard/go.sum
             miniapps/rice-coop/go.sum
             platform/outbox/go.sum
       - name: Outbox Unit Tests
@@ -376,6 +377,8 @@ jobs:
         run: PYTHONPATH=platform/cli python -m dxos_cli validate miniapps/*
       - name: Mini-app Kit Check
         run: bash scripts/appkit-sync.sh --check
+      - name: SDK Data Check
+        run: bash scripts/sdk-sync.sh --check
       - name: Mini-app Kit Unit Tests
         run: cd platform/appkit && python -m pip install -r ../../miniapps/tea-shop/requirements-dev.txt && python -m pytest tests -q -W error
       - name: Mini-app Unit Tests
@@ -387,6 +390,7 @@ jobs:
           (cd miniapps/dragon-fruit && go vet ./... && go test ./...)
           (cd miniapps/coop-finance && go vet ./... && go test ./...)
           (cd miniapps/coop-ledger && go vet ./... && go test ./...)
+          (cd miniapps/lychee-orchard && go vet ./... && go test ./...)
           (cd miniapps/rice-coop && go vet ./... && go test ./...)
           for app in tea-tour leaf-purchase tea-shop farm-supply custom-books htx-dashboard ocop-dossier tea-cupping workshop-hygiene; do
             (cd "miniapps/$app" && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error)
@@ -1000,6 +1004,191 @@ jobs:
         run: |
           df -h /
           for name in $(docker ps -a --filter "name=-app-" --filter "name=dxos-builder" --format '{{.Names}}'); do
+            echo "== $name"
+            docker logs --tail 200 "$name" 2>&1 || true
+          done
+          docker compose -f docker/docker-compose.yml logs
+
+  # The five-minute promise of dxos-cli: init, validate, dev and a health check from an installed package, outside the
+  # repository and without the stack. Only steps 2 to 7 are timed; installing the package and the Docker steps are not.
+  sdk-quickstart:
+    name: sdk-quickstart (${{ matrix.template }}, python ${{ matrix.py }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        template: [python, node, go]
+        py: ['3.12']
+        include:
+          - template: python
+            py: '3.11'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.py }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+
+      - name: Quickstart
+        env:
+          T: ${{ matrix.template }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/quickstart"
+          mkdir -p "$work" && cd "$work"
+          python -m venv venv
+          . venv/bin/activate
+          pip install -q "$GITHUB_WORKSPACE/platform/cli"   # step 1, not timed
+          dev_pid=""
+          cleanup() {
+            [ -n "$dev_pid" ] && kill -TERM "$dev_pid" 2>/dev/null || true
+            docker rm -f "demo-$T" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          wait_for() {  # wait_for <url> <seconds>
+            for _ in $(seq 1 "$2"); do
+              curl -fsS "$1" >/dev/null 2>&1 && return 0
+              sleep 1
+            done
+            echo "no answer from $1 after $2 seconds" >&2
+            return 1
+          }
+          case "$T" in
+            python) test_cmd=(python -m unittest -v) ;;
+            node) test_cmd=(node --test) ;;
+            go) test_cmd=(sh -c 'go vet ./... && go test ./...') ;;
+          esac
+          start=$SECONDS
+          dxos init "demo-$T" --template "$T" --publisher "CI"                       # step 2
+          dxos validate "demo-$T"                                                    # step 3
+          dxos reuse "demo-$T"
+          (cd "demo-$T" && "${test_cmd[@]}")                                         # step 4
+          dxos dev "demo-$T" --port 8090 > dev.log 2>&1 &                            # step 5
+          dev_pid=$!
+          wait_for http://127.0.0.1:8090/_dxos/health 120 || { cat dev.log; exit 1; }
+          curl -fsS "http://127.0.0.1:8090/apps/demo-$T/" | tee page.html           # step 6
+          grep -q DEV page.html
+          kill -TERM "$dev_pid"                                                      # step 7
+          wait "$dev_pid" || true
+          dev_pid=""
+          elapsed=$((SECONDS - start))
+          echo "init to health: ${elapsed} seconds"
+          if [ "$elapsed" -ge 300 ]; then
+            echo "Too slow: ${elapsed} seconds (limit 300)" >&2
+            exit 1
+          fi
+          docker build -q -t "demo-$T" "demo-$T"                                     # step 8, not timed
+          docker run -d --name "demo-$T" --user 10001:10001 --read-only -p 18081:8080 "demo-$T"   # step 9
+          wait_for http://127.0.0.1:18081/healthz 30 || { docker logs "demo-$T"; exit 1; }
+
+      - name: Remove build leftovers of the package
+        if: always()
+        run: rm -rf platform/cli/build platform/cli/*.egg-info
+
+  # ─── Sector acceptance: the household page for every cooperative and the lychee plugin, on a stack of its own ───
+  # A job of its own, so the 35 minutes of apps-smoke and the 25 of browser-store are not touched. Budget (docs/dev-setup.md, "Job
+  # sector-acceptance"): about 20 minutes estimated before the first run, of the 45 allowed; task 8 replaces it with the measured time.
+  sector-acceptance:
+    name: Sector Acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: [lint, changes]
+    if: needs.changes.outputs.stack == 'true'
+    env:
+      BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        working-directory: apps/web
+        run: npm install --no-audit --no-fund
+      - name: Prepare Environments
+        run: |
+          cp .env.example .env.local
+          cp docker/.env.local.example docker/.env.local
+      # disease-api mounts ai-models; the model files are on the models-2026.11 release, not in Git (checked by SHA-256).
+      - name: Download model files
+        run: bash download-model.sh
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The Ollama image alone unpacks to several GB; the runner's preinstalled SDKs leave too little disk for the full stack.
+      - name: Free Runner Disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Start Platform
+        run: make platform-up
+      # The base seed makes TC, LB, ST and the households the smoke reads; LN comes from the demo scripts below.
+      - name: Seed Demo Data
+        working-directory: apps/web
+        env:
+          DATABASE_URL: postgresql://agrimarket:your_password_here@localhost:5432/agrimarket
+        run: |
+          npx prisma generate
+          npm run seed
+      - name: Start Web
+        env:
+          # Every browser spec comes from one IP, so a Playwright retry must not hit the public 10/min limit.
+          DXOS_APP_PUBLIC_LIMIT: "1000"
+        run: make web-up
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      # First, because it installs lychee-orchard and removes it with --purge: what follows leaves the apps installed for the browser.
+      - name: Sector Smoke Test
+        run: bash platform/tests/smoke-sectors.sh
+      - name: Seed Shrimp Farm Demo For ST
+        run: bash platform/demo/seed-shrimp.sh
+      - name: Seed Lychee Demo For LN
+        # The demo command itself: it adds LN, creates its three accounts, installs lychee-orchard for LN and seeds the blocks, sprays and lots.
+        run: bash platform/demo/seed-lychee.sh
+      - name: Lychee Orchard Story Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_LYCHEE_ORCHARD: installed
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/story/lychee-orchard.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
+      - name: Upload Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector-acceptance-screens
+          path: apps/web/test-results/screens/
+          if-no-files-found: ignore
+          retention-days: 14
+      # Traces hold the page, its requests and the session of a throwaway CI stack.
+      - name: Upload Browser Failure Results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector-acceptance-failure-results
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Docker Logs on Failure
+        if: failure()
+        run: |
+          df -h /
+          # Mini-app containers are not services of docker-compose.yml, so compose logs leaves them out.
+          for name in $(docker ps -a --filter "name=-app-" --format '{{.Names}}'); do
             echo "== $name"
             docker logs --tail 200 "$name" 2>&1 || true
           done

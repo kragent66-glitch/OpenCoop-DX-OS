@@ -10,6 +10,14 @@ precedence = "closest"
 SPDX-FileCopyrightText = "2026 OpenTea Developers"
 SPDX-License-Identifier = "MIT"
 
+# dxos-cli plugin templates: the header of a template file holds the placeholder `__YEAR__ __PUBLISHER__`, filled in by `dxos init`.
+# The generated plugin is checked by platform/cli/tests/test_sdk.py (init, then `dxos reuse`).
+[[annotations]]
+path = "platform/cli/dxos_cli/sdk_data/templates/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 OpenTea Developers"
+SPDX-License-Identifier = "MIT"
+
 # Disease model and its class list from CuongKenn/ICTU-OpenAgri (ai-models/ATTRIBUTION.md).
 [[annotations]]
 path = ["ai-models/leaf_disease_model.keras", "ai-models/class_names.txt"]
