@@ -33,6 +33,8 @@ async function installFromStore(page: Page) {
 test.describe('App Store', () => {
   // The story changes what is installed, so a retry would start from a different state.
   test.describe.configure({ retries: 0 })
+  // Install, remove and reinstall each wait up to INSTALL_MS; tea-shop's n8n workflows alone take about 40 s per step on CI.
+  test.setTimeout(3 * INSTALL_MS)
 
   const contexts: BrowserContext[] = []
   const newPage = async (browser: Browser, options: BrowserContextOptions) => {
