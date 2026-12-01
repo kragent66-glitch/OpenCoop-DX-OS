@@ -39,7 +39,8 @@ export interface ChatSessionRepository {
   eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number>
   /** Retention: deletes this cooperative's raw messages created before the cutoff. Returns how many. */
   deleteMessagesOlderThan(htxCode: string, cutoff: Date): Promise<number>
-  closeOpenSession(htxCode: string, channel: ChatSessionChannel, externalUserId: string, workflowKind?: ChatWorkflowKind): Promise<void>
+  /** Closes one session if it is still open and idle since before `idleBefore`; false when a concurrent message already moved on. */
+  closeIdleSession(htxCode: string, sessionId: string, idleBefore: Date): Promise<boolean>
   listUnsummarized(htxCode: string, minDelta: number, limit: number, maxTurns: number): Promise<UnsummarizedSessionSlice[]>
   /** Stores the summary only when `summarizedTurn` is newer than the stored one and not beyond `turn_count`; false otherwise. */
   saveSummary(htxCode: string, sessionId: string, summary: string, summarizedTurn: number): Promise<boolean>

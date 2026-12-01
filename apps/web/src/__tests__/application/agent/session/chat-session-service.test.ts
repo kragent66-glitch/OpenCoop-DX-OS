@@ -51,7 +51,7 @@ describe('ChatSessionService', () => {
       clearFlowState: jest.fn(),
       eraseForUser: jest.fn(),
       deleteMessagesOlderThan: jest.fn(),
-      closeOpenSession: jest.fn(),
+      closeIdleSession: jest.fn(),
       listUnsummarized: jest.fn(),
       saveSummary: jest.fn(),
     }
@@ -94,7 +94,7 @@ describe('ChatSessionService', () => {
       clearFlowState: jest.fn(),
       eraseForUser: jest.fn(),
       deleteMessagesOlderThan: jest.fn(),
-      closeOpenSession: jest.fn(),
+      closeIdleSession: jest.fn(),
       listUnsummarized: jest.fn().mockResolvedValue([]),
       saveSummary: jest.fn().mockResolvedValue(true),
     }
@@ -134,7 +134,7 @@ describe('ChatSessionService', () => {
       clearFlowState: jest.fn().mockResolvedValue(undefined),
       eraseForUser: jest.fn().mockResolvedValue(0),
       deleteMessagesOlderThan: jest.fn().mockResolvedValue(0),
-      closeOpenSession: jest.fn().mockResolvedValue(undefined),
+      closeIdleSession: jest.fn().mockResolvedValue(undefined),
       listUnsummarized: jest.fn(),
       saveSummary: jest.fn(),
       ...over,
@@ -145,7 +145,8 @@ describe('ChatSessionService', () => {
       const fresh = { ...SESSION, id: 'sess-new', activeFlow: null, activeStep: null, collectedSlots: {}, turnCount: 0, lastMessageAt: new Date('2026-12-02T09:00:00Z') }
       const repo = makeRepo({ getOrCreateOpen: jest.fn().mockResolvedValueOnce(SESSION).mockResolvedValueOnce(fresh) })
       const { sessionId, context } = await new ChatSessionService(repo).recordUserTurnAndBuildContext({ ...input, now: new Date('2026-12-02T09:00:00Z') })
-      expect(repo.closeOpenSession).toHaveBeenCalledWith('ST', 'telegram', '42', 'intake')
+      // By id and only while still idle, so a concurrent message that already reopened the user's session is never closed.
+      expect(repo.closeIdleSession).toHaveBeenCalledWith('ST', 'sess-old', new Date('2026-12-01T09:00:00Z'))
       expect(sessionId).toBe('sess-new')
       expect(context.active_flow).toBeNull()
       expect(context.collected_slots).toEqual({})
@@ -154,7 +155,7 @@ describe('ChatSessionService', () => {
     it('keeps a session that was active within 24 hours', async () => {
       const repo = makeRepo()
       const { sessionId } = await new ChatSessionService(repo).recordUserTurnAndBuildContext({ ...input, now: new Date('2026-12-02T07:59:00Z') })
-      expect(repo.closeOpenSession).not.toHaveBeenCalled()
+      expect(repo.closeIdleSession).not.toHaveBeenCalled()
       expect(sessionId).toBe('sess-old')
     })
 

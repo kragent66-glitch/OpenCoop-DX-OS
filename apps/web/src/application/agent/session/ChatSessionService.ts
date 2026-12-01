@@ -51,8 +51,9 @@ export class ChatSessionService {
       workflowKind: input.workflowKind ?? 'intake',
     }
     let session = await this.repo.getOrCreateOpen(open)
-    if ((input.now ?? new Date()).getTime() - session.lastMessageAt.getTime() > SESSION_IDLE_MS) {
-      await this.repo.closeOpenSession(open.htxCode, open.channel, open.externalUserId, open.workflowKind)
+    const idleBefore = new Date((input.now ?? new Date()).getTime() - SESSION_IDLE_MS)
+    if (session.lastMessageAt.getTime() < idleBefore.getTime()) {
+      await this.repo.closeIdleSession(open.htxCode, session.id, idleBefore)
       session = await this.repo.getOrCreateOpen(open)
     }
 

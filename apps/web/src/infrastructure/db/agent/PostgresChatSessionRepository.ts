@@ -207,24 +207,20 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
     `
   }
 
-  async closeOpenSession(
-    htxCode: string,
-    channel: ChatSessionChannel,
-    externalUserId: string,
-    workflowKind: ChatWorkflowKind = 'intake'
-  ): Promise<void> {
-    await prisma.$executeRaw`
+  async closeIdleSession(htxCode: string, sessionId: string, idleBefore: Date): Promise<boolean> {
+    // By id and still idle: a concurrent message that already closed this one and opened a new session is left alone.
+    const closed = await prisma.$executeRaw`
       UPDATE platform.chat_sessions
       SET status = 'closed',
           active_flow = NULL,
           active_step = NULL,
           updated_at = now()
-      WHERE htx_code = ${htxCode}
-        AND channel = ${channel}
-        AND external_user_id = ${externalUserId}
-        AND workflow_kind = ${workflowKind}
+      WHERE id = ${sessionId}::uuid
+        AND htx_code = ${htxCode}
         AND status = 'open'
+        AND last_message_at < ${idleBefore}
     `
+    return closed > 0
   }
 
   async listUnsummarized(htxCode: string, minDelta: number, limit: number, maxTurns: number): Promise<UnsummarizedSessionSlice[]> {
