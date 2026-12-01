@@ -2,22 +2,17 @@
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
 {{define "content"}}<h1>Kho lạnh</h1>
 <p>Mỗi kho lạnh là một thực thể <code>cold_room</code> của lõi. Cảm biến gửi số đo qua MQTT tới chủ đề <code>htx/&lt;mã HTX&gt;/cold_room/&lt;mã kho&gt;/temperature</code> (và <code>humidity</code>), thân <code>{"value": 6.5, "ts": "&lt;ISO 8601&gt;"}</code>. Số đo chỉ được đánh giá khi mới hơn 60 phút. Cứ 30 phút, trợ lý đề xuất báo cho trưởng HTX và cán bộ khi một kho ra ngoài ngưỡng; có người duyệt thì thông báo mới được gửi.</p>
-{{with .Data}}{{if .Rows}}<table>
-<thead><tr><th>Mã kho</th><th>Tên</th><th>Ngưỡng (°C)</th><th>Nhiệt độ</th><th>Độ ẩm</th><th>Tình trạng</th><th></th></tr></thead>
-<tbody>
-{{range .Rows}}<tr>
-<td data-label="Mã kho"{{if eq .Status "alert"}} class="gate"{{end}}>{{.Room.Code}}</td>
-<td data-label="Tên">{{.Room.Name}}{{if not .Room.Active}} (đã ngừng){{end}}</td>
-<td data-label="Ngưỡng (°C)">{{number .Room.MinTempC}} đến {{number .Room.MaxTempC}}</td>
-<td data-label="Nhiệt độ">{{.Temperature}}</td>
-<td data-label="Độ ẩm">{{.Humidity}}</td>
-<td data-label="Tình trạng"><span class="pill{{if eq .Status "alert"}} danger{{else if ne .Status "ok"}} warn{{end}}">{{if eq .Status "alert"}}⛔ {{end}}{{.StatusLabel}}</span></td>
-<td>{{if .Room.Active}}<form method="post" action="{{$.Action (printf "/manage/cold-rooms/%s/deactivate" .Room.Code)}}">
+{{with .Data}}{{if .Rows}}<ul class="df-stats">
+{{range .Rows}}<li class="df-stat {{if eq .Status "alert"}}df-stat-alert{{else if eq .Status "ok"}}df-stat-ok{{end}}">
+<span class="df-stat-label">{{.Room.Code}} · {{.Room.Name}}{{if not .Room.Active}} (đã ngừng){{end}}</span>
+<span class="df-stat-value">{{.Temperature}}</span>
+<span class="df-stat-label">Độ ẩm {{.Humidity}} · ngưỡng {{number .Room.MinTempC}} đến {{number .Room.MaxTempC}} °C</span>
+<p><span class="pill{{if eq .Status "alert"}} danger{{else if ne .Status "ok"}} warn{{else}} df-pill-harvest{{end}}">{{if eq .Status "alert"}}⛔ {{end}}{{.StatusLabel}}</span></p>
+{{if .Room.Active}}<form method="post" action="{{$.Action (printf "/manage/cold-rooms/%s/deactivate" .Room.Code)}}">
 <button type="submit" class="secondary">Ngừng</button>
-</form>{{end}}</td>
-</tr>
-{{end}}</tbody>
-</table>
+</form>{{end}}
+</li>
+{{end}}</ul>
 {{else}}<p class="empty">Chưa có kho lạnh nào.</p>
 {{end}}{{end}}<h2>Thêm hoặc sửa kho</h2>
 <p>Nhập mã kho đã có để sửa tên và ngưỡng.</p>
