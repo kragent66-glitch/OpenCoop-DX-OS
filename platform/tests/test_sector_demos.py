@@ -216,14 +216,18 @@ def test_demo_data_smoke_parses_defines_helpers_before_use_and_checks_the_invari
     assert SMOKE_DEMO_DATA.stat().st_mode & 0o111
     text = code_of(SMOKE_DEMO_DATA)
     helpers = re.findall(r"^([a-z_]+)\(\) \{", text, re.M)
-    assert {"skip", "plugin_on", "hh_mismatch", "min_rows", "fk_orphans"} <= set(helpers)
+    assert {"skip", "expected", "plugin_on", "hh_mismatch", "min_rows", "snapshot", "mx_snapshot", "fk_orphans"} <= set(helpers)
     body = SMOKE_DEMO_DATA.read_text(encoding="utf-8").split("# --- the run ---", 1)  # the marker is a comment
     assert len(body) == 2 and all(f"{name}() {{" not in body[1] for name in helpers)  # nothing is defined after the run starts
     for expected in ("./dxos demo data", "./dxos demo data MX --reset", "đã có, không thêm gì", "phi_until", "voided_at IS NULL", "phi_breach",
-                     "measured_on", "pesticide_market_phis", "withdrawal_days", "demo-data-fk-orphans.sql", "ORPHANS"):
+                     "measured_on", "pesticide_market_phis", "withdrawal_days", "demo-data-fk-orphans.sql", "ORPHANS",
+                     "array_position", "pg_stat_user_tables", "PUC and PHC gate", "disease_incidents", "withdrawal_until", '"${CI:-}" = true'):
         assert expected in text, expected
     for plugin in ("shrimp-farm", "dragon-fruit", "lychee-orchard", "rice-coop"):
         assert f"plugin_on {plugin}" in text
+    assert "TC|LB|ST|LN|MX" in text  # under CI a missing sector that the job installs fails; BT is skipped
+    assert "app_rice_coop.seasons" not in text.split("mx_snapshot() {", 1)[1].split("# fk_orphans", 1)[0]  # a season is a kept catalogue row
+    assert re.search(r"harvest_lots where htx_code = 'LN'[^\n]*\" (\d+) ", text) and int(re.search(r"harvest_lots where htx_code = 'LN'[^\n]*\" (\d+) ", text).group(1)) >= 60
     sql = FK_ORPHANS.read_text(encoding="utf-8")
     assert "ORPHANS" in sql and "app_rice_coop" in sql and "telemetry" in sql and sql.startswith("-- SPDX-License-Identifier: MIT")
 

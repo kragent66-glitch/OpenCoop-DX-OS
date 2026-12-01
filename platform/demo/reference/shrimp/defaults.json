@@ -506,14 +506,14 @@
     },
     "buyers": {
       "value": [
-        "Đại lý thu mua Minh Phú",
-        "Trạm thu mua Sao Ta",
-        "Trạm thu mua Stapimex",
-        "Đại lý thu mua Camimex",
-        "Trạm thu mua Thuận Phước",
-        "Đại lý thu mua Thông Thuận"
+        "Đại lý thu mua Bảy Hòa",
+        "Trạm thu mua Tân Phát",
+        "Đại lý thu mua Hải Đăng",
+        "Trạm thu mua Mỹ Thành",
+        "Đại lý thu mua Út Hiền",
+        "Trạm thu mua Phước An"
       ],
-      "why": "reference.json markets.processors_buyers (low confidence): processing companies with purchasing stations in Sóc Trăng, Cà Mau and Bạc Liêu. Phone numbers are fictional.",
+      "why": "Invented trader names: the quotes, tickets and phone numbers are invented too, so no real company is named. reference.json markets.processors_buyers (processing companies with purchasing stations in Sóc Trăng, Cà Mau and Bạc Liêu, low confidence) describes the channels only.",
       "confidence": "low"
     },
     "quote_size_bands": {

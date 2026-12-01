@@ -251,13 +251,13 @@ Số đo là của một lần chạy; thời gian dựng stack phụ thuộc ca
 
 ### Dữ liệu dev thật (`make demo-data`)
 
-Các seed demo chỉ cho mỗi HTX vài dòng. `make demo-data` (hay `./dxos demo data [HTX...] [--reset] [--seed N] [--anchor YYYY-MM-DD]`) dựng thêm **một năm lịch sử** (365 ngày trước ngày neo, mặc định hôm nay theo giờ Việt Nam) cho các HTX mẫu, để tổng quan, biểu đồ, quyết toán, truy xuất và trợ lý AI có dữ liệu như một HTX thật. Hiện có ngành chè cho `TC` (60 hộ mới) và `LB` (45 hộ mới); các ngành còn lại được thêm vào cùng lệnh khi bộ sinh của chúng xong. Chỉ dùng ở dev và CI, không chạy trên VPS demo.
+Các seed demo chỉ cho mỗi HTX vài dòng. `make demo-data` (hay `./dxos demo data [HTX...] [--reset] [--seed N] [--anchor YYYY-MM-DD]`) dựng thêm **một năm lịch sử** (365 ngày trước ngày neo, mặc định hôm nay theo giờ Việt Nam) cho các HTX mẫu, để tổng quan, biểu đồ, quyết toán, truy xuất và trợ lý AI có dữ liệu như một HTX thật. Có đủ sáu HTX: chè `TC` (60 hộ mới) và `LB` (45), tôm `ST` (24), thanh long `BT` (35), vải thiều `LN` (40) và lúa `MX` (30). **Chỉ chạy ở dev và CI, không chạy trên VPS demo**: lệnh từ chối nếu `DXOS_ALLOW_DEMO_DATA=1` không có trong môi trường của `dxos-cli` (chỉ `docker/docker-compose.yml` đặt biến này, bản phát hành đặt `0`), từ chối nếu `core.htx_profiles` có HTX ngoài sáu HTX mẫu (trừ khi thêm `--allow-other-htx`), từ chối ngày neo ở tương lai, và dừng nếu tài khoản không phải superuser. Trước khi ghi nó in tên cơ sở dữ liệu và máy chủ; hai lần chạy cùng lúc cho một HTX được xếp hàng bằng khoá tư vấn.
 
 ```bash
 make demo-seed && ./dxos demo accounts   # HTX và tài khoản phải có trước (lệnh seed demo)
 make demo-data                           # cả sáu HTX có trong cơ sở dữ liệu; HTX chưa có hoặc chưa có bộ sinh thì bị bỏ qua và nói lý do
 ./dxos demo data TC --seed 7 --anchor 2026-12-01   # một HTX, hạt giống và ngày neo tự chọn
-make demo-data DEMO_DATA_ARGS="TC LB --reset"      # xoá đúng những dòng bộ sinh đã tạo (khoá rd_<HTX>_...)
+make demo-data DEMO_DATA_ARGS="TC LB --reset"      # xoá đúng những dòng bộ sinh đã ghi (quy tắc từng bảng ở dưới)
 ```
 
 Chạy ở container `dxos-cli`, ghi thẳng SQL trong **một giao dịch cho mỗi HTX** (không đi qua API vì API chỉ cho ghi lùi 3-7 ngày). Chạy lại là an toàn: HTX đã có hộ `rd_<HTX>_households_*` thì bị bỏ qua ("đã có, không thêm gì"). Cùng mã nguồn, hạt giống và ngày neo cho cùng dữ liệu. Với chè, mỗi HTX có hộ và thửa (người hư cấu ghép từ danh sách họ, tên đệm, tên; số điện thoại `0900<mã HTX><số>`), 8 lứa hái từ tháng 3 đến tháng 10, giá lá tươi theo hạng cho từng ngày, phiếu cân (khoảng 2.500-3.000 phiếu mỗi HTX), nhật ký canh tác có phun thuốc và thời gian cách ly, ứng vật tư, quyết toán theo tháng kèm sổ cái, mẻ sao theo tỉ lệ tươi/khô, lô có truy xuất và chứng nhận, đơn bán và thanh toán, thời tiết từng ngày.
@@ -265,13 +265,19 @@ Chạy ở container `dxos-cli`, ghi thẳng SQL trong **một giao dịch cho m
 Cần biết:
 
 - **Lịch sử không có dòng `audit.events`**: bộ sinh tắt trigger trong giao dịch của nó (`session_replication_role = replica`, cần tài khoản `agrimarket` là superuser như trong compose dev) nên không có nhật ký kiểm toán, không có sự kiện hộp thư đi và không bị chặn bởi trigger chỉ-ghi-thêm khi `--reset`. Nhật ký kiểm toán chỉ có thao tác từ lúc chạy trở đi. Vì khoá ngoại không được kiểm trong lúc ghi, bộ sinh tự kiểm chúng trên bản kế hoạch trước khi ghi.
+- Một lỗi ở một HTX (ví dụ bảng chưa có vì plugin cũ) được báo riêng cho HTX đó, các HTX khác vẫn chạy, và lệnh trả mã 1 ở cuối.
 - Tệp chứng nhận là dòng ghi chú, không có tệp thật trong kho đối tượng (bấm tải sẽ không có gì); chứng nhận ghi rõ "dữ liệu dev, không phải chứng nhận thật".
 - **Số đo thật trên máy dev (Apple Silicon, cả sáu HTX, một lần sinh):** khoảng 167 nghìn dòng trong khoảng 5 giây. Theo HTX: TC khoảng 32 nghìn dòng, LB 28 nghìn, ST 83 nghìn (hơn 14 nghìn dòng cho ăn và hơn 60 nghìn số đo cảm biến), BT khoảng 16,6 nghìn, MX khoảng 4,3 nghìn, LN khoảng 1 nghìn. Số dòng của ST, BT, LN, MX đổi theo ngày chạy vì mùa vụ (vụ tôm, mùa vải 5-7, vụ lúa); chạy lại cùng ngày neo thì cùng kết quả.
 - **`shrimp-farm` phải từ 0.7.0 trở lên** (`./dxos upgrade miniapps/shrimp-farm`): bản cũ (0.1.0) thiếu các bảng kênh, lịch thả, lô giống và bán chung, bộ sinh sẽ báo lỗi bảng không có.
 - Khi ngày neo là hôm nay (mặc định), số đo ao tôm và kho lạnh thanh long chạy tới giờ hiện tại của lần chạy, để trang không báo "Số đo cũ"; ngày neo cố định trong quá khứ thì không đọc đồng hồ. Bước CI "Demo Data Smoke" (`platform/tests/smoke-demo-data.sh`) kiểm số dòng, các bất biến, khoá ngoại, chạy lại và `--reset` MX.
 - Nguồn của mọi con số: `platform/demo/reference/<ngành>/SOURCES.md` (và `reference.json`); giá trị nguồn không có nằm trong `defaults.json` kèm lý do và độ tin cậy. Thời tiết là Open-Meteo (CC BY 4.0).
-- `--reset` chỉ xoá dòng có khoá `rd_<HTX>_` (hộ, thửa, phiếu, lô...), không đụng seed demo, người dùng hay dữ liệu thật; cần quyền superuser vì phải qua trigger chỉ-ghi-thêm của sổ cái và thanh toán.
-
+- **`--reset` chỉ xoá đúng những dòng bộ sinh đã ghi**, và chỉ khi HTX đã có hộ `rd_<HTX>_households_*` (chưa có thì nói và không xoá gì; `--force-reset` để xoá theo khoá dù vậy). Mỗi bảng có một quy tắc, không bao giờ xoá theo danh sách mã:
+  - bảng có cột khoá: dòng có khoá `rd_<HTX>_` (hộ, ao, vườn, khối, thửa, phiếu cân chè, nhật ký, lô vải, lô lúa...);
+  - bảng của plugin khoá bằng uuid: **uuid đánh dấu đủ dạng** `d5d5<chỉ số HTX><số bảng>-0000-4000-8000-0000<8 chữ số hex>` (uuid ngẫu nhiên không bao giờ có dạng này); bảng con theo cột của dòng cha;
+  - số đo cảm biến (ao tôm, kho lạnh): chỉ dòng có `ingested_at` = `2000-01-01` (hệ thống thật ghi `now()`), nên số đo thật không bị xoá; giá thanh long: chỉ dòng có `updated_at` = `2000-01-01`, giá một người đã sửa được giữ;
+  - **dòng danh mục được thêm nếu chưa có và không bao giờ bị xoá** (kênh, trại giống, thuốc thú y của tôm, thị trường và hạng quả của thanh long, kho lạnh và tài sản cảm biến, thuốc BVTV của vải, mùa vụ của lúa): người dùng hoặc seed demo cũng có thể sở hữu chúng và không có cột nào để đánh dấu. Số đếm bộ đếm lô của thanh long không được ghi: lô sinh ra mang số từ 501 trong ngày (lô tôm cũng từ 501), nên lô thật không đụng số;
+  - giao dịch xoá (và giao dịch ghi) chạy với trigger tắt, nên trước khi chốt nó đếm dòng mồ côi của mọi khoá ngoại ở các schema bộ sinh và **huỷ giao dịch nếu có thêm dòng mồ côi**;
+  - plugin đã gỡ: vẫn xoá hộ và các dòng lõi của HTX, nói rõ bảng plugin nào bị bỏ qua.
 ### Kịch bản theo vai
 
 - **Quản lý (`manager_tc`)**: Tổng quan, mục giá lá (`/manager/leaf-prices`) thấy giá hôm nay của ba hạng; Mẻ sao (`/manager/processing`) mở mẻ đã xong, tỉ lệ 4,75 trong dải 4,5 đến 5,0; Lô (`/manager/lots`) mở `TC-CHE-A3-001`; Chứng nhận (`/manager/certificates`) thấy VietGAP mẫu còn hạn; Quyết toán (`/manager/settlements`) mở kỳ đã chốt, xem phiếu của hộ Hoàng Văn Tâm có mã VietQR và khoản ứng phân NPK đã trừ.

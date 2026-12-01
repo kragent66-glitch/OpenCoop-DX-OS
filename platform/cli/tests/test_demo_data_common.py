@@ -181,6 +181,9 @@ class FakeCursor:
                 return answer
         return None
 
+    def fetchall(self):
+        return self.answers.get("fetchall:" + self._last[:20], [])
+
 
 class FakeConn:
     def __init__(self, answers=None):
@@ -230,7 +233,7 @@ def test_write_plan_reports_a_missing_base_row():
 
 def test_reset_deletes_only_prefixed_keys_in_reverse_table_order():
     weather = TableSpec("app_tea.weather_cache", ("id", "parcel_id"), reset_col="parcel_id")
-    conn = FakeConn()
+    conn = FakeConn({"to_regclass": ("x",)})
     counts = common.reset_plan(conn, "TC", (SPEC_HH, SPEC_PARCEL, weather))
     deletes = [entry for entry in conn.log if entry[0] == "execute" and entry[1].startswith("DELETE")]
     assert [d[1] for d in deletes] == [
@@ -253,12 +256,12 @@ def test_already_generated_looks_for_the_household_prefix():
 def test_reset_where_replaces_the_prefix_condition_and_marker_uuids_are_found_by_it():
     marked = TableSpec("app_x.things", ("id",), reset_where=common.marker_where("ST"))
     listed = TableSpec("app_x.codes", ("code",), reset_where="htx_code = 'ST' AND starts_with(code, %s)")
-    conn = FakeConn()
+    conn = FakeConn({"to_regclass": ("x",)})
     common.reset_plan(conn, "ST", (marked, listed))
     deletes = [entry for entry in conn.log if entry[0] == "execute" and entry[1].startswith("DELETE")]
     assert deletes[0][1] == 'DELETE FROM "app_x"."codes" WHERE htx_code = \'ST\' AND starts_with(code, %s)'
     assert deletes[0][2] == ("rd_ST_",)
-    assert deletes[1][1] == 'DELETE FROM "app_x"."things" WHERE starts_with(id::text, \'d5d530\')'
+    assert deletes[1][1] == 'DELETE FROM "app_x"."things" WHERE id::text ~ \'^d5d530[0-9a-f]{2}-0000-4000-8000-0000[0-9a-f]{8}$\''
     assert deletes[1][2] is None
     uid = common.marker_uuid("ST", 7, 12)
     assert uid == "d5d53007-0000-4000-8000-00000000000c" and uid.startswith(common.marker_prefix("ST"))
@@ -272,3 +275,79 @@ def test_reset_where_replaces_the_prefix_condition_and_marker_uuids_are_found_by
     other.add("t.b", id=common.marker_uuid("ST", 8, 1), a_id=common.marker_uuid("BT", 7, 1))
     with pytest.raises(GeneratorError, match="thuộc HTX khác"):
         other.validate()
+
+
+# --- the safety of the writer and of reset ---------------------------------------------------------------------------------
+
+class Denied(FakeConn):
+    """A connection whose user is not superuser: SET LOCAL session_replication_role is refused."""
+
+    def cursor(self):
+        cursor = super().cursor()
+        execute = cursor.execute
+
+        def refuse(query, params=None):
+            if "session_replication_role" in render(query):
+                raise common.psycopg.errors.InsufficientPrivilege("permission denied")
+            execute(query, params)
+
+        cursor.execute = refuse
+        return cursor
+
+
+def test_write_and_reset_stop_without_superuser_instead_of_firing_audit_and_outbox_triggers():
+    plan = Plan("TC", (SPEC_HH,))
+    plan.add("core.households", id="rd_TC_households_1", name="A", htx_profile_id=HTX_REF)
+    conn = Denied({'FROM "core"."htx_profiles"': ("htx_tc",)})
+    with pytest.raises(GeneratorError, match="superuser"):
+        common.write_plan(conn, plan)
+    assert not [e for e in conn.log if e[0] == "executemany"]
+    with pytest.raises(GeneratorError, match="superuser"):
+        common.reset_plan(Denied(), "TC", (SPEC_HH,))
+
+
+class Orphaning(FakeConn):
+    """The orphan query answers 0 before the work and 3 after it."""
+
+    def cursor(self):
+        cursor = super().cursor()
+        seen = {"counts": 0}
+        execute = cursor.execute
+
+        def run(query, params=None):
+            execute(query, params)
+            if "NOT EXISTS" in render(query):
+                seen["counts"] += 1
+        cursor.execute = run
+        cursor.fetchall = lambda: [("fk_a", "core.households", "core.htx_profiles", ["htx_profile_id"], ["id"])]
+        cursor.fetchone = lambda: (3 if seen["counts"] > 1 else 0,) if "NOT EXISTS" in cursor._last else ("htx_tc",)
+        return cursor
+
+
+def test_a_write_or_reset_that_leaves_a_new_orphan_is_rolled_back():
+    plan = Plan("TC", (SPEC_HH,))
+    plan.add("core.households", id="rd_TC_households_1", name="A", htx_profile_id=HTX_REF)
+    with pytest.raises(GeneratorError, match="mồ côi"):
+        common.write_plan(Orphaning(), plan)
+    with pytest.raises(GeneratorError, match="mồ côi"):
+        common.reset_plan(Orphaning({"to_regclass": ("x",)}), "TC", (SPEC_HH,))
+    assert common.refuse_new_orphans({"a": 2}, {"a": 2}, "x") is None  # an orphan that was already there is not this run's
+
+
+def test_reset_keeps_catalogue_rows_skips_a_missing_plugin_and_takes_an_advisory_lock():
+    keep = TableSpec("app_x.codes", ("code",), keep_on_reset=True)
+    gone = TableSpec("app_gone.things", ("id",))
+    conn = FakeConn({"to_regclass": (None,)})
+    skipped = []
+    counts = common.reset_plan(conn, "ST", (SPEC_HH, keep, gone), skipped)
+    deletes = [e[1] for e in conn.log if e[0] == "execute" and e[1].startswith("DELETE")]
+    assert deletes == ['DELETE FROM "core"."households" WHERE starts_with("id", %s)'] and skipped == ["app_gone.things"] and "app_x.codes" not in counts
+    assert any("pg_advisory_xact_lock" in e[1] for e in conn.log if e[0] == "execute")
+
+
+def test_marker_uuid_where_matches_only_the_whole_shape():
+    import re
+
+    pattern = re.compile(re.search(r"~ '(.*)'$", common.marker_where("ST")).group(1))
+    assert pattern.match(common.marker_uuid("ST", 7, 12)) and not pattern.match(common.marker_uuid("BT", 7, 12))
+    assert not pattern.match("d5d53007-1234-4000-8000-00000000000c") and not pattern.match("d5d53007-0000-4000-8000-123456789abc")

@@ -95,11 +95,11 @@ def test_tables_are_declared_parents_first_and_have_a_reset_rule():
     for spec in dragon_fruit.TABLES:
         for column, target in spec.refs.items():
             assert column in spec.columns and names.index(target) <= names.index(spec.name), (spec.name, column)
-        assert spec.reset_where or spec.reset_col in spec.columns, spec.name
+        assert spec.reset_where or spec.keep_on_reset or spec.reset_col in spec.columns, spec.name
         for column in spec.casts:
             assert column in spec.columns, (spec.name, column)
         common.insert_statement(spec)
-    assert names.index(f"{S}.lot_day_counters") > names.index(f"{S}.export_lots")  # reset deletes the counters while the lots can still be read
+    assert f"{S}.lot_day_counters" not in names  # the plugin's day counter is never written or deleted: a real lot of the same day keeps its number
 
 
 def test_reset_finds_every_generated_row_and_leaves_the_shared_catalogue(plan):
@@ -119,15 +119,15 @@ def test_reset_finds_every_generated_row_and_leaves_the_shared_catalogue(plan):
     assert all(r["pesticide_id"].startswith(marker) for r in rows(plan, "pesticide_market_phis"))
     assert specs[f"{S}.batch_tickets"].reset_where == common.marker_where("BT", "batch_id")
     assert all(r["batch_id"].startswith(marker) for r in rows(plan, "batch_tickets"))
-    for table in ("export_markets", "fruit_grades"):  # shared catalogue rows go in with conflict_skip and reset leaves them (no rd_ code)
-        assert specs[f"{S}.{table}"].conflict_skip and not any(r["code"].startswith("rd_") for r in rows(plan, table))
-    assert specs[f"{S}.daily_prices"].conflict_skip and "06:00" in specs[f"{S}.daily_prices"].reset_where
-    assert all(r["updated_at"] == datetime(r["price_date"].year, r["price_date"].month, r["price_date"].day, 6, tzinfo=VN_TZ) for r in rows(plan, "daily_prices"))
-    assert {r["code"] for r in rows(plan, "cold_rooms")} == set(dragon_fruit.COLD_ROOM_CODES)
-    assert all(f"'{c}'" in specs[f"{S}.cold_rooms"].reset_where for c in dragon_fruit.COLD_ROOM_CODES)
-    for table in ("telemetry.assets", "telemetry.asset_readings"):
-        assert "'cold_room'" in specs[table].reset_where and "'KL-02'" in specs[table].reset_where
-    assert "export_lots" in specs[f"{S}.lot_day_counters"].reset_where and specs[f"{S}.orchards"].reset_col == "household_id"
+    for table in ("export_markets", "fruit_grades", "cold_rooms"):  # catalogue rows: added if absent, never deleted, never by a code list
+        assert specs[f"{S}.{table}"].conflict_skip and specs[f"{S}.{table}"].keep_on_reset and not specs[f"{S}.{table}"].reset_where
+    assert {r["code"] for r in rows(plan, "cold_rooms")} == set(dragon_fruit.COLD_ROOM_CODES) and specs["telemetry.assets"].keep_on_reset
+    assert specs[f"{S}.daily_prices"].conflict_skip and "updated_at = timestamptz '2000-01-01 00:00:00+00'" in specs[f"{S}.daily_prices"].reset_where
+    assert {r["updated_at"] for r in rows(plan, "daily_prices")} == {common.MARKER_TIME}  # a price a person saves has now(), and is left by a reset
+    reading = specs["telemetry.asset_readings"]
+    assert "ingested_at = timestamptz '2000-01-01 00:00:00+00'" in reading.reset_where and "'cold_room'" in reading.reset_where and "IN (" not in reading.reset_where
+    assert {r["ingested_at"] for r in plan.rows["telemetry.asset_readings"]} == {common.MARKER_TIME}
+    assert specs[f"{S}.orchards"].reset_col == "household_id"
 
 
 def test_codes_are_natural_unique_and_clear_of_the_seed_demo(plan):
@@ -315,10 +315,8 @@ def test_lots_are_made_only_behind_the_puc_and_phc_gate_and_numbered_by_the_day_
         assert lot["puc_codes_snapshot"] == sorted(codes)
         assert lot["cold_room_code"] in ("", *dragon_fruit.COLD_ROOM_CODES) and lot["lot_code"].startswith(f"DF-BT-{day:%Y%m%d}-")
         per_day[day].append(int(lot["lot_code"].rsplit("-", 1)[1]))
-    counters = {c["lot_day"]: c["last_seq"] for c in rows(plan, "lot_day_counters")}
-    assert set(counters) == set(per_day)
-    for day, numbers in per_day.items():
-        assert sorted(numbers) == list(range(1, len(numbers) + 1)) and counters[day] == len(numbers)
+    for day, numbers in per_day.items():  # numbered from 501 on their day, clear of the plugin's own counter (the plan never writes it)
+        assert sorted(numbers) == list(range(501, 501 + len(numbers)))
 
 
 def test_cold_room_sensors_are_hourly_for_21_days_and_leave_the_range_only_on_hot_afternoons(plan, reference, weather):

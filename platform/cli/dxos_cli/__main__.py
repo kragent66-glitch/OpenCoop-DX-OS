@@ -148,8 +148,12 @@ def cmd_demo_data(args) -> int:
 
     try:
         anchor = parse_anchor(args.anchor) if args.anchor else vn_today()
+        if anchor > vn_today():
+            raise GeneratorError(f"Ngày neo {anchor} ở tương lai: lịch sử chỉ có thể tới hôm nay ({vn_today()})")
         with psycopg.connect(os.environ["DXOS_DB_URL"], autocommit=True) as conn:
-            return demo_data.run(conn, args.htx, reset=args.reset, seed=args.seed, anchor=anchor)
+            demo_data.guard_dev_database(conn, os.environ, allow_other_htx=args.allow_other_htx)
+            print(f"demo-data: {demo_data.describe_database(conn)}", file=sys.stderr)
+            return demo_data.run(conn, args.htx, reset=args.reset or args.force_reset, force_reset=args.force_reset, seed=args.seed, anchor=anchor)
     except (GeneratorError, psycopg.Error, KeyError) as exc:
         print(f"demo-data: {exc}", file=sys.stderr)
         return 1
@@ -208,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
     demo = sub.add_parser("demo-data", help="Sinh một năm dữ liệu dev thật cho các HTX mẫu (chỉ dev và CI)")
     demo.add_argument("htx", nargs="*", metavar="HTX", help="TC LB ST BT LN MX; bỏ trống là cả sáu")
     demo.add_argument("--reset", action="store_true", help="Xoá đúng những dòng bộ sinh đã tạo thay vì sinh thêm")
+    demo.add_argument("--force-reset", action="store_true", help="Như --reset nhưng cả khi chưa thấy hộ do bộ sinh tạo (xoá theo khoá và dấu của bộ sinh)")
+    demo.add_argument("--allow-other-htx", action="store_true", help="Chạy dù cơ sở dữ liệu có HTX ngoài sáu HTX mẫu (máy dev có HTX thử)")
     demo.add_argument("--seed", type=int, default=DEFAULT_SEED, help="Hạt giống ngẫu nhiên (mặc định 2026): cùng hạt giống và ngày neo cho cùng dữ liệu")
     demo.add_argument("--anchor", metavar="YYYY-MM-DD", help="Ngày neo: lịch sử là 365 ngày trước đó (mặc định hôm nay theo giờ Việt Nam)")
     args = parser.parse_args(argv)

@@ -5,13 +5,14 @@
 Reads platform/demo/reference/dragon-fruit/{reference.json, defaults.json, weather.csv}. Writes the core households and the
 app_dragon_fruit tables the plugin pages read (the market and grade catalogue, growing-area codes, packing facilities, orchards, flowering
 cycles, lighting logs, pesticides with their pre-harvest interval per market, the cultivation log, daily prices, intake tickets, packing
-batches with their tickets, export lots with the day counters, cold rooms) and the cold-room sensors in the telemetry tables.
+batches with their tickets, export lots, cold rooms) and the cold-room sensors in the telemetry tables.
 
 Rules of the plugin held by construction (and checked again on the Plan by the tests): no ticket is weighed inside the pre-harvest interval
 of any spray of its orchard for its market (the gate of phi.go: the interval of a market, 15 days, 21 for the EU; a spray corrected by a later
 line does not count); a ticket takes the price of its day, market and grade; a batch holds live tickets of one market only, kg_out never above
 kg_in, a shrinkage above the cooperative's threshold carries a reason; a lot is made only behind the PUC and PHC gate (every orchard of the
-batch has a valid growing-area code listing the market, the facility lists the market and has not expired) and is numbered by the day counter;
+batch has a valid growing-area code listing the market, the facility lists the market and has not expired); its number is from 501 on its day and
+the plugin's own day counter is never written, so a person's lot keeps its number;
 a lighting log belongs to a LIGHTING cycle and lights at most the pillars of the orchard.
 
 The plugin keeps a box of events to send to the core (table pending_events, migration 005): it is filled by the plugin's code in the same
@@ -26,8 +27,8 @@ from datetime import date, datetime, timedelta
 
 from dxos_cli.demo_data import common
 from dxos_cli.demo_data.common import (
-    ACTOR, GeneratorError, People, Plan, Ref, Rng, TableSpec, VN_TZ, WeatherSeries, ascii_upper, half_up, history_days, key, marker_uuid, marker_where,
-    phone, price_series, reference_root,
+    ACTOR, GeneratorError, MARKER_TIME, MARKER_TIME_SQL, People, Plan, Ref, Rng, TableSpec, VN_TZ, WeatherSeries, ascii_upper, half_up, history_days, key,
+    marker_uuid, marker_where, phone, price_series, reference_root, utc_naive,
 )
 
 SECTOR = "dragon-fruit"
@@ -40,6 +41,7 @@ MARKETS = (("VN", "Nội địa", False), ("CN", "Trung Quốc", True), ("EU", "
 GRADES = (("G1", "Loại 1", 450, 0, 1), ("G2", "Loại 2", 350, 449, 2), ("G3", "Loại 3", 250, 349, 3), ("REJECT", "Loại bỏ", 0, 249, 4))  # prices.go defaultGrades
 PRICED_GRADES = ("G1", "G2", "G3")
 COLD_ROOM_CODES = ("KL-02", "KL-03")  # seed-demo registers KL-01
+FIRST_LOT_NUMBER = 501  # lot numbers of a day start here: a person's lot (from 1, by the plugin's day counter) never meets one
 SHRINKAGE_THRESHOLD_PCT = 8.0  # packing.go defaultShrinkagePct: the cooperative has no htx_settings row
 
 TABLE_NO = {"growing_area_codes": 1, "packing_facilities": 2, "orchards": 3, "flowering_cycles": 4, "lighting_logs": 5, "pesticide_items": 6, "cultivation_logs": 7,
@@ -59,13 +61,11 @@ def _in(column: str, codes) -> str:
     return f"htx_code = '{HTX}' AND {column} IN ({', '.join(repr(c) for c in codes)})"
 
 
-_LOTS_OF_HTX = f"SELECT (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date FROM {SCHEMA}.export_lots WHERE htx_code = '{HTX}' AND {marker_where(HTX)}"
-
 TABLES = (
     TableSpec("core.households", ("id", "name", "phone", "address", "bank_bin", "bank_account", "bank_account_name", "created_at", "updated_at",
                                   "htx_profile_id")),
-    _spec("export_markets", ("htx_code", "code", "name_vi", "requires_puc", "requires_phc", "active", "created_at"), reset_col="code", conflict_skip=True),
-    _spec("fruit_grades", ("htx_code", "code", "name_vi", "min_weight_g", "max_weight_g", "sort_order"), reset_col="code", conflict_skip=True),
+    _spec("export_markets", ("htx_code", "code", "name_vi", "requires_puc", "requires_phc", "active", "created_at"), conflict_skip=True, keep_on_reset=True),
+    _spec("fruit_grades", ("htx_code", "code", "name_vi", "min_weight_g", "max_weight_g", "sort_order"), conflict_skip=True, keep_on_reset=True),
     _uuid_spec("growing_area_codes", ("id", "htx_code", "code", "allowed_markets", "valid_from", "valid_to", "cert_file_key", "created_at"),
                casts={"allowed_markets": "text[]"}),
     _uuid_spec("packing_facilities", ("id", "htx_code", "code", "name", "allowed_markets", "valid_to", "cert_file_key", "created_at"),
@@ -85,9 +85,9 @@ TABLES = (
                refs={"orchard_id": f"{SCHEMA}.orchards", "cycle_id": f"{SCHEMA}.flowering_cycles", "pesticide_id": f"{SCHEMA}.pesticide_items",
                      "corrects_id": f"{SCHEMA}.cultivation_logs"},
                casts={"orchard_id": "uuid", "cycle_id": "uuid", "pesticide_id": "uuid", "corrects_id": "uuid"}),
-    # A price is found again by its publication time: the generator publishes at 06:00 Vietnam time of the price day, a person at the moment of saving.
+    # A price is found again by its marker update time (a person's save writes now()); one a person edited is theirs and is left.
     _spec("daily_prices", ("htx_code", "price_date", "market_code", "grade_code", "price_vnd", "updated_at"), conflict_skip=True,
-          reset_where=f"htx_code = '{HTX}' AND updated_at = ((price_date + time '06:00') AT TIME ZONE 'Asia/Ho_Chi_Minh')"),
+          reset_where=f"htx_code = '{HTX}' AND updated_at = {MARKER_TIME_SQL}"),
     _uuid_spec("intake_tickets", ("id", "htx_code", "orchard_id", "cycle_id", "household_id", "market_code", "harvested_on", "grade_code", "weight_kg",
                                   "unit_price_vnd", "amount_vnd", "phi_verified_at", "voided", "void_reason", "recorded_by_sub", "created_at"),
                refs={"orchard_id": f"{SCHEMA}.orchards", "cycle_id": f"{SCHEMA}.flowering_cycles"}, casts={"orchard_id": "uuid", "cycle_id": "uuid"}),
@@ -98,12 +98,12 @@ TABLES = (
           refs={"batch_id": f"{SCHEMA}.packing_batches", "ticket_id": f"{SCHEMA}.intake_tickets"}, casts={"batch_id": "uuid", "ticket_id": "uuid"}),
     _uuid_spec("export_lots", ("id", "htx_code", "lot_code", "batch_id", "market_code", "puc_codes_snapshot", "phc_code_snapshot", "cold_room_code", "qr_token",
                                "created_by_sub", "created_at"), refs={"batch_id": f"{SCHEMA}.packing_batches"}, casts={"batch_id": "uuid", "puc_codes_snapshot": "text[]"}),
-    _spec("lot_day_counters", ("htx_code", "lot_day", "last_seq"), reset_where=f"htx_code = '{HTX}' AND lot_day IN ({_LOTS_OF_HTX})"),  # deleted before the lots
-    _spec("cold_rooms", ("htx_code", "code", "name", "min_temp_c", "max_temp_c", "active", "created_at"), reset_where=_in("code", COLD_ROOM_CODES), conflict_skip=True),
+    # A cold room and its registered asset are catalogue rows the plugin and the core own too: added when absent, kept by a reset.
+    _spec("cold_rooms", ("htx_code", "code", "name", "min_temp_c", "max_temp_c", "active", "created_at"), conflict_skip=True, keep_on_reset=True),
     TableSpec("telemetry.assets", ("tenant_code", "asset_kind", "asset_code", "owner_app", "name", "attributes", "active", "registered_at"), conflict_skip=True,
-              json_columns=("attributes",), reset_where=f"tenant_code = '{HTX}' AND asset_kind = 'cold_room' AND asset_code IN ({', '.join(repr(c) for c in COLD_ROOM_CODES)})"),
-    TableSpec("telemetry.asset_readings", ("htx_code", "asset_kind", "asset_code", "sensor", "ts", "value"), conflict_skip=True,
-              reset_where=f"htx_code = '{HTX}' AND asset_kind = 'cold_room' AND asset_code IN ({', '.join(repr(c) for c in COLD_ROOM_CODES)})"),
+              json_columns=("attributes",), keep_on_reset=True),
+    TableSpec("telemetry.asset_readings", ("htx_code", "asset_kind", "asset_code", "sensor", "ts", "value", "ingested_at"), conflict_skip=True,
+              reset_where=f"htx_code = '{HTX}' AND asset_kind = 'cold_room' AND ingested_at = {MARKER_TIME_SQL}"),
 )
 
 
@@ -189,7 +189,7 @@ class DragonFruitBuilder:
         for code, name, low, high, order in GRADES:
             self.plan.add(f"{SCHEMA}.fruit_grades", htx_code=self.htx, code=code, name_vi=name, min_weight_g=low, max_weight_g=high, sort_order=order)
         for spec in d["facilities"]:
-            row = {"id": self.uid("packing_facilities"), "code": spec["code"], "markets": spec["markets"], "valid_to": date.fromisoformat(spec["valid_to"])}
+            row = {"id": self.uid("packing_facilities"), "code": spec["code"], "markets": spec["markets"], "valid_to": max(date.fromisoformat(spec["valid_to"]), self.anchor + timedelta(days=400))}
             self.plan.add(f"{SCHEMA}.packing_facilities", id=row["id"], htx_code=self.htx, code=spec["code"], name=spec["name"], allowed_markets=sorted(spec["markets"]),
                           valid_to=row["valid_to"], cert_file_key="", created_at=created)
             self.facilities.append(row)
@@ -215,7 +215,7 @@ class DragonFruitBuilder:
             name = self.people.name(unique=True)
             has_bank = rng.chance(0.7)
             bank = (rng.choice(d["bank_bins"]), "".join(str(rng.randint(0, 9)) for _ in range(rng.randint(9, 13))), ascii_upper(name)) if has_bank else (None, None, None)
-            created = vn(self.start - timedelta(days=rng.randint(400, 1800)), 9)
+            created = utc_naive(self.start - timedelta(days=rng.randint(400, 1800)), 9)  # a Prisma timestamp(3) column: naive UTC
             self.plan.add("core.households", id=hid, name=name, phone=phone(self.htx, 1000 + index), address=f"{rng.choice(d['hamlets'])}, {d['commune_text']}",
                           bank_bin=bank[0], bank_account=bank[1], bank_account_name=bank[2], created_at=created, updated_at=created, htx_profile_id=self.htx_ref)
             household = {"id": hid, "name": name}
@@ -227,9 +227,9 @@ class DragonFruitBuilder:
                 puc = None
                 if not rng.chance(puc_spec["no_code_share"]):
                     markets = rng.weighted([m for m, _ in puc_spec["markets"]], [w for _, w in puc_spec["markets"]])
-                    first, last = (date.fromisoformat(x) for x in puc_spec["valid_from"])
+                    first, last = (min(date.fromisoformat(x), self.start - timedelta(days=30)) for x in puc_spec["valid_from"])  # in force before the history starts
                     puc = {"id": self.uid("growing_area_codes"), "code": f"BT-HTN-{puc_number:03d}", "markets": sorted(markets),
-                           "valid_from": first + timedelta(days=rng.randint(0, (last - first).days)), "valid_to": date.fromisoformat(puc_spec["valid_to"])}
+                           "valid_from": first + timedelta(days=rng.randint(0, (last - first).days)), "valid_to": max(date.fromisoformat(puc_spec["valid_to"]), self.anchor + timedelta(days=400))}
                     puc_number += 1
                     expired.append(puc)
                 orchard = Orchard(self.uid("orchards"), f"V{orchard_no:02d}", household, int(round(hectares * 10000 / 100) * 100), pillars, puc)
@@ -238,7 +238,7 @@ class DragonFruitBuilder:
                 orchard.created = vn(self.start - timedelta(days=rng.randint(400, 1800)), 10)
                 self.orchards.append(orchard)
         for puc in rng.sample(expired, min(puc_spec["expired"]["count"], len(expired))):
-            puc["valid_to"] = date.fromisoformat(puc_spec["expired"]["valid_to"])
+            puc["valid_to"] = self.anchor - timedelta(days=puc_spec["expired"]["days_before_anchor"])
         for orchard in self.orchards:
             puc = orchard.puc
             if puc:
@@ -416,7 +416,7 @@ class DragonFruitBuilder:
                 for grade in PRICED_GRADES:
                     value = int(round(series[day] * d["grade_ratio"][grade] * d["market_premium"][code] / band["step"]) * band["step"])
                     self.prices[(day, code, grade)] = value
-                    self.plan.add(f"{SCHEMA}.daily_prices", htx_code=self.htx, price_date=day, market_code=code, grade_code=grade, price_vnd=value, updated_at=vn(day, 6))
+                    self.plan.add(f"{SCHEMA}.daily_prices", htx_code=self.htx, price_date=day, market_code=code, grade_code=grade, price_vnd=value, updated_at=MARKER_TIME)
 
     # --- intake tickets ---------------------------------------------------------------------------------------------------------------
 
@@ -502,18 +502,16 @@ class DragonFruitBuilder:
                 self.plan.add(f"{SCHEMA}.batch_tickets", htx_code=self.htx, batch_id=batch_id, ticket_id=ticket["id"])
             if market != "VN":
                 lots.append({"packed": packed, "market": market, "batch": batch_id, "facility": facility, "group": group})
-        counters: dict[date, int] = {}
+        counters: dict[date, int] = {}  # the plugin's own day counter is not written: a generated lot is numbered from FIRST_LOT_NUMBER, clear of real ones
         for lot in sorted(lots, key=lambda l: (l["packed"], l["market"])):
             day = min(lot["packed"] + timedelta(days=rng.randint(*d["lots"]["gap_days"])), self.last_day)
-            counters[day] = counters.get(day, 0) + 1
+            counters[day] = counters.get(day, FIRST_LOT_NUMBER - 1) + 1
             token = self.token(rng)
             codes = sorted({t["orchard"].puc["code"] for t in lot["group"]})
             cold = "" if rng.chance(d["lots"]["no_cold_share"]) else rng.choice(d["lots"]["cold_rooms"])
             self.plan.add(f"{SCHEMA}.export_lots", id=self.uid("export_lots"), htx_code=self.htx, lot_code=lot_code(day, counters[day]), batch_id=lot["batch"],
                           market_code=lot["market"], puc_codes_snapshot=codes, phc_code_snapshot=lot["facility"]["code"], cold_room_code=cold, qr_token=token,
                           created_by_sub=ACTOR, created_at=vn(day, rng.randint(8, 17), rng.randint(0, 59)))
-        for day, last in sorted(counters.items()):
-            self.plan.add(f"{SCHEMA}.lot_day_counters", htx_code=self.htx, lot_day=day, last_seq=last)
 
     def token(self, rng) -> str:
         while True:
@@ -546,6 +544,6 @@ class DragonFruitBuilder:
                         temperature += t["hot_rise"]
                     humidity = min(95.0, max(80.0, rng.gauss(*t["humidity"])))
                     stamp = vn(day, hour)
-                    self.plan.add("telemetry.asset_readings", htx_code=self.htx, asset_kind="cold_room", asset_code=room["code"], sensor="temperature", ts=stamp, value=round(temperature, 2))
-                    self.plan.add("telemetry.asset_readings", htx_code=self.htx, asset_kind="cold_room", asset_code=room["code"], sensor="humidity", ts=stamp, value=round(humidity, 1))
+                    self.plan.add("telemetry.asset_readings", htx_code=self.htx, asset_kind="cold_room", asset_code=room["code"], sensor="temperature", ts=stamp, value=round(temperature, 2), ingested_at=MARKER_TIME)
+                    self.plan.add("telemetry.asset_readings", htx_code=self.htx, asset_kind="cold_room", asset_code=room["code"], sensor="humidity", ts=stamp, value=round(humidity, 1), ingested_at=MARKER_TIME)
                 day += timedelta(days=1)

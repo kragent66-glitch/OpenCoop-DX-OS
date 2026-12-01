@@ -138,10 +138,10 @@
         "valid_to": "2027-12-31",
         "expired": {
           "count": 2,
-          "valid_to": "2026-06-30"
+          "days_before_anchor": 154
         }
       },
-      "why": "reference.json markets.codes_province_may_2026: 571 growing-area codes covering 97% of area; allowed markets per code and the share without a code are not published. Codes follow seed-demo's BT-HTN-001 and 002 (numbers from 003). Two codes lapse on 2026-06-30 so the 'expired code' gate has real cases; the rest are valid through 2027.",
+      "why": "reference.json markets.codes_province_may_2026: 571 growing-area codes covering 97% of area; allowed markets per code and the share without a code are not published. Codes follow seed-demo's BT-HTN-001 and 002 (numbers from 003). Two codes lapse 154 days before the anchor (30 June for a 1 December anchor) so the 'expired code' gate has real cases; the rest are valid to the later of 2027-12-31 and the anchor plus 400 days.",
       "confidence": "low"
     },
     "facilities": {

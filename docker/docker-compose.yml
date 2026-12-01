@@ -854,6 +854,8 @@ services:
       DXOS_OUTBOX_ALLOWED_HOSTS: ${DXOS_OUTBOX_ALLOWED_HOSTS:-n8n,web}
       # Same expression as the mount below, so the generated env_file path and the mount never disagree.
       DXOS_RUNTIME_SUBDIR: ${COMPOSE_PROJECT_NAME:-docker}
+      # ./dxos demo data writes a year of fictional history and runs only where this is 1 (dev and CI). docker-compose.release.yml sets 0.
+      DXOS_ALLOW_DEMO_DATA: "1"
     volumes:
       - ../miniapps:/repo/miniapps:ro
       - ../platform:/repo/platform:ro

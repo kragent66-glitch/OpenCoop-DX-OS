@@ -299,7 +299,8 @@ class TeaBuilder:
         self.leaf_price: dict[tuple[str, date], int] = {}
         for name in GRADES:
             ratio = d["grade_price_ratio"][name]
-            series = price_series([(day, value * ratio) for day, value in points], self.days + [self.anchor], rng.child(name), seasonal=seasonal,
+            # self.days stops before the anchor: the live system publishes today's price
+            series = price_series([(day, value * ratio) for day, value in points], self.days, rng.child(name), seasonal=seasonal,
                                   noise_pct=d["price_noise_pct"], lo=band[0] * ratio, hi=band[1] * ratio, margin_pct=d["price_margin_pct"], step=500)
             for day, price in series.items():
                 self.leaf_price[(name, day)] = price
@@ -504,7 +505,7 @@ class TeaBuilder:
             self.plan.add("app_tea.journal_entries", id=eid, parcel_id=parcel["id"], entry_date=self.at(day, 6, rng.randint(0, 59)), activity_type=activity,
                           performed_by=household["name"], submitted_by_id=None, submitted_role="FARMER",
                           status="PENDING_APPROVAL" if pending else "APPROVED", approved_by_id=None if pending else ACTOR,
-                          approved_at=None if pending else stamp + timedelta(hours=14), reviewed_by_id=None if pending else ACTOR, notes=None,
+                          approved_at=None if pending else min(stamp + timedelta(hours=14), self.at(self.last_day, 23, 59)), reviewed_by_id=None if pending else ACTOR, notes=None,
                           cycle_id=cycle["id"] if cycle else None, weather_condition=weather.label_vi, weather_temperature=weather.t_mean_c,
                           weather_precipitation=weather.precip_mm, weather_humidity=weather.rh_mean_pct, created_at=stamp, updated_at=stamp)
             columns = dict(activity_detail="", product_name=None, dosage=None, withdrawal_days=None, safe_harvest_date=None, fresh_leaf_kg=None,
@@ -585,7 +586,7 @@ class TeaBuilder:
             if tickets or advances:
                 active.append((date_from, date_to, tickets, advances))
         for index, (date_from, date_to, tickets, advances) in enumerate(active):
-            recent = index == max(i for i, a in enumerate(active) if a[2])  # the last period with leaf: only the latest closed period still has payouts waiting
+            recent = index == max((i for i, a in enumerate(active) if a[2]), default=-1)  # the last period with leaf: only the latest closed period still has payouts waiting
             closed_day = min(date_to + timedelta(days=1), self.last_day)
             closed_at = self.at(closed_day, 9) if closed_day > date_to else self.at(date_to, 23)
             pid = self.new_id("settlement_periods")

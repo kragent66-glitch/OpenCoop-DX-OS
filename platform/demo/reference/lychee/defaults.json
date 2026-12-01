@@ -118,10 +118,10 @@
       "value": {
         "dose_kgy": [0.4, 0.65],
         "days_after_harvest": [1, 2],
-        "facilities": {"US": "Trung tâm chiếu xạ Toàn Phát (TPI)", "AU": "Trung tâm Chiếu xạ Hà Nội", "JP": "Trung tâm chiếu xạ Toàn Phát (TPI)"},
+        "facilities": {"US": "Cơ sở chiếu xạ mẫu phía Nam (dữ liệu dev)", "AU": "Cơ sở chiếu xạ mẫu Hà Nội (dữ liệu dev)", "JP": "Cơ sở chiếu xạ mẫu phía Nam (dữ liệu dev)"},
         "jp_share": 0.3
       },
-      "why": "reference.json markets: US and Australia need irradiation at 400 Gy at least (0.4 kGy; the plugin stores kGy, numeric(6,3), above 0 and up to 999). Facilities are the ones the reference names (Toàn Phát plant approved by APHIS in 2026; Hanoi Irradiation Centre recognised by Australia in 2016). A part of the Japan batches is irradiated too (reference: 3 irradiation facilities inspected). The certificate numbers are fictional.",
+      "why": "reference.json markets: US and Australia need irradiation at 400 Gy at least (0.4 kGy; the plugin stores kGy, numeric(6,3), above 0 and up to 999). The facilities are invented names marked as dev data: the reference names real plants (a plant approved by APHIS in 2026, the Hanoi Irradiation Centre recognised by Australia in 2016), but a record that a lot was irradiated there, with an invented certificate number, would attribute an invented fact to a real operator. A part of the Japan batches is irradiated too (reference: 3 irradiation facilities inspected). The certificate numbers are fictional.",
       "confidence": "low"
     },
     "hamlets": {

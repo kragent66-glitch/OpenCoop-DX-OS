@@ -101,8 +101,8 @@ demo-seed-lychee: gateway-sync
 demo-seed-rice: gateway-sync
 	bash platform/demo/seed-rice.sh
 
-# A year of realistic history for the demo cooperatives (TC and LB tea today; the other sectors as their generators land): households, parcels,
-# weighing, settlement, batches, lots, sales, weather. Dev and CI only, never the demo VPS. Safe to repeat (a cooperative that has it is skipped);
+# A year of realistic history for the demo cooperatives (TC and LB tea, ST shrimp, BT dragon fruit, LN lychee, MX rice): households, parcels,
+# weighing, settlement, batches, lots, sales, weather. Dev and CI only, never the demo VPS. Safe to repeat (a cooperative that has it is skipped; refuses unless DXOS_ALLOW_DEMO_DATA=1, which only the dev compose sets);
 # `make demo-data DEMO_DATA_ARGS=--reset` removes what it made. Run after the demo seeds (the cooperatives and their plugins must exist).
 DEMO_DATA_ARGS ?=
 demo-data:

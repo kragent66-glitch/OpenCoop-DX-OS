@@ -21,7 +21,9 @@ catalogue row, a leaf grade that already existed) holds a `Ref`, resolved by the
 
 The writer inserts one HTX in one transaction with parameterised statements only, and switches triggers off for it
 (`session_replication_role = replica`: no audit rows for history, no outbox events, append-only guards out of the way for reset).
-Foreign keys are therefore not enforced by the database during the run; `Plan.validate()` checks them first, from `TableSpec.refs`.
+Foreign keys are therefore not enforced by the database during the run; `Plan.validate()` checks them first, from `TableSpec.refs`, and the writer
+and reset count the orphans of every foreign key (`orphan_counts`) before they commit and roll back on a new one. Superuser is required.
+Reset deletes only what the generator wrote: a key, a marker uuid or a marker time; a catalogue row is `keep_on_reset`, never deleted.
 """
 import json
 import math
@@ -299,8 +301,14 @@ def marker_uuid(htx: str, table_no: int, number: int) -> str:
 
 
 def marker_where(htx: str, column: str = "id") -> str:
-    """`TableSpec.reset_where` for rows whose uuid `column` is a marker uuid of this HTX."""
-    return f"starts_with({column}::text, '{marker_prefix(htx)}')"
+    """`TableSpec.reset_where` for rows whose uuid `column` has the whole marker shape of this HTX (not just the prefix):
+    `d5d5<HTX index><table 2 hex>-0000-4000-8000-0000<8 hex>`. A random uuid never has it."""
+    return f"{column}::text ~ '^{marker_prefix(htx)}[0-9a-f]{{2}}-0000-4000-8000-0000[0-9a-f]{{8}}$'"
+
+
+# What the generator writes into columns the apps never show, so that reset finds exactly its own rows without a key column:
+MARKER_TIME = datetime(2000, 1, 1, tzinfo=timezone.utc)  # telemetry.asset_readings.ingested_at and daily_prices.updated_at (the live system writes now())
+MARKER_TIME_SQL = "timestamptz '2000-01-01 00:00:00+00'"
 
 
 # --- Plan -------------------------------------------------------------------------------------------------------------
@@ -321,7 +329,9 @@ class TableSpec:
     `refs` names the foreign keys to rows of the same plan (column -> table), `casts` the enum or uuid columns (column -> type),
     `json_columns` the jsonb ones; `conflict_skip` makes a clash with a row that already exists (a leaf grade, a price) a no-op.
     `reset_where`, when set, is the whole SQL condition reset deletes by, instead of `starts_with(reset_col, 'rd_<HTX>_')`: for a
-    table keyed by a natural code (a pond code, a telemetry asset) or a marker uuid. It holds one `%s` (given the prefix) or none."""
+    table keyed by a natural code (a pond code, a telemetry asset) or a marker uuid. It holds one `%s` (given the prefix) or none.
+    `keep_on_reset` is for a catalogue row the plugin or the operator may own as well (a canal, a hatchery, a market, a telemetry asset):
+    inserted when absent and never deleted, so a reset is exact."""
     name: str
     columns: tuple[str, ...]
     reset_col: str = "id"
@@ -330,6 +340,7 @@ class TableSpec:
     json_columns: tuple[str, ...] = ()
     conflict_skip: bool = False
     reset_where: str = ""
+    keep_on_reset: bool = False
 
 
 class Plan:
@@ -414,25 +425,61 @@ class Resolver:
         return row[0]
 
 
-def silence_triggers(conn, cur, *, required: bool) -> bool:
+def silence_triggers(conn, cur, *, required: bool = True) -> bool:
     """`SET LOCAL session_replication_role = replica` for this transaction. It needs superuser; without it history would write
-    audit rows and reset could not pass the append-only guards, so reset requires it and the writer warns."""
+    audit rows and outbox events and reset could not pass the append-only guards, so both stop (`required`, the default)."""
     try:
         with conn.transaction():
             cur.execute("SET LOCAL session_replication_role = replica")
         return True
     except psycopg.errors.InsufficientPrivilege as exc:
         if required:
-            raise GeneratorError("Cần quyền superuser để tắt trigger khi xoá (session_replication_role); chạy bằng tài khoản quản trị") from exc
+            raise GeneratorError("Cần quyền superuser để tắt trigger (session_replication_role): không có thì lịch sử sinh dòng kiểm toán và sự kiện hộp thư đi; "
+                                 "chạy bằng tài khoản quản trị") from exc
         return False
 
 
+FK_SCHEMAS = ("core", "app_tea", "app_shrimp_farm", "app_dragon_fruit", "app_lychee_orchard", "app_rice_coop", "telemetry")
+_FK_LIST = ("SELECT c.conname, c.conrelid::regclass::text, c.confrelid::regclass::text, array_agg(a.attname::text ORDER BY k.ord), array_agg(af.attname::text ORDER BY k.ord) "
+            "FROM pg_constraint c JOIN LATERAL unnest(c.conkey, c.confkey) WITH ORDINALITY AS k(ck, pk, ord) ON true "
+            "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.ck JOIN pg_attribute af ON af.attrelid = c.confrelid AND af.attnum = k.pk "
+            "WHERE c.contype = 'f' AND (SELECT nspname FROM pg_namespace WHERE oid = (SELECT relnamespace FROM pg_class WHERE oid = c.conrelid)) = ANY(%s) "
+            "GROUP BY c.conname, c.conrelid, c.confrelid")
+
+
+def orphan_counts(cur) -> dict[str, int]:
+    """Child rows without a parent, per foreign key of the generated schemas (the same check as platform/tests/demo-data-fk-orphans.sql).
+    The writer and reset run with the foreign-key triggers off, so they ask this before they commit."""
+    cur.execute(_FK_LIST, (list(FK_SCHEMAS),))
+    keys, found = list(cur.fetchall()), {}
+    for name, child, parent, child_columns, parent_columns in keys:
+        present = sql.SQL(" AND ").join(sql.SQL("ch.{} IS NOT NULL").format(sql.Identifier(c)) for c in child_columns)
+        match = sql.SQL(" AND ").join(sql.SQL("p.{} = ch.{}").format(sql.Identifier(pc), sql.Identifier(cc)) for pc, cc in zip(parent_columns, child_columns))
+        cur.execute(sql.SQL("SELECT count(*) FROM {} ch WHERE {} AND NOT EXISTS (SELECT 1 FROM {} p WHERE {})").format(sql.SQL(child), present, sql.SQL(parent), match))
+        found[f"{name} ({child} -> {parent})"] = cur.fetchone()[0]
+    return found
+
+
+def refuse_new_orphans(before: dict[str, int], after: dict[str, int], what: str) -> None:
+    new = {key: n - before.get(key, 0) for key, n in after.items() if n > before.get(key, 0)}
+    if new:
+        raise GeneratorError(f"{what} bị huỷ vì sẽ để lại dòng mồ côi: " + "; ".join(f"{key}: {n}" for key, n in sorted(new.items())))
+
+
+def lock_htx(cur, htx: str) -> None:
+    """One run per cooperative at a time: a second one waits, then finds the cooperative generated."""
+    cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dxos-demo-data:{htx}",))
+
+
 def write_plan(conn, plan: Plan, batch: int = 2000) -> dict[str, int]:
-    """Insert one HTX's plan in one transaction; return the rows inserted per table."""
+    """Insert one HTX's plan in one transaction; return the rows inserted per table. Triggers are off for the transaction (superuser
+    required), so the foreign keys are checked by `orphan_counts` before the commit; a new orphan rolls the whole HTX back."""
     counts: dict[str, int] = {}
     with conn.transaction():
         with conn.cursor() as cur:
-            silence_triggers(conn, cur, required=False)
+            lock_htx(cur, plan.htx)
+            silence_triggers(conn, cur, required=True)
+            before = orphan_counts(cur)
             resolver = Resolver(cur)
             for spec in plan.tables:
                 rows = plan.rows[spec.name]
@@ -444,6 +491,7 @@ def write_plan(conn, plan: Plan, batch: int = 2000) -> dict[str, int]:
                     cur.executemany(statement, params)
                     inserted += cur.rowcount if spec.conflict_skip else len(params)
                 counts[spec.name] = inserted
+            refuse_new_orphans(before, orphan_counts(cur), f"Việc ghi {plan.htx}")
     return counts
 
 
@@ -455,19 +503,32 @@ def _param(value, column: str, spec: TableSpec, resolver: Resolver):
     return value
 
 
-def reset_plan(conn, htx: str, tables: Sequence[TableSpec]) -> dict[str, int]:
-    """Delete exactly the rows whose key starts with `rd_<HTX>_`, child tables first; one transaction."""
+def reset_plan(conn, htx: str, tables: Sequence[TableSpec], skipped: list[str] | None = None) -> dict[str, int]:
+    """Delete exactly the rows the generator wrote (a key `rd_<HTX>_`, a marker uuid, a marker time), child tables first; one transaction.
+    A table of a plugin that is no longer installed is skipped and named in `skipped`; a `keep_on_reset` table is never touched.
+    Triggers are off (the append-only guards), so a new orphan rolls the reset back."""
     counts: dict[str, int] = {}
     with conn.transaction():
         with conn.cursor() as cur:
+            lock_htx(cur, htx)
             silence_triggers(conn, cur, required=True)
+            before = orphan_counts(cur)
             for spec in reversed(tuple(tables)):
+                if spec.keep_on_reset:
+                    continue
+                if spec.name.startswith("app_"):
+                    cur.execute("SELECT to_regclass(%s)", (spec.name,))
+                    if cur.fetchone()[0] is None:
+                        if skipped is not None:
+                            skipped.append(spec.name)
+                        continue
                 if spec.reset_where:
                     condition, params = sql.SQL(spec.reset_where), ((prefix(htx),) if "%s" in spec.reset_where else None)
                 else:
                     condition, params = sql.SQL("starts_with({}, %s)").format(sql.Identifier(spec.reset_col)), (prefix(htx),)
                 cur.execute(sql.SQL("DELETE FROM {} WHERE {}").format(_table(spec.name), condition), params)
                 counts[spec.name] = cur.rowcount
+            refuse_new_orphans(before, orphan_counts(cur), f"Việc xoá {htx}")
     return counts
 
 

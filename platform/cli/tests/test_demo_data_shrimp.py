@@ -96,7 +96,7 @@ def test_tables_are_declared_parents_first_and_have_a_reset_rule():
     for spec in shrimp.TABLES:
         for column, target in spec.refs.items():
             assert column in spec.columns and names.index(target) <= names.index(spec.name), (spec.name, column)  # a correcting line is inserted after its original
-        assert spec.reset_where or spec.reset_col in spec.columns, spec.name
+        assert spec.reset_where or spec.keep_on_reset or spec.reset_col in spec.columns, spec.name
     assert "pending_events" not in " ".join(names)
 
 
@@ -117,14 +117,14 @@ def test_reset_finds_every_generated_row_and_nothing_points_across(plan):
         assert all(row["id"].startswith(marker) and row["htx_code"] == "ST" for row in rows(plan, table)), table
     assert specs[f"{S}.lot_rfq_items"].reset_where == common.marker_where("ST", "rfq_id")
     assert all(row["rfq_id"].startswith(marker) for row in rows(plan, "lot_rfq_items"))
-    # the catalogue and telemetry rules name exactly what the plan wrote
-    for table, column, expected in (("canal_routes", "code", shrimp.CANAL_CODES), ("hatcheries", "code", shrimp.HATCHERY_CODES),
-                                    ("aquaculture_drugs", "code", shrimp.DRUG_CODES)):
-        assert {row[column] for row in rows(plan, table)} == set(expected)
-        assert all(f"'{code}'" in specs[f"{S}.{table}"].reset_where for code in expected)
-        assert specs[f"{S}.{table}"].conflict_skip
-    for table in ("telemetry.assets", "telemetry.asset_readings"):
-        assert "starts_with(household_id, 'rd_ST_')" in specs[table].reset_where and "'pond'" in specs[table].reset_where
+    # catalogue rows (canals, hatcheries, drugs) and registered ponds may be edited or owned by someone else too: added if absent, never deleted
+    for table in ("canal_routes", "hatcheries", "aquaculture_drugs"):
+        assert specs[f"{S}.{table}"].conflict_skip and specs[f"{S}.{table}"].keep_on_reset and not specs[f"{S}.{table}"].reset_where
+    assert specs["telemetry.assets"].keep_on_reset and specs["telemetry.assets"].conflict_skip
+    # a reset never deletes by a code list: readings go by the marker ingestion time of the generator
+    reading = specs["telemetry.asset_readings"]
+    assert "ingested_at = timestamptz '2000-01-01 00:00:00+00'" in reading.reset_where and "'pond'" in reading.reset_where and "IN (" not in reading.reset_where
+    assert {r["ingested_at"] for r in plan.rows["telemetry.asset_readings"]} == {common.MARKER_TIME}
     assert specs[f"{S}.ponds"].reset_col == "household_id"
 
 
@@ -135,13 +135,13 @@ def test_codes_are_natural_unique_and_clear_of_the_seed_demo(plan):
     assert not {r["code"] for r in rows(plan, "hatcheries")} & SEED_DEMO_CODES["hatcheries"]
     assert not {r["code"] for r in rows(plan, "aquaculture_drugs")} & SEED_DEMO_CODES["drugs"]
     lots = [h["lot_code"] for h in rows(plan, "harvests")]
-    assert len(lots) == len(set(lots)) and all(re.fullmatch(r"ST-\d{8}-([2-9]|\d{2})", code) for code in lots)
-    assert not any(code.endswith("-1") for code in lots)  # number 1 of a day belongs to seed-demo's lots
+    assert len(lots) == len(set(lots)) and all(re.fullmatch(r"ST-\d{8}-5\d{2}", code) for code in lots)
+    assert not any(code.endswith("-1") for code in lots)  # number 1 of a day belongs to seed-demo's lots, 2 and up to a person's
     by_day = defaultdict(list)
     for h in rows(plan, "harvests"):
         by_day[h["harvested_on"]].append(int(h["lot_code"].rsplit("-", 1)[1]))
         assert h["lot_code"].startswith(f"ST-{h['harvested_on']:%Y%m%d}-")
-    assert all(sorted(numbers) == list(range(2, 2 + len(numbers))) for numbers in by_day.values())
+    assert all(sorted(numbers) == list(range(501, 501 + len(numbers))) for numbers in by_day.values())
     certs = [c["cert_no"] for c in rows(plan, "quarantine_certs")]
     assert len(certs) == len(set(certs)) and all(re.fullmatch(r"[\w ./-]{1,60}", c) for c in certs)
     assert all(re.fullmatch(r"[0-9a-f]{32}", t["buyer_token"]) for t in rows(plan, "weigh_tickets"))

@@ -181,6 +181,8 @@ class RiceBuilder:
 
     def make_planting(self, p: dict, rng: Rng) -> None:
         season, plot, sowed = p["season"], p["plot"], p["sowed_on"]
+        if sowed > self.last_day:  # a sowing after the anchor day is not history
+            return
         household = plot["household"]
         stages = stage_dates(sowed, p["days"])
         self.plan.add(f"{SCHEMA}.plantings", htx_code=self.htx, season_code=season["code"], plot_code=plot["code"], variety=p["variety"],

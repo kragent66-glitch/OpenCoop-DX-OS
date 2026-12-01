@@ -22,8 +22,8 @@ from datetime import date, datetime, timedelta
 
 from dxos_cli.demo_data import common
 from dxos_cli.demo_data.common import (
-    ACTOR, GeneratorError, People, Plan, Ref, Rng, TableSpec, VN_TZ, WeatherSeries, ascii_upper, history_days, key, marker_uuid, marker_where,
-    phone, price_series, reference_root,
+    ACTOR, GeneratorError, MARKER_TIME, MARKER_TIME_SQL, People, Plan, Ref, Rng, TableSpec, VN_TZ, WeatherSeries, ascii_upper, history_days, key, marker_uuid,
+    marker_where, phone, price_series, reference_root, utc_naive,
 )
 
 SECTOR = "shrimp"
@@ -36,15 +36,11 @@ CANAL_CODES = ("K03", "K04", "K05", "K06", "K07", "K08")
 HATCHERY_CODES = ("ST03", "CT04", "MP05", "VL06")
 DRUG_CODES = ("DOXY", "IODINE", "OTC", "FLOR")
 POND_LETTERS = "CDEFGH"  # one block letter per canal (seed-demo uses A and B)
-FIRST_LOT_NUMBER = 2  # seed-demo's two lots are number 1 of their days; a generated lot starts at 2 so the two never collide
+FIRST_LOT_NUMBER = 501  # a generated lot is numbered from 501 on its day, clear of seed-demo's lot (1) and of what a person records, and a reset never disturbs a day counter
 SENSORS = ("dissolved_oxygen", "ph", "salinity", "water_temp")
 
 TABLE_NO = {"crop_plans": 1, "quarantine_certs": 2, "seed_batches": 3, "feedings": 4, "pond_events": 5, "disease_incidents": 6,
             "water_advisories": 7, "harvest_schedules": 8, "lot_rfqs": 9, "buyer_quotes": 10, "weigh_tickets": 11, "harvests": 12}
-
-
-def _in(column: str, codes) -> str:
-    return f"htx_code = '{HTX}' AND {column} IN ({', '.join(repr(c) for c in codes)})"
 
 
 def _spec(name, columns, **kwargs):
@@ -57,17 +53,14 @@ def _uuid_spec(name, columns, refs=None, casts=None, **kwargs):
     return _spec(name, columns, reset_where=marker_where(HTX), refs=refs or {}, casts=casts, **kwargs)
 
 
-_POND_OF_HTX = f"SELECT code FROM {SCHEMA}.ponds WHERE htx_code = '{HTX}' AND starts_with(household_id, 'rd_{HTX}_')"
-
 TABLES = (
     TableSpec("core.households", ("id", "name", "phone", "address", "bank_bin", "bank_account", "bank_account_name", "created_at", "updated_at",
                                   "htx_profile_id")),
-    _spec("canal_routes", ("htx_code", "code", "name", "tide_zone", "water_intake_status", "created_at"), conflict_skip=True,
-          reset_where=_in("code", CANAL_CODES)),
-    _spec("hatcheries", ("htx_code", "code", "name", "address", "license_no", "approved", "created_at"), conflict_skip=True,
-          reset_where=_in("code", HATCHERY_CODES)),
+    # Catalogue rows the manager can edit too (and no column to mark them by): added when absent, never deleted by a reset.
+    _spec("canal_routes", ("htx_code", "code", "name", "tide_zone", "water_intake_status", "created_at"), conflict_skip=True, keep_on_reset=True),
+    _spec("hatcheries", ("htx_code", "code", "name", "address", "license_no", "approved", "created_at"), conflict_skip=True, keep_on_reset=True),
     _spec("aquaculture_drugs", ("htx_code", "code", "name", "active_ingredient", "withdrawal_days", "approved", "created_at"), conflict_skip=True,
-          reset_where=_in("code", DRUG_CODES)),
+          keep_on_reset=True),
     _spec("ponds", ("htx_code", "code", "name", "area_m2", "active", "created_at", "household_id", "canal_route_code", "farming_mode",
                     "aquaculture_reg_no", "vietgap_certified", "disease_lock", "withdrawal_until", "household_user_id"), reset_col="household_id"),
     _uuid_spec("crop_plans", ("id", "htx_code", "pond_code", "season_code", "intake_from", "intake_to", "stock_on", "seed_quantity", "note", "status",
@@ -98,11 +91,12 @@ TABLES = (
                refs={"rfq_id": f"{SCHEMA}.lot_rfqs"}, casts={"rfq_id": "uuid"}),
     _uuid_spec("harvests", ("id", "htx_code", "lot_code", "pond_code", "harvested_on", "weight_kg", "size_per_kg", "created_at", "rfq_id"),
                refs={"rfq_id": f"{SCHEMA}.lot_rfqs"}, casts={"rfq_id": "uuid"}),
+    # A registered pond is a catalogue row (the core and MQTT ingest own it too): kept by a reset. Readings carry a marker ingestion time
+    # (the live system writes now()), so a reset deletes the generated ones and never a live reading.
     TableSpec("telemetry.assets", ("tenant_code", "asset_kind", "asset_code", "owner_app", "name", "attributes", "active", "registered_at"),
-              conflict_skip=True, json_columns=("attributes",),
-              reset_where=f"tenant_code = '{HTX}' AND asset_kind = 'pond' AND asset_code IN ({_POND_OF_HTX})"),
-    TableSpec("telemetry.asset_readings", ("htx_code", "asset_kind", "asset_code", "sensor", "ts", "value"), conflict_skip=True,
-              reset_where=f"htx_code = '{HTX}' AND asset_kind = 'pond' AND asset_code IN ({_POND_OF_HTX})"),
+              conflict_skip=True, json_columns=("attributes",), keep_on_reset=True),
+    TableSpec("telemetry.asset_readings", ("htx_code", "asset_kind", "asset_code", "sensor", "ts", "value", "ingested_at"), conflict_skip=True,
+              reset_where=f"htx_code = '{HTX}' AND asset_kind = 'pond' AND ingested_at = {MARKER_TIME_SQL}"),
 )
 
 
@@ -241,7 +235,7 @@ class ShrimpBuilder:
             has_bank = rng.chance(0.7)
             bank = (rng.choice(d["bank_bins"]), "".join(str(rng.randint(0, 9)) for _ in range(rng.randint(9, 13))), ascii_upper(name)) if has_bank \
                 else (None, None, None)
-            created = vn(self.start - timedelta(days=rng.randint(400, 1800)), 9)
+            created = utc_naive(self.start - timedelta(days=rng.randint(400, 1800)), 9)  # a Prisma timestamp(3) column: naive UTC
             self.plan.add("core.households", id=hid, name=name, phone=phone(self.htx, 1000 + index), address=f"{rng.choice(d['hamlets'])}, {d['commune_text']}",
                           bank_bin=bank[0], bank_account=bank[1], bank_account_name=bank[2], created_at=created, updated_at=created,
                           htx_profile_id=self.htx_ref)
@@ -808,4 +802,4 @@ class ShrimpBuilder:
         temperature = weather.t_mean_c + t["temp_offset"] + t["temp_amp"] * math.sin(2 * math.pi * (hour - 9) / 24) + rng.gauss(0, noise["temp"])
         stamp = vn(day, hour)
         for sensor, value in zip(SENSORS, (dissolved, ph, salinity, temperature)):
-            self.plan.add("telemetry.asset_readings", htx_code=self.htx, asset_kind="pond", asset_code=pond["code"], sensor=sensor, ts=stamp, value=round(value, 2))
+            self.plan.add("telemetry.asset_readings", htx_code=self.htx, asset_kind="pond", asset_code=pond["code"], sensor=sensor, ts=stamp, value=round(value, 2), ingested_at=MARKER_TIME)
