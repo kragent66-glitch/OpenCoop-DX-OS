@@ -29,6 +29,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A container restart no longer leaves `/tmp` read-only for the non-root user.** A tmpfs mounted on a path the image does not have (`FROM scratch`: `dxos-outbox` and the Go plugins) is created 1777 on the first start but comes back `0755 root` after `docker restart` or a Docker restart, so `dxos-outbox` could no longer write its heartbeat and stayed unhealthy (seen on a dev stack after Docker Desktop restarted; `make platform-up` and `make up-core` then stop on it), and a Go plugin could not spill a large upload to `/tmp`. Every `/tmp` tmpfs in `docker/docker-compose.yml` and in the app compose written by `./dxos install` now sets `mode=1777`. Existing containers keep the old mount until they are recreated: `make platform-up` recreates the core services, and `./dxos upgrade <dir>` or a reinstall the apps.
 - **`make up-chat` starts Mattermost.** It never could: no script created the `mattermost` database (only `keycloak`), so the container restarted forever on `database "mattermost" does not exist`, and on an arm64 host (Apple Silicon) the pull failed first because Mattermost publishes amd64 images only. `docker/postgres-init.sql` now creates the database on a fresh volume, `make up-chat` creates it on an existing one (idempotent), and the `mattermost` service sets `platform: linux/amd64` (Docker Desktop runs it under emulation; no effect on amd64 hosts).
 
+### Changed
+
+- **v2.5 Batch 1 review fixes (PR #188 was merged unreviewed).**
+  - **Session lifecycle:** a fresh sentence passes an empty flow state (yesterday's slots never reach a new request); Gửi, Huỷ, an expired flow and a natural cancel clear `active_flow`/`active_step`/`collected_slots`; a session idle for more than 24 hours is closed and the next message opens a new one. The `'__card__'` step is the named constant `CARD_STEP`; a natural cancel ("thôi huỷ") also ends a Telegram text step.
+  - **Retention and erasure (owner decision):** raw `platform.chat_messages` are kept 90 days (daily agent job, `POST /api/internal/agent/sessions/retention`) and erased when the member unlinks Telegram or Zalo; summaries stay.
+  - **Grounded replies:** A7 does not answer questions; `reply_vi` only continues a draft, and an `unknown` result or a reset gets the fixed text on both channels.
+  - **Summaries:** `saveSummary` is monotonic (newer turn only, never beyond `turn_count`), sessions are leased 10 minutes (`summary_claimed_at`, `FOR UPDATE SKIP LOCKED`), one failing session is backed off and never blocks the others, and the length caps agree (1200).
+  - **Telegram follow-ups** are tied to their request: an answer that is no longer the current one is dropped, as on Zalo. The Zalo assistant turn records the text the member was sent.
+  - **Agent:** unreadable settings fail closed (paid providers wait, Ollama only); a gateway other than `api.anthropic.com` needs `DXOS_ANTHROPIC_MODEL` or is not used (one error is logged); no gateway host is tracked in the repository, and the builder egress default is back to `api.anthropic.com,api.openai.com`.
+
+### Upgrade notes
+
+- **Run `make platform-up` before the new web starts.** It re-runs `platform-init`, which adds the chat tables and the `session_id` / `session_context` columns of `platform.assistant_requests` (plus `summary_claimed_at` and a retention index). Until then every assistant request claim fails, because the web selects the new columns (the same step as 1.36.0). Release bundles without `make`: run the `platform-init` step of the upgrade guide. `docs/dev-setup.md` has the row for this version.
+- The new agent calls `POST /api/internal/agent/sessions/retention` once a day: start the new web first or together with the agent.
+- Anthropic-compatible gateways: set `DXOS_ANTHROPIC_MODEL` together with `ANTHROPIC_BASE_URL`, or the provider stays off.
+
 ## [1.42.0] - 2026-12-01
 
 ### Added

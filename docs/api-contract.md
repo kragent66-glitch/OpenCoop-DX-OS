@@ -1765,8 +1765,12 @@ Body `{ "intent": { type, name?, args?, reply_vi?, reset? }, "run_id": uuid | nu
 ### `GET /api/internal/agent/sessions/summaries` và `POST /api/internal/agent/sessions/summaries` (v2.5 Wave 1)
 
 Yêu cầu token nội bộ `agent` (chỉ đọc/ghi phiên thuộc `htx_code` của token).
-- **`GET /api/internal/agent/sessions/summaries`**: trả về `{ data: { sessions: [{ session_id, workflow_kind, previous_summary, from_turn, to_turn, turns: [{ turn_index, role, content }] }] } }` cho tối đa 5 phiên mở có từ 8 lượt mới chưa tóm tắt (`turn_count - summarized_turn >= 8`).
-- **`POST /api/internal/agent/sessions/summaries`**: body `{ session_id, summary, summarized_turn, run_id? }` cập nhật tóm tắt cuốn chiếu và nâng `summarized_turn = GREATEST(summarized_turn, summarized_turn_mới)`. Trả `200 { ok: true }`, hoặc `404` nếu phiên không tồn tại hay thuộc HTX khác.
+- **`GET /api/internal/agent/sessions/summaries`**: trả về `{ data: { sessions: [{ session_id, workflow_kind, previous_summary, from_turn, to_turn, turns: [{ turn_index, role, content }] }] } }` cho tối đa `limit` phiên mở (query `limit` từ 1 đến 20, mặc định 5; giá trị ngoài khoảng được kẹp lại) có từ 8 lượt mới chưa tóm tắt (`turn_count - summarized_turn >= 8`). Mỗi phiên trả về được thuê 10 phút: lần gọi chồng không nhận lại cùng phiên.
+- **`POST /api/internal/agent/sessions/summaries`**: body `{ session_id (uuid), summary (1 đến 1200 ký tự), summarized_turn (số nguyên >= 1), run_id? (uuid, null được) }` cập nhật tóm tắt cuốn chiếu và `summarized_turn`, chỉ khi `summarized_turn` mới lớn hơn giá trị đang lưu và không vượt `turn_count` của phiên. Trả `200 { ok: true }`; `400` cho body sai (uuid hỏng, tóm tắt rỗng hoặc dài quá 1200, lượt không dương) và `400 INVALID_RUN_ID` khi `run_id` không phải lượt chạy của HTX; `404` khi phiên không tồn tại, thuộc HTX khác, hoặc ghi cũ (lượt không mới hơn, hoặc vượt `turn_count`).
+
+### `POST /api/internal/agent/sessions/retention` (v2.5 Wave 1)
+
+Yêu cầu token nội bộ `agent`. Không có body. Xoá tin thô của HTX trong token tạo trước 90 ngày; trả `200 { data: { deleted } }`. Agent gọi mỗi ngày một lần (03:30 giờ Việt Nam).
 
 ### Hết hạn
 
