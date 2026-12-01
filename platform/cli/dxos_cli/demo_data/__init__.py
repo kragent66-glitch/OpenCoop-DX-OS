@@ -27,8 +27,8 @@ def guard_dev_database(conn, env, *, allow_other_htx: bool = False) -> None:
     """Fail closed before anything is written: the generator is for a dev or CI database only (spec 2). It needs the opt-in that only the
     dev compose file sets, and it refuses a database that holds a cooperative outside the six samples (a real tenant)."""
     if env.get("DXOS_ALLOW_DEMO_DATA") != "1":
-        raise GeneratorError("Bộ sinh dữ liệu dev chỉ chạy trên stack dev hoặc CI: biến DXOS_ALLOW_DEMO_DATA=1 chỉ có trong docker/docker-compose.yml "
-                             "(bản phát hành đặt 0). Không chạy trên máy chủ thật.")
+        raise GeneratorError("Bộ sinh dữ liệu dev chỉ chạy khi người gọi chủ ý bật: make demo-data, hoặc DXOS_ALLOW_DEMO_DATA=1 ./dxos demo data. "
+                             "Không chạy trên máy chủ có dữ liệu thật.")
     with conn.cursor() as cur:
         cur.execute("SELECT htx_code FROM core.htx_profiles WHERE htx_code <> ALL(%s) ORDER BY htx_code", (list(HTX_SECTOR),))
         others = [row[0] for row in cur.fetchall()]

@@ -102,11 +102,11 @@ demo-seed-rice: gateway-sync
 	bash platform/demo/seed-rice.sh
 
 # A year of realistic history for the demo cooperatives (TC and LB tea, ST shrimp, BT dragon fruit, LN lychee, MX rice): households, parcels,
-# weighing, settlement, batches, lots, sales, weather. Dev and CI only, never the demo VPS. Safe to repeat (a cooperative that has it is skipped; refuses unless DXOS_ALLOW_DEMO_DATA=1, which only the dev compose sets);
+# weighing, settlement, batches, lots, sales, weather. Dev and CI only, never the demo VPS. Safe to repeat (a cooperative that has it is skipped; refuses unless the caller sets DXOS_ALLOW_DEMO_DATA=1, as this target does);
 # `make demo-data DEMO_DATA_ARGS=--reset` removes what it made. Run after the demo seeds (the cooperatives and their plugins must exist).
 DEMO_DATA_ARGS ?=
 demo-data:
-	./dxos demo data $(DEMO_DATA_ARGS)
+	DXOS_ALLOW_DEMO_DATA=1 ./dxos demo data $(DEMO_DATA_ARGS)
 
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
 # README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story, the LN lychee demo, the MX rice demo, the ST shrimp demo and the BT dragon fruit demo. Prebuilt images only (the shrimp-farm and dragon-fruit apps are built from

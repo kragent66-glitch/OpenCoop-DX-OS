@@ -14,11 +14,6 @@
 # Requires Docker Compose >= 2.24 for the !reset tag.
 
 services:
-  # The dev data generator (./dxos demo data) refuses to run on a release stack, whatever the shell exports.
-  dxos-cli:
-    environment:
-      DXOS_ALLOW_DEMO_DATA: "0"
-
   # Refuse to start without the internal gateway secret or with the public dev value (web and APISIX share it, spec §5.4).
   web:
     image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-web:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}

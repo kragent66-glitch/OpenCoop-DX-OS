@@ -62,13 +62,18 @@ def test_the_command_refuses_before_connecting_when_the_opt_in_is_missing_or_the
     assert "demo-data:" in capsys.readouterr().err
 
 
-def test_dev_compose_sets_the_opt_in_and_the_release_compose_turns_it_off():
+def test_the_opt_in_is_given_per_run_never_by_a_compose_file():
+    # ./dxos uses only docker/docker-compose.yml (dxos:24), so a value written in a compose file would hold on a release stack too.
+    # The compose file passes the caller's value through with 0 as default; make demo-data and the CI smoke set it on their own line.
     dev = (ROOT / "docker" / "docker-compose.yml").read_text(encoding="utf-8")
-    release = (ROOT / "docker" / "docker-compose.release.yml").read_text(encoding="utf-8")
     cli = dev.split("\n  dxos-cli:\n", 1)[1].split("\n\n", 1)[0]
-    assert 'DXOS_ALLOW_DEMO_DATA: "1"' in cli
-    rel = release.split("\n  dxos-cli:\n", 1)[1].split("\n\n", 1)[0]
-    assert 'DXOS_ALLOW_DEMO_DATA: "0"' in rel and "environment:" in rel
+    assert "DXOS_ALLOW_DEMO_DATA: ${DXOS_ALLOW_DEMO_DATA:-0}" in cli
+    assert "DXOS_ALLOW_DEMO_DATA" not in (ROOT / "docker" / "docker-compose.release.yml").read_text(encoding="utf-8")
+    assert "DXOS_ALLOW_DEMO_DATA" not in (ROOT / "dxos").read_text(encoding="utf-8")
+    make = (ROOT / "Makefile").read_text(encoding="utf-8").split("\ndemo-data:", 1)[1].split("\n\n", 1)[0]
+    assert "DXOS_ALLOW_DEMO_DATA=1 ./dxos demo data" in make
+    smoke = (ROOT / "platform" / "tests" / "smoke-demo-data.sh").read_text(encoding="utf-8")
+    assert "DXOS_ALLOW_DEMO_DATA=1" in smoke
 
 
 class Module:

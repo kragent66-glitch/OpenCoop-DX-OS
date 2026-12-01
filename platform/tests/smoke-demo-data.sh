@@ -8,7 +8,7 @@
 # The minimums are 80% of the plan sizes where the size does not depend on the day the run is made (tea) and a floor where it does (the
 # shrimp crops, the lychee season, the rice season, the cold rooms move with the date).
 # Under CI (CI=true) a sector that should be installed (TC, LB, ST, LN, MX) and is missing FAILS the run; BT is skipped there, the job does not install
-# dragon-fruit. ./dxos demo data runs only where DXOS_ALLOW_DEMO_DATA=1: the dev compose file sets it for dxos-cli, so the CI stack has it.
+# dragon-fruit. ./dxos demo data runs only when the caller sets DXOS_ALLOW_DEMO_DATA=1; this smoke exports it for its own runs.
 # shellcheck disable=SC1091,SC2015  # the sourced helpers are not followed; `check && pass || fail` is the idiom of the smokes (pass never fails)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -62,6 +62,7 @@ fk_orphans() {
 }
 
 # --- the run ---
+export DXOS_ALLOW_DEMO_DATA=1  # the deliberate opt-in; the compose file defaults to 0
 command -v docker >/dev/null || { echo "docker is required"; exit 1; }
 echo "[demo data: generate]"
 MX_BEFORE=""; MX_PRE_GENERATED=0
