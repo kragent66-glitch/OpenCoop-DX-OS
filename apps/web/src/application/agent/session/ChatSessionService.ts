@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type {
-  ChatSessionChannel,
+import {
+  CARE_IDLE_WAIT_MS,
+  type CareSessionDetail,
+  type CareSessionFilter,
+  type CareSessionListItem,
+  type ChatSession,
+  type ChatSessionStatus,
+  type ChatSessionChannel,
   ChatWorkflowKind,
   SessionPromptContext,
   UnsummarizedSessionSlice,
 } from '@/domain/agent/chat-session'
 import type { ChatSessionRepository } from '@/domain/agent/ports/ChatSessionRepository'
+import { ConflictError, NotFoundError, ValidationError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
 
 const RECENT_TURN_LIMIT = 6
@@ -92,7 +99,8 @@ export class ChatSessionService {
     htxCode: string,
     sessionId: string,
     content: string,
-    intent: Record<string, unknown> | null = null
+    intent: Record<string, unknown> | null = null,
+    requireStatus?: ChatSessionStatus
   ): Promise<void> {
     await this.repo.appendMessage({
       htxCode,
@@ -100,7 +108,59 @@ export class ChatSessionService {
       role: 'assistant',
       content: content.slice(0, 2000),
       intent,
+      requireStatus,
     })
+  }
+
+  /** A staff reply: only while a person holds the session (`handed_off`), so the AI and the staff never talk at once. */
+  async recordStaffTurn(htxCode: string, sessionId: string, content: string): Promise<void> {
+    const text = content.trim()
+    if (!text) throw new ValidationError('Nội dung trả lời không được để trống.')
+    await this.repo.appendMessage({ htxCode, sessionId, role: 'staff', content: text.slice(0, 2000), requireStatus: 'handed_off' })
+  }
+
+  listCare(htxCode: string, filter: CareSessionFilter, page: { page?: number; pageSize?: number }): Promise<{ items: CareSessionListItem[]; total: number }> {
+    const limit = Math.max(1, Math.min(page.pageSize ?? 20, 100))
+    const offset = (Math.max(1, page.page ?? 1) - 1) * limit
+    return this.repo.listCareSessions(htxCode, filter, { limit, offset })
+  }
+
+  async getCare(htxCode: string, sessionId: string): Promise<CareSessionDetail> {
+    const found = await this.repo.getCareSession(htxCode, sessionId)
+    if (!found) throw new NotFoundError('Không tìm thấy phiên tư vấn.')
+    return found
+  }
+
+  /** A person takes the conversation over; the AI stops answering it. */
+  async takeOver(htxCode: string, sessionId: string, staffId: string): Promise<ChatSession> {
+    if (!staffId.trim()) throw new ValidationError('Thiếu người tiếp nhận.')
+    return this.transition(htxCode, sessionId, () => this.repo.handOff(htxCode, sessionId, staffId))
+  }
+
+  /** The system hands the conversation to people (failed guard, complaint, `needs_human`): no assignee yet. */
+  handOffAutomatically(htxCode: string, sessionId: string): Promise<ChatSession> {
+    return this.transition(htxCode, sessionId, () => this.repo.handOff(htxCode, sessionId, null))
+  }
+
+  release(htxCode: string, sessionId: string): Promise<ChatSession> {
+    return this.transition(htxCode, sessionId, () => this.repo.release(htxCode, sessionId))
+  }
+
+  close(htxCode: string, sessionId: string): Promise<ChatSession> {
+    return this.transition(htxCode, sessionId, () => this.repo.closeCareSession(htxCode, sessionId))
+  }
+
+  /** The 15-minute scan: fires `chat.session.idle` once for each session waiting 4 hours or more. Returns how many. */
+  scanIdle(htxCode: string, now: Date): Promise<number> {
+    return this.repo.notifyIdleSessions(htxCode, new Date(now.getTime() - CARE_IDLE_WAIT_MS))
+  }
+
+  /** SQL guards the transition; a refusal is "not found" for a session that is not this cooperative's, else a conflict. */
+  private async transition(htxCode: string, sessionId: string, run: () => Promise<ChatSession | null>): Promise<ChatSession> {
+    const done = await run()
+    if (done) return done
+    if (!(await this.repo.getCareSession(htxCode, sessionId))) throw new NotFoundError('Không tìm thấy phiên tư vấn.')
+    throw new ConflictError('care_session_transition', 'Phiên đang ở trạng thái không cho phép thao tác này.')
   }
 
   /** A flow ended (sent, cancelled, expired): nothing of it may reach the next request. A failure never reaches the chat. */

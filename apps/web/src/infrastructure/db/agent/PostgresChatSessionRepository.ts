@@ -9,13 +9,19 @@ import type {
   ChatSessionChannel,
   ChatSessionStatus,
   ChatWorkflowKind,
+  CareSessionDetail,
+  CareSessionFilter,
+  CareSessionListItem,
   UnsummarizedSessionSlice,
 } from '@/domain/agent/chat-session'
+import { CARE_WORKFLOW_KINDS } from '@/domain/agent/chat-session'
 import type {
   AppendChatMessageInput,
   ChatSessionRepository,
   OpenChatSessionInput,
 } from '@/domain/agent/ports/ChatSessionRepository'
+import { ConflictError } from '@/domain/errors'
+import { emitEvent, emitEvents } from '@/infrastructure/db/outbox/emit-event'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 type SessionDbRow = {
@@ -35,6 +41,11 @@ type SessionDbRow = {
   last_message_at: Date
   created_at: Date
   updated_at: Date
+  assigned_to: string | null
+  handed_off_at: Date | null
+  summary_parts: Record<string, unknown> | null
+  last_customer_at: Date | null
+  idle_notified_at: Date | null
 }
 
 type MessageDbRow = {
@@ -64,8 +75,16 @@ const SESSION_COLUMNS = Prisma.raw(`
   turn_count,
   last_message_at,
   created_at,
-  updated_at
+  updated_at,
+  assigned_to,
+  handed_off_at,
+  summary_parts,
+  last_customer_at,
+  idle_notified_at
 `)
+
+const CARE_KINDS_SQL = Prisma.raw(CARE_WORKFLOW_KINDS.map((k) => `'${k}'`).join(', '))
+const isCareKind = (kind: string) => (CARE_WORKFLOW_KINDS as readonly string[]).includes(kind)
 
 function mapSession(row: SessionDbRow): ChatSession {
   return {
@@ -85,6 +104,11 @@ function mapSession(row: SessionDbRow): ChatSession {
     lastMessageAt: row.last_message_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    assignedTo: row.assigned_to,
+    handedOffAt: row.handed_off_at,
+    summaryParts: row.summary_parts,
+    lastCustomerAt: row.last_customer_at,
+    idleNotifiedAt: row.idle_notified_at,
   }
 }
 
@@ -119,8 +143,8 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
 
   async appendMessage(input: AppendChatMessageInput): Promise<ChatMessage> {
     return prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<{ turn_count: number; active_flow: string | null; active_step: string | null; collected_slots: Record<string, unknown> | null }[]>`
-        SELECT turn_count, active_flow, active_step, collected_slots
+      const locked = await tx.$queryRaw<{ turn_count: number; active_flow: string | null; active_step: string | null; collected_slots: Record<string, unknown> | null; channel: ChatSessionChannel; workflow_kind: ChatWorkflowKind; status: ChatSessionStatus }[]>`
+        SELECT turn_count, active_flow, active_step, collected_slots, channel, workflow_kind, status
         FROM platform.chat_sessions
         WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
         FOR UPDATE
@@ -128,6 +152,11 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
       if (!locked[0]) {
         throw new Error(`Chat session ${input.sessionId} not found for ${input.htxCode}`)
       }
+      if (input.requireStatus && locked[0].status !== input.requireStatus) {
+        throw new ConflictError('chat_session_status', `Chat session ${input.sessionId} is ${locked[0].status}, not ${input.requireStatus}`)
+      }
+      // A customer message of a sales/cs session starts a new waiting episode: the idle notice may fire again after it.
+      const isCustomer = input.role === 'user' && isCareKind(locked[0].workflow_kind)
       const nextTurn = locked[0].turn_count + 1
       const nextFlow = input.activeFlow !== undefined ? input.activeFlow : locked[0].active_flow
       const nextStep = input.activeStep !== undefined ? input.activeStep : locked[0].active_step
@@ -147,9 +176,21 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
             active_step = ${nextStep},
             collected_slots = ${JSON.stringify(nextSlots)}::jsonb,
             last_message_at = now(),
+            last_customer_at = CASE WHEN ${isCustomer}::boolean THEN now() ELSE last_customer_at END,
+            idle_notified_at = CASE WHEN ${isCustomer}::boolean THEN NULL ELSE idle_notified_at END,
             updated_at = now()
         WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
       `
+      if (isCustomer) {
+        // Ids and classification only: no message text, no name.
+        const intentName = typeof input.intent?.intent === 'string' ? input.intent.intent : null
+        await emitEvent(tx, {
+          topic: 'chat.customer.message',
+          htxCode: input.htxCode,
+          subject: input.sessionId,
+          payload: { session_id: input.sessionId, channel: locked[0].channel, ...(intentName && { intent: intentName }) },
+        })
+      }
       return mapMessage(inserted[0])
     })
   }
@@ -280,5 +321,123 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
       RETURNING id::text AS id
     `
     return updated.length > 0
+  }
+
+  async listCareSessions(htxCode: string, filter: CareSessionFilter, page: { limit: number; offset: number }): Promise<{ items: CareSessionListItem[]; total: number }> {
+    const limit = Math.max(1, Math.min(page.limit, 100))
+    const offset = Math.max(0, page.offset)
+    const kind = filter.workflowKind ?? null
+    const status = filter.status ?? null
+    const rows = await prisma.$queryRaw<(SessionDbRow & { last_role: ChatMessageRole | null; last_content: string | null })[]>`
+      SELECT ${SESSION_COLUMNS}, lm.role AS last_role, lm.content AS last_content
+      FROM platform.chat_sessions
+      LEFT JOIN LATERAL (
+        SELECT m.role, left(m.content, 160) AS content FROM platform.chat_messages m
+        WHERE m.session_id = platform.chat_sessions.id ORDER BY m.turn_index DESC LIMIT 1
+      ) lm ON true
+      WHERE htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
+        AND (${kind}::text IS NULL OR workflow_kind = ${kind})
+        AND (${status}::text IS NULL OR status = ${status})
+      ORDER BY last_message_at DESC, id
+      LIMIT ${limit} OFFSET ${offset}
+    `
+    const counted = await prisma.$queryRaw<{ n: bigint }[]>`
+      SELECT count(*) AS n FROM platform.chat_sessions
+      WHERE htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
+        AND (${kind}::text IS NULL OR workflow_kind = ${kind})
+        AND (${status}::text IS NULL OR status = ${status})
+    `
+    return {
+      items: rows.map((r) => ({ ...mapSession(r), lastMessage: r.last_role && r.last_content !== null ? { role: r.last_role, content: r.last_content } : null })),
+      total: Number(counted[0]?.n ?? 0),
+    }
+  }
+
+  async getCareSession(htxCode: string, sessionId: string): Promise<CareSessionDetail | null> {
+    const sessions = await prisma.$queryRaw<SessionDbRow[]>`
+      SELECT ${SESSION_COLUMNS} FROM platform.chat_sessions
+      WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
+    `
+    if (!sessions[0]) return null
+    const rows = await prisma.$queryRaw<MessageDbRow[]>`
+      SELECT id, session_id::text AS session_id, htx_code, turn_index, role, content, intent, created_at
+      FROM platform.chat_messages
+      WHERE htx_code = ${htxCode} AND session_id = ${sessionId}::uuid
+      ORDER BY turn_index DESC
+      LIMIT 200
+    `
+    return { session: mapSession(sessions[0]), messages: rows.reverse().map(mapMessage) }
+  }
+
+  async handOff(htxCode: string, sessionId: string, assignedTo: string | null): Promise<ChatSession | null> {
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<SessionDbRow[]>`
+        UPDATE platform.chat_sessions
+        SET status = 'handed_off', assigned_to = ${assignedTo}, handed_off_at = now(), updated_at = now()
+        WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
+          AND (status = 'open' OR (status = 'handed_off' AND assigned_to IS NULL AND ${assignedTo}::text IS NOT NULL))
+        RETURNING ${SESSION_COLUMNS}
+      `
+      if (!rows[0]) return null
+      await emitEvent(tx, {
+        topic: 'chat.session.handed_off',
+        htxCode,
+        subject: sessionId,
+        payload: { session_id: sessionId, assigned_to: assignedTo },
+      })
+      return mapSession(rows[0])
+    })
+  }
+
+  async release(htxCode: string, sessionId: string): Promise<ChatSession | null> {
+    const rows = await prisma.$queryRaw<SessionDbRow[]>`
+      UPDATE platform.chat_sessions s
+      SET status = 'open', assigned_to = NULL, handed_off_at = NULL, updated_at = now()
+      WHERE s.id = ${sessionId}::uuid AND s.htx_code = ${htxCode} AND s.workflow_kind IN (${CARE_KINDS_SQL})
+        AND s.status = 'handed_off'
+        AND NOT EXISTS (
+          SELECT 1 FROM platform.chat_sessions o
+          WHERE o.htx_code = s.htx_code AND o.channel = s.channel AND o.external_user_id = s.external_user_id
+            AND o.workflow_kind = s.workflow_kind AND o.status = 'open'
+        )
+      RETURNING ${SESSION_COLUMNS}
+    `
+    return rows[0] ? mapSession(rows[0]) : null
+  }
+
+  async closeCareSession(htxCode: string, sessionId: string): Promise<ChatSession | null> {
+    const rows = await prisma.$queryRaw<SessionDbRow[]>`
+      UPDATE platform.chat_sessions
+      SET status = 'closed', active_flow = NULL, active_step = NULL, updated_at = now()
+      WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
+        AND status IN ('open', 'handed_off')
+      RETURNING ${SESSION_COLUMNS}
+    `
+    return rows[0] ? mapSession(rows[0]) : null
+  }
+
+  async notifyIdleSessions(htxCode: string, idleBefore: Date): Promise<number> {
+    return prisma.$transaction(async (tx) => {
+      // Marking and emitting share one transaction: a session is notified exactly when its event exists, once per waiting episode.
+      const due = await tx.$queryRaw<{ id: string; channel: ChatSessionChannel }[]>`
+        UPDATE platform.chat_sessions s
+        SET idle_notified_at = now()
+        WHERE s.htx_code = ${htxCode} AND s.workflow_kind IN (${CARE_KINDS_SQL})
+          AND s.status IN ('open', 'handed_off')
+          AND s.last_customer_at IS NOT NULL AND s.last_customer_at <= ${idleBefore}
+          AND s.idle_notified_at IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM platform.chat_messages m
+            WHERE m.session_id = s.id AND m.role IN ('assistant', 'staff') AND m.created_at > s.last_customer_at
+          )
+        RETURNING s.id::text AS id, s.channel
+      `
+      await emitEvents(tx, {
+        topic: 'chat.session.idle',
+        htxCode,
+        rows: due.map((d) => ({ subject: d.id, payload: { session_id: d.id, channel: d.channel } })),
+      })
+      return due.length
+    })
   }
 }

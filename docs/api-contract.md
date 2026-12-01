@@ -1772,6 +1772,10 @@ Yêu cầu token nội bộ `agent` (chỉ đọc/ghi phiên thuộc `htx_code` 
 
 Yêu cầu token nội bộ `agent`. Không có body. Xoá tin thô của HTX trong token tạo trước 90 ngày; trả `200 { data: { deleted } }`. Agent gọi mỗi ngày một lần (03:30 giờ Việt Nam).
 
+### `POST /api/internal/agent/sessions/idle-scan` (v2.5 Đợt 2)
+
+Yêu cầu token nội bộ `agent`. Không có body. Với HTX trong token, tìm phiên `sales`/`cs` ở trạng thái `open` hoặc `handed_off` có tin khách gần nhất cách đây từ 4 giờ trở lên, chưa có tin của AI hay cán bộ sau đó và chưa được báo trong đợt chờ này; mỗi phiên được đánh dấu (`idle_notified_at`) và phát một sự kiện `chat.session.idle` (`session_id`, `channel`, không có nội dung hay tên) trong cùng giao dịch. Trả `200 { data: { notified } }`. Agent gọi mỗi 15 phút (`IntervalSchedule`); khách nhắn lại thì đợt chờ mới bắt đầu và có thể báo lại.
+
 ### Hết hạn
 
 `GET /api/internal/telegram/outbox` trước khi giao hàng đợi đánh dấu các yêu cầu `pending` hoặc `claimed` cũ hơn 60 giây là `expired`, rồi xếp lời trả lời `assistantTimeout` kèm menu vào đúng chat.

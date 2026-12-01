@@ -398,6 +398,11 @@ class CoreGatewayClient:
         res = self._request_json("POST", "/api/internal/agent/sessions/retention", {})
         return int((res.get("data") or {}).get("deleted", 0))
 
+    def scan_idle_care_sessions(self) -> int:
+        """Ask the web to emit `chat.session.idle` for this cooperative's customer sessions that wait 4 hours or more; returns how many."""
+        res = self._request_json("POST", "/api/internal/agent/sessions/idle-scan", {})
+        return int((res.get("data") or {}).get("notified", 0))
+
     def heartbeat(self, version: str, providers: Sequence[str]) -> None:
         """Tell the web this agent is alive and which LLM providers its keys allow (contract C3)."""
         self._request_json(

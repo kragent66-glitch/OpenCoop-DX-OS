@@ -9,7 +9,7 @@ from typing import Any, Mapping
 from ..client import CoreGatewayClient
 from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, compute_input_hash
 from ..providers.pricing import estimate_cost_usd
-from ..schedule import DailySchedule
+from ..schedule import DailySchedule, IntervalSchedule
 from ..settings import AgentSettings, choose_providers
 
 log = logging.getLogger("dxos_agent")
@@ -170,3 +170,12 @@ def run_session_retention(gateway: CoreGatewayClient, schedule: DailySchedule, n
     deleted = gateway.purge_old_chat_messages()
     schedule.record(now)  # only after a run that did not fail, so a failed run is retried
     return deleted
+
+
+def run_care_idle_scan(gateway: CoreGatewayClient, schedule: IntervalSchedule, now: datetime) -> int:
+    """Every 15 minutes the web notes the customer sessions of this cooperative that wait 4 hours or more; returns how many."""
+    if not schedule.is_due(now):
+        return 0
+    notified = gateway.scan_idle_care_sessions()
+    schedule.record(now)  # only after a scan that did not fail, so a failed scan is retried
+    return notified

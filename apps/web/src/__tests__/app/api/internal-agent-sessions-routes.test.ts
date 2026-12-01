@@ -4,6 +4,7 @@
 
 import { GET as getSummaries, POST as postSummary } from '@/app/api/internal/agent/sessions/summaries/route'
 import { POST as postRetention } from '@/app/api/internal/agent/sessions/retention/route'
+import { POST as postIdleScan } from '@/app/api/internal/agent/sessions/idle-scan/route'
 import { ForbiddenError } from '@/domain/errors'
 import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
 
@@ -11,6 +12,7 @@ const listUnsummarized = jest.fn()
 const saveSummary = jest.fn()
 const deleteMessagesOlderThan = jest.fn()
 const existsForHtx = jest.fn()
+const notifyIdleSessions = jest.fn()
 
 jest.mock('@/lib/api/internal-agent-auth', () => ({ requireAgentCaller: jest.fn() }))
 jest.mock('@/infrastructure/db/agent/PostgresChatSessionRepository', () => ({
@@ -18,6 +20,7 @@ jest.mock('@/infrastructure/db/agent/PostgresChatSessionRepository', () => ({
     listUnsummarized: (...a: unknown[]) => listUnsummarized(...a),
     saveSummary: (...a: unknown[]) => saveSummary(...a),
     deleteMessagesOlderThan: (...a: unknown[]) => deleteMessagesOlderThan(...a),
+    notifyIdleSessions: (...a: unknown[]) => notifyIdleSessions(...a),
   })),
 }))
 jest.mock('@/infrastructure/db/agent/PrismaAgentRunRepository', () => ({
@@ -101,5 +104,17 @@ describe('Internal agent chat session routes', () => {
     const days = (Date.now() - cutoff.getTime()) / 86_400_000
     expect(days).toBeGreaterThan(89.99)
     expect(days).toBeLessThan(90.01)
+  })
+
+  test('idle scan refuses an unauthenticated caller, and asks for sessions waiting 4 hours in the cooperative of the token', async () => {
+    ;(requireAgentCaller as jest.Mock).mockRejectedValueOnce(new ForbiddenError('INTERNAL_GATEWAY_REQUIRED'))
+    expect((await postIdleScan(new Request('http://web/api/internal/agent/sessions/idle-scan', { method: 'POST' }), undefined)).status).toBe(403)
+    expect(notifyIdleSessions).not.toHaveBeenCalled()
+    notifyIdleSessions.mockResolvedValue(2)
+    const res = await postIdleScan(new Request('http://web/api/internal/agent/sessions/idle-scan', { method: 'POST' }), undefined)
+    expect(await res.json()).toEqual({ data: { notified: 2 } })
+    const [htx, before] = notifyIdleSessions.mock.calls[0] as [string, Date]
+    expect(htx).toBe('ST')
+    expect((Date.now() - before.getTime()) / 3_600_000).toBeCloseTo(4, 2)
   })
 })

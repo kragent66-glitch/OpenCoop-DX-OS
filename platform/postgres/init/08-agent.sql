@@ -357,3 +357,33 @@ CREATE INDEX IF NOT EXISTS chat_messages_session_turn
 -- The daily retention job deletes by cooperative and age.
 CREATE INDEX IF NOT EXISTS chat_messages_retention
   ON platform.chat_messages (htx_code, created_at);
+
+-- Customer care (v2.5 Batch 2): a person takes over a customer's sales/cs session, and a session nobody answers is noticed once.
+ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS assigned_to text NULL;
+ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS handed_off_at timestamptz NULL;
+ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS summary_parts jsonb NULL;
+-- Last customer message of a sales/cs session; idle_notified_at is set when chat.session.idle fires and cleared when the customer writes again.
+ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS last_customer_at timestamptz NULL;
+ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS idle_notified_at timestamptz NULL;
+CREATE INDEX IF NOT EXISTS chat_sessions_care_list
+  ON platform.chat_sessions (htx_code, status, last_message_at DESC)
+  WHERE workflow_kind IN ('sales', 'cs');
+CREATE INDEX IF NOT EXISTS chat_sessions_idle_scan
+  ON platform.chat_sessions (htx_code, last_customer_at)
+  WHERE status IN ('open', 'handed_off') AND last_customer_at IS NOT NULL AND idle_notified_at IS NULL;
+
+-- Customer care requests: a customer's sentence waiting for agent A13, claimed like platform.assistant_requests. The text is blanked once done.
+CREATE TABLE IF NOT EXISTS platform.care_requests (
+  id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  htx_code    text        NOT NULL,
+  session_id  uuid        NOT NULL REFERENCES platform.chat_sessions(id) ON DELETE CASCADE,
+  text        text        NOT NULL CHECK (char_length(text) <= 1000),
+  grounding   jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  status      text        NOT NULL DEFAULT 'pending'
+              CHECK (status IN ('pending', 'claimed', 'done', 'failed', 'expired')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  claimed_at  timestamptz NULL,
+  finished_at timestamptz NULL
+);
+CREATE INDEX IF NOT EXISTS care_requests_htx_status
+  ON platform.care_requests (htx_code, status, created_at);

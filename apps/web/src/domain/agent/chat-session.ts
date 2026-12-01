@@ -23,6 +23,34 @@ export interface ChatSession {
   lastMessageAt: Date
   createdAt: Date
   updatedAt: Date
+  /** Customer care: the staff member who took the session over (null while the AI answers, or after an automatic handoff). */
+  assignedTo: string | null
+  handedOffAt: Date | null
+  /** The four-part summary of a customer session, written by the summarizer. */
+  summaryParts: Record<string, unknown> | null
+  lastCustomerAt: Date | null
+  idleNotifiedAt: Date | null
+}
+
+/** The workflow kinds that are customer conversations (the UI lists these; only these emit customer events). */
+export const CARE_WORKFLOW_KINDS = ['sales', 'cs'] as const
+export type CareWorkflowKind = (typeof CARE_WORKFLOW_KINDS)[number]
+
+/** A customer waits this long without any answer before `chat.session.idle` fires (once per waiting episode). */
+export const CARE_IDLE_WAIT_MS = 4 * 60 * 60 * 1000
+
+export interface CareSessionListItem extends ChatSession {
+  lastMessage: { role: ChatMessageRole; content: string } | null
+}
+
+export interface CareSessionDetail {
+  session: ChatSession
+  messages: ChatMessage[]
+}
+
+export interface CareSessionFilter {
+  workflowKind?: CareWorkflowKind
+  status?: ChatSessionStatus
 }
 
 export interface ChatMessage {

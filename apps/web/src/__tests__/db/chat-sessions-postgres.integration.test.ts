@@ -103,4 +103,150 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
       SELECT status, summary FROM platform.chat_sessions WHERE id = ${first.sessionId}::uuid`
     expect(kept[0].summary).toBe('tóm tắt cũ')
   })
+
+  describe('customer care', () => {
+    const careHtx = `CC${String(Date.now()).slice(-4)}`
+    let care: import('@/infrastructure/db/agent/PostgresCareRequestRepository').PostgresCareRequestRepository
+    const events = async (topic: string) =>
+      prisma.$queryRaw<{ subject: string | null; payload: Record<string, unknown> }[]>`
+        SELECT subject, payload FROM core.outbox WHERE htx_code = ${careHtx} AND topic = ${topic} ORDER BY id`
+    const open = (user: string, text = 'giá chè bao nhiêu?') =>
+      service.recordUserTurnAndBuildContext({ htxCode: careHtx, channel: 'telegram', externalUserId: user, workflowKind: 'sales', text })
+
+    beforeAll(() => {
+      const { PostgresCareRequestRepository } = require('@/infrastructure/db/agent/PostgresCareRequestRepository')
+      care = new PostgresCareRequestRepository()
+    })
+    afterAll(async () => {
+      await prisma.$executeRaw`DELETE FROM platform.chat_sessions WHERE htx_code = ${careHtx}`
+      await prisma.$executeRaw`DELETE FROM platform.agent_settings WHERE htx_code = ${careHtx}`
+    })
+
+    it('a customer message emits an event without text, and a staff or AI message does not', async () => {
+      const first = await open('c-1')
+      await service.recordAssistantTurn(careHtx, first.sessionId, 'Dạ chè 120.000đ ạ')
+      const found = await events('chat.customer.message')
+      expect(found).toHaveLength(1)
+      expect(found[0].subject).toBe(first.sessionId)
+      expect(found[0].payload).toEqual({ session_id: first.sessionId, channel: 'telegram' })
+      // An intake message (a farmer's) is not a customer message.
+      await service.recordUserTurnAndBuildContext({ htxCode: careHtx, channel: 'telegram', externalUserId: 'f-1', text: 'cho ao A1 ăn' })
+      expect(await events('chat.customer.message')).toHaveLength(1)
+    })
+
+    it('the idle notice fires once per waiting episode: a reply or a new customer message ends the episode', async () => {
+      const first = await open('c-2')
+      const setWaiting = (hours: number) =>
+        prisma.$executeRaw`UPDATE platform.chat_sessions SET last_customer_at = now() - ${hours}::int * interval '1 hour' WHERE id = ${first.sessionId}::uuid`
+      const idle = () => service.scanIdle(careHtx, new Date())
+
+      await setWaiting(3)
+      expect(await idle()).toBe(0) // not yet 4 hours
+      await setWaiting(5)
+      expect(await idle()).toBe(1)
+      expect(await idle()).toBe(0) // the same episode: not again
+      const idleEvents = (await events('chat.session.idle')).filter((e) => e.subject === first.sessionId)
+      expect(idleEvents).toHaveLength(1)
+      expect(idleEvents[0].payload).toEqual({ session_id: first.sessionId, channel: 'telegram' })
+
+      // The customer writes again: a new episode, notice allowed once more.
+      await open('c-2', 'còn chè không?')
+      await setWaiting(5)
+      expect(await idle()).toBe(1)
+      expect(await idle()).toBe(0)
+
+      // An answer after the customer's message: nothing waits.
+      await open('c-2', 'alo?')
+      await setWaiting(5)
+      await service.recordAssistantTurn(careHtx, first.sessionId, 'Dạ còn ạ')
+      expect(await idle()).toBe(0)
+      // A closed session is never noticed.
+      await open('c-3')
+      await prisma.$executeRaw`UPDATE platform.chat_sessions SET last_customer_at = now() - interval '9 hours', status = 'closed' WHERE htx_code = ${careHtx} AND external_user_id = 'c-3'`
+      expect(await idle()).toBe(0)
+      // Another cooperative's scan never touches these sessions.
+      expect(await service.scanIdle('OTHER', new Date())).toBe(0)
+    })
+
+    it('takeover, release and close are guarded by the state; staff reply only while handed_off; AI only while open', async () => {
+      const first = await open('c-4')
+      await expect(service.recordStaffTurn(careHtx, first.sessionId, 'em chào anh')).rejects.toMatchObject({ code: 'chat_session_status' })
+
+      const taken = await service.takeOver(careHtx, first.sessionId, 'user-1')
+      expect(taken).toMatchObject({ status: 'handed_off', assignedTo: 'user-1' })
+      expect(taken.handedOffAt).toBeInstanceOf(Date)
+      await expect(service.takeOver(careHtx, first.sessionId, 'user-2')).rejects.toMatchObject({ code: 'care_session_transition' })
+      await expect(service.takeOver('OTHER', first.sessionId, 'user-2')).rejects.toThrow(/Không tìm thấy/)
+      const handedOff = (await events('chat.session.handed_off')).filter((e) => e.subject === first.sessionId)
+      expect(handedOff).toHaveLength(1)
+      expect(handedOff[0].payload).toEqual({ session_id: first.sessionId, assigned_to: 'user-1' })
+
+      await service.recordStaffTurn(careHtx, first.sessionId, 'Em chào anh, em là nhân viên HTX')
+      await expect(service.recordAssistantTurn(careHtx, first.sessionId, 'x', null, 'open')).rejects.toMatchObject({ code: 'chat_session_status' })
+
+      // The customer writes during the handoff: the session stays handed_off and an idle episode starts.
+      const detail = await service.getCare(careHtx, first.sessionId)
+      expect(detail.messages.map((m) => m.role)).toEqual(['user', 'staff'])
+
+      // A second open session of the same customer blocks the release.
+      const blocker = await open('c-4', 'tin mới')
+      expect(blocker.sessionId).not.toBe(first.sessionId)
+      await expect(service.release(careHtx, first.sessionId)).rejects.toMatchObject({ code: 'care_session_transition' })
+      await service.close(careHtx, blocker.sessionId)
+      const released = await service.release(careHtx, first.sessionId)
+      expect(released).toMatchObject({ status: 'open', assignedTo: null, handedOffAt: null })
+      await service.recordAssistantTurn(careHtx, first.sessionId, 'Dạ', null, 'open')
+      expect((await service.close(careHtx, first.sessionId)).status).toBe('closed')
+      await expect(service.close(careHtx, first.sessionId)).rejects.toMatchObject({ code: 'care_session_transition' })
+    })
+
+    it('an automatic hand-off has no assignee and a person can then take it over', async () => {
+      const first = await open('c-5')
+      expect(await service.handOffAutomatically(careHtx, first.sessionId)).toMatchObject({ status: 'handed_off', assignedTo: null })
+      expect(await service.takeOver(careHtx, first.sessionId, 'user-3')).toMatchObject({ assignedTo: 'user-3' })
+    })
+
+    it('lists customer sessions of the cooperative only, with filters, paging and the last message', async () => {
+      const all = await service.listCare(careHtx, {}, { pageSize: 100 })
+      expect(all.total).toBeGreaterThanOrEqual(4)
+      expect(all.items.every((s) => s.htxCode === careHtx && (s.workflowKind === 'sales' || s.workflowKind === 'cs'))).toBe(true)
+      expect(all.items.some((s) => s.externalUserId === 'f-1')).toBe(false) // the intake session is not listed
+      const handed = await service.listCare(careHtx, { status: 'handed_off' }, {})
+      expect(handed.items.every((s) => s.status === 'handed_off')).toBe(true)
+      expect(handed.items[0].lastMessage).not.toBeNull()
+      const page = await service.listCare(careHtx, {}, { page: 2, pageSize: 1 })
+      expect(page.items).toHaveLength(1)
+      expect(page.total).toBe(all.total)
+      expect(await service.listCare('OTHER', {}, {})).toEqual({ items: [], total: 0 })
+    })
+
+    it('care requests: queue, claim once, finish with the text blanked, expire the old', async () => {
+      const first = await open('c-6')
+      expect(await care.isCareEnabled(careHtx)).toBe(false)
+      await prisma.$executeRaw`INSERT INTO platform.agent_settings (htx_code, agent, enabled) VALUES (${careHtx}, 'customer_care', true)`
+      expect(await care.isCareEnabled(careHtx)).toBe(true)
+
+      expect(await care.enqueue({ htxCode: 'OTHER', sessionId: first.sessionId, text: 'x', grounding: {} })).toBeNull()
+      const a = await care.enqueue({ htxCode: careHtx, sessionId: first.sessionId, text: 'giá chè?', grounding: { products: [] } })
+      const b = await care.enqueue({ htxCode: careHtx, sessionId: first.sessionId, text: 'còn hàng?', grounding: {} })
+      expect(a && b).toBeTruthy()
+
+      expect(await care.claim('OTHER', 5, new Date())).toEqual([])
+      const claimed = await care.claim(careHtx, 1, new Date())
+      expect(claimed).toHaveLength(1)
+      expect(claimed[0]).toMatchObject({ id: a, text: 'giá chè?', status: 'claimed', grounding: { products: [] } })
+      expect((await care.claim(careHtx, 5, new Date())).map((r) => r.id)).toEqual([b]) // a is not given again
+
+      expect(await care.finish(a as string, 'OTHER', 'done')).toBe(false)
+      expect(await care.finish(a as string, careHtx, 'done')).toBe(true)
+      expect(await care.finish(a as string, careHtx, 'done')).toBe(false)
+      const done = await prisma.$queryRaw<{ status: string; text: string }[]>`SELECT status, text FROM platform.care_requests WHERE id = ${a}::uuid`
+      expect(done[0]).toEqual({ status: 'done', text: '' })
+
+      await prisma.$executeRaw`UPDATE platform.care_requests SET created_at = now() - interval '2 minutes' WHERE id = ${b}::uuid`
+      const expired = await care.expireOlderThan(new Date(Date.now() - 60_000))
+      expect(expired).toContainEqual({ id: b, htxCode: careHtx, sessionId: first.sessionId })
+      expect(await care.finish(b as string, careHtx, 'done')).toBe(false)
+    })
+  })
 })

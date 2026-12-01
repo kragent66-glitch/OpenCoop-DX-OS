@@ -8,6 +8,10 @@ import type {
   ChatSessionChannel,
   ChatWorkflowKind,
   UnsummarizedSessionSlice,
+  CareSessionDetail,
+  CareSessionFilter,
+  CareSessionListItem,
+  ChatSessionStatus,
 } from '@/domain/agent/chat-session'
 
 export interface OpenChatSessionInput {
@@ -27,6 +31,8 @@ export interface AppendChatMessageInput {
   activeFlow?: string | null
   activeStep?: string | null
   collectedSlots?: Record<string, unknown>
+  /** The write is refused (ConflictError) unless the session has this status: staff replies need `handed_off`, the AI's need `open`. */
+  requireStatus?: ChatSessionStatus
 }
 
 export interface ChatSessionRepository {
@@ -44,4 +50,23 @@ export interface ChatSessionRepository {
   listUnsummarized(htxCode: string, minDelta: number, limit: number, maxTurns: number): Promise<UnsummarizedSessionSlice[]>
   /** Stores the summary only when `summarizedTurn` is newer than the stored one and not beyond `turn_count`; false otherwise. */
   saveSummary(htxCode: string, sessionId: string, summary: string, summarizedTurn: number): Promise<boolean>
+
+  /** Customer care: sales/cs sessions of this cooperative for the conversations screen, newest first. */
+  listCareSessions(htxCode: string, filter: CareSessionFilter, page: { limit: number; offset: number }): Promise<{ items: CareSessionListItem[]; total: number }>
+  /** One sales/cs session with its latest 200 messages; null when it is not this cooperative's. */
+  getCareSession(htxCode: string, sessionId: string): Promise<CareSessionDetail | null>
+  /**
+   * A person takes the session over (`assignedTo` = their id), or the system hands it off (null). Allowed from `open`, and from an
+   * unassigned `handed_off` by a person. Emits `chat.session.handed_off` in the same transaction. Null when the transition is refused.
+   */
+  handOff(htxCode: string, sessionId: string, assignedTo: string | null): Promise<ChatSession | null>
+  /** `handed_off` -> `open` (no assignee); refused while another open session of the same customer exists. Null when refused. */
+  release(htxCode: string, sessionId: string): Promise<ChatSession | null>
+  /** `open`/`handed_off` -> `closed`. Null when refused. */
+  closeCareSession(htxCode: string, sessionId: string): Promise<ChatSession | null>
+  /**
+   * The idle scan: sessions `open`/`handed_off` whose last customer message is at or before `idleBefore`, with no assistant or staff
+   * message since, and not yet notified in this waiting episode. Marks them and emits `chat.session.idle`. Returns how many.
+   */
+  notifyIdleSessions(htxCode: string, idleBefore: Date): Promise<number>
 }

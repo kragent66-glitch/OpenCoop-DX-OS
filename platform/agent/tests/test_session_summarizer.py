@@ -170,3 +170,33 @@ def test_session_retention_runs_once_a_day_and_a_failed_run_is_retried():
     assert run_session_retention(gw, schedule, NOW) == 3
     assert run_session_retention(gw, schedule, NOW + timedelta(hours=1)) == 0  # same Vietnam day
     assert gw.calls == 1
+
+
+def test_care_idle_scan_runs_every_15_minutes_and_a_failed_scan_is_retried():
+    from dxos_agent.agents.session_summarizer import run_care_idle_scan
+    from dxos_agent.schedule import IntervalSchedule
+
+    class Gateway:
+        def __init__(self, fail=False):
+            self.calls = 0
+            self.fail = fail
+
+        def scan_idle_care_sessions(self):
+            self.calls += 1
+            if self.fail:
+                raise RuntimeError("web down")
+            return 2
+
+    schedule = IntervalSchedule(timedelta(minutes=15))
+    failing = Gateway(fail=True)
+    try:
+        run_care_idle_scan(failing, schedule, NOW)
+    except RuntimeError:
+        pass
+    assert failing.calls == 1 and schedule.last_run_at is None  # not recorded, so it is due again
+
+    gw = Gateway()
+    assert run_care_idle_scan(gw, schedule, NOW) == 2
+    assert run_care_idle_scan(gw, schedule, NOW + timedelta(minutes=14)) == 0
+    assert run_care_idle_scan(gw, schedule, NOW + timedelta(minutes=15)) == 2
+    assert gw.calls == 2

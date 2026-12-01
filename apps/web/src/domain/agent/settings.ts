@@ -15,3 +15,6 @@ export const BUDGET_SETTINGS_AGENT = 'cooperative'
 
 export const DEFAULT_REPORT_TIME = '18:00'
 export const REPORT_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/** `agent_settings` row of the customer care switch (`enabled`, default off); the row of agent A13. */
+export const CUSTOMER_CARE_AGENT = 'customer_care'
