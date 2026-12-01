@@ -348,6 +348,9 @@ func (s *PgStore) CreateTicket(ctx context.Context, htx string, t Ticket, gate f
 	if err != nil {
 		return Ticket{}, err
 	}
+	if err := enqueueEvent(ctx, tx, htx, topicIntakeConfirmed, "ticket:"+t.ID, intakeConfirmedPayload(t)); err != nil {
+		return Ticket{}, err // the ticket and its event are saved together, or neither is
+	}
 	return t, tx.Commit(ctx)
 }
 
@@ -374,12 +377,25 @@ func (s *PgStore) GetTicket(ctx context.Context, htx, id string) (Ticket, bool, 
 	return t, err == nil, err
 }
 
+// VoidTicket voids a ticket and writes its intake.voided event in one transaction, so a receiver that took the ticket
+// in can take it out.
 func (s *PgStore) VoidTicket(ctx context.Context, htx, id, reason string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, sqlVoidTicket, htx, id, reason)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, sqlVoidTicket, htx, id, reason)
 	if isRaised(err) {
 		return false, errTicketPacked // the trigger of a ticket in a batch
 	}
-	return tag.RowsAffected() == 1, err
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	if err := enqueueEvent(ctx, tx, htx, topicIntakeVoided, "ticket:"+id, map[string]any{"ticket_id": id}); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }
 
 func (s *PgStore) IntakeTotals(ctx context.Context, htx string, day time.Time) (int, float64, error) {

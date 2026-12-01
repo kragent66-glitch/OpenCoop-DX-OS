@@ -37,6 +37,7 @@ type fakeStore struct {
 	in         *fakeIntake  // the part of PR 2, made on first use
 	pk         *fakePacking // the part of PR 3, made on first use
 	cd         *fakeCold    // the part of PR 4, made on first use
+	events     []*fakeEvent // the part of PR 5
 }
 
 func newFakeStore() *fakeStore {
@@ -249,6 +250,9 @@ func (s *fakeStore) ListLighting(_ context.Context, htx, orchardID string, limit
 func (s *fakeStore) AddLighting(_ context.Context, htx string, l LightingLog) error {
 	l.ID = s.id()
 	s.lighting[htx] = append(s.lighting[htx], l)
+	if l.AdvancedByHTX {
+		s.enqueue(htx, topicLightingAdvanced, "lighting:"+l.ID, lightingAdvancedPayload(l))
+	}
 	return nil
 }
 
@@ -296,6 +300,8 @@ type fakeCore struct {
 	coldReadings  map[string][]Reading // "<code>/<sensor>"
 	failReadings  error
 	readingCalls  []Caller
+	emitted       []emitted
+	failEmit      func(subject string) error // nil: the core takes every event
 }
 
 type fakeUpload struct {

@@ -37,7 +37,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 - [x] Merge `origin/main` cleanly preserving `#173` file proxy & E2E sync fixes
 - [x] Collapse `store.data` from 9 items to 8 items in `miniapps/dragon-fruit/app.yaml` (`dxos_cli validate` 18/18 valid)
 - [x] Verify `go vet` & `go test -race` against `postgres:16-alpine` (2 rounds)
-- [ ] Re-merge `origin/main` after `PR #187` lands, push `feat/dragon-fruit-5-events`, watch CI green, merge `PR #184`, and close superseded `PR #154`
+- [x] Re-merge `origin/main` after `PR #187` lands, push `feat/dragon-fruit-5-events`, watch CI green, merge `PR #184`, and close superseded `PR #154`
 
 ### Task 1: Master Spec, Plan & Local `.env.local`
 - **Files:** `docs/specs/2026-12-01-v2-5-agentic-workshop-design.md`, `docs/plans/2026-12-01-v2-5-agentic-workshop-plan.md`, untracked `docker/.env.local`
@@ -47,23 +47,23 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 ### Task 2: AHV Anthropic-Compatible Primary Provider
 - **Files:** `platform/agent/dxos_agent/providers/{anthropic,openai}.py`, `platform/agent/dxos_agent/{config,settings,__main__}.py`, `platform/agent/dxos_agent/agents/assistant.py`, `apps/web/src/application/agent/agent-settings.ts`, `docker/docker-compose.yml`, `docker/.env.local.example`
 - **Tests:** `platform/agent/tests/test_external_providers.py`, `platform/agent/tests/test_main.py`, `apps/web/src/__tests__/application/agent/agent-settings.test.ts`
-- [ ] Add `normalize_anthropic_base_url` (`/v1` strip), `"stream": False`, and `User-Agent` header in `AnthropicProvider` (plus `OPENAI_BASE_URL` symmetry)
-- [ ] Read `ANTHROPIC_BASE_URL` before `ANTHROPIC_API_BASE` in `Config.from_env`, defaulting `anthropic_model` to `minimax/MiniMax-M3` when targeting `ahvchat.com`
-- [ ] Add `defaultAgentProvider` in `apps/web/src/application/agent/agent-settings.ts` and `default_provider` + `budget_has_limit` handling in `settings.py`, `__main__.py`, `assistant.py`
-- [ ] Wire `DXOS_AGENT_PROVIDER`, `ANTHROPIC_BASE_URL`, and `auto.ahvchat.com` in `docker/docker-compose.yml` & `docker/.env.local.example`
+- [x] Add `normalize_anthropic_base_url` (`/v1` strip), `"stream": False`, and `User-Agent` header in `AnthropicProvider` (plus `OPENAI_BASE_URL` symmetry)
+- [x] Read `ANTHROPIC_BASE_URL` before `ANTHROPIC_API_BASE` in `Config.from_env`, defaulting `anthropic_model` to `minimax/MiniMax-M3` when targeting `ahvchat.com`
+- [x] Add `defaultAgentProvider` in `apps/web/src/application/agent/agent-settings.ts` and `default_provider` + `budget_has_limit` handling in `settings.py`, `__main__.py`, `assistant.py`
+- [x] Wire `DXOS_AGENT_PROVIDER`, `ANTHROPIC_BASE_URL`, and `auto.ahvchat.com` in `docker/docker-compose.yml` & `docker/.env.local.example`
 
 ### Task 3: Chat Sessions, Message History & Rolling Summary
-- **Files:** `platform/postgres/init/{08-agent,09-telegram}.sql`, `apps/web/src/domain/agent/sessions/chat-session.ts`, `apps/web/src/domain/agent/ports/ChatSessionRepository.ts`, `apps/web/src/infrastructure/db/agent/PostgresChatSessionRepository.ts`, `apps/web/src/application/agent/sessions/ChatSessionService.ts`, `apps/web/src/app/api/internal/agent/sessions/summaries/route.ts`, `platform/agent/dxos_agent/{client,__main__}.py`, `platform/agent/dxos_agent/agents/session_summarizer.py`, `docs/database-schema.md`, `docs/api-contract.md`
-- **Tests:** `chat-session-service.test.ts`, `internal-agent-session-summaries.test.ts`, `chat-sessions-postgres.integration.test.ts`, `test_session_summarizer.py`
-- [ ] Add idempotent DDL for `platform.chat_sessions`, `platform.chat_messages`, and `platform.assistant_requests(session_id, session_context)`
-- [ ] Implement domain slicer, Postgres `$queryRaw` repository, `ChatSessionService`, internal summary claim/save route, and `session_summarizer` agent
+- **Files:** `platform/postgres/init/{08-agent,09-telegram}.sql`, `apps/web/src/domain/agent/chat-session.ts`, `apps/web/src/domain/agent/ports/ChatSessionRepository.ts`, `apps/web/src/infrastructure/db/agent/PostgresChatSessionRepository.ts`, `apps/web/src/application/agent/session/ChatSessionService.ts`, `apps/web/src/app/api/internal/agent/sessions/summaries/route.ts`, `platform/agent/dxos_agent/{client,__main__}.py`, `platform/agent/dxos_agent/agents/session_summarizer.py`, `docs/database-schema.md`, `docs/api-contract.md`
+- **Tests:** `apps/web/src/__tests__/application/agent/session/chat-session-service.test.ts`, `apps/web/src/__tests__/db/chat-sessions-postgres.integration.test.ts`, `platform/agent/tests/test_session_summarizer.py`
+- [x] Add idempotent DDL for `platform.chat_sessions`, `platform.chat_messages`, and `platform.assistant_requests(session_id, session_context)`
+- [x] Implement domain slicer, Postgres `$queryRaw` repository, `ChatSessionService`, internal summary claim/save route, and `session_summarizer` agent
 
 ### Task 4: Multi-Turn Conversational Intake v2 (`Telegram` + `Zalo` + `assistant.py`)
-- **Files:** `platform/agent/dxos_agent/agents/assistant.py`, `apps/web/src/application/telegram/assistant/{AssistantRequests,AssistantResult}.ts`, `apps/web/src/domain/telegram/ports/AssistantRequestRepository.ts`, `apps/web/src/infrastructure/db/telegram/PrismaAssistantRequestRepository.ts`, `apps/web/src/application/telegram/chat/{ChatEngine,types}.ts`, `apps/web/src/application/zalo/ZaloIntakeEngine.ts`
-- **Tests:** `platform/agent/tests/test_assistant.py`, `apps/web/src/__tests__/application/agent/intake/conversational-intake.test.ts`, existing `chat-engine.test.ts` & `zalo-intake-engine.test.ts`
-- [ ] Extend `ASSISTANT_SCHEMA` with optional `reply_vi` & `reset`, fence `session` history/draft context in `_build_messages`, and preserve sanitized `reply_vi`/`reset` in `_checked_intent`
-- [ ] Persist `sessionId` & `sessionContext` through `AssistantRequests` and attach `session` snapshot in `claimPayload`
-- [ ] Wire `ChatSessionService` + conversational multi-turn fallback on open plugin flows in `ChatEngine` and `ZaloIntakeEngine` without regressing offline deterministic paths or guardrail `boundsReasonVi` enforcement
+- **Files:** `platform/agent/dxos_agent/agents/assistant.py`, `apps/web/src/application/telegram/assistant/{AssistantRequests,AssistantResult,intent}.ts`, `apps/web/src/domain/telegram/ports/AssistantRequestRepository.ts`, `apps/web/src/infrastructure/db/telegram/PrismaAssistantRequestRepository.ts`, `apps/web/src/application/telegram/chat/{ChatEngine,types}.ts`, `apps/web/src/application/zalo/ZaloIntakeEngine.ts`
+- **Tests:** `platform/agent/tests/test_assistant.py`, `apps/web/src/__tests__/application/telegram/chat/conversational-intake.test.ts`, existing `chat-engine.test.ts` & `zalo-intake-engine.test.ts`
+- [x] Extend `ASSISTANT_SCHEMA` with optional `reply_vi` & `reset`, fence `session` history/draft context in `_build_messages`, and preserve sanitized `reply_vi`/`reset` in `_checked_intent`
+- [x] Persist `sessionId` & `sessionContext` through `AssistantRequests` and attach `session` snapshot in `claimPayload`
+- [x] Wire `ChatSessionService` + conversational multi-turn fallback on open plugin flows in `ChatEngine` and `ZaloIntakeEngine` without regressing offline deterministic paths or guardrail `boundsReasonVi` enforcement
 
 ---
 

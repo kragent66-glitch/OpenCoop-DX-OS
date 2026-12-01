@@ -20,11 +20,13 @@ miniapps/dragon-fruit/
 ├── packing.go               # chốt chặn tách thị trường, cân bằng khối lượng, mã PUC/PHC (hàm thuần)
 ├── lots.go trace.go qr.go settings.go
 ├── coldrooms.go worker.go   # kho lạnh (cold_room), worker orchard-and-cold-watch và ba hành động có người duyệt
+├── events.go store_events.go # sự kiện gửi vào core.outbox (phiếu cân, hủy phiếu, HTX ứng tiền điện)
 ├── templates/*.html         # html/template, tiếng Việt, không script
 ├── migrations/001_init.sql  # thị trường, PUC, PHC, vườn, đợt hoa, chong đèn
 ├── migrations/002_intake_phi.sql # thuốc, cách ly theo thị trường, nhật ký bất biến, loại quả, giá ngày, phiếu cân
 ├── migrations/003_packing_lots.sql # cài đặt HTX, mẻ đóng gói, phiếu trong mẻ, lô xuất, bộ đếm số lô
 ├── migrations/004_cold_watch.sql # kho lạnh, cảnh báo đã đề xuất trong ngày
+├── migrations/005_events.sql # sự kiện chờ gửi vào hộp sự kiện của lõi
 └── *_test.go                # go test ./...
 ```
 
@@ -95,9 +97,19 @@ Mỗi cảnh báo (theo khoá như `cold:KL-01`, `harvest:CN:B`, `puc:BT-HTN-001
 
 `make demo-seed-dragon-fruit` (`platform/demo/seed-dragon-fruit.sh`) chạy toàn bộ cho HTX BT: thêm hồ sơ HTX nếu thiếu (`platform/demo/bt-htx.sql`, giống dòng của `apps/web/prisma/demo-cooperatives.ts`), tạo ba tài khoản `manager_bt`, `officer_bt`, `farmer_bt` (`./dxos demo accounts`), `./dxos install miniapps/dragon-fruit --htx BT`, `seed-demo BT`, rồi xuất bản 24 giờ số đo của `KL-01` qua MQTT bằng tài khoản thiết bị `BT` trong `DXOS_MQTT_DEVICES` (thiếu thì bỏ qua bước số đo, vẫn thoát 0). Ba số đo cuối của kho nóng hơn 8 °C nên worker có một cảnh báo trong một giờ sau khi chạy. `make demo-up` gọi lệnh này sau phần tôm. Câu chuyện E2E: `apps/web/tests/e2e/story/dragon-fruit.spec.ts`.
 
-## Tài chính (PR 5, chưa làm)
+## Sự kiện sang `coop-finance` và `coop-ledger` (PR 5, đặc tả mục 1.2 và 6)
 
-Đặc tả mục 1.2 và mục 6: tiền điện chong đèn HTX ứng trước (`lighting_logs.advanced_by_htx`) và tiền thu mua phải đi qua `core.outbox` sang `coop-finance` và `coop-ledger` (sự kiện `app.dragon-fruit.lighting.advanced`, `app.dragon-fruit.intake.confirmed`). Phần nối sự kiện tài chính sang hai plugin đó đi ở PR 5 riêng, nên plugin này chưa tạo bảng tạm ứng hay quyết toán riêng nào; dữ liệu cần cho PR 5 đã có sẵn trong `lighting_logs` và `intake_tickets`.
+Plugin không tạo bảng tạm ứng hay quyết toán nào. Nó báo vào hộp sự kiện `core.outbox` của lõi (`POST /api/internal/apps/core/events`, dịch vụ `events`, lõi ≥ 1.32.0) ba chủ đề, lõi lưu với tiền tố `app.dragon-fruit.`:
+
+| Chủ đề | Khi nào | `subject` | `payload` |
+| --- | --- | --- | --- |
+| `app.dragon-fruit.intake.confirmed` | phiếu cân qua chốt chặn cách ly và được lưu | `ticket:<id>` | `ticket_id`, `orchard_id`, `household_id`, `market_code`, `grade_code`, `harvested_on`, `weight_kg` |
+| `app.dragon-fruit.intake.voided` | phiếu bị hủy | `ticket:<id>` | `ticket_id` |
+| `app.dragon-fruit.lighting.advanced` | nhật ký chong đèn có "HTX ứng trước tiền điện" | `lighting:<id>` | `lighting_id`, `orchard_id`, `cycle_id`, `household_id`, `started_on`, `nights`, `kwh_consumed` |
+
+- **Không có tiền trong sự kiện.** Hợp đồng của lõi cấm số tiền, tên người, số điện thoại trong `payload`, vì mọi nơi đăng ký nhận chủ đề đều thấy. Đơn giá, thành tiền và tiền điện nằm trong `intake_tickets` và `lighting_logs` của plugin; bên nhận đọc chúng theo mã trong sự kiện.
+- **Không mất, không lặp phía plugin.** Sự kiện được ghi vào bảng `pending_events` (migration `005_events.sql`) **trong cùng giao dịch** với phiếu, lần hủy hay lần ứng tiền điện: chặn cách ly từ chối thì không có sự kiện, lưu được thì chắc có sự kiện. Mỗi `(chủ đề, subject)` có đúng một dòng. Ngay sau khi lưu, trang gửi các sự kiện chưa gửi của HTX (tối đa 20, cũ nhất trước). Lõi không trả lời, trả `429` hay `5xx` thì dừng và giữ thứ tự; worker `orchard-and-cold-watch` gửi tiếp sau 30 phút. Lõi từ chối riêng một sự kiện (`4xx` khác) thì sự kiện đó được thử lại ở lần sau, các sự kiện sau vẫn đi. Sau 12 lần không được, sự kiện thôi thử và thẻ tổng quan "Sự kiện lõi chưa nhận" báo cho trưởng HTX và cán bộ.
+- **Bên nhận.** Plugin không tự đăng ký nhận được (hợp đồng của lõi): người vận hành đăng ký nơi nhận, ví dụ `./dxos events subscribe df-intake "app.dragon-fruit.*" http://n8n:5678/webhook/df-intake`. Lõi giao ít nhất một lần; nơi nhận bỏ trùng theo `X-Dxos-Event-Id` hoặc theo `subject`. `coop-finance` và `coop-ledger` trên `main` hiện còn nhập tay (README của chúng); khi hai plugin có đường nhận sự kiện, chủ đề và `subject` ở trên là đủ để mỗi phiếu và mỗi khoản ứng vào sổ đúng một lần (`source_app` `dragon-fruit`, `source_ref` là `subject`).
 
 ## Cấu hình
 
