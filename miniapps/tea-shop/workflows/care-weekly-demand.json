@@ -1,0 +1,62 @@
+{
+  "name": "care-weekly-demand",
+  "nodes": [
+    {
+      "id": "705a60ad-b613-5053-83dc-790e1904a6ee",
+      "name": "Lịch",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "915e0cc2-df8c-57aa-80f4-6d36cb420028",
+      "name": "Gọi lõi",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://apisix:9081/workflow-core/tea-shop/care.demand_signals",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Lịch": {
+      "main": [
+        [
+          {
+            "node": "Gọi lõi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

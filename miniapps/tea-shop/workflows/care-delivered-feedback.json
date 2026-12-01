@@ -1,0 +1,84 @@
+{
+  "name": "care-delivered-feedback",
+  "nodes": [
+    {
+      "id": "c3f8054c-fbcf-5a29-9ea9-35ac82711c57",
+      "name": "Nhận sự kiện",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "19788118-e97d-58f8-8967-f99dedd18fc6",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "app-tea-shop/care-delivered-feedback",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "e7029526-4094-5d16-ab60-7fe352cad8ea",
+      "name": "Chờ 2 ngày",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 2,
+        "unit": "days"
+      }
+    },
+    {
+      "id": "e9a70833-abfc-510a-825a-b7725b3905c2",
+      "name": "Gọi lõi",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://apisix:9081/workflow-core/tea-shop/care.feedback_request",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Nhận sự kiện": {
+      "main": [
+        [
+          {
+            "node": "Chờ 2 ngày",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chờ 2 ngày": {
+      "main": [
+        [
+          {
+            "node": "Gọi lõi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -294,7 +294,7 @@ routes:
 `./dxos validate` (và bước `validate` của `install`, `upgrade`) kiểm từng tệp trước khi bất cứ thứ gì chạm tới n8n:
 
 - Tệp là một đối tượng JSON, đúng một workflow, không có `pinData` hay `staticData` có nội dung.
-- Chỉ năm loại node của `n8n-nodes-base`, mỗi loại với đúng `typeVersion` và đúng các tham số trong bảng dưới. Tham số hay khóa cấp node nào không có trong bảng đều bị từ chối, kèm tên node và tên khóa (danh sách cấm từng để lọt `options.proxy`, `options.pagination` và `httpRequest` bản 1, nơi cờ chuyển hướng không có tác dụng).
+- Chỉ sáu loại node của `n8n-nodes-base` (`wait` từ 1.43.0), mỗi loại với đúng `typeVersion` và đúng các tham số trong bảng dưới. Tham số hay khóa cấp node nào không có trong bảng đều bị từ chối, kèm tên node và tên khóa (danh sách cấm từng để lọt `options.proxy`, `options.pagination` và `httpRequest` bản 1, nơi cờ chuyển hướng không có tác dụng).
 - Không node nào có `credentials`; không tham số nào (ở mọi độ sâu) là biểu thức n8n, tức chuỗi bắt đầu bằng `=`. Khóa cấp node chỉ gồm `parameters`, `id`, `name`, `type`, `typeVersion`, `position`, `webhookId`, `notes`, `notesInFlow`, `disabled` (không `executeOnce`, `retryOnFail`, `onError`, `continueOnFail`).
 - `url` của `httpRequest` là chuỗi cố định `http://apisix:9081/apps/<id>/<đường dẫn>` (đường dẫn chỉ gồm chữ, số, `_`, `-`, `.`, `/`, không có `..`, không có `%`), và đường dẫn đó nằm dưới một tiền tố trong `routes.public` của app.
 - `path` của `webhook` bắt đầu bằng `app-<id>/`.
@@ -307,8 +307,37 @@ routes:
 | `respondToWebhook` | số bất kỳ | `respondWith` (`noData`, `json`, `text`, `firstIncomingItem`, `allIncomingItems`; không bao giờ `redirect`), `responseBody` (chuỗi), `options` chỉ có `responseCode` (200-599) |
 | `scheduleTrigger` | đúng `1.2` | `rule` |
 | `noOp` | số bất kỳ | không có |
+| `wait` (từ 1.43.0) | đúng `1.1` | `resume` (chỉ `timeInterval`), `amount` (số dương), `unit` (`seconds`, `minutes`, `hours`, `days`); tổng thời gian tối đa 7 ngày |
 
 **Hẹn giờ không dày hơn một phút một lần.** `./dxos validate` không kiểm tần suất của `scheduleTrigger` ở Giai đoạn 0; workflow chạy dày hơn mỗi phút là lỗi của tác giả plugin (route công khai bị gọi dồn, và n8n lưu mỗi lần chạy).
+
+##### Thao tác lõi cho workflow (từ v1.43.0)
+
+Workflow có thể nhờ lõi làm một việc cố định mà không giữ bí mật nào: gọi `http://apisix:9081/workflow-core/<id-của-chính-app>/<thao-tác>`. Cổng API thêm danh tính và khoá nội bộ, nên n8n không có `credentials`.
+
+```yaml
+requires: { core: ">=1.43.0" }
+workflows:
+  - { name: care-idle, file: workflows/care-idle.json, on: chat.session.idle, ops: [care.nudge_staff] }
+  - { name: care-daily-digest, file: workflows/care-daily-digest.json, ops: [care.daily_digest] }
+```
+
+- `on` (tuỳ chọn): chủ đề của hộp sự kiện (một chủ đề đầy đủ như `chat.session.idle`, hoặc tiền tố kết thúc bằng `.*`). `./dxos install` và `upgrade` đăng ký `app-<id>-<name>` tới `http://n8n:5678/webhook/app-<id>/<name>` bằng đúng đường của `./dxos events subscribe`; `./dxos remove` và `upgrade` (khi workflow bỏ `on`) gỡ đăng ký. Webhook của workflow phải có `path` `app-<id>/<name>`. Hỏng khi đăng ký thì lần cài hoặc nâng cấp hỏng và hoàn tác.
+- `ops` (tuỳ chọn, 1 đến 5 mục): thao tác workflow này được gọi, chỉ trong danh sách cố định `care.nudge_staff`, `care.feedback_request`, `care.handoff_notify`, `care.daily_digest`, `care.demand_signals`. `validate` chỉ nhận `url` thao tác lõi khi `<id>` là id của chính app và thao tác nằm trong `ops` của workflow đó. Lõi kiểm lại khi nhận (app đã cài, thao tác được manifest khai, app bật cho HTX trong thân yêu cầu).
+- Thân yêu cầu của `httpRequest` tới thao tác lõi chỉ có thể là `={{ $json.body }}` (chuyển nguyên sự kiện của hộp sự kiện, đúng từng ký tự) hoặc một đối tượng JSON cố định như `{}`. Mọi biểu thức khác vẫn bị từ chối, `credentials` vẫn bị cấm.
+- Workflow `wait` chờ tối đa 7 ngày, ví dụ `care-delivered-feedback` chờ 2 ngày sau khi đơn giao.
+
+Thân yêu cầu: `{ "htx_code"?: "TC", "subject"?: "<id>", "payload"?: { "session_id"?: "<uuid>" } }`, chính là sự kiện của hộp sự kiện khi workflow chuyển nguyên `$json.body`. Workflow hẹn giờ gửi `{}`: hai thao tác `care.daily_digest` và `care.demand_signals` khi đó chạy cho mọi HTX đã bật tư vấn khách và bật app. Trả `200 { "data": { "op", "results": [{ "htxCode", "status": "done" | "duplicate" | "skipped", "reason"? }] } }`; `403` khi thao tác ngoài danh sách hoặc app chưa khai nó, hoặc app chưa bật cho HTX; `404` khi app chưa cài.
+
+| Thao tác | Việc lõi làm | Bỏ qua (`skipped`) khi |
+| --- | --- | --- |
+| `care.nudge_staff` | Thông báo cán bộ (`officer`) và trưởng HTX: một phiên đang chờ | không có phiên của HTX, hoặc phiên đã đóng |
+| `care.handoff_notify` | Thông báo người đã nhận phiên, hoặc cán bộ nếu chưa ai nhận | không có phiên của HTX |
+| `care.feedback_request` | Một câu hỏi ý kiến cố định, lịch sự, gửi vào phiên Telegram của khách | không có `payload.session_id` của HTX, phiên quá 30 ngày, phiên đã được hỏi, kênh không phải Telegram |
+| `care.daily_digest` | Thông báo trưởng HTX: số phiên, phiên chờ và tối đa 5 dòng từ `summary_parts` | ngày không có phiên nào |
+| `care.demand_signals` | Thông báo trưởng HTX hằng tuần: sản phẩm và nhu cầu khách hỏi nhiều (từ `intent.product` và `intent.intent` của tin khách) | tuần không có dữ liệu |
+
+Mỗi thao tác chạy một lần cho mỗi `(thao tác, HTX, subject, ngày Việt Nam)` (bảng `platform.workflow_core_runs`; thao tác hằng tuần lấy thứ Hai của tuần làm ngày), nên sự kiện giao hai lần hay lịch chạy hai lần chỉ làm việc một lần. Thông báo đi qua dịch vụ thông báo của lõi (trong ứng dụng và Telegram), chung hạn mức 30 thông báo mỗi giờ cho mỗi app và HTX; chạm hạn mức thì kết quả là `skipped` với `reason: rate_limited` và lần gọi sau chạy lại được. Thao tác hỏng giữa chừng thì lượt chạy được trả lại để n8n thử lại.
 
 **Route mà workflow gọi là route công khai.** Yêu cầu tới đó không mang danh tính người dùng hay HTX, và ai biết đường dẫn webhook của n8n cũng gọi được nó. Route này phải chạy lại nhiều lần được mà không hại, và coi mọi dữ liệu gửi tới là không tin cậy. Muốn làm việc theo HTX, app gọi API lõi ở chế độ app (xem trên).
 
@@ -722,7 +751,7 @@ Giới hạn: `details` của kiểm toán 8 KB; `attributes` 4 KB; 1.000 thực
 
 **5. Số đo qua MQTT.** Plugin khai loại thực thể và cảm biến trong `telemetry.asset_types` (xem trên); `./dxos install` đăng ký loại. Thiết bị của HTX đăng nhập broker bằng tài khoản mang mã HTX và xuất bản `htx/<htx_code>/<asset_kind>/<asset_code>/<sensor>` với thân `{"value": <số>, "ts": "<ISO 8601 có múi giờ>"}`. Plugin đăng ký thực thể bằng `PUT /assets` trước. Bộ nhận kiểm theo thứ tự `bad_topic`, `bad_json`, `bad_ts`, `future_ts` (quá 5 phút), `unknown_kind`, `unknown_sensor`, `out_of_range` (ngoài `[min, max]` của cảm biến), `unknown_asset`; tin sai vào `telemetry.ingest_rejects`, tin đúng vào `telemetry.asset_readings` (trùng khoá thì bỏ qua). Danh sách loại được nhớ 30 giây: loại mới nhận số đo sau tối đa 30 giây kể từ khi cài. Các tên cảm biến `id`, `type`, `name` bị cấm (trùng khoá NGSI-LD). `plot` và `batch` là của lõi.
 
-**6. Workflow n8n.** Chỉ dạng hẹn giờ hoặc webhook rồi gọi về chính plugin, với năm loại node, `typeVersion` và tham số cố định ở "Workflow n8n của plugin" (§2). Webhook có `path` `app-<id>/<tên>`, `httpRequest` có `url` cố định `http://apisix:9081/apps/<id>/<đường dẫn dưới routes.public>`, không biểu thức `=`, không `credentials`, id `app-<id>-<tên>` tối đa 36 ký tự, hẹn giờ không dày hơn một phút một lần. Route công khai mà workflow gọi không có người dùng hay HTX: nó phải chạy lại nhiều lần được, và việc theo HTX làm bằng API lõi ở chế độ app.
+**6. Workflow n8n.** Chỉ dạng hẹn giờ hoặc webhook rồi gọi về chính plugin, với sáu loại node, `typeVersion` và tham số cố định ở "Workflow n8n của plugin" (§2). Webhook có `path` `app-<id>/<tên>`, `httpRequest` có `url` cố định `http://apisix:9081/apps/<id>/<đường dẫn dưới routes.public>`, không biểu thức `=`, không `credentials`, id `app-<id>-<tên>` tối đa 36 ký tự, hẹn giờ không dày hơn một phút một lần. Route công khai mà workflow gọi không có người dùng hay HTX: nó phải chạy lại nhiều lần được, và việc theo HTX làm bằng API lõi ở chế độ app.
 
 **7. Worker và bảng số liệu.** `agent.workers` (§2, khối `agent`): agent gọi `GET /apps/<id><path>` bằng token agent của từng HTX, plugin trả `{"suggestions": [...]}`; trong lúc xử lý, plugin gọi lõi ở chế độ app với `X-Dxos-Htx` lấy từ claim `htx_code` của token agent. `dashboards`: `GET /apps/<id><path>` trả `{"cards": [...]}`.
 

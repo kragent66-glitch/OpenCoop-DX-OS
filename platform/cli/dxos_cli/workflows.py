@@ -3,7 +3,7 @@
 """Workflow n8n của plugin (spec §4.5): kiểm tệp, chuẩn hóa, và nơi đặt tệp cho ./dxos nạp vào n8n.
 
 n8n chạy trong mạng lõi với thông tin đăng nhập của lõi, nên chỉ nhận một dạng workflow: hẹn giờ hoặc webhook, rồi gọi về
-route công khai của chính app. Mọi tệp đều qua workflow_errors trước khi được chép vào thư mục staging.
+route công khai của chính app, hoặc về một thao tác lõi cố định mà manifest đã khai (workflows[].ops). Mọi tệp đều qua workflow_errors trước khi được chép vào thư mục staging.
 """
 import json
 import re
@@ -13,12 +13,19 @@ from pathlib import Path
 from dxos_cli.manifest import ManifestError, covers
 
 ALLOWED_NODES = frozenset({"n8n-nodes-base.scheduleTrigger", "n8n-nodes-base.webhook",
-                           "n8n-nodes-base.respondToWebhook", "n8n-nodes-base.httpRequest", "n8n-nodes-base.noOp"})
+                           "n8n-nodes-base.respondToWebhook", "n8n-nodes-base.httpRequest", "n8n-nodes-base.noOp", "n8n-nodes-base.wait"})
 MAX_BYTES = 256 * 1024
 NAME_RE = re.compile(r"[a-z][a-z0-9-]{1,30}")  # same as "name" in manifest.schema.json
 # The rest of an httpRequest url after /apps/<id>/: plain path characters (no "%", so no encoded "..") and a plain query.
 _URL_REST_RE = re.compile(r"[A-Za-z0-9_./-]*(\?[A-Za-z0-9_.=&-]*)?")
 _PATH_RE = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
+CORE_PREFIX = "http://apisix:9081/workflow-core/"  # the gateway route for a fixed core operation (gateway.workflow_routes)
+_OP_RE = re.compile(r"[a-z]+\.[a-z_]+")
+# The fixed operations a workflow may call (the schema enum of workflows[].ops; apps/web/src/domain/workflow-core mirrors it).
+CORE_OPS = ("care.nudge_staff", "care.feedback_request", "care.handoff_notify", "care.daily_digest", "care.demand_signals")
+PASS_THROUGH = "={{ $json.body }}"  # the one expression allowed: the body of the webhook that started the workflow, as it came
+WAIT_MAX_SECONDS = 7 * 24 * 3600
+_WAIT_UNIT_SECONDS = {"seconds": 1, "minutes": 60, "hours": 3600, "days": 86400}
 
 
 def workflow_id(app_id: str, name: str) -> str:
@@ -44,6 +51,15 @@ def _expressions(value, where: str) -> list[str]:
     return sorted(found)
 
 
+def _core_url_errors(app_id: str, label: str, url: str, ops) -> list[str]:
+    op = url[len(CORE_PREFIX):].removeprefix(f"{app_id}/")
+    if not url.startswith(f"{CORE_PREFIX}{app_id}/") or not _OP_RE.fullmatch(op):
+        return [f"{label}: 'url' của thao tác lõi phải là {CORE_PREFIX}{app_id}/<thao tác>, nhận '{url}'"]
+    if op not in (ops or []):
+        return [f"{label}: thao tác '{op}' chưa được khai trong 'ops' của workflow này"]
+    return []
+
+
 def _url_errors(app_id: str, label: str, url, public_prefixes) -> list[str]:
     prefix = f"http://apisix:9081/apps/{app_id}/"
     if not isinstance(url, str) or url.startswith("="):
@@ -63,6 +79,10 @@ def _num(value) -> bool:
 
 def _enum(*allowed):
     return lambda value: isinstance(value, str) and value in allowed
+
+
+def _wait_amount(value) -> bool:
+    return _num(value) and value > 0
 
 
 def _int_between(low, high):
@@ -93,11 +113,12 @@ _NODE_RULES = {
         "options": _options(responseCode=_int_between(200, 599))}),
     "n8n-nodes-base.scheduleTrigger": (1.2, {"rule": _ANY}),
     "n8n-nodes-base.noOp": (None, {}),
+    "n8n-nodes-base.wait": (1.1, {"resume": _enum("timeInterval"), "amount": _wait_amount, "unit": _enum(*_WAIT_UNIT_SECONDS)}),
 }
 _NODE_KEYS = frozenset({"parameters", "id", "name", "type", "typeVersion", "position", "webhookId", "notes", "notesInFlow", "disabled"})
 
 
-def _node_errors(app_id: str, n: int, node, public_prefixes) -> list[str]:
+def _node_errors(app_id: str, n: int, node, public_prefixes, ops=None) -> list[str]:
     if not isinstance(node, dict) or not isinstance(node.get("type"), str):
         return [f"node #{n}: phải là một đối tượng có 'type'"]
     label = f"node '{node.get('name', f'#{n}')}'"
@@ -114,8 +135,12 @@ def _node_errors(app_id: str, n: int, node, public_prefixes) -> list[str]:
         need = f"đúng {version}" if version is not None else "là một số"
         out.append(f"{label}: 'typeVersion' của {node['type']} phải {need}, nhận {actual!r}")
     params = node.get("parameters", {})
+    # A call to a core operation may pass the webhook body through, and only there: any other expression stays refused.
+    url = params.get("url") if isinstance(params, dict) else None
+    core_call = node["type"] == "n8n-nodes-base.httpRequest" and isinstance(url, str) and url.startswith(CORE_PREFIX)
+    allowed = ["parameters.jsonBody"] if core_call and params.get("jsonBody") == PASS_THROUGH else []
     out += [f"{label}: tham số '{path}' là biểu thức n8n (chuỗi bắt đầu bằng '='), không được dùng"
-            for path in _expressions(params, "parameters")]
+            for path in _expressions(params, "parameters") if path not in allowed]
     if not isinstance(params, dict):
         return out + [f"{label}: 'parameters' phải là một đối tượng"]
     for key, value in params.items():
@@ -132,8 +157,14 @@ def _node_errors(app_id: str, n: int, node, public_prefixes) -> list[str]:
                     out.append(f"{label}: tham số '{key}.{sub}' có giá trị không hợp lệ")
         elif not rule(value):
             out.append(f"{label}: tham số '{key}' có giá trị không hợp lệ")
+    if node["type"] == "n8n-nodes-base.wait":
+        amount, unit = params.get("amount"), params.get("unit")
+        if _wait_amount(amount) and unit in _WAIT_UNIT_SECONDS and amount * _WAIT_UNIT_SECONDS[unit] > WAIT_MAX_SECONDS:
+            out.append(f"{label}: thời gian chờ {amount} {unit} vượt quá 7 ngày")
+        if params.get("amount") is None or params.get("unit") is None:
+            out.append(f"{label}: 'amount' và 'unit' là bắt buộc")
     if node["type"] == "n8n-nodes-base.httpRequest":
-        out += _url_errors(app_id, label, params.get("url"), public_prefixes)
+        out += _core_url_errors(app_id, label, url, ops) if core_call else _url_errors(app_id, label, url, public_prefixes)
         redirect = (params.get("options") or {}).get("redirect") if isinstance(params.get("options"), dict) else None
         redirect = redirect.get("redirect") if isinstance(redirect, dict) else None
         if isinstance(redirect, dict) and redirect.get("followRedirects") in (True, "true"):
@@ -154,8 +185,9 @@ def parse(text: str):
     return json.loads(text, parse_constant=_no_constant)
 
 
-def workflow_errors(app_id: str, name: str, text: str, public_prefixes=None) -> list[str]:
-    """Why this file may not reach n8n; empty when it may. `public_prefixes` (the app's routes.public) limits the url paths."""
+def workflow_errors(app_id: str, name: str, text: str, public_prefixes=None, ops=None) -> list[str]:
+    """Why this file may not reach n8n; empty when it may. `public_prefixes` (the app's routes.public) limits the url paths;
+    `ops` (this workflow's declared core operations) are the only ones a call to /workflow-core/ may name."""
     where = f"workflow '{name}'"
     if len(text.encode("utf-8")) > MAX_BYTES:
         return [f"{where}: tệp lớn hơn {MAX_BYTES // 1024} KB"]
@@ -175,7 +207,7 @@ def workflow_errors(app_id: str, name: str, text: str, public_prefixes=None) -> 
     if not isinstance(data.get("connections"), dict):
         out.append(f"{where}: 'connections' phải là một đối tượng")
     for n, node in enumerate(nodes if isinstance(nodes, list) else []):
-        out += [f"{where}: {e}" for e in _node_errors(app_id, n, node, public_prefixes)]
+        out += [f"{where}: {e}" for e in _node_errors(app_id, n, node, public_prefixes, ops)]
     return out
 
 
@@ -227,7 +259,7 @@ def checked(app_dir: Path, manifest: dict) -> tuple[list[str], dict[str, str]]:
         except ManifestError as exc:
             errors.append(str(exc))
             continue
-        found = workflow_errors(manifest["id"], item["name"], text, public_prefixes(manifest))
+        found = workflow_errors(manifest["id"], item["name"], text, public_prefixes(manifest), item.get("ops"))
         errors += [f"{item['file']}: {e}" for e in found]
         texts[item["name"]] = text
     return errors, texts

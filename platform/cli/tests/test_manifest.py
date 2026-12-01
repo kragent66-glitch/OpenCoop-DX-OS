@@ -913,3 +913,42 @@ def test_a_generated_check_uri_may_not_equal_another_agent_path(valid):
 def test_an_empty_guardrails_block_still_needs_its_floor(valid):
     assert any("requires.core" in e and "guardrails" in e for e in errors(v2(valid, "1.33.0", {"guardrails": {}}), core=GUARD_FLOOR))
     assert not any("requires.core" in e for e in errors(v2(valid, GUARD_FLOOR, {"guardrails": {}}), core=GUARD_FLOOR))
+
+
+# --- workflows[].on and workflows[].ops (v2.5 batch 2, spec 2.5) ----------------------------------------------------------
+
+def with_workflow(valid, core=">=1.43.0", **item):
+    data = copy.deepcopy(valid)
+    data["requires"]["core"] = core
+    data["workflows"] = [{"name": "care-idle", "file": "workflows/care-idle.json", **item}]
+    return data
+
+
+@pytest.mark.parametrize("item", [{"on": "chat.session.idle"}, {"on": "app.tea-shop.order.delivered"}, {"on": "chat.session.*"},
+                                  {"ops": ["care.nudge_staff"]}, {"on": "chat.session.idle", "ops": ["care.nudge_staff", "care.daily_digest"]}, {}])
+def test_a_workflow_may_declare_a_topic_and_fixed_ops(valid, item):
+    assert errors(with_workflow(valid, **item), core="1.43.0") == []
+
+
+@pytest.mark.parametrize("item", [{"on": "Chat.Idle"}, {"on": "idle"}, {"on": "a.b.c.d.e"}, {"on": ["chat.session.idle"]}, {"on": ""},
+                                  {"ops": ["care.unknown"]}, {"ops": []}, {"ops": ["care.nudge_staff", "care.nudge_staff"]},
+                                  {"ops": "care.nudge_staff"}, {"ops": ["care.nudge_staff"] * 2 + ["care.feedback_request", "care.handoff_notify", "care.daily_digest", "care.demand_signals"]}])
+def test_a_workflow_with_a_bad_topic_or_an_op_outside_the_fixed_list_is_refused(valid, item):
+    assert errors(with_workflow(valid, **item), core="1.43.0") != []
+
+
+@pytest.mark.parametrize("item", [{"on": "chat.session.idle"}, {"ops": ["care.nudge_staff"]}])
+def test_on_and_ops_need_core_1_43_0(valid, item):
+    errs = errors(with_workflow(valid, core=">=1.42.0", **item), core="1.43.0")
+    assert len(errs) == 1 and "requires.core" in errs[0] and "1.43.0" in errs[0]
+
+
+def test_an_app_generated_by_the_ai_may_not_declare_ops(valid):
+    data = with_workflow(valid, ops=["care.nudge_staff"])
+    data["generated"] = True
+    assert any("generated" in e for e in errors(data, core="1.43.0"))
+
+
+def test_a_bare_on_key_of_a_workflow_is_read_as_on(tmp_path):
+    (tmp_path / "app.yaml").write_text("workflows:\n  - { name: care-idle, file: workflows/care-idle.json, on: chat.session.idle }\n", encoding="utf-8")
+    assert load_manifest(tmp_path)["workflows"] == [{"name": "care-idle", "file": "workflows/care-idle.json", "on": "chat.session.idle"}]

@@ -128,6 +128,12 @@ KHÔNG trust client-side role claims — luôn verify từ Keycloak token server
 - **Sự kiện ngưỡng và worker theo sự kiện (từ v1.35.0).** `dxos-ingest` phát `telemetry.reading.threshold_crossed` khi số đo của sensor có `alert` ra ngoài ngưỡng; chống dội 15 phút cho mỗi (tài sản, sensor, hướng) `below`/`above` tính riêng (`telemetry.alert_state`, một sự kiện qua khi dòng cũ đã từ 15 phút trở lên); phát lỗi (savepoint) thì số đo vẫn ghi và `telemetry.ingest_rejects` có lý do `event_failed`; số đo trùng không phát. Agent chuyển sự kiện cho worker ở đầu mỗi vòng: tối đa 20 lời gọi mỗi trang 100 sự kiện, hạn 10 giây mỗi lời gọi, phần thừa bỏ qua không thử lại. Chỉ tiêu nghiệm thu: từ lúc ingest ghi số đo tới lúc đề xuất mở ra ≤ 90 giây (smoke `smoke-app-actions.sh`).
 - `core.outbox` chưa có đường xoá hay giữ hạn (giới hạn đã biết); `NOTIFY` tuần tự hoá việc commit của các giao dịch có phát thông báo, không đáng kể ở khối lượng của một HTX.
 
+### 2.y Thao tác lõi cho workflow (từ v1.43.0)
+- Workflow của plugin chỉ gọi được năm thao tác cố định (`care.nudge_staff`, `care.feedback_request`, `care.handoff_notify`, `care.daily_digest`, `care.demand_signals`), và chỉ khi manifest khai thao tác đó trong `workflows[].ops`; lõi từ chối (`403`) thao tác ngoài danh sách, thao tác chưa khai, và app chưa bật cho HTX trong thân yêu cầu. `validate` từ chối `url` thao tác lõi của app khác hay của thao tác chưa khai; thân yêu cầu chỉ là `={{ $json.body }}` hoặc một đối tượng cố định; mọi biểu thức khác và `credentials` vẫn bị cấm.
+- Node `wait` chỉ có `resume: timeInterval`, thời lượng cố định dương, tối đa 7 ngày.
+- Mỗi thao tác chạy một lần cho mỗi `(thao tác, HTX, subject, ngày Việt Nam)`. Thông báo của thao tác chung hạn mức 30 mỗi giờ cho mỗi app và HTX; hết hạn mức thì bỏ qua (`rate_limited`) và chạy lại được. `care.feedback_request` chỉ hỏi một lần cho mỗi phiên, chỉ phiên Telegram có tin trong 30 ngày, bằng một câu cố định (không qua LLM). Tin nhắn của khách và tên khách không bao giờ nằm trong thân yêu cầu hay sự kiện.
+- Route cổng `/workflow-core/<id>/<op>` giới hạn 120 yêu cầu mỗi phút và chỉ nhận ở cổng nội bộ 9081.
+
 ---
 
 ## 3. Business Rules (Domain Constraints)

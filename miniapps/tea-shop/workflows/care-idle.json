@@ -1,0 +1,58 @@
+{
+  "name": "care-idle",
+  "nodes": [
+    {
+      "id": "861572e9-6885-5456-b009-f9549adb6515",
+      "name": "Nhận sự kiện",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "aa210d15-54fe-5064-8fbb-866330dcd8c2",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "app-tea-shop/care-idle",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "f87b9354-2641-5e41-a601-286595df10b6",
+      "name": "Gọi lõi",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://apisix:9081/workflow-core/tea-shop/care.nudge_staff",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Nhận sự kiện": {
+      "main": [
+        [
+          {
+            "node": "Gọi lõi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

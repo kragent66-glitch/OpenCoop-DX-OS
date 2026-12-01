@@ -26,6 +26,8 @@ EVENTS_CORE = (1, 32, 0)
 # Plan floors of the Phase 3 keys: guardrails and the actor v2 headers (1.34), event workers and sensor alerts (1.35), intake (1.36).
 GUARD_CORE = (1, 34, 0)
 EVENT_KEYS_CORE = (1, 35, 0)
+# The core that serves /workflow-core/<id>/<op> and subscribes workflows to the event box (workflows[].on and .ops).
+WORKFLOW_CORE = (1, 43, 0)
 INTAKE_CORE = (1, 36, 0)
 _ACTION_KEY_FLOORS = {"editable": GUARD_CORE, "food_safety": GUARD_CORE, "origins": INTAKE_CORE, "starters": INTAKE_CORE,
                       "intake": INTAKE_CORE, "photo": INTAKE_CORE, "guardrails": GUARD_CORE}
@@ -77,9 +79,10 @@ def load_manifest(app_dir: Path) -> dict:
     if not isinstance(data, dict):
         raise ManifestError(f"{path} phải là một đối tượng YAML")
     agent = data.get("agent")
-    for worker in (agent.get("workers") if isinstance(agent, dict) and isinstance(agent.get("workers"), list) else []):
-        if isinstance(worker, dict) and True in worker and "on" not in worker:
-            worker["on"] = worker.pop(True)  # YAML 1.1 reads a bare `on:` key as the boolean True
+    workers = agent.get("workers") if isinstance(agent, dict) and isinstance(agent.get("workers"), list) else []
+    for item in workers + (data["workflows"] if isinstance(data.get("workflows"), list) else []):
+        if isinstance(item, dict) and True in item and "on" not in item:
+            item["on"] = item.pop(True)  # YAML 1.1 reads a bare `on:` key as the boolean True
     return data
 
 
@@ -360,6 +363,8 @@ def _new_key_errors(data: dict) -> list[str]:
     sensors = [s for t in kinds for s in (t.get("sensors") if isinstance(t.get("sensors"), list) else []) if isinstance(s, dict)]
     guards = [a["guardrails"] for a in actions if isinstance(a.get("guardrails"), dict)]
     v2_keys = [(f"agent.actions.{key}", floor) for key, floor in _ACTION_KEY_FLOORS.items() if any(key in a for a in actions)]
+    workflow_items = [w for w in data.get("workflows", []) if isinstance(w, dict)] if isinstance(data.get("workflows"), list) else []
+    v2_keys += [(f"workflows.{key}", WORKFLOW_CORE) for key in ("on", "ops") if any(key in w for w in workflow_items)]
     v2_keys += [(key, floor) for key, present, floor in (
         ("agent.checks_path", "checks_path" in agent, GUARD_CORE), ("agent.workers.on", any("on" in w for w in workers), EVENT_KEYS_CORE),
         ("telemetry.asset_types.sensors.alert", any("alert" in s for s in sensors), EVENT_KEYS_CORE)) if present]

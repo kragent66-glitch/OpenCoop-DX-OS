@@ -14,7 +14,7 @@ from pathlib import Path
 import psycopg
 import yaml
 
-from dxos_cli import appenv, database, registry, telemetry, workflows
+from dxos_cli import appenv, database, outbox, registry, telemetry, workflows
 from dxos_cli.compose import render_app_compose
 from dxos_cli.gateway import app_routes, sync_gateway
 from dxos_cli.manifest import load_manifest, read_core_version, validate_manifest
@@ -396,12 +396,38 @@ def upgrade_prepare(root: Path, app_dir: Path) -> str:
     return app_id
 
 
+N8N_WEBHOOK = "http://n8n:5678/webhook/app-{app_id}/{name}"
+
+
+def _subscriptions(manifest: dict | None) -> dict[str, tuple[str, str]]:
+    """Event box subscriptions of the workflows that declared `on`: {subscription name: (topic pattern, n8n webhook url)}."""
+    app_id = (manifest or {}).get("id")
+    return {workflows.workflow_id(app_id, w["name"]): (w["on"], N8N_WEBHOOK.format(app_id=app_id, name=w["name"]))
+            for w in ((manifest or {}).get("workflows") or []) if w.get("on")}
+
+
+def _sync_subscriptions(conn: psycopg.Connection, old: dict | None, new: dict | None) -> None:
+    """Make the event box match the manifest: subscribe what `new` declares, drop what only `old` had. Reuses ./dxos events."""
+    wanted, had = _subscriptions(new), _subscriptions(old)
+    try:
+        for name in had.keys() - wanted.keys():
+            try:
+                outbox.unsubscribe(conn, name)
+            except outbox.OutboxError:
+                pass  # already gone: remove and upgrade must be safe to run again
+        for name, (pattern, url) in wanted.items():
+            outbox.subscribe(conn, name, pattern, url)
+    except (outbox.OutboxError, psycopg.Error) as exc:
+        raise InstallError(f"Không đăng ký được workflow với hộp sự kiện: {exc}") from exc
+
+
 def upgrade_commit(root: Path, app_id: str) -> None:
     journal = journal_path(root, _check_id(app_id))
     state = read_journal(journal)
     if state.get("completed") != [step.name for step in _steps(root, app_id)]:
         raise InstallError(f"App '{app_id}' chưa có bản nâng cấp đã chuẩn bị xong (chạy upgrade-prepare trước)")
     with _connect() as conn:
+        _sync_subscriptions(conn, registry.manifest_of(conn, app_id), state["manifest"])
         registry.update(conn, state["manifest"])
     WorkflowStep(root, app_id).forget_previous()
     journal.unlink()
@@ -441,6 +467,7 @@ def commit(root: Path, app_id: str, enable_all: bool = True, enable_for: str | N
     with _connect() as conn:
         check_cooperatives_exist(conn, codes)  # nothing registered when a code is missing
         registry.register(conn, state["manifest"])
+        _sync_subscriptions(conn, None, state["manifest"])
         if enable_all and enable_for is None:
             registry.enable(conn, app_id, "*", "dxos-cli")
         for code in codes:
@@ -497,6 +524,7 @@ def remove(root: Path, app_id: str, purge: bool) -> None:
     _check_id(app_id)
     with _connect() as conn:
         registered = app_id in registry.installed_ids(conn)
+        _sync_subscriptions(conn, registry.manifest_of(conn, app_id), None)
         registry.unregister(conn, app_id)
         registry.disable_all(conn, app_id)
     steps = {s.name: s for s in _steps(root, app_id)}

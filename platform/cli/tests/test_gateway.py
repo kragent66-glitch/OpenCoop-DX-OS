@@ -561,3 +561,82 @@ def test_sync_adds_requested_by_headers_on_routes_of_an_app_whose_id_contains_ch
     sync_gateway(repo)
     merged = by_id(yaml.safe_load((repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8"))["routes"])
     assert all(merged[r["id"]]["plugins"]["proxy-rewrite"]["headers"]["remove"] == ACTING for r in routes)
+
+
+# --- /workflow-core/<appId>/<op> (v2.5 batch 2, spec 2.5) ---------------------------------------------------------------
+
+@pytest.fixture
+def care_manifest(manifest):
+    manifest["workflows"] = [{"name": "care-idle", "file": "workflows/care-idle.json", "ops": ["care.nudge_staff"]},
+                             {"name": "care-digest", "file": "workflows/care-digest.json", "ops": ["care.daily_digest", "care.nudge_staff"]}]
+    return manifest
+
+
+def wf_routes(routes):
+    return [r for r in routes if "-wfcore-" in r["id"]]
+
+
+def test_an_app_without_declared_ops_gets_no_workflow_core_route(manifest):
+    assert wf_routes(app_routes(manifest, SECRET)) == []
+    manifest["workflows"] = [{"name": "ping", "file": "workflows/ping.json"}]
+    assert wf_routes(app_routes(manifest, SECRET)) == []
+
+
+def test_each_declared_op_gets_one_internal_post_route_to_the_web(care_manifest):
+    routes = wf_routes(app_routes(care_manifest, SECRET))
+    assert [r["id"] for r in routes] == ["app-tea-tour-wfcore-1", "app-tea-tour-wfcore-2"]
+    assert [r["uri"] for r in routes] == ["/workflow-core/tea-tour/care.nudge_staff", "/workflow-core/tea-tour/care.daily_digest"]
+    for route in routes:
+        assert route["methods"] == ["POST"] and route["upstream_id"] == "web" and "upstream" not in route
+        assert route["vars"] == [["server_port", "==", "9081"]]  # n8n holds no secret: nothing else to match
+        assert "openid-connect" not in route["plugins"]
+        assert route["plugins"]["limit-count"]["rejected_code"] == 429
+    first = routes[0]["plugins"]["proxy-rewrite"]
+    assert first["regex_uri"] == [r"^/workflow-core/tea-tour/care\.nudge_staff$", "/api/internal/workflow-core/tea-tour/care.nudge_staff"]
+    # The identity is the gateway's: the core secret is set, whatever the caller sent is removed.
+    assert first["headers"]["set"] == {"X-Dxos-Gateway": CORE_GATEWAY}
+    assert "X-Dxos-App-Gateway" in first["headers"]["remove"]
+
+
+def test_the_workflow_core_routes_leave_the_other_routes_alone(care_manifest):
+    plain_manifest = copy.deepcopy(care_manifest)
+    del plain_manifest["workflows"]
+    plain = [r["id"] for r in app_routes(plain_manifest, SECRET)]
+    assert [r["id"] for r in app_routes(care_manifest, SECRET) if "-wfcore-" not in r["id"]] == plain
+
+
+def test_sync_accepts_and_restamps_workflow_core_routes(tmp_path, care_manifest):
+    repo = make_repo(tmp_path)
+    routes = app_routes(care_manifest, SECRET)
+    wf_routes(routes)[0]["plugins"]["proxy-rewrite"]["headers"]["set"] = {"X-Dxos-Gateway": "stale"}
+    wf_routes(routes)[0]["vars"] = [["server_port", "==", "9080"]]  # rebuilt: only the internal listener may reach it
+    write_fragment(repo, "tea-tour", routes)
+    sync_gateway(repo)
+    merged = by_id(yaml.safe_load((repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8"))["routes"])
+    assert merged["app-tea-tour-wfcore-1"]["plugins"]["proxy-rewrite"]["headers"]["set"] == {"X-Dxos-Gateway": CORE_GATEWAY}
+    assert merged["app-tea-tour-wfcore-1"]["vars"] == [["server_port", "==", "9081"]]
+    assert merged["app-tea-tour-wfcore-2"]["uri"] == "/workflow-core/tea-tour/care.daily_digest"
+
+
+@pytest.mark.parametrize("field,value", [("uri", "/workflow-core/hello/care.nudge_staff"), ("uri", "/workflow-core/tea-tour/care.other"),
+                                         ("uri", "/workflow-core/tea-tour/*"), ("uri", "/api/internal/app-core/tea-tour/*")])
+def test_sync_refuses_a_forged_workflow_core_route(tmp_path, care_manifest, field, value):
+    repo = make_repo(tmp_path)
+    sync_gateway(repo)
+    target = repo / "docker" / "runtime" / "gateway" / "apisix.yaml"
+    before = target.read_bytes()
+    routes = app_routes(care_manifest, SECRET)
+    wf_routes(routes)[0][field] = value
+    write_fragment(repo, "tea-tour", routes)
+    with pytest.raises(GatewayError, match="tea-tour"):
+        sync_gateway(repo)
+    assert target.read_bytes() == before
+
+
+def test_sync_refuses_a_workflow_core_route_that_rewrites_to_another_app(tmp_path, care_manifest):
+    repo = make_repo(tmp_path)
+    routes = app_routes(care_manifest, SECRET)
+    wf_routes(routes)[0]["plugins"]["proxy-rewrite"]["regex_uri"] = [r"^/workflow-core/tea-tour/care\.nudge_staff$", "/api/internal/workflow-core/hello/care.nudge_staff"]
+    write_fragment(repo, "tea-tour", routes)
+    with pytest.raises(GatewayError, match="tea-tour"):
+        sync_gateway(repo)
