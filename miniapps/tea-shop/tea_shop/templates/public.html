@@ -6,10 +6,12 @@
 {% block title %}Cửa hàng chè HTX {{ htx }}{% endblock %}
 {% block main %}
 {{ kit.app_header("Cửa hàng chè HTX " ~ htx, "Chọn số lượng, để lại họ tên, số điện thoại và địa chỉ nhận hàng. HTX sẽ gọi điện xác nhận; thanh toán khi nhận hàng.") }}
+{% if care_link %}<p><a class="button" href="{{ care_link }}" target="_blank" rel="noopener noreferrer">Hỏi HTX qua Telegram</a></p>{% endif %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 
 {% if products %}
 <form method="post" action="{{ href('/public/' ~ htx ~ '/order', theme) }}" aria-label="Đặt hàng">
+  {% if care %}<input type="hidden" name="care" value="{{ care }}">{% endif %}
   <ul class="cards">
   {% for p in products %}
     <li class="card" aria-labelledby="product-{{ p.id }}">

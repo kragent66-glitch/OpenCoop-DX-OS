@@ -265,6 +265,11 @@ def lookup(conn, htx_code: str, code: str, phone: str) -> tuple[Order, list[Item
     return (found[0], _items(conn, htx_code, found[0].id)) if found else None
 
 
+def care_session_of(conn, htx_code: str, order_id: UUID) -> UUID | None:
+    row = conn.execute("SELECT care_session_id FROM orders WHERE id = %s AND htx_code = %s", (order_id, htx_code)).fetchone()
+    return row[0] if row else None
+
+
 def advance_order(conn, htx_code: str, order_id: UUID) -> bool | None:
     """NEW → CONFIRMED → SHIPPING → DONE. True if moved, False if the order cannot move, None if not in this HTX."""
     with conn.transaction():
@@ -300,7 +305,7 @@ def cancel_order(conn, htx_code: str, order_id: UUID) -> bool | None:
 
 
 def place_order(conn, htx_code: str, lines: list[tuple[UUID, int]], customer_name: str, phone: str, address: str,
-                note: str | None) -> Order | Refusal:
+                note: str | None, care_session_id: UUID | None = None) -> Order | Refusal:
     """Take the packs and store the order in one transaction.
 
     Products are locked FOR UPDATE in ascending id order whatever order the customer listed them in, so two
@@ -324,7 +329,7 @@ def place_order(conn, htx_code: str, lines: list[tuple[UUID, int]], customer_nam
             if wanted[product_id] > product.stock:
                 return Refusal(f"Sản phẩm {product.name} chỉ còn {product.stock}.")
         total = sum(products[i].sale_price_vnd * q for i, q in wanted.items())
-        placed = _insert_order(conn, htx_code, customer_name, phone, address, note, total)
+        placed = _insert_order(conn, htx_code, customer_name, phone, address, note, total, care_session_id)
         for product_id in sorted(wanted):
             product = products[product_id]
             conn.execute("UPDATE products SET stock = stock - %s WHERE id = %s AND htx_code = %s",
@@ -386,14 +391,14 @@ def stale_stock_products(conn, htx_code: str) -> list[Product]:
                 f"ORDER BY stock DESC, id LIMIT %s", (htx_code, SUGGEST_MIN_STOCK, SUGGEST_QUIET_DAYS, SUGGEST_LIMIT))
 
 
-def _insert_order(conn, htx_code, customer_name, phone, address, note, total) -> Order:
+def _insert_order(conn, htx_code, customer_name, phone, address, note, total, care_session_id=None) -> Order:
     for attempt in range(CODE_TRIES):
         try:
             with conn.transaction(), conn.cursor(row_factory=class_row(Order)) as cur:  # a savepoint
                 return cur.execute(
-                    f"""INSERT INTO orders (htx_code, code, customer_name, phone, address, note, total_vnd)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING {ORDER_COLUMNS}""",
-                    (htx_code, new_code(), customer_name, phone, address, note, total)).fetchone()
+                    f"""INSERT INTO orders (htx_code, code, customer_name, phone, address, note, total_vnd, care_session_id)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING {ORDER_COLUMNS}""",
+                    (htx_code, new_code(), customer_name, phone, address, note, total, care_session_id)).fetchone()
         except psycopg.errors.UniqueViolation:
             if attempt == CODE_TRIES - 1:
                 raise

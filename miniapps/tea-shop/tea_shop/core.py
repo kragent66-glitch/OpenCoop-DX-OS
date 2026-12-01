@@ -4,12 +4,16 @@
 verifies it again. Standard library only. Errors: CoreRefused for a 4xx the core answered, CoreUnavailable otherwise."""
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
 CORE_URL = os.environ.get("DXOS_CORE_INTERNAL_URL", "http://apisix:9081")
 TIMEOUT_S = 5
 BASE = "/api/internal/apps/sales"
+SERVICES = "/api/internal/apps/core"  # the core services a plugin declares in requires.services
+CARE_LINK_TTL_S = 60
+CARE_LINKS: dict[str, tuple[float, str | None]] = {}  # htx -> (expires at, link): a public page never waits on the core twice a minute
 
 
 class CoreRefused(Exception):
@@ -22,12 +26,14 @@ class CoreUnavailable(Exception):
     pass
 
 
-def _call(authorization: str | None, method: str, path: str, payload: dict | None = None):
+def _call(authorization: str | None, method: str, path: str, payload: dict | None = None, headers: dict | None = None,
+          timeout: int = TIMEOUT_S):
     request = urllib.request.Request(
         CORE_URL + path, method=method, data=None if payload is None else json.dumps(payload).encode(),
-        headers={"Authorization": authorization or "", "Content-Type": "application/json"})
+        headers={"Content-Type": "application/json", **({} if authorization is None else {"Authorization": authorization}),
+                 **(headers or {})})  # no Authorization at all is the core's app mode
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.load(response)
     except urllib.error.HTTPError as err:
         with err:  # closes the response body
@@ -67,3 +73,26 @@ def cancel_retail(authorization: str | None, external_ref: str) -> None:
     except CoreRefused as err:
         if err.code not in ("NOT_FOUND", "404"):
             raise
+
+
+def _gateway() -> dict:
+    return {"X-Dxos-App-Gateway": os.environ.get("DXOS_APP_GATEWAY_SECRET", "")}  # tells the gateway which app this is
+
+
+def emit_event(authorization: str | None, topic: str, subject: str, payload: dict) -> None:
+    """Put an event in the cooperative's outbox (the core stores it as app.tea-shop.<topic>); the user's token names the HTX."""
+    _call(authorization, "POST", f"{SERVICES}/events", {"topic": topic, "subject": subject, "payload": payload}, _gateway())
+
+
+def care_link(htx_code: str) -> str | None:
+    """The cooperative's "Hỏi HTX qua Telegram" link, or None when care is off. Never raises: the page shows without it."""
+    cached = CARE_LINKS.get(htx_code)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    try:
+        url = _call(None, "GET", f"{SERVICES}/care-link", None, {"X-Dxos-Htx": htx_code, **_gateway()}, 2).get("url")
+        link = url if isinstance(url, str) and url.startswith("https://t.me/") else None
+    except (CoreRefused, CoreUnavailable, AttributeError):
+        link = None
+    CARE_LINKS[htx_code] = (time.monotonic() + CARE_LINK_TTL_S, link)
+    return link

@@ -21,6 +21,7 @@ Ban quản trị HTX quản lý sản phẩm chè và xử lý đơn hàng; khá
 | `/agent/suggestions` | token của `dxos-agent` (role `agent`) | Đề xuất cho trợ lý: sản phẩm đang bán, tồn từ 20 gói trở lên, 21 ngày không có dòng đơn nào (đơn huỷ không tính) và chưa có khuyến mãi thì đề xuất giảm 10% trong 7 ngày; tối đa 10 đề xuất |
 | `POST /agent/actions/promotion-create` | trưởng HTX duyệt đề xuất | Chỉ web gọi, bằng token `dxos-apps-actor` kèm ba header `X-DXOS-Acting-*`. Body `{product_id, discount_pct 5-30, days 1-14}`; trả `{promotion_id, ends_on}`; 400 sai dữ liệu, 404 không có sản phẩm trong HTX, 409 `Sản phẩm đang có khuyến mãi.` |
 | `/public/<htx>` | công khai | Sản phẩm đang bán dạng thẻ, ô số lượng cho từng sản phẩm, form đặt hàng |
+| `/public/<htx>/catalog.json` | công khai | Danh mục cho tư vấn khách của HTX: `{shop_url, products: [{code, name, pack, price_vnd, in_stock, url}]}`, đúng các sản phẩm đang bán mà trang công khai hiện (giá đã tính khuyến mãi). `code` là id sản phẩm; `in_stock` chỉ đúng hoặc sai, không bao giờ có số tồn kho |
 | `/public/<htx>/order?code=&phone=` | công khai | Tra đơn: phải đúng cả mã và số điện thoại; hiện các bước Mới, Đã xác nhận, Đang giao, Hoàn tất (đơn huỷ hiện nhãn Đã huỷ) |
 
 Mọi thao tác ghi là `POST` và trả 303 về một trang dưới `/apps/tea-shop/`. Trang công khai không bao giờ hiện tên, số điện thoại hay địa chỉ của khách khác, và trả cùng một thông báo khi sai mã hoặc sai số điện thoại. Sản phẩm có mã lô có link "Xem nguồn gốc" tới `/lot/<mã lô>` của ứng dụng chính.
@@ -34,6 +35,12 @@ Mọi thao tác ghi là `POST` và trả 303 về một trang dưới `/apps/tea
 - Mã đơn: 8 ký tự trong `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, sinh bằng `secrets`; trùng thì thử lại, tối đa 5 lần.
 - Trạng thái: `NEW` → `CONFIRMED` → `SHIPPING` → `DONE`. Huỷ được từ `NEW`, `CONFIRMED`, `SHIPPING` và trả lại tồn kho; đơn `DONE` hoặc `CANCELLED` không đổi nữa.
 - Sửa sản phẩm không ghi đè tồn kho: form nhập số điều chỉnh (+/−, từ -9999 đến 9999) và `UPDATE ... stock = stock + delta` chạy một câu, nên đơn đặt giữa lúc mở và lưu form không bị mất. Điều chỉnh làm tồn kho âm thì bị từ chối. Thêm sản phẩm mới vẫn nhập tồn kho tuyệt đối.
+
+## Tư vấn khách (từ lõi 1.43)
+
+- **Nút "Hỏi HTX qua Telegram"** trên `/public/<htx>`: app hỏi lõi `GET /api/internal/apps/core/care-link` (chế độ app, `X-Dxos-Htx`, chờ tối đa 2 giây, nhớ 60 giây). Lõi trả link khi HTX bật tư vấn, không thì `null` và trang không có nút; lõi không trả lời cũng không làm hỏng trang. Cần `requires.services: [events]`.
+- **Mã phiên tư vấn:** link cửa hàng trong tin AI gửi khách mang `?care=<mã phiên>`. Form đặt hàng giữ nó trong ô ẩn `care` (chỉ khi là uuid) và đơn lưu vào `orders.care_session_id` (`migrations/004_care_session.sql`, không hiện cho ai). Đơn không có tham số thì như cũ.
+- **Sự kiện `app.tea-shop.order.delivered`:** khi trưởng HTX chuyển đơn sang `DONE` (Hoàn tất), app gọi `POST /api/internal/apps/core/events` với token của người đó; lõi lưu chủ đề `app.tea-shop.order.delivered`. Payload `{order_id, delivered_at, session_id}`, không có tên hay số điện thoại; `session_id` là `care_session_id` hoặc `null`. Lỗi phát sự kiện chỉ được ghi log, đơn vẫn chuyển.
 
 ## Khuyến mãi
 

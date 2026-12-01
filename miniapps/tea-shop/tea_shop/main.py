@@ -436,8 +436,28 @@ def core_step(request, conn, claims, order_id: UUID, authorization: str | None, 
 @app.post("/orders/{order_id}/advance")
 def advance_order(request: Request, order_id: UUID, claims: Claims = Depends(role("manager")), conn=Depends(db),
                   authorization: str | None = Header(None)):
-    return (core_step(request, conn, claims, order_id, authorization, True)
-            or move_order(request, store.advance_order(conn, claims.htx_code, order_id), order_id))
+    refused = core_step(request, conn, claims, order_id, authorization, True)
+    if refused:
+        return refused
+    moved = store.advance_order(conn, claims.htx_code, order_id)
+    if moved:
+        announce_delivery(conn, claims.htx_code, order_id, authorization)
+    return move_order(request, moved, order_id)
+
+
+def announce_delivery(conn, htx_code: str, order_id: UUID, authorization: str | None) -> None:
+    """order.delivered for the cooperative's workflows: ids and the time only, no name or phone. The order is already
+    delivered, so a failure here is logged and never undoes it."""
+    found = store.get_order(conn, htx_code, order_id)
+    if found is None or found[0].status != "DONE":
+        return
+    session = store.care_session_of(conn, htx_code, order_id)
+    try:
+        core.emit_event(authorization, "order.delivered", str(order_id),
+                        {"order_id": str(order_id), "delivered_at": datetime.now(timezone.utc).isoformat(),
+                         "session_id": str(session) if session else None})
+    except (core.CoreRefused, core.CoreUnavailable):
+        log.warning("order.delivered was not emitted for order %s", order_id)
 
 
 @app.post("/orders/{order_id}/cancel")
@@ -503,9 +523,27 @@ def agent_promotion_create(body: dict | None = Body(None), claims: Claims = Depe
 
 # ---------- Public (no token; never shows another customer's name, phone or address) ----------
 
-def public_page(request, conn, htx, status=200, error=None, form=None):
+def care_ref(raw: str | None) -> str | None:
+    """The care session the shop link came from (?care=<uuid>); anything that is not a uuid is dropped."""
+    try:
+        return str(UUID(raw)) if raw else None
+    except ValueError:
+        return None
+
+
+def public_page(request, conn, htx, status=200, error=None, form=None, care=None):
     return page(request, "public.html", status, htx=htx, products=store.list_products(conn, htx, active_only=True),
-                error=error, form=form or {})
+                error=error, form=form or {}, care=care or care_ref(request.query_params.get("care")),
+                care_link=core.care_link(htx))
+
+
+@app.get("/public/{htx}/catalog.json")
+def public_catalog(htx: str = Depends(public_htx), conn=Depends(db)):
+    """What the public page shows, for the care chat (the web's grounding): the product id is the code, the price is the
+    promotion price, and stock is only in_stock true/false, never a number."""
+    products = [{"code": str(p.id), "name": p.name, "pack": p.pack, "price_vnd": p.sale_price_vnd, "in_stock": p.stock > 0,
+                 "url": None} for p in store.list_products(conn, htx, active_only=True)]
+    return {"shop_url": f"{PREFIX}/public/{htx}", "products": products}
 
 
 @app.get("/public/{htx}")
@@ -531,7 +569,8 @@ def parse_lines(product_ids: list[str], quantities: list[str]) -> tuple[list[tup
 @app.post("/public/{htx}/order")
 def public_order(request: Request, htx: str = Depends(public_htx), conn=Depends(db),
                  product_id: list[str] = Form([]), quantity: list[str] = Form([]), customer_name: str = Form(""),
-                 phone: str = Form(""), address: str = Form(""), note: str = Form("")):
+                 phone: str = Form(""), address: str = Form(""), note: str = Form(""), care: str = Form("")):
+    care = care_ref(care)
     form = {"customer_name": customer_name, "phone": phone, "address": address, "note": note,
             "quantities": dict(zip(product_id, quantity))}
     customer_name, address, note = customer_name.strip(), address.strip(), note.strip()
@@ -549,11 +588,12 @@ def public_order(request: Request, htx: str = Depends(public_htx), conn=Depends(
     if len(note) > 500:
         errors.append("Ghi chú tối đa 500 ký tự.")
     if errors:
-        return public_page(request, conn, htx, 400, " ".join(errors), form)
-    result = store.place_order(conn, htx, lines, customer_name, normalized, address, note or None)
+        return public_page(request, conn, htx, 400, " ".join(errors), form, care=care)
+    result = store.place_order(conn, htx, lines, customer_name, normalized, address, note or None,
+                              UUID(care) if care else None)
     if isinstance(result, store.Refusal):
         empty = not any(q for _, q in lines)
-        return public_page(request, conn, htx, 400 if empty else 409, result.message, form)
+        return public_page(request, conn, htx, 400 if empty else 409, result.message, form, care=care)
     return redirect(request, f"/public/{htx}/order", code=result.code, booked=1)
 
 

@@ -1774,7 +1774,15 @@ Yêu cầu token nội bộ `agent`. Không có body. Xoá tin thô của HTX tr
 
 ### `POST /api/internal/agent/sessions/idle-scan` (v2.5 Đợt 2)
 
-Yêu cầu token nội bộ `agent`. Không có body. Với HTX trong token, tìm phiên `sales`/`cs` ở trạng thái `open` hoặc `handed_off` có tin khách gần nhất cách đây từ 4 giờ trở lên, chưa có tin của AI hay cán bộ sau đó và chưa được báo trong đợt chờ này; mỗi phiên được đánh dấu (`idle_notified_at`) và phát một sự kiện `chat.session.idle` (`session_id`, `channel`, không có nội dung hay tên) trong cùng giao dịch. Trả `200 { data: { notified } }`. Agent gọi mỗi 15 phút (`IntervalSchedule`); khách nhắn lại thì đợt chờ mới bắt đầu và có thể báo lại.
+Yêu cầu token nội bộ `agent`. Không có body. Với HTX trong token, tìm phiên `sales`/`cs` ở trạng thái `open` hoặc `handed_off` có tin khách gần nhất cách đây từ 4 giờ trở lên, chưa có tin của AI hay cán bộ sau đó và chưa được báo trong đợt chờ này; mỗi phiên được đánh dấu (`idle_notified_at`) và phát một sự kiện `chat.session.idle` (`session_id`, `channel`, không có nội dung hay tên) trong cùng giao dịch. Cùng lần gọi đóng các phiên `sales`/`cs` ở trạng thái `handed_off` không có tin nào (của khách, AI hay cán bộ) trong 7 ngày. Trả `200 { data: { notified, closed } }`. Agent gọi mỗi 15 phút (`IntervalSchedule`); khách nhắn lại thì đợt chờ mới bắt đầu và có thể báo lại.
+
+### Khách vào kênh tư vấn (v2.5 Đợt 2)
+
+Không có route mới cho Telegram: bot nhận `/start shop_<HTX>` từ người **chưa liên kết** qua `POST /api/internal/telegram/updates` như mọi cập nhật khác. Mã HTX viết thường được chấp nhận. HTX phải có thật và đã bật `customer_care`; khi đó web mở (hoặc nối lại) phiên `sales` của người đó trong HTX, trả lời chào kèm tên HTX, và tin sau của người chưa liên kết đi vào phiên đang dùng gần nhất của họ (`entered_at`). Phiên `open`: tin được ghi và A13 được xếp hàng (`enqueueCareReply`); phiên `handed_off`: tin được ghi vào chính phiên đó, không xếp hàng cho AI, và khách không bao giờ có phiên `open` thứ hai. `/start shop_<HTX>` thứ hai sang HTX khác chuyển sang phiên của HTX đó. HTX lạ hoặc tắt tư vấn giữ nguyên lời đáp "Mã kết nối không đúng hoặc đã hết hạn". Người đã liên kết không bị ảnh hưởng. Zalo: tin đầu `mua <HTX>` có cùng hành vi, nằm sau cổng `ZALO_INBOUND_VERIFIED`/`CS_API_VERIFIED` hiện có (không bật thêm).
+
+### `GET /api/internal/app-core/[appId]/care-link` (v2.5 Đợt 2)
+
+Cần dịch vụ `events` đã khai (cùng cách xác thực như `POST /events`: chế độ app với `X-Dxos-Htx`, hoặc token người dùng). Trả `200 { url }` với `url` là `https://t.me/<bot>?start=shop_<HTX>` khi HTX bật tư vấn và đã đặt `TELEGRAM_BOT_USERNAME`, ngược lại `null`. Chỉ tên bot công khai, không bao giờ có token. Trang công khai của plugin dùng để hiện nút "Hỏi HTX qua Telegram"; trang `/htx/[htx_code]` và `/q/[lot_code]` của web đọc cùng giá trị ở phía máy chủ.
 
 ### `POST /api/internal/agent/care/claim` (v2.5 Đợt 2, A13)
 
