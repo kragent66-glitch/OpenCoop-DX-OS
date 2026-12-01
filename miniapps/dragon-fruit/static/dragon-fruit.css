@@ -260,3 +260,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 td[data-label="Khối lượng (kg)"], td[data-label="Thành tiền"] { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 input[name="weight_kg"], input[name="kg_out"] { font-size: 1.35rem; font-weight: 700; }
 
+/* ---------- 11. A refusal of a gate (PHI, PUC/PHC, segregation, mass balance) ---------- */
+.error.gate {
+  padding: var(--spacing-4) var(--spacing-5);
+  color: var(--df-gate-ink);
+  background: var(--df-gate-bg);
+  border: 1px solid color-mix(in srgb, var(--df-gate) 45%, transparent);
+  border-left: 8px solid var(--df-gate);
+  border-radius: 8px;
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
