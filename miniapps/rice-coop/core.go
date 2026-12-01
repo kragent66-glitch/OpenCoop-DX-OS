@@ -21,7 +21,9 @@ import (
 const (
 	corePath    = "/api/internal/apps/core"
 	coreTimeout = 5 * time.Second
-	maxCoreBody = 1 << 20
+	// uploadTimeout is the client timeout of the two calls of a photo upload (up to 10 MB), longer than a call with a small body.
+	uploadTimeout = 30 * time.Second
+	maxCoreBody   = 1 << 20
 	// maxFileContent is the cap of GET /files/content in the core (the 10 MB of PUT /files/content).
 	maxFileContent = 10 << 20
 )
@@ -90,6 +92,8 @@ type CoreClient struct {
 	BaseURL string // default http://apisix:9081
 	Secret  string // DXOS_APP_GATEWAY_SECRET: never logged, never put in an error
 	HTTP    *http.Client
+	// UploadHTTP carries UploadFile; same rules as HTTP (no redirect), longer timeout.
+	UploadHTTP *http.Client
 }
 
 // NewCoreClient builds the client; it does not follow redirects, so the key never goes where a redirect points.
@@ -102,6 +106,10 @@ func NewCoreClient(baseURL, secret string) *CoreClient {
 		Secret:  secret,
 		HTTP: &http.Client{
 			Timeout:       coreTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		UploadHTTP: &http.Client{
+			Timeout:       uploadTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
@@ -251,6 +259,11 @@ func (c *CoreClient) Notify(ctx context.Context, who Caller, n Notification) err
 
 // UploadFile is the two calls of an upload through the gateway (the app cannot reach the upload URL of POST /files).
 func (c *CoreClient) UploadFile(ctx context.Context, who Caller, filename, contentType string, content []byte) (string, error) {
+	if c.UploadHTTP != nil {
+		upload := *c // the same key and address, the longer client
+		upload.HTTP = c.UploadHTTP
+		c = &upload
+	}
 	var created struct {
 		Key string `json:"key"`
 	}

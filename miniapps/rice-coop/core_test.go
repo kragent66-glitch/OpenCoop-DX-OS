@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCoreClientSendsTheKeyAndTheCooperative(t *testing.T) {
@@ -129,5 +130,30 @@ func TestFilesServiceCalls(t *testing.T) {
 	}
 	if data, kind, err := client.FileContent(ctx, who, key); err != nil || string(data) != "abc" || kind != "image/jpeg" {
 		t.Errorf("content = %q %q %v", data, kind, err)
+	}
+}
+
+// An upload has its own, longer client timeout; the other core calls keep the short one.
+func TestUploadHasItsOwnLongerTimeout(t *testing.T) {
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/files") {
+			_, _ = w.Write([]byte(`{"key":"MX/files/k1"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer core.Close()
+	client := NewCoreClient(core.URL, "k")
+	if client.HTTP.Timeout != 5*time.Second || client.UploadHTTP.Timeout != 30*time.Second {
+		t.Fatalf("timeouts: calls %v, uploads %v", client.HTTP.Timeout, client.UploadHTTP.Timeout)
+	}
+	client.HTTP.Timeout, client.UploadHTTP.Timeout = 50*time.Millisecond, 3*time.Second
+	who := Caller{Authorization: "Bearer a"}
+	if _, err := client.UploadFile(context.Background(), who, "a.jpg", "image/jpeg", []byte("abc")); err != nil {
+		t.Errorf("a slow upload failed: %v", err)
+	}
+	if err := client.RecordAudit(context.Background(), who, "X", "y", nil); err == nil {
+		t.Error("a slow audit call was not cut by the short timeout")
 	}
 }

@@ -11,17 +11,20 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
-	waterDays      = 14 // the list shows the last 14 Vietnam days
-	waterShown     = 300
-	maxPhotoBytes  = 10 << 20
-	maxWaterBody   = maxPhotoBytes + 256<<10 // the photo and the form fields
-	photoSizeText  = "Ảnh tối đa 10 MB."
-	photoTypeText  = "Ảnh phải là JPEG, PNG hoặc WebP."
-	photoNotReady  = "Đang quét"
-	photoQuarantin = "Bị cách ly"
+	waterDays  = 14 // the list shows the last 14 Vietnam days
+	waterShown = 300
+	// waterRequestTimeout is the request deadline of a reading that carries a photo: the upload, then the transaction.
+	waterRequestTimeout = uploadTimeout + 5*time.Second
+	maxPhotoBytes       = 10 << 20
+	maxWaterBody        = maxPhotoBytes + 256<<10 // the photo and the form fields
+	photoSizeText       = "Ảnh tối đa 10 MB."
+	photoTypeText       = "Ảnh phải là JPEG, PNG hoặc WebP."
+	photoNotReady       = "Đang quét"
+	photoQuarantin      = "Bị cách ly"
 )
 
 // photoTypes are the images the plugin takes; the type is read from the bytes, never from the name the browser sends.

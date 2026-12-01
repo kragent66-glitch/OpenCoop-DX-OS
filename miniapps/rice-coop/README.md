@@ -48,14 +48,14 @@ Ngoài khoảng, kể cả ngày tương lai, trang báo 400 với khoảng cho 
 
 - Khung xuống giống của vụ chỉ sửa được khi vụ chưa có gieo sạ nào; tên vụ sửa được luôn.
 - Ghi gieo sạ (80 đến 150 ngày) tạo sáu mốc cùng lúc với ngày dự kiến: `SOWING` S, `TILLERING` S+20, `PANICLE` S+N−50, `FLOWERING` S+N−30, `RIPENING` S+N−15, `HARVEST` S+N. **Các hệ số này là quy ước thực hành mặc định, chưa kiểm từ nguồn chính thức.** Cán bộ sửa được ngày dự kiến và đánh dấu đã làm; ngày đã làm không ở tương lai.
-- Vụ `CLOSED` từ chối gieo sạ, vật tư và lô thu hoạch mới (409). Số đo AWD gắn với thửa nên không bị chặn. Thửa ngừng giữa vụ vẫn ghi được vật tư và lô của vụ đang chạy, nhưng không ghi được số đo AWD hay gieo sạ mới.
+- Vụ `CLOSED` từ chối gieo sạ, vật tư và lô thu hoạch mới (409). Số đo AWD gắn với thửa nên không bị chặn. **Thửa ngừng** giữa vụ vẫn ghi được vật tư và lô của vụ đang chạy (cây còn ngoài đồng), nhưng **từ chối số đo AWD và từ chối gieo sạ mới** (trang gieo sạ chỉ liệt kê thửa đang hoạt động). Lưu lại một thửa đã ngừng sẽ bật lại thửa đó.
 
 ## Số đo AWD là bằng chứng
 
 - Mỗi thửa theo AWD một số đo mỗi ngày (khoá `UNIQUE (htx_code, plot_code, measured_on)`): lần thứ hai trong ngày là 409 "Thửa {mã} đã có số đo ngày {ngày}".
 - Mực nước từ −50 đến +50 cm so với mặt ruộng (âm là dưới mặt ruộng). Mỗi số đo ghi kiểm toán `AWD_RECORDED` (thửa, ngày, mức, khoá ảnh; không có tên người) trong cùng giao dịch: lõi không nhận thì không lưu gì (502).
 - **Giới hạn của 0.1.0: số đo không sửa, không xoá được.** Ghi nhầm thì giá trị đó đứng nguyên (không có route và không có câu SQL nào sửa hay xoá, nhưng cơ sở dữ liệu chưa có bẫy chặn một người có quyền ghi thẳng). Plugin chỉ ghi số đo và ảnh; **không tính phát thải, không tính tín chỉ carbon.**
-- Ảnh ống đo (tuỳ chọn, JPEG, PNG hoặc WebP, tối đa 10 MB): kiểm kích thước và byte đầu tệp (không tin tên tệp) trước khi gửi qua dịch vụ `files` của lõi (`POST /files`, `PUT /files/content`). Số đo vẫn được ghi khi ảnh chưa quét xong; trang ảnh hiện "Đang quét" hoặc "Bị cách ly" và chỉ cho tải khi đã sạch. Số đo bị từ chối (trùng ngày, ngoài khoảng) thì ảnh không được gửi.
+- Ảnh ống đo (tuỳ chọn, JPEG, PNG hoặc WebP, tối đa 10 MB): kiểm kích thước và byte đầu tệp (không tin tên tệp) trước khi gửi qua dịch vụ `files` của lõi (`POST /files`, `PUT /files/content`). Số đo vẫn được ghi khi ảnh chưa quét xong; trang ảnh hiện "Đang quét" hoặc "Bị cách ly" và chỉ cho tải khi đã sạch. Số đo bị từ chối (trùng ngày, ngoài khoảng, thửa không theo AWD hay không phải của hộ) thì ảnh không được gửi. Việc gửi ảnh có hạn 30 giây riêng (các cuộc gọi lõi khác 5 giây), nhưng web vẫn cắt một lời gọi app sau 10 giây. **Giới hạn còn lại: ảnh mồ côi.** Nếu lõi từ chối ghi kiểm toán (hoặc hai người ghi trùng ngày cùng lúc) sau khi ảnh đã gửi, số đo không được lưu nhưng ảnh đã quét nằm lại ở lõi, không có số đo nào trỏ tới; thử lại gửi một ảnh mới. Plugin chưa xoá được tệp đã gửi.
 
 ## Lô thu hoạch và sự kiện
 
@@ -64,7 +64,7 @@ Ngoài khoảng, kể cả ngày tương lai, trang báo 400 với khoảng cho 
 
 ## Nông hộ và liên kết lúa–tôm
 
-- Thửa gắn với một hộ (đọc qua Hasura bằng token người dùng); mỗi lần lưu mà lõi trả lời thì chép lại tài khoản của hộ. Lõi không trả lời thì hộ cũ giữ nguyên tài khoản và không đổi được hộ. Đổi hộ của thửa ghi kiểm toán `PLOT_HOUSEHOLD_CHANGED` trước, lõi không nhận thì không đổi.
+- Thửa gắn với một hộ (đọc qua Hasura bằng token người dùng); khi sửa một thửa, ô hộ mặc định "Giữ nguyên" (chọn "Bỏ gắn hộ" mới gỡ hộ, và việc gỡ được ghi kiểm toán); mỗi lần lưu mà lõi trả lời thì chép lại tài khoản của hộ. Lõi không trả lời thì hộ cũ giữ nguyên tài khoản và không đổi được hộ. Đổi hộ của thửa ghi kiểm toán `PLOT_HOUSEHOLD_CHANGED` trước, lõi không nhận thì không đổi.
 - Nông dân chỉ ghi vật tư và số đo trên thửa có tài khoản hộ là của mình; kiểm lại trên dòng thửa đã khoá.
 - Thửa `RICE_SHRIMP` hiện "Luân canh với ao {mã}" và liên kết `/apps/shrimp-farm/ponds/{mã}`. Liên kết chỉ mở được khi HTX có bật `shrimp-farm`. Plugin không đọc bảng nào của `shrimp-farm` và không kiểm mã ao.
 

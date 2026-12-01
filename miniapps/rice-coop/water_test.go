@@ -230,3 +230,10 @@ func TestReadingsCannotBeChangedOrDeletedThroughTheApp(t *testing.T) {
 	}
 	mustStatus(t, do(server, "POST", "/water/00000000-0000-4000-8000-000000000001/delete", manager, url.Values{}), 404)
 }
+
+// The request that carries a photo is not cut by the short page deadline; the hook still has 2 s.
+func TestWaterRequestDeadlineCoversAnUpload(t *testing.T) {
+	if waterRequestTimeout < uploadTimeout || coreHookTimeout != 2*time.Second {
+		t.Errorf("request %v, upload %v, hook %v", waterRequestTimeout, uploadTimeout, coreHookTimeout)
+	}
+}

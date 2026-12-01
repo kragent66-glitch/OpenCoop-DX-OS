@@ -105,7 +105,11 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		// One deadline for the whole request: every core call and query below uses this context.
-		ctx, cancel := context.WithTimeout(r.Context(), s.cfg.PageTimeout)
+		timeout := s.cfg.PageTimeout
+		if r.Method == http.MethodPost && r.URL.Path == "/water" && timeout < waterRequestTimeout {
+			timeout = waterRequestTimeout // a photo upload may take longer than a page; the hooks keep their own 2 s
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		r = r.WithContext(ctx)
 		limit := int64(maxFormBody)
