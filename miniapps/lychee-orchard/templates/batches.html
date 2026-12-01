@@ -1,0 +1,22 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Lô xuất khẩu</h1>
+{{with .Data}}{{if .Batches}}<table>
+<thead><tr><th>Mã lô</th><th>Thị trường</th><th>Cơ sở đóng gói</th><th>Trạng thái</th></tr></thead>
+<tbody>
+{{range .Batches}}<tr>
+<td data-label="Mã lô"><a href="{{$.Href (printf "/batches/%s" .Code)}}">{{.Code}}</a></td>
+<td data-label="Thị trường">{{.Market}}</td>
+<td data-label="Cơ sở đóng gói">{{if .PackhouseCode}}{{.PackhouseCode}}{{else}}Chưa ghi{{end}}</td>
+<td data-label="Trạng thái"><span class="pill">{{if eq .Status "OPEN"}}Đang mở{{else}}Đã đóng{{end}}</span></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có lô xuất khẩu nào.</p>
+{{end}}<h2>Tạo lô xuất khẩu</h2>
+<form method="post" action="{{$.Action "/batches"}}">
+<label>Thị trường <select name="market">{{range .Markets}}<option value="{{.Value}}">{{.Value}}: {{.Label}}</option>{{end}}</select></label>
+<label>Mã cơ sở đóng gói <input name="packhouse_code" maxlength="40"></label>
+<button type="submit">Tạo lô</button>
+</form>
+{{end}}{{end}}

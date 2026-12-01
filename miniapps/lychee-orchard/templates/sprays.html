@@ -1,0 +1,32 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Nhật ký phun thuốc</h1>
+{{with .Data}}{{if .Sprays}}<table>
+<thead><tr><th>Ngày phun</th><th>Khối</th><th>Thuốc</th><th>Liều pha</th><th>Số bình</th><th>Thu được từ</th><th></th></tr></thead>
+<tbody>
+{{range .Sprays}}<tr>
+<td data-label="Ngày phun">{{viday .SprayedOn}}</td>
+<td data-label="Khối">{{.BlockCode}}</td>
+<td data-label="Thuốc">{{.ProductName}}</td>
+<td data-label="Liều pha">{{.DoseAmount}} {{if eq .DoseUnit "ML_PER_16L"}}ml{{else}}g{{end}} / 16 L</td>
+<td data-label="Số bình">{{.Tanks}}</td>
+<td data-label="Thu được từ">{{if .Voided}}<span class="pill">Đã huỷ</span>{{else}}{{viday .PhiUntil}}{{end}}</td>
+<td data-label="">{{if not .Voided}}{{if $.Data.CanVoid}}<form method="post" action="{{$.Action (printf "/sprays/%s/void" .ID)}}"><input name="reason" maxlength="200" placeholder="Lý do huỷ" required aria-label="Lý do huỷ"><button type="submit">Huỷ dòng</button></form>{{end}}{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có lần phun nào.</p>
+{{end}}<h2>Ghi lần phun</h2>
+{{if .Blocks}}{{if .Products}}<p>Ngày phun từ {{viday .Min}} đến {{viday .Today}}. Dòng đã ghi không sửa được; ghi nhầm thì nhờ trưởng HTX huỷ.</p>
+<form method="post" action="{{$.Action "/sprays"}}">
+<label>Khối <select name="block_code" required>{{range .Blocks}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Ngày phun <input name="sprayed_on" type="date" min="{{.Min}}" max="{{.Today}}" value="{{.Today}}" required></label>
+<label>Thuốc <select name="product_id" required>{{range .Products}}<option value="{{.ID}}">{{.Name}} (cách ly {{.PhiDays}} ngày)</option>{{end}}</select></label>
+<label>Liều pha cho một bình 16 L <input name="dose_amount" type="number" min="0.01" max="99999999" step="0.01" required></label>
+<label>Đơn vị <select name="dose_unit"><option value="ML_PER_16L">ml / bình 16 L</option><option value="G_PER_16L">g / bình 16 L</option></select></label>
+<label>Số bình <input name="tanks" type="number" min="1" max="500" step="1" required></label>
+<button type="submit">Ghi lần phun</button>
+</form>
+{{else}}<p class="notice">Chưa có thuốc nào được duyệt trong danh mục.</p>
+{{end}}{{else}}<p class="notice">Bạn chưa có khối vườn nào để ghi. Nhờ cán bộ gắn khối với hộ của bạn.</p>
+{{end}}{{end}}{{end}}

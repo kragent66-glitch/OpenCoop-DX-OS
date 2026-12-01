@@ -435,6 +435,76 @@
       ]
     },
     {
+      "username": "manager_ln",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Quản lý",
+      "lastName": "HTX Lục Ngạn",
+      "email": "manager_ln@agrimarket.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Test1234!",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "htx_code": [
+          "LN"
+        ]
+      },
+      "realmRoles": [
+        "manager"
+      ]
+    },
+    {
+      "username": "officer_ln",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Cán bộ kỹ thuật",
+      "lastName": "Lục Ngạn",
+      "email": "officer_ln@agrimarket.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Test1234!",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "htx_code": [
+          "LN"
+        ]
+      },
+      "realmRoles": [
+        "officer"
+      ]
+    },
+    {
+      "id": "6f2c9a10-1b3d-4e5f-8a01-0000000000c1",
+      "username": "farmer_ln",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Nông dân",
+      "lastName": "Lục Ngạn",
+      "email": "farmer_ln@agrimarket.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Test1234!",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "htx_code": [
+          "LN"
+        ]
+      },
+      "realmRoles": [
+        "farmer"
+      ]
+    },
+    {
       "username": "platform_admin",
       "enabled": true,
       "emailVerified": true,

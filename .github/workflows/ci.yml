@@ -349,6 +349,7 @@ jobs:
             miniapps/dragon-fruit/go.sum
             miniapps/coop-finance/go.sum
             miniapps/coop-ledger/go.sum
+            miniapps/lychee-orchard/go.sum
             platform/outbox/go.sum
       - name: Outbox Unit Tests
         run: cd platform/outbox && go vet ./... && go test ./...
@@ -388,6 +389,7 @@ jobs:
           (cd miniapps/dragon-fruit && go vet ./... && go test ./...)
           (cd miniapps/coop-finance && go vet ./... && go test ./...)
           (cd miniapps/coop-ledger && go vet ./... && go test ./...)
+          (cd miniapps/lychee-orchard && go vet ./... && go test ./...)
           for app in tea-tour leaf-purchase tea-shop farm-supply custom-books htx-dashboard ocop-dossier tea-cupping workshop-hygiene; do
             (cd "miniapps/$app" && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error)
           done
@@ -1089,3 +1091,103 @@ jobs:
       - name: Remove build leftovers of the package
         if: always()
         run: rm -rf platform/cli/build platform/cli/*.egg-info
+
+  # ─── Sector acceptance: the household page for every cooperative and the lychee plugin, on a stack of its own ───
+  # A job of its own, so the 35 minutes of apps-smoke and the 25 of browser-store are not touched. Budget (docs/dev-setup.md, "Job
+  # sector-acceptance"): about 20 minutes estimated before the first run, of the 45 allowed; task 8 replaces it with the measured time.
+  sector-acceptance:
+    name: Sector Acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: [lint, changes]
+    if: needs.changes.outputs.stack == 'true'
+    env:
+      BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        working-directory: apps/web
+        run: npm install --no-audit --no-fund
+      - name: Prepare Environments
+        run: |
+          cp .env.example .env.local
+          cp docker/.env.local.example docker/.env.local
+      # disease-api mounts ai-models; the model files are on the models-2026.11 release, not in Git (checked by SHA-256).
+      - name: Download model files
+        run: bash download-model.sh
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The Ollama image alone unpacks to several GB; the runner's preinstalled SDKs leave too little disk for the full stack.
+      - name: Free Runner Disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Start Platform
+        run: make platform-up
+      # The base seed makes TC, LB, ST and the households the smoke reads; LN comes from the demo scripts below.
+      - name: Seed Demo Data
+        working-directory: apps/web
+        env:
+          DATABASE_URL: postgresql://agrimarket:your_password_here@localhost:5432/agrimarket
+        run: |
+          npx prisma generate
+          npm run seed
+      - name: Start Web
+        env:
+          # Every browser spec comes from one IP, so a Playwright retry must not hit the public 10/min limit.
+          DXOS_APP_PUBLIC_LIMIT: "1000"
+        run: make web-up
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      # First, because it installs lychee-orchard and removes it with --purge: what follows leaves the apps installed for the browser.
+      - name: Sector Smoke Test
+        run: bash platform/tests/smoke-sectors.sh
+      - name: Seed Shrimp Farm Demo For ST
+        run: bash platform/demo/seed-shrimp.sh
+      - name: Seed Lychee Demo For LN
+        # The demo command itself: it adds LN, creates its three accounts, installs lychee-orchard for LN and seeds the blocks, sprays and lots.
+        run: bash platform/demo/seed-lychee.sh
+      - name: Lychee Orchard Story Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_LYCHEE_ORCHARD: installed
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/story/lychee-orchard.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
+      - name: Upload Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector-acceptance-screens
+          path: apps/web/test-results/screens/
+          if-no-files-found: ignore
+          retention-days: 14
+      # Traces hold the page, its requests and the session of a throwaway CI stack.
+      - name: Upload Browser Failure Results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector-acceptance-failure-results
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Docker Logs on Failure
+        if: failure()
+        run: |
+          df -h /
+          # Mini-app containers are not services of docker-compose.yml, so compose logs leaves them out.
+          for name in $(docker ps -a --filter "name=-app-" --format '{{.Names}}'); do
+            echo "== $name"
+            docker logs --tail 200 "$name" 2>&1 || true
+          done
+          docker compose -f docker/docker-compose.yml logs

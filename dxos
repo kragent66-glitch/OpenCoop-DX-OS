@@ -759,11 +759,15 @@ PY
 # DEMO_USERS_BT are the three accounts of the dragon fruit cooperative BT, accepted the same way (make demo-seed-dragon-fruit names them).
 # `demo accounts` touches only these names, so it can never edit a real person's account. The ids of officer_tc and farmer_tc are fixed in
 # the realm because the seed links the farmer's household to them.
+DEMO_USERS_LN="manager_ln officer_ln farmer_ln"  # the lychee cooperative LN (make demo-seed-lychee names them), accepted by name like the _st ones
 DEMO_USERS="platform_admin manager_tc accountant_tc officer_tc farmer_tc"; DEMO_USERS_ST="manager_st officer_st farmer_st"
 DEMO_USERS_BT="manager_bt officer_bt farmer_bt"
 demo_spec() {  # <username>: role|htx_code|fixed id|first name|last name
   case "$1" in
     platform_admin) echo "platform_admin|||Quản trị|Nền tảng" ;;
+    manager_ln) echo "manager|LN||Quản lý|HTX Lục Ngạn" ;;
+    officer_ln) echo "officer|LN||Cán bộ kỹ thuật|Lục Ngạn" ;;
+    farmer_ln) echo "farmer|LN|6f2c9a10-1b3d-4e5f-8a01-0000000000c1|Nông dân|Lục Ngạn" ;;
     manager_tc) echo "manager|TC||Quản lý|HTX Tân Cương" ;;
     accountant_tc) echo "accountant|TC||Kế toán|Tân Cương" ;;
     officer_tc) echo "officer|TC|6f2c9a10-1b3d-4e5f-8a01-0000000000a2|Cán bộ kỹ thuật|Tân Cương" ;;
@@ -794,7 +798,7 @@ demo_accounts() {  # [--reset-otp] [--password <password>] [<username>...]
   [ ${#users[@]} -gt 0 ] || users=($DEMO_USERS)
   # Checked before Keycloak is touched, so a wrong name changes nothing at all.
   for u in "${users[@]}"; do
-    [[ " $DEMO_USERS $DEMO_USERS_ST $DEMO_USERS_BT " == *" $u "* ]] || { echo "Tên '$u' không thuộc các tài khoản demo ($DEMO_USERS $DEMO_USERS_ST $DEMO_USERS_BT); lệnh này không sửa tài khoản khác" >&2; exit 1; }
+    [[ " $DEMO_USERS $DEMO_USERS_ST $DEMO_USERS_BT $DEMO_USERS_LN " == *" $u "* ]] || { echo "Tên '$u' không thuộc các tài khoản demo ($DEMO_USERS $DEMO_USERS_ST $DEMO_USERS_BT $DEMO_USERS_LN); lệnh này không sửa tài khoản khác" >&2; exit 1; }
   done
   for u in "${users[@]}"; do
     IFS='|' read -r role htx fixed_id first last <<<"$(demo_spec "$u")"
