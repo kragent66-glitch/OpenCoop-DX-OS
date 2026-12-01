@@ -1776,9 +1776,17 @@ Yêu cầu token nội bộ `agent`. Không có body. Xoá tin thô của HTX tr
 
 Yêu cầu token nội bộ `agent`. Không có body. Với HTX trong token, tìm phiên `sales`/`cs` ở trạng thái `open` hoặc `handed_off` có tin khách gần nhất cách đây từ 4 giờ trở lên, chưa có tin của AI hay cán bộ sau đó và chưa được báo trong đợt chờ này; mỗi phiên được đánh dấu (`idle_notified_at`) và phát một sự kiện `chat.session.idle` (`session_id`, `channel`, không có nội dung hay tên) trong cùng giao dịch. Trả `200 { data: { notified } }`. Agent gọi mỗi 15 phút (`IntervalSchedule`); khách nhắn lại thì đợt chờ mới bắt đầu và có thể báo lại.
 
+### `POST /api/internal/agent/care/claim` (v2.5 Đợt 2, A13)
+
+Yêu cầu token nội bộ `agent`. Body `{ "limit": 1..5 }` (mặc định 3). Nhận các yêu cầu `pending` cũ nhất của HTX trong token (`FOR UPDATE SKIP LOCKED`). Yêu cầu của phiên không còn `open` (đã giao người thật, đã đóng) được kết thúc ngay và không có trong kết quả, nên AI im lặng. Trả `200 { requests: [{ id, text, htx_name, grounding, recent_turns: [{ role, text }] }] }`. `grounding` là căn cứ web dựng lúc xếp hàng: `htx_name`, `contact { address, phone, email }`, `shop_url`, `products [{ code, name, pack, price_vnd, in_stock, url }]` (từ `GET /public/{htx}/catalog.json` của `tea-shop`, rỗng khi ứng dụng chưa cài hay chưa bật cho HTX), `lots [{ code, commodity, url }]` (lô `READY`/`QR_EXPORTED`, `url` là `/q/<mã lô>`), `certificates [{ kind, number, issuer, expires_on }]` (còn hạn, chưa thu hồi).
+
+### `POST /api/internal/agent/care/requests/{id}/result` (v2.5 Đợt 2, A13)
+
+Yêu cầu token nội bộ `agent`. Body `{ "result": { reply_parts[1..3 x <=280], intent, needs_human, quick_replies[<=5 x <=120], cited[] }, "run_id"? }`. Web đọc lại căn cứ đã lưu cùng yêu cầu và chạy chốt chặn (xem `docs/rules-and-limits.md`): đạt thì mỗi đoạn là một tin riêng ghi `chat_messages` (`role = assistant`, chỉ khi phiên còn `open`) rồi vào `telegram_outbox` (`purpose = 'reply'`) hoặc `zalo_cs_outbox` (`kind = 'chat'`, vẫn `pending` khi Zalo gửi còn khoá); không đạt, `needs_human` hay `intent = 'complaint'` thì phiên chuyển `handed_off` (không người nhận) và không gửi lời của AI (riêng `needs_human` và khiếu nại gửi một câu cố định báo đã chuyển cán bộ). `intent` ngoài danh sách thành `other`; kết quả không đọc được thì giao người thật. `200 { ok: true }`; `404` khi yêu cầu không phải của HTX hoặc `id` không hợp lệ; `409` khi yêu cầu không ở trạng thái `claimed` (đã hết hạn).
+
 ### Hết hạn
 
-`GET /api/internal/telegram/outbox` trước khi giao hàng đợi đánh dấu các yêu cầu `pending` hoặc `claimed` cũ hơn 60 giây là `expired`, rồi xếp lời trả lời `assistantTimeout` kèm menu vào đúng chat.
+`GET /api/internal/telegram/outbox` trước khi giao hàng đợi đánh dấu các yêu cầu `pending` hoặc `claimed` cũ hơn 60 giây là `expired`, rồi xếp lời trả lời `assistantTimeout` kèm menu vào đúng chat. Cùng lúc đó yêu cầu tư vấn khách (`care_requests`) cũ hơn 60 giây cũng hết hạn và phiên của chúng được giao cho người thật.
 
 
 ## Telegram Mini App (M6)

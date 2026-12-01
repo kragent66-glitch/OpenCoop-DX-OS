@@ -16,6 +16,7 @@ import time as time_module
 from . import __version__
 from .agents import app_builder, app_suggestions, app_workers, bulletin, cross_check, daily_campaign, disease_watch, field_watch, harvest_ready, improvement, staff_tasks, strategy
 from .agents.assistant import run_assistant_once
+from .agents.customer_care import run_care_once
 from .agents.digest import DigestSchedule, run_digest
 from .agents.session_summarizer import run_care_idle_scan, run_session_retention, run_session_summaries_once
 from .agents.journal_review import (
@@ -232,16 +233,18 @@ def run_assistant_cycle(
         try:
             runtime = _assistant_runtime_for(cfg, runtimes, creds)
             providers = {name: _local_unless_busy(provider) for name, provider in runtime.providers.items()}
-            if cfg.provider_name == OLLAMA:
-                run_assistant_once(runtime.gateway, providers, lambda: fetch_settings(runtime.gateway), now)
-            else:
-                run_assistant_once(
-                    runtime.gateway,
-                    providers,
-                    lambda: fetch_settings(runtime.gateway, default_provider=cfg.provider_name),
-                    now,
-                    default_provider=cfg.provider_name,
-                )
+            # A13 customer care shares this thread and its 1.5 s poll: a customer waits for the answer like a chat user.
+            for run_once in (run_assistant_once, run_care_once):
+                if cfg.provider_name == OLLAMA:
+                    run_once(runtime.gateway, providers, lambda: fetch_settings(runtime.gateway), now)
+                else:
+                    run_once(
+                        runtime.gateway,
+                        providers,
+                        lambda: fetch_settings(runtime.gateway, default_provider=cfg.provider_name),
+                        now,
+                        default_provider=cfg.provider_name,
+                    )
         except Exception:
             log.exception("A7 assistant failed for htx=%s", creds.htx_code)
 

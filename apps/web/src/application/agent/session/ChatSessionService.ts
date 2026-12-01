@@ -112,6 +112,11 @@ export class ChatSessionService {
     })
   }
 
+  /** The A13 reply: always only while the session is `open`, so no care caller can write an AI turn into a session a person holds (ConflictError otherwise). */
+  recordCareReply(htxCode: string, sessionId: string, content: string, intent: string): Promise<void> {
+    return this.recordAssistantTurn(htxCode, sessionId, content, { intent }, 'open')
+  }
+
   /** A staff reply: only while a person holds the session (`handed_off`), so the AI and the staff never talk at once. */
   async recordStaffTurn(htxCode: string, sessionId: string, content: string): Promise<void> {
     const text = content.trim()

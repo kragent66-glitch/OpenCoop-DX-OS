@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+import { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { CareGroundingBuilder, type CareGroundingSource } from '@/application/care/grounding'
+
+const source = (over: Partial<CareGroundingSource> = {}): CareGroundingSource => ({
+  profile: async () => ({ name: 'HTX Thử', address: 'Thái Nguyên', phone: '0900', email: null }),
+  lots: async () => [{ code: 'TC-CHE-20261110-001', commodity: 'Chè' }],
+  certificates: async () => [{ kind: 'VIETGAP', number: 'VG-1', issuer: 'Sở', expires_on: '2027-01-01' }],
+  catalog: async () => ({ shop_url: '/apps/tea-shop/public/TC', products: [{ code: 'P1', name: 'Chè', pack: '100g', price_vnd: 1000, in_stock: true }] }),
+  ...over,
+})
+
+describe('CareGroundingBuilder', () => {
+  it('collects the catalog, lots with trace links, valid certificates and contact', async () => {
+    const g = await new CareGroundingBuilder(source(), 'https://x.test', () => '2026-12-02').build('TC')
+    expect(g.products[0]).toMatchObject({ code: 'P1', price_vnd: 1000, url: null })
+    expect(g.lots[0].url).toBe('https://x.test/q/TC-CHE-20261110-001')
+    expect(g.certificates).toHaveLength(1)
+    expect(g.contact.address).toBe('Thái Nguyên')
+  })
+  it('degrades to no catalog when the tea-shop is absent or its read fails, and the rest still builds', async () => {
+    for (const catalog of [async () => null, async () => { throw new Error('down') }]) {
+      const g = await new CareGroundingBuilder(source({ catalog }), '', () => '2026-12-02').build('TC')
+      expect(g.products).toEqual([])
+      expect(g.shop_url).toBeNull()
+      expect(g.lots).toHaveLength(1)
+    }
+  })
+})
+
+describe('ChatSessionService.recordCareReply', () => {
+  it('always requires an open session', async () => {
+    const appendMessage = jest.fn(async () => undefined)
+    await new ChatSessionService({ appendMessage } as never).recordCareReply('TC', 's1', 'Chào', 'price')
+    expect(appendMessage).toHaveBeenCalledWith(expect.objectContaining({ role: 'assistant', requireStatus: 'open', intent: { intent: 'price' } }))
+  })
+})

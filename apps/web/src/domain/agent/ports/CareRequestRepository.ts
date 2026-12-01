@@ -30,6 +30,8 @@ export interface CareRequestRepository {
   enqueue(input: { htxCode: string; sessionId: string; text: string; grounding: Record<string, unknown> }): Promise<string | null>
   /** Oldest pending first, marked `claimed`; `FOR UPDATE SKIP LOCKED`, so two agents never get the same request. */
   claim(htxCode: string, limit: number, now: Date): Promise<CareRequestRow[]>
+  /** One request of this cooperative, or null; the text of a finished request is blank. */
+  find(id: string, htxCode: string): Promise<CareRequestRow | null>
   /** `claimed` -> `done`/`failed`, text blanked; false when it was not claimed (expired meanwhile). */
   finish(id: string, htxCode: string, status: 'done' | 'failed'): Promise<boolean>
   /** `pending`/`claimed` requests created before the cutoff become `expired` with the text blanked. */

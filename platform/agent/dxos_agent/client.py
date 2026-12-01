@@ -255,6 +255,25 @@ class CoreGatewayClient:
             raise
         return True
 
+    def claim_care_requests(self, limit: int) -> list[dict[str, Any]]:
+        """Claim up to `limit` pending customer care requests of this cooperative (A13)."""
+        res = self._request_json("POST", "/api/internal/agent/care/claim", {"limit": limit})
+        return list(res.get("requests") or [])
+
+    def post_care_result(self, request_id: str, result: Mapping[str, Any], run_id: str | None) -> bool:
+        """Send the reply of one claimed care request. False when the web no longer holds it claimed (409)."""
+        try:
+            self._request_json(
+                "POST",
+                f"/api/internal/agent/care/requests/{request_id}/result",
+                {"result": dict(result), "run_id": run_id},
+            )
+        except GatewayHTTPError as exc:
+            if exc.status_code == 409:
+                return False
+            raise
+        return True
+
     def get_campaign_candidates(self, day: str) -> dict[str, Any]:
         """The open proposals and the facts the campaign rules need, for one Vietnam day (contract C3)."""
         return self._request_json("GET", "/api/internal/agent/campaigns/candidates?" + urllib.parse.urlencode({"day": day}))

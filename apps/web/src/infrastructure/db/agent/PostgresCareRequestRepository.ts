@@ -69,6 +69,14 @@ export class PostgresCareRequestRepository implements CareRequestRepository {
     return rows.map(mapRow)
   }
 
+  async find(id: string, htxCode: string): Promise<CareRequestRow | null> {
+    const rows = await prisma.$queryRaw<CareRequestDbRow[]>`
+      SELECT id::text AS id, htx_code, session_id::text AS session_id, text, grounding, status, created_at, claimed_at, finished_at
+      FROM platform.care_requests WHERE id = ${id}::uuid AND htx_code = ${htxCode}
+    `
+    return rows[0] ? mapRow(rows[0]) : null
+  }
+
   async finish(id: string, htxCode: string, status: 'done' | 'failed'): Promise<boolean> {
     const rows = await prisma.$queryRaw<{ id: string }[]>`
       UPDATE platform.care_requests
