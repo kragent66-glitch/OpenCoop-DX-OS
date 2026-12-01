@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { PHOTO_FIELD } from '@/application/agent/intake/schema-flow'
+import { CARD_STEP, PHOTO_FIELD } from '@/application/agent/intake/schema-flow'
+import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { NATURAL_CANCEL } from '@/application/telegram/chat/normalize'
 import type { FollowUpFlowContext } from '@/application/telegram/chat/ChatEngine'
 import type { ChatAction, ChatUser, FlowStep, Intent, PhotoStore } from '@/application/telegram/chat/types'
 import { PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
@@ -56,6 +58,8 @@ export interface ZaloIntakeEngineDeps {
   /** Starts an in-flow follow-up request with collected slots so natural-language edits work mid-conversation. */
   submitFollowUp?(user: ZaloUser, text: string, now: Date, followUp: FollowUpFlowContext): Promise<string | null>
   photos: PhotoStore
+  /** Clears the flow state kept for the assistant when a flow ends (sent, cancelled, expired). */
+  sessions?: Pick<ChatSessionService, 'endFlow'>
   /** Example sentences of the actions this sender may start, for the guidance. */
   examples?(user: ZaloUser): Promise<string[]>
 }
@@ -79,7 +83,7 @@ export class ZaloIntakeEngine {
     const word = normalize(text)
     const conv = await this.live(user, now)
     if (!conv) {
-      if (word === 'huy' || word === 'gui') return this.say(user, ZALO_TEXT.nothingToDo)
+      if (NATURAL_CANCEL.has(word) || word === 'gui') return this.say(user, ZALO_TEXT.nothingToDo)
       const requestId = await this.deps.submit(user, text, now)
       if (!requestId) return this.say(user, ZALO_TEXT.offline)
       // The assistant answers later; the message id is kept so the draft it leads to is named after this first message.
@@ -88,14 +92,14 @@ export class ZaloIntakeEngine {
         state: { [SOURCE_KEY]: `zalo:${msgId}`, [REQUEST_KEY]: requestId }, options: [], expiresAt: new Date(now.getTime() + WAIT_TTL_MS),
       })
     }
-    if (word === 'huy') return this.drop(user, ZALO_TEXT.cancelled)
+    if (NATURAL_CANCEL.has(word)) return this.drop(user, ZALO_TEXT.cancelled)
     if (conv.flow === null) return this.say(user, ZALO_TEXT.waiting)
     const action = this.deps.actionOf(user.tenant.htxCode, conv.flow)
     if (!action || !this.allowed(action, user)) return this.drop(user, ZALO_TEXT.gone)
     const index = conv.step ?? 0
     if (index >= action.steps.length) {
       if (word === 'gui') return this.send(user, conv, action, now)
-      if (await this.tryFollowUp(user, conv, action.name, '__card__', text, now)) return
+      if (await this.tryFollowUp(user, conv, action.name, CARD_STEP, text, now)) return
       return this.card(user, conv, action, now)
     }
     return this.answer(user, conv, action, action.steps[index], index, text, now)
@@ -149,7 +153,7 @@ export class ZaloIntakeEngine {
     const cleanState = { ...waiting.state }
     delete cleanState[FOLLOW_UP_REQUEST_KEY]
 
-    if (intent.reset) return this.drop(user, intent.replyVi ?? ZALO_TEXT.cancelled)
+    if (intent.reset) return this.drop(user, ZALO_TEXT.cancelled)
 
     const action = intent.type === 'action' && intent.name.startsWith('app.') ? this.deps.actionOf(user.tenant.htxCode, intent.name) : undefined
     if (intent.type !== 'action' || !action || !this.allowed(action, user)) {
@@ -158,8 +162,8 @@ export class ZaloIntakeEngine {
       } else {
         await this.deps.conversations.delete(user.zaloUserId)
       }
-      const reply = intent.replyVi ?? ZALO_TEXT.guidance((await this.deps.examples?.(user)) ?? [])
-      return this.say(user, reply)
+      // Never a free answer of the model: it only coordinates.
+      return this.say(user, ZALO_TEXT.guidance((await this.deps.examples?.(user)) ?? []))
     }
 
     const { slots, extra } = action.prefill ? action.prefill(intent.args) : { slots: {}, extra: {} }
@@ -220,6 +224,7 @@ export class ZaloIntakeEngine {
     if (!conv) return null
     if (conv.expiresAt.getTime() <= now.getTime() || conv.htxCode !== user.tenant.htxCode) {
       await this.deps.conversations.delete(user.zaloUserId)
+      if (conv.flow !== null) await this.deps.sessions?.endFlow(conv.htxCode, 'zalo', user.zaloUserId)
       return null
     }
     return conv
@@ -231,6 +236,7 @@ export class ZaloIntakeEngine {
 
   private async drop(user: ZaloUser, text: string): Promise<void> {
     await this.deps.conversations.delete(user.zaloUserId)
+    await this.deps.sessions?.endFlow(user.tenant.htxCode, 'zalo', user.zaloUserId)
     await this.say(user, text)
   }
 

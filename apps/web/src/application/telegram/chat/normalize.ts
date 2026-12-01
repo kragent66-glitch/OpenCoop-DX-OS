@@ -15,3 +15,6 @@ export function normalizeText(text: string): string {
     .trim()
   return ` ${folded} `
 }
+
+/** Whole messages (normalized, trimmed) that mean "drop this draft" when a flow waits for a free-text or any answer. */
+export const NATURAL_CANCEL: ReadonlySet<string> = new Set(['huy', 'huy di', 'thoi huy', 'thoi bo di', 'bo di', 'khong nhap nua'])

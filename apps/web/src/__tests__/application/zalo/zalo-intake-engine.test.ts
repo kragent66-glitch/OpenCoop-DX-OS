@@ -35,11 +35,13 @@ function make(over: { action?: ChatAction | undefined; submit?: boolean } = {}) 
   }
   const submit = jest.fn(async (): Promise<string | null> => ((over.submit ?? true) ? 'req-1' : null))
   const photos = { put: jest.fn(), get: jest.fn(), delete: jest.fn() }
+  const sessions = { endFlow: jest.fn(async () => undefined) }
+  const submitFollowUp = jest.fn(async (): Promise<string | null> => 'req-fu')
   const engine = new ZaloIntakeEngine({
-    conversations, reply: async (_h, _z, text) => void sent.push(text), submit, photos,
+    conversations, sessions, submitFollowUp, reply: async (_h, _z, text) => void sent.push(text), submit, photos,
     actionOf: (_h, name) => ('action' in over ? over.action : feed)?.name === name ? ('action' in over ? over.action : feed) : undefined,
   })
-  return { engine, store, sent, submit, conversations, photos }
+  return { engine, store, sent, submit, submitFollowUp, conversations, photos, sessions }
 }
 /** The state a sentence leaves while the assistant works on it (what `handleText` writes), unless a test already sent one. */
 const wait = (m: ReturnType<typeof make>) => {
@@ -247,5 +249,57 @@ describe('ZaloIntakeEngine', () => {
     const before = m.sent.length
     await m.engine.applyIntent(user, { type: 'action', name: feed.name, args: {} }, NOW, 'req-1')
     expect(m.sent).toHaveLength(before)
+  })
+})
+
+describe('ZaloIntakeEngine session lifecycle and grounded replies', () => {
+  it('Huỷ, Gửi and an expired flow clear the flow state of the session', async () => {
+    const cancelled = make()
+    await startFlow(cancelled)
+    await cancelled.engine.handleText(user, 'm2', 'Huỷ', NOW)
+    expect(cancelled.sessions.endFlow).toHaveBeenCalledWith('ST', 'zalo', 'z1')
+
+    const sent = make()
+    await startFlow(sent, { feed_type: 'a', wet: 'true', amount_kg: 20 })
+    await sent.engine.handleText(user, 'm3', 'Gửi', NOW)
+    expect(sent.sessions.endFlow).toHaveBeenCalledWith('ST', 'zalo', 'z1')
+
+    const late = make()
+    await startFlow(late)
+    await late.engine.handleText(user, 'm4', 'a', new Date(NOW.getTime() + 60 * 60 * 1000))
+    expect(late.sessions.endFlow).toHaveBeenCalledWith('ST', 'zalo', 'z1')
+  })
+
+  it('a natural cancel at any step ends the flow', async () => {
+    const m = make()
+    await startFlow(m)
+    await m.engine.handleText(user, 'm2', 'thôi huỷ', NOW)
+    expect(m.store.has('z1')).toBe(false)
+    expect(m.sent.at(-1)).toContain('Đã huỷ')
+  })
+
+  it('an unknown answer to a follow-up keeps the flow and shows the guidance, never the model text', async () => {
+    const m = make()
+    await startFlow(m)
+    await m.engine.handleText(user, 'm2', 'giờ thu hoạch được chưa?', NOW)
+    expect(m.submitFollowUp).toHaveBeenCalled()
+    await m.engine.applyIntent(user, { type: 'unknown', replyVi: 'Được ạ, hái được rồi.' }, NOW, 'req-fu')
+    expect(m.sent.join('\n')).not.toContain('Được ạ')
+    expect(m.sent.at(-1)).toContain('Mình chưa hiểu')
+    expect(m.store.has('z1')).toBe(true)
+  })
+
+  it('a reset shows the fixed cancel text', async () => {
+    const m = make()
+    await startFlow(m)
+    await m.engine.handleText(user, 'm2', 'bỏ đi nhé', NOW)
+    await m.engine.applyIntent(user, { type: 'unknown', reset: true, replyVi: 'Được ạ.' }, NOW, 'req-fu')
+    expect(m.sent.at(-1)).toBe('Đã huỷ.')
+  })
+
+  it('applyIntent without a flow of this member does nothing (guard)', async () => {
+    const m = make()
+    await m.engine.applyIntent(user, { type: 'action', name: feed.name, args: {} }, NOW, 'req-gone')
+    expect(m.sent).toEqual([])
   })
 })
