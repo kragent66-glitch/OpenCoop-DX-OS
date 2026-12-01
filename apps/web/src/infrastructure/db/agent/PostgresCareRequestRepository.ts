@@ -87,11 +87,21 @@ export class PostgresCareRequestRepository implements CareRequestRepository {
     return rows.length > 0
   }
 
-  async expireOlderThan(cutoff: Date): Promise<ExpiredCareRequest[]> {
+  async requeue(id: string, htxCode: string): Promise<boolean> {
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      UPDATE platform.care_requests SET status = 'pending', claimed_at = NULL
+      WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'claimed'
+      RETURNING id::text AS id
+    `
+    return rows.length > 0
+  }
+
+  async expireOlderThan(cutoff: Date, htxCode?: string): Promise<ExpiredCareRequest[]> {
     const rows = await prisma.$queryRaw<{ id: string; htx_code: string; session_id: string }[]>`
       UPDATE platform.care_requests
       SET status = 'expired', finished_at = now(), text = ''
       WHERE status IN ('pending', 'claimed') AND created_at < ${cutoff}
+        AND (${htxCode ?? null}::text IS NULL OR htx_code = ${htxCode ?? null})
       RETURNING id::text AS id, htx_code, session_id::text AS session_id
     `
     return rows.map((r) => ({ id: r.id, htxCode: r.htx_code, sessionId: r.session_id }))

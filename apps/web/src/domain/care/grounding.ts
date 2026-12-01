@@ -9,6 +9,8 @@ export interface CareGrounding {
   contact: { address: string | null; phone: string | null; email: string | null }
   /** The order page of the cooperative's shop, or null without a shop. */
   shop_url: string | null
+  /** The cooperative's own page; absent in requests queued before it existed. */
+  htx_url?: string | null
   products: CareProduct[]
   lots: CareLot[]
   certificates: CareCertificate[]

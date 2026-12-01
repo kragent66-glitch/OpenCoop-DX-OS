@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { ChatSessionService } from '@/application/agent/session/ChatSessionService'
-import { CareGroundingBuilder, type CareGroundingSource } from '@/application/care/grounding'
+import { CareGroundingBuilder, safePluginUrl, type CareGroundingSource } from '@/application/care/grounding'
 
 const source = (over: Partial<CareGroundingSource> = {}): CareGroundingSource => ({
   profile: async () => ({ name: 'HTX Thử', address: 'Thái Nguyên', phone: '0900', email: null }),
@@ -30,10 +29,19 @@ describe('CareGroundingBuilder', () => {
   })
 })
 
-describe('ChatSessionService.recordCareReply', () => {
-  it('always requires an open session', async () => {
-    const appendMessage = jest.fn(async () => undefined)
-    await new ChatSessionService({ appendMessage } as never).recordCareReply('TC', 's1', 'Chào', 'price')
-    expect(appendMessage).toHaveBeenCalledWith(expect.objectContaining({ role: 'assistant', requireStatus: 'open', intent: { intent: 'price' } }))
+describe('safePluginUrl', () => {
+  it('keeps http(s) links to the platform origin under /apps/ and drops the rest', () => {
+    expect(safePluginUrl('/apps/tea-shop/public/TC', 'https://x.test')).toBe('https://x.test/apps/tea-shop/public/TC')
+    expect(safePluginUrl('https://x.test/apps/tea-shop/p/1', 'https://x.test')).toBe('https://x.test/apps/tea-shop/p/1')
+    for (const bad of ['https://evil.example/apps/x', 'javascript:alert(1)', '//evil.example/apps/x', '/other/path', 'data:text/html,x', null]) {
+      expect(safePluginUrl(bad, 'https://x.test')).toBeNull()
+    }
+  })
+  it('the builder drops a foreign shop link and product link', async () => {
+    const catalog = async () => ({ shop_url: 'https://evil.example/apps/x', products: [{ code: 'P1', name: 'Chè', pack: '100g', price_vnd: 1000, in_stock: true, url: 'javascript:x' }] })
+    const g = await new CareGroundingBuilder(source({ catalog }), 'https://x.test', () => '2026-12-02').build('TC')
+    expect(g.shop_url).toBeNull()
+    expect(g.products[0].url).toBeNull()
+    expect(g.htx_url).toBe('https://x.test/htx/TC')
   })
 })

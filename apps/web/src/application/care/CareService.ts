@@ -6,7 +6,7 @@ import type { CareRequestRepository } from '@/domain/agent/ports/CareRequestRepo
 import type { CareGrounding } from '@/domain/care/grounding'
 import { ConflictError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
-import { checkReplyAgainstGrounding } from './guard'
+import { checkReplyAgainstGrounding, filterQuickReplies } from './guard'
 import { parseCareResult } from './result'
 
 /** A care request not answered within this time expires (the same 60 s as the assistant requests). */
@@ -17,14 +17,23 @@ const RECENT_TURNS = 6
 const TURN_TEXT_MAX = 240
 export const CARE_HANDOFF_NOTE = 'Dạ, em đã chuyển tin nhắn của anh/chị tới cán bộ HTX. Anh/chị vui lòng chờ trong giây lát ạ.'
 
+export interface CareReplyPart {
+  text: string
+  intent: string
+  /** Guarded suggestions for staff, stored with the last part. */
+  quickReplies?: string[]
+}
+
+/** Records the parts as assistant messages and queues them on the session's channel, all in one transaction and only while the session is `open`. */
+export interface CareReplyWriter {
+  send(input: { htxCode: string; sessionId: string; parts: CareReplyPart[] }): Promise<'sent' | 'not_open'>
+}
+
 export interface CareServiceDeps {
   requests: CareRequestRepository
-  sessions: Pick<ChatSessionService, 'getCare' | 'recordCareReply' | 'handOffAutomatically'>
+  sessions: Pick<ChatSessionService, 'getCare' | 'handOffAutomatically'>
   grounding: { build(htxCode: string): Promise<CareGrounding> }
-  /** Queues one `telegram_outbox` row (`purpose = 'reply'`); stays pending behind the existing gates. */
-  telegram(input: { htxCode: string; chatId: string; text: string }): Promise<void>
-  /** Queues one `zalo_cs_outbox` row of kind `chat`; stays pending while Zalo sending is locked. */
-  zalo(input: { htxCode: string; zaloUserId: string; text: string }): Promise<void>
+  replies: CareReplyWriter
 }
 
 export type CareResultOutcome = 'ok' | 'not_found' | 'conflict'
@@ -45,8 +54,12 @@ export class CareService {
     }
   }
 
-  /** The agent claims its requests; one whose session a person holds (or that is gone) is finished here and never reaches the LLM. */
+  /**
+   * The agent claims its requests. Requests past 60 s of this cooperative expire first (so expiry does not depend on any other poll);
+   * one whose session a person holds (or that is gone) is finished here and never reaches the LLM.
+   */
   async claim(htxCode: string, limit: number, now: Date) {
+    await this.expire(now, htxCode).catch((err) => logger.error('Care: expiring requests failed', { err }))
     const rows = await this.deps.requests.claim(htxCode, limit, now)
     const requests = []
     for (const row of rows) {
@@ -67,54 +80,52 @@ export class CareService {
     return { requests }
   }
 
+  /** The agent could not answer yet (the local model is busy): back to `pending`; only the 60 s expiry hands the chat to people. */
+  async release(htxCode: string, requestId: string): Promise<CareResultOutcome> {
+    return (await this.deps.requests.requeue(requestId, htxCode)) ? 'ok' : 'not_found'
+  }
+
   async applyResult(htxCode: string, requestId: string, raw: unknown, _now: Date): Promise<CareResultOutcome> {
     const row = await this.deps.requests.find(requestId, htxCode)
-    if (!row || row.htxCode !== htxCode) return 'not_found'
+    if (!row) return 'not_found'
     if (row.status !== 'claimed') return 'conflict'
-    if (!(await this.deps.requests.finish(requestId, htxCode, 'done'))) return 'conflict'
 
     const detail = await this.deps.sessions.getCare(htxCode, row.sessionId).catch(() => null)
-    if (!detail) return 'ok'
+    if (!detail) return (await this.deps.requests.finish(requestId, htxCode, 'done')) ? 'ok' : 'conflict'
+    const grounding = row.grounding as unknown as CareGrounding
     const result = parseCareResult(raw)
-    if (result === null) {
-      await this.handOff(htxCode, row.sessionId)
-      return 'ok'
-    }
-    if (result.needs_human || result.intent === 'complaint') {
+    let parts: CareReplyPart[] = []
+    let handOff = true
+    if (result !== null && (result.needs_human || result.intent === 'complaint')) {
       // A person takes over; the customer gets only a fixed note, never the model's text.
-      await this.send(detail.session, CARE_HANDOFF_NOTE, 'other')
-      await this.handOff(htxCode, row.sessionId)
-      return 'ok'
+      parts = [{ text: CARE_HANDOFF_NOTE, intent: 'other' }]
+    } else if (result !== null && checkReplyAgainstGrounding(result, grounding).ok) {
+      handOff = false
+      const quickReplies = filterQuickReplies(result.quick_replies, grounding)
+      parts = result.reply_parts.map((text, i) => ({ text, intent: result.intent, ...(i === result.reply_parts.length - 1 && quickReplies.length ? { quickReplies } : {}) }))
     }
-    if (!checkReplyAgainstGrounding(result, row.grounding as unknown as CareGrounding).ok) {
-      // A failed check sends nothing at all; the staff are told through the handoff event.
-      await this.handOff(htxCode, row.sessionId)
-      return 'ok'
+    // A failed check or an unreadable result sends nothing at all; the handoff tells the staff.
+
+    let failed = false
+    if (parts.length > 0) {
+      try {
+        // Messages and outbox rows commit together or not at all; a session a person holds takes nothing (silent drop).
+        await this.deps.replies.send({ htxCode, sessionId: row.sessionId, parts })
+      } catch (err) {
+        logger.error('Care: could not send the reply', { err })
+        failed = true
+        handOff = true
+      }
     }
-    for (const part of result.reply_parts) {
-      if (!(await this.send(detail.session, part, result.intent))) break
-    }
-    return 'ok'
+    if (handOff) await this.handOff(htxCode, row.sessionId)
+    return (await this.deps.requests.finish(requestId, htxCode, failed ? 'failed' : 'done')) ? 'ok' : 'conflict'
   }
 
-  /** Expires old requests (system path only: the repository call has no cooperative filter) and gives their chats to people. */
-  async expire(now: Date): Promise<number> {
-    const expired = await this.deps.requests.expireOlderThan(new Date(now.getTime() - CARE_REQUEST_TIMEOUT_MS))
+  /** Expires old requests and gives their chats to people. Without `htxCode` it sweeps every cooperative (system paths only). */
+  async expire(now: Date, htxCode?: string): Promise<number> {
+    const expired = await this.deps.requests.expireOlderThan(new Date(now.getTime() - CARE_REQUEST_TIMEOUT_MS), htxCode)
     for (const row of expired) await this.handOff(row.htxCode, row.sessionId)
     return expired.length
-  }
-
-  /** Records the turn first (only while `open`), then queues the row; a session handed off meanwhile gets nothing. */
-  private async send(session: { id: string; htxCode: string; channel: string; externalUserId: string }, text: string, intent: string): Promise<boolean> {
-    try {
-      await this.deps.sessions.recordCareReply(session.htxCode, session.id, text, intent)
-    } catch (err) {
-      if (err instanceof ConflictError) return false
-      throw err
-    }
-    if (session.channel === 'telegram') await this.deps.telegram({ htxCode: session.htxCode, chatId: session.externalUserId, text })
-    else if (session.channel === 'zalo') await this.deps.zalo({ htxCode: session.htxCode, zaloUserId: session.externalUserId, text })
-    return true
   }
 
   /** Already with a person (or closed) counts as done. */

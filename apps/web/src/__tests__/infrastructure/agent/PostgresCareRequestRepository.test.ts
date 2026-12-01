@@ -72,6 +72,22 @@ describe('PostgresCareRequestRepository', () => {
     const { text, values } = sqlOf(queryRaw.mock.calls[0])
     expect(text).toContain("status IN ('pending', 'claimed') AND created_at < ?")
     expect(text).toContain("text = ''")
-    expect(values).toEqual([cutoff])
+    expect(text).toContain('IS NULL OR htx_code = ?')
+    expect(values).toEqual([cutoff, null, null])
+  })
+
+  it('expires only one cooperative when given its code', async () => {
+    queryRaw.mockResolvedValueOnce([])
+    await repo.expireOlderThan(new Date('2026-12-02T10:00:00Z'), 'TC')
+    expect(sqlOf(queryRaw.mock.calls[0]).values.slice(1)).toEqual(['TC', 'TC'])
+  })
+
+  it('puts only a claimed request of the cooperative back to pending', async () => {
+    queryRaw.mockResolvedValueOnce([{ id: 'r-1' }])
+    expect(await repo.requeue('r-1', 'TC')).toBe(true)
+    const { text, values } = sqlOf(queryRaw.mock.calls[0])
+    expect(text).toContain("status = 'pending', claimed_at = NULL")
+    expect(text).toContain("htx_code = ? AND status = 'claimed'")
+    expect(values).toEqual(['r-1', 'TC'])
   })
 })
