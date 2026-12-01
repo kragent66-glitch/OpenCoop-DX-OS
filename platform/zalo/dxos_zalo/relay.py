@@ -15,6 +15,7 @@ from .zns_api import ZnsApi, ZnsError
 log = logging.getLogger("dxos_zalo")
 
 OUTBOX_LIMIT = 20
+MEDIA_IDLE_SECONDS = 10.0  # nothing to download: poll slowly, the outbox shares the gateway's per-token rate limit
 MEDIA_LIMIT = 3  # images per pass; each is leased for 60 s by the web
 OUTBOX_INTERVAL_SECONDS = 2.0
 TICK_INTERVAL_SECONDS = 300.0
@@ -122,7 +123,10 @@ class Relay:
         self._threads: list[threading.Thread] = []
 
     def start(self) -> None:
-        for target in (self._outbox_loop, self._tick_loop, self._heartbeat_loop, self._media_loop):
+        loops = [self._outbox_loop, self._tick_loop, self._heartbeat_loop]
+        if self._media_hosts:  # an empty list refuses every image, so polling for them would only spend the rate limit
+            loops.append(self._media_loop)
+        for target in loops:
             thread = threading.Thread(target=target, name=target.__name__, daemon=True)
             thread.start()
             self._threads.append(thread)
@@ -156,7 +160,7 @@ class Relay:
                 self._web.report_media(msg_id, result)
             except GatewayError as exc:
                 log.warning("could not report image %s: %s", msg_id, exc)
-        return 0.0 if items else OUTBOX_INTERVAL_SECONDS
+        return 0.0 if items else MEDIA_IDLE_SECONDS
 
     def run_tick_once(self) -> None:
         if self._tokens.access_token() is None:
@@ -228,7 +232,7 @@ class Relay:
         self._loop(self.run_outbox_once, OUTBOX_INTERVAL_SECONDS, "outbox")
 
     def _media_loop(self) -> None:
-        self._loop(self.run_media_once, OUTBOX_INTERVAL_SECONDS, "media")
+        self._loop(self.run_media_once, MEDIA_IDLE_SECONDS, "media")
 
     def _tick_loop(self) -> None:
         self._loop(self.run_tick_once, TICK_INTERVAL_SECONDS, "tick")

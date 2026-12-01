@@ -244,6 +244,18 @@ def test_inbound_images_are_downloaded_from_the_listed_host_and_reported(env):
     assert env.relay.run_media_once() > 0  # nothing left: the loop pauses
 
 
+def test_without_a_host_list_there_is_no_media_loop_and_an_idle_pass_waits_ten_seconds(env):
+    from dxos_zalo.relay import MEDIA_IDLE_SECONDS
+    empty = Relay(env.relay._zns, env.relay._web, "t", env.relay._tokens)  # the real, empty ZALO_MEDIA_HOSTS
+    empty.start()
+    try:
+        assert sorted(t.name for t in empty._threads) == ["_heartbeat_loop", "_outbox_loop", "_tick_loop"]
+    finally:
+        empty.stop()
+    assert MEDIA_IDLE_SECONDS == 10.0
+    assert env.relay.run_media_once() == MEDIA_IDLE_SECONDS
+
+
 def test_images_are_handled_without_an_oa_token(env):
     env.web.credentials = None
     env.web.media = [{"msg_id": "m1", "image_url": env.stub + "/media/ok.jpg"}]

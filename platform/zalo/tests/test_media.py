@@ -48,6 +48,13 @@ def reason(url, **kw):
     return exc.value.reason
 
 
+def test_the_relay_has_no_environment_setting_that_widens_the_host_list():
+    import dataclasses
+
+    from dxos_zalo.config import Config
+    assert not [f.name for f in dataclasses.fields(Config) if f.name.startswith("media_")]
+
+
 def test_the_official_host_list_is_empty_until_it_is_confirmed():
     # Not confirmed from developers.zalo.me (see docs/api-contract.md): every image is refused until it is filled.
     assert ZALO_MEDIA_HOSTS == ()
