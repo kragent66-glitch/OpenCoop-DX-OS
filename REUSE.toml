@@ -45,3 +45,11 @@ path = ["apps/staff-mobile/gradle/wrapper/gradle-wrapper.jar", "apps/staff-mobil
 precedence = "override"
 SPDX-FileCopyrightText = "2015-2021 the original authors (Gradle)"
 SPDX-License-Identifier = "Apache-2.0"
+
+# Daily weather of the demo places from the Open-Meteo historical archive (https://open-meteo.com), CC BY 4.0; attribution in each
+# folder's SOURCES.md.
+[[annotations]]
+path = "platform/demo/reference/*/weather.csv"
+precedence = "override"
+SPDX-FileCopyrightText = "Open-Meteo.com"
+SPDX-License-Identifier = "CC-BY-4.0"

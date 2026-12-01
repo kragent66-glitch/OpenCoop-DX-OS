@@ -1,0 +1,38 @@
+# Sources (dragon fruit, Hàm Thuận Nam, Lâm Đồng). All accessed 2026-12-01. Terms of use: none stated on the pages read; only facts and short paraphrases were recorded.
+
+Format: id | title | publisher | URL | note
+
+- S1 | Kỳ vọng vụ thanh long Tết (19/01/2026) | Báo Nông nghiệp và Môi trường | https://nongnghiepmoitruong.vn/ky-vong-vu-thanh-long-tet-d793618.html
+- S2 | Thanh long tăng giá gấp rưỡi (04/05/2024) | VnExpress | https://vnexpress.net/thanh-long-tang-gia-gap-ruoi-4741083.html
+- S3 | Giá thanh long 'lao dốc không phanh' (08/09/2026) | CafeF | https://cafef.vn/gia-thanh-long-lao-doc-khong-phanh-188260908174428925.chn
+- S3b | Giá thanh long 'lao dốc không phanh' (08/09/2026) | Tiền Phong | https://tienphong.vn/gia-thanh-long-lao-doc-khong-phanh-post1874368.tpo
+- S4 | Tài liệu tập huấn mã số vùng trồng, yêu cầu kiểm dịch thị trường xuất khẩu (PDF 147 pages) | Cục Bảo vệ thực vật (ppd.gov.vn) | https://sansangxuatkhau.ppd.gov.vn/FileUpload/Documents/220624_tap_huan_msvt_finalpdf.pdf | read via pdftotext; includes Japan, Korea, Taiwan VHT, US irradiation, China, EU sections and a pesticide table
+- S5 | Hướng dẫn quản lý bệnh đốm nâu, thối rễ chết cành thanh long | Chi cục BVTV Bình Thuận with Viện Bảo vệ thực vật | https://khuyennong.lamdong.gov.vn/UpLoaded/files/To%20roi%20Benh%20THANH%20LONG-28..7.pdf
+- S6 | Hướng dẫn phòng chống bệnh đốm nâu hại thanh long (khuyến cáo of Viện KHNN Việt Nam, Chi cục BVTV Bình Thuận, Long An, Tiền Giang) | Trung tâm Khuyến nông Lâm Đồng | https://khuyennong.lamdong.gov.vn/UpLoaded/files/Quy%20trinh%20xu%20ly%20canh,%20qua%20Thanh%20long%20(Vien%20KHNNMN).pdf
+- S7 | Phụ lục dự thảo Thông tư /2026/TT-BNNMT sửa danh mục thuốc BVTV (draft annex, 2026) | Cục BVTV | https://ppd.gov.vn/FileUpload/Documents/Thuoc%20BVTV/26.07.03_PL%20TT28__01072026152914_signed.pdf | draft; only two dragon fruit rows
+- S8 | Thanh long khan hiếm tăng giá mạnh (27/11/2025) | Báo Nông nghiệp và Môi trường | https://nongnghiepmoitruong.vn/thanh-long-khan-hiem-tang-gia-manh-d786881.html
+- S9 | Nông dân trồng thanh long ruột đỏ chỉ hòa vốn (07/09/2025) | Báo Nông nghiệp và Môi trường | https://nongnghiepmoitruong.vn/nong-dan-trong-thanh-long-ruot-do-chi-hue-von-d771660.html | Đồng Tháp area
+- S10 | Giá thanh long Bình Thuận tăng gấp đôi so với đầu vụ chong đèn (19/12/2019) | VnBusiness | https://vnbusiness.vn/gia-thanh-long-binh-thuan-tang-gap-doi-so-voi-dau-vu-chong-den.html | old, context only
+- S11 | Giá thanh long sát Tết bất ngờ giảm mạnh (12/02/2026) | Thương hiệu và Công luận | https://thuonghieucongluan.com.vn/gia-thanh-long-sat-tet-bat-ngo-giam-manh-nong-dan-thap-thom-dau-ra-a304708.html
+- S12 | Nhà vườn tập trung chăm sóc thanh long sau Tết (04/03/2026) | Báo Lâm Đồng | https://baolamdong.vn/nha-vuon-tap-trung-cham-soc-thanh-long-sau-tet-427610.html
+- S13 | Fruit export article on TPI X-ray approval (06/07/2026) | Dân Trí (DTiNews) | https://dtinews.dantri.com.vn/print/20260706172425331.htm
+- S14 | Lâm Đồng: Tái cấu trúc ngành hàng thanh long (30/03/2026) | Thương hiệu và Công luận | https://thuonghieucongluan.com.vn/lam-dong-tai-cau-truc-nganh-hang-thanh-long-a311608.html
+- S15 | Lâm Đồng quyết liệt thu hồi mã số vùng trồng thanh long không đúng kỹ thuật (14/05/2026) | VCCI | https://vcci.com.vn/tin-tuc/lam-dong-quyet-liet-thu-hoi-ma-so-vung-trong-thanh-long-khong-dung-ky-thuat
+- S16 | Thanh long Bình Thuận hướng tới giảm phát thải (26/11/2025) | Tin tức nông nghiệp | https://www.tintucnongnghiep.com/2025/11/thanh-long-binh-thuan-huong-toi-giam.html
+- S17 | Tiết kiệm đến 30 triệu đồng/1ha khi sử dụng đèn LED chiếu sáng thanh long (12/03/2021) | Rạng Đông (vendor, bias possible) | https://rangdong.com.vn/den-led-thanh-long-n638.html
+- S18 | Cách chong đèn thanh long độc đáo của chàng nông dân trẻ (13/02/2017) | Dân Việt | https://trangtraiviet.danviet.vn/cach-chong-den-thanh-long-doc-dao-cua-chang-nong-dan-tre-888409-d38169.html | old
+- S19 | Bón phân theo giai đoạn cho thanh long | VOH | https://voh.com.vn/lam-nong/bon-phan-theo-giai-doan-cho-thanh-long-269323.html
+- S20 | Kết quả khảo nghiệm giống thanh long ruột tím hồng LĐ5 (abstract; the 22 t/ha figure is from a search snippet) | Tạp chí Khoa học Nông nghiệp Việt Nam | https://tapchi.vaas.vn/vi/tap-chi/ket-qua-khao-nghiem-giong-thanh-long-ruot-tim-hong-ld5-tai-dong-bang-song-cuu-long-va-dong
+- S21 | HTX giữ thương hiệu thanh long Hàm Thuận Nam bằng sở hữu trí tuệ và dữ liệu số (21/07/2026) | VnBusiness | https://vnbusiness.vn/htx-giu-thuong-hieu-thanh-long-ham-thuan-nam-bang-so-huu-tri-tue-va-du-lieu-so.html
+- S22 | HTX kiên trì trồng thanh long vỏ vàng đạt chuẩn GlobalGAP (09/01/2026) | Báo Nông nghiệp và Môi trường | https://nongnghiepmoitruong.vn/hop-tac-xa-kien-tri-trong-thanh-long-vo-vang-dat-chuan-globalgap-d789756.html
+- S23 | Phân tích năng suất trồng thanh long dưới dạng hàm sản xuất tại huyện Hàm Thuận Nam, tỉnh Bình Thuận, Tạp chí Khoa học Đại học Đồng Nai số 35, 2025 | Phân hiệu ĐH Lâm nghiệp tại Đồng Nai | https://vjol.info.vn/tckh-dhdongnai/article/download/130408/107067 | survey data from Phòng NN&PTNT Hàm Thuận Nam, 2022; authors not recorded
+- S24 | Tóm tắt TCVN 7523:2014 quả thanh long | hethongphapluat.com (summary; part paywalled, versions conflict) | https://hethongphapluat.com/tieu-chuan-quoc-gia-tcvn-7523-2014-ve-thanh-long-qua-tuoi.html
+- S25 | Xã Hàm Thuận Nam tỉnh Lâm Đồng gồm những xã nào hình thành từ 1/7/2025? and related | Thư viện Pháp luật | https://thuvienphapluat.vn/hoi-dap-phap-luat/xa-ham-thuan-nam-tinh-lam-dong-gom-nhung-xa-nao-hinh-thanh-tu-172025-138071587.html | seen in search results only, original resolution not checked
+- S26 | QĐ 34/2025/QĐ-UBND (Bình Thuận) quy trình sản xuất thanh long trồng trụ, and a provincial compensation table (60/QĐ) | vbpl.vn | https://vbpl.vn/TW/Lists/vbpq/Attachments/178210/QUY%20TRINH%20KEM%20Q%C4%90%2034_2025_Q%C4%90-UBND.doc | URL returned 404 when fetched; values from search snippets only
+- S27 | Thanh long Việt rơi khỏi 'đỉnh vàng' xuất khẩu | Trung tâm WTO (trungtamwto.vn) | https://trungtamwto.vn/chuyen-de/31535-thanh-long-viet-roi-khoi-dinh-vang-xuat-khau | search snippet only
+- S28 | Thanh long Việt Nam lần đầu sang Hoa Kỳ | Tạp chí Công Thương | https://tapchicongthuong.vn/thanh-long-viet-nam-lan-dau-sang-hoa-ky-117201.htm | search snippet only (400 Gy)
+- S29 | Open-Meteo Historical Weather API (ERA5-based), 30 Nov 2025 to 29 Nov 2026, lat 10.93 lon 108.04 | Open-Meteo.com | https://archive-api.open-meteo.com/v1/archive | Weather data by Open-Meteo.com, licensed CC BY 4.0, https://open-meteo.com/
+- S30 | Hiệu quả từ tiết kiệm điện trong sản xuất thanh long | Tạp chí Công Thương | https://tapchicongthuong.vn/hieu-qua-tu-tiet-kiem-dien-trong-san-xuat-thanh-long-43044.htm | search snippet only (568 million kWh in 2015)
+- S31 | Xây dựng Hàm Thuận Nam...; Xã Hàm Thuận Nam kiện toàn tổ chức (5 thôn) | Báo Lâm Đồng; Báo Đại Đoàn Kết | https://daidoanket.vn/lam-dong-xa-ham-thuan-nam-kien-toan-to-chuc-bo-may-mat-tran-va-cac-doan-the-sau-sap-nhap-thon.html | search snippet only
+- S32 | Search-result summaries of undated or unopened price articles (Bình Thuận Dragon Fruit Association head: white 15-18k, red 25-40k about Dec 2025; early 2026 white 21k, red 35k) | likely baodautu.vn / vnbusiness.vn / nongnghiepmoitruong.vn | https://nongnghiepmoitruong.vn/thanh-long-tag32172/ | low confidence, article not opened
+- S33 | Search-result summaries (Apr 2026 GlobalGAP above 20k vs free market 5-9k; mid-Aug 2026 3-11k) | thanh long tag pages / tienphong | https://nguoiquansat.vn/gia-thanh-long-lao-doc-khong-phanh-314982.html | low confidence, not opened

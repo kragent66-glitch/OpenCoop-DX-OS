@@ -1,0 +1,1099 @@
+{
+ "sector": "dragon fruit (thanh long), trụ system (concrete posts), Bình Thuận / Lâm Đồng",
+ "place": {
+  "province": "Lâm Đồng",
+  "province_former": "Bình Thuận (merged into the new Lâm Đồng province, with former Lâm Đồng and Đắk Nông, from 1 July 2025)",
+  "commune": "Hàm Thuận Nam",
+  "commune_former": [
+   "Hàm Minh (commune, Hàm Thuận Nam district)",
+   "Thuận Nam (town)"
+  ],
+  "lat": 10.93,
+  "lon": 108.04,
+  "notes": "Hàm Minh commune and Thuận Nam town were merged into the new commune Hàm Thuận Nam from 1 Jul 2025; the old Hàm Thuận Nam district no longer exists. The merged commune has 5 thôn (Nam Trung, Lập Hòa, Lập Vinh, Minh Tiến, Minh Thành) per one press report; a 2026 report says a plan to upgrade it to a ward is awaiting central approval (unconfirmed). Coordinates are approximate (centre of former Hàm Minh, my estimate, not from a source); Open-Meteo grid elevation 13 m. Neighbouring dragon fruit communes in the same area: Hàm Kiệm, Hàm Cường (Hàm Cường/Hàm Mỹ merged names not verified), Tân Thành, Tân Lập, Tuyên Quang, Tiến Thành. Real cooperative in the area: HTX Dịch vụ - Sản xuất thanh long Hàm Minh 30 (128 members, 100 ha). The dataset cooperative name HTX Thanh Long Hàm Thuận Nam is fictional/used as given.",
+  "sources": [
+   "S25",
+   "S31",
+   "S21"
+  ],
+  "confidence": "medium"
+ },
+ "calendar": {
+  "natural_season_vu_thuan": {
+   "months": "about Apr/May to Sep/Oct (main harvest peaks Jul-Sep, harvest glut and price crash around Aug-Sep)",
+   "sources": [
+    "S3",
+    "S18",
+    "S2"
+   ],
+   "confidence": "medium",
+   "note": "Exact natural flowering window not stated in sources; inferred from harvest months and from the lunar-month description (off-season = lunar months 9-12 i.e. roughly Oct-Jan, main season prices lowest)."
+  },
+  "off_season_vu_nghich_chong_den": {
+   "lighting_start": "early lunar month 9 (about early/mid Oct) for the Tết crop; growers keep forcing in staggered batches after Tết into Mar",
+   "harvest_for_tet": "from before Tết to rằm tháng Giêng (15th of lunar month 1)",
+   "off_season_harvest_months": "roughly Nov to Mar, with a second off-season stream Jun-Aug (forced fruit sold at 30-32k in Jul-early Aug 2026)",
+   "sources": [
+    "S1",
+    "S12",
+    "S3b",
+    "S18"
+   ],
+   "confidence": "medium"
+  },
+  "lighting_protocol": {
+   "consecutive_nights": "15 (traditional, S18); 20 (vendor material S17, older 'từ 11 giờ đêm 20 đêm')",
+   "hours_per_night": "about 10 h (19:00-05:00) traditional; optimised 22:00-03:00/04:00 (5-6 h); vendor model assumes 8 h",
+   "bulb_density_per_ha": "1,400 LED 9W (vendor model S17); 2,380 LED 9W/ha at 1.5 m spacing (press snippet); 1,200 incandescent 60W/ha (snippet). The Hàm Minh 30 coop reports 31,000 LED 9W bulbs for 100 ha, which is only about 310 bulbs/ha (likely lit area, not whole area)",
+   "sources": [
+    "S17",
+    "S18",
+    "S21"
+   ],
+   "confidence": "low",
+   "note": "Sources disagree widely and are 4-9 years old except S21. Use the ranges."
+  },
+  "stage_durations_days": {
+   "lighting_end_to_bud": "4-7",
+   "bud_to_open_flower": "20-21",
+   "flower_open_pollination": "about 3",
+   "fruit_development_flower_to_harvest": "25-28 (31-35 in another source)",
+   "bud_to_harvest_total": "about 50 (51-57 for red-flesh H14 trial)",
+   "sources": [
+    "S18"
+   ],
+   "confidence": "medium"
+  },
+  "crops_per_year": {
+   "value": "3-5 lighting treatments per year on the same posts; vendor model assumes 4 cycles x 20 nights = 80 lit nights/yr",
+   "sources": [
+    "S18",
+    "S17"
+   ],
+   "confidence": "low",
+   "note": "Trụ not all treated at once; growers force in batches (for example about 300 of 450 posts per batch in Mar 2026)."
+  },
+  "kwh_and_electricity": {
+   "kwh_per_ha_per_crop_led": 1300,
+   "kwh_per_ha_per_year_led_vendor_model": 8064,
+   "kwh_per_ha_per_year_cfl_vendor_model": 23040,
+   "kwh_per_ha_per_year_incandescent_vendor_model": 53760,
+   "kwh_per_900_trụ_per_crop_before_led": "8,500-9,000 (cost 17-19 million VND)",
+   "implied_price_vnd_per_kwh": "about 2,000-2,100 (derived; the vendor model assumes 2,000)",
+   "official_tariff": null,
+   "survey_electricity_cost_vnd_per_1000m2": {
+    "min": 225000,
+    "mean": 1827432,
+    "max": 4800000,
+    "year": 2022
+   },
+   "province_level": "dragon fruit used about 568 million kWh in 2015 (about 32.6% of Bình Thuận electricity use)",
+   "sources": [
+    "S16",
+    "S17",
+    "S23",
+    "S30"
+   ],
+   "confidence": "low",
+   "note": "1,300 kWh/ha/crop (S16) is not consistent with 8,064 kWh/ha/yr over 4 crops (S17, about 2,000 per crop); treat 1,300-2,000 kWh/ha/crop as the LED range."
+  },
+  "pruning_and_disease_calendar": {
+   "remove_young_shoots": "Apr-Nov (rainy season); keep shoots Dec-Feb",
+   "tip_pinching_end_dry_season": "2-3 cm",
+   "sources": [
+    "S5"
+   ],
+   "confidence": "medium"
+  },
+  "fertilizer_cycle": {
+   "after_harvest": "prune; high-N organic NPK ratio 2:1.5:1",
+   "before_flowering": "NPK 1:3:2, Ca and B foliar",
+   "bud_flower_fruit": "NPK 1:1:2; raise K about 20 days after fruit set",
+   "split": "30-50% of annual fertilizer in main season, rest for the off-season forcing",
+   "sources": [
+    "S19",
+    "S1"
+   ],
+   "confidence": "medium"
+  },
+  "weather_context_last_365_days": {
+   "source": "S29",
+   "monthly_rain_mm_Nov25_to_Nov26": {
+    "2025-12": 71,
+    "2026-01": 0,
+    "2026-02": 22,
+    "2026-03": 8,
+    "2026-04": 7,
+    "2026-05": 163,
+    "2026-06": 168,
+    "2026-07": 149,
+    "2026-08": 210,
+    "2026-09": 332,
+    "2026-10": 127
+   },
+   "note": "Dry season Dec-Apr, rains May-Oct; late Oct 2025 floods and storms damaged crops (S1, S8)."
+  }
+ },
+ "varieties_or_species": [
+  {
+   "name": "white flesh, red skin (ruột trắng, Hylocereus undatus)",
+   "share": "dominant on the area; exact share null",
+   "yield": "survey mean 13.9 t/ha per crop? see farm_structure (survey unit kg/1000 m2/vụ); province mean 22.1 t/ha/yr (2025)",
+   "price_note": "lowest priced; 7-30k VND/kg in the last 12 months",
+   "sources": [
+    "S12",
+    "S23"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "red flesh (ruột đỏ, H. costaricensis; local clones such as Long Định 1, H14, H10)",
+   "share": null,
+   "yield": "H14 trial 19.2 kg/trụ (Nguyên Bình, not this area); LĐ1 about 19 t/ha in trial",
+   "note": "more labour and pruning, price premium 35-45k at peaks",
+   "sources": [
+    "S9",
+    "S2"
+   ],
+   "confidence": "low"
+  },
+  {
+   "name": "LĐ5 (ruột tím hồng, purple-pink flesh; official name from 18 Dec 2010, Cục Trồng trọt)",
+   "yield": "about 22 t/ha in trial, 5-10% above LĐ1 (search snippet)",
+   "note": "hybrid Long Định 1 x Chợ Gạo from Viện Cây ăn quả miền Nam",
+   "sources": [
+    "S20"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "LĐ17",
+   "share": null,
+   "yield": null,
+   "note": "No source found for LĐ17 in this research.",
+   "sources": [],
+   "confidence": "low"
+  },
+  {
+   "name": "yellow skin white flesh (vỏ vàng)",
+   "share": "370 ha at one organic cooperative in Lâm Đồng (not Hàm Thuận Nam)",
+   "yield": "50-60 t/ha/yr claimed by that cooperative",
+   "price": "about 40,000 VND/kg average annual (Jan 2026), GlobalGAP, about 85-90% exported",
+   "sources": [
+    "S22"
+   ],
+   "confidence": "low"
+  }
+ ],
+ "farm_structure": {
+  "province_area_ha": {
+   "value": "25,800 (Sep 2026); 26,126 (Jan 2026); over 27,800 (Nov 2025); VietGAP about 36% / 8,891 ha; GlobalGAP 540 ha",
+   "sources": [
+    "S3",
+    "S1",
+    "S16"
+   ],
+   "confidence": "medium",
+   "note": "sources differ by about 8%"
+  },
+  "province_output_t": {
+   "2025": "about 577,731 t (area yield about 22.1 t/ha)",
+   "sources": [
+    "S12",
+    "S1"
+   ],
+   "confidence": "medium"
+  },
+  "household_survey_hàm_thuận_nam_2022": {
+   "households": 171,
+   "hàm_minh_households": 95,
+   "mean_area_ha": 1.14,
+   "hàm_minh_mean_area_ha": 1.23,
+   "area_range_m2": [
+    3000,
+    70000
+   ],
+   "mean_yield_kg_per_1000m2_per_crop": 1392,
+   "yield_range_kg_per_1000m2": [
+    531,
+    1976
+   ],
+   "hàm_minh_mean_yield": 1283,
+   "hàm_kiệm_mean_yield": 1706,
+   "mean_tree_age_years": 15.3,
+   "mean_household_labour": 3.8,
+   "own_labour_days_per_1000m2": 8.62,
+   "hired_labour_days_per_1000m2": 1.13,
+   "sources": [
+    "S23"
+   ],
+   "confidence": "medium",
+   "note": "paper's table header says kg per 1,000 m2 per vụ; whether vụ means one crop or the year is not clear"
+  },
+  "trụ_density_per_ha": {
+   "value": 1100,
+   "yield_assumed_kg_per_ha_per_yr": 22200,
+   "business_cycle_years": "12 (compensation table) / 13-20 (QĐ 34/2025 procedure)",
+   "establishment_years": 4,
+   "qd34_procedure_yield_t_per_ha": "18-20",
+   "sources": [
+    "S26"
+   ],
+   "confidence": "low",
+   "note": "from search snippets of compensation price table and QĐ 34/2025/QĐ-UBND; the full document URL returned 404. Per-trụ yield implied about 20 kg/yr. Real farms: about 450-500 trụ per 'household batch' (S1)."
+  },
+  "per_trụ_yield_kg": {
+   "value": "13-16 kg per trụ per crop (white, Tiền Giang trial); 12 kg/trụ per treatment after about 3 treatments; 25-26 kg/trụ over 5 treatments (S18)",
+   "sources": [
+    "S18"
+   ],
+   "confidence": "low"
+  },
+  "cooperative_typical": {
+   "example_real_coop": "HTX Hàm Minh 30: 128 members, 100 ha (all VietGAP), 2.5 ha GlobalGAP; older report 35 members / 55 ha; a 2022 consultancy list 17 households / 70 ha for a Hàm Minh GlobalGAP coop",
+   "members_typical_range": "17-128",
+   "area_per_member_ha": "about 0.8-1.2 (derived from 100 ha / 128 and survey mean 1.14)",
+   "facilities_reported": "31,000 LED 9W bulbs, drip/water-saving irrigation about 20 ha, 30.25 kWp rooftop solar, tablets for e-diary",
+   "sources": [
+    "S21"
+   ],
+   "confidence": "medium"
+  },
+  "buying_enterprises_and_coops_province": "95 export buying enterprises and cooperatives (May 2026)"
+ },
+ "inputs": {
+  "note_phi": "No PHI (thời gian cách ly) for dragon fruit could be retrieved from the Cục BVTV list in this session (PDF list not reachable; search found no label values). All phi_days are null. The generator must read PHI from the label or the current Danh mục before using any value; a conservative rule of 7 days minimum is NOT sourced and is only a placeholder suggestion for a dev dataset.",
+  "products": [
+   {
+    "trade_name": "Amistar Top 325SC",
+    "active_ingredient": "azoxystrobin + difenoconazole",
+    "kind": "pesticide",
+    "use": "canker (đốm nâu, Neoscytalidium dimidiatum); alternated",
+    "dose": "per manufacturer label",
+    "phi_days": null,
+    "registration_status": "recommended in the Chi cục BVTV Bình Thuận / VAAS procedure; registration on dragon fruit not verified",
+    "maker": "Syngenta",
+    "unit_price_vnd": null,
+    "sources": [
+     "S6",
+     "S5"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "Aviso 350SC",
+    "active_ingredient": "azoxystrobin + difenoconazole",
+    "kind": "pesticide",
+    "use": "canker; alternated",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "named in procedure; registration not verified",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S6"
+    ],
+    "confidence": "low"
+   },
+   {
+    "trade_name": "Maxtatopgol 333SC / Myfatop 325SC",
+    "active_ingredient": "azoxystrobin + difenoconazole",
+    "kind": "pesticide",
+    "use": "canker",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "named in procedure; registration not verified",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S6"
+    ],
+    "confidence": "low"
+   },
+   {
+    "trade_name": "Amistar 250SC + Score 250EC (tank mix)",
+    "active_ingredient": "azoxystrobin + difenoconazole",
+    "kind": "pesticide",
+    "use": "canker",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "named in procedure",
+    "maker": "Syngenta",
+    "unit_price_vnd": null,
+    "sources": [
+     "S6"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "Score Gold 479EC / Tilt Super 250EC / Fugimaster 250EC",
+    "active_ingredient": "difenoconazole (+ propiconazole for Tilt Super)",
+    "kind": "pesticide",
+    "use": "canker, anthracnose",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "named in procedure",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S6"
+    ],
+    "confidence": "low"
+   },
+   {
+    "trade_name": "Norshield 86.2WG",
+    "active_ingredient": "cuprous oxide (copper)",
+    "kind": "pesticide",
+    "use": "canker (copper group); also copper hydroxide, copper sulfate products",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "named in procedure",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S6"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "Antracol 70WG (and other propineb products)",
+    "active_ingredient": "propineb",
+    "kind": "pesticide",
+    "use": "canker on branches with sticker (Chi cục BVTV guidance); anthracnose lab-tested",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "recommended by guidance; registration for dragon fruit not verified",
+    "maker": "Bayer",
+    "unit_price_vnd": null,
+    "sources": [
+     "S5",
+     "S6"
+    ],
+    "confidence": "low"
+   },
+   {
+    "trade_name": "Tutin 40SL",
+    "active_ingredient": "kasugamycin",
+    "kind": "pesticide",
+    "use": "canker (đốm nâu/thanh long)",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "listed against dragon fruit in the 2026 draft annex to the BVTV list (Phụ lục, TT /2026/TT-BNNMT, Cục BVTV)",
+    "maker": "Công ty CP Công nghệ cao Kyoto Japan",
+    "unit_price_vnd": null,
+    "sources": [
+     "S7"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "TricôĐHCT-Phytoph 10",
+    "active_ingredient": "Trichoderma virens + T. hamatum (biological)",
+    "kind": "pesticide",
+    "use": "canker (đốm nâu/thanh long)",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "listed against dragon fruit in the Cục BVTV deck table",
+    "maker": "Công ty CP Tập đoàn Lộc Trời",
+    "unit_price_vnd": null,
+    "sources": [
+     "S4"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "Movento 150OD",
+    "active_ingredient": "spirotetramat",
+    "kind": "pesticide",
+    "use": "mealybug (rệp sáp) on dragon fruit",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "listed against dragon fruit in the Cục BVTV deck table",
+    "maker": "Bayer Vietnam",
+    "unit_price_vnd": null,
+    "sources": [
+     "S4"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "Oomoo 150OD",
+    "active_ingredient": "spirotetramat",
+    "kind": "pesticide",
+    "use": "mealybug (rệp sáp)/thanh long",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "listed in the 2026 draft annex",
+    "maker": "Công ty TNHH Tấn Hưng Việt Nam",
+    "unit_price_vnd": null,
+    "sources": [
+     "S7"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "Ento-Pro 150SL",
+    "active_ingredient": "hydrolysed protein bait",
+    "kind": "pesticide",
+    "use": "fruit fly (ruồi hại quả) on dragon fruit",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "listed in the Cục BVTV deck table (bait group)",
+    "maker": "Viện Bảo vệ thực vật",
+    "unit_price_vnd": null,
+    "sources": [
+     "S4"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "Colyna 200TB",
+    "active_ingredient": "gibberellic acid GA3",
+    "kind": "pesticide",
+    "use": "plant growth regulator on dragon fruit",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "listed in the Cục BVTV deck table",
+    "maker": "Công ty CP Nông dược HAI",
+    "unit_price_vnd": null,
+    "sources": [
+     "S4"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "nematicide products (trade names not given)",
+    "active_ingredient": "ethoprophos; abamectin; carbosulfan",
+    "kind": "pesticide",
+    "use": "root rot / branch die-back (nematode + Phytophthora, Pythium, Fusarium) soil treatment",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "active ingredients named in procedure",
+    "maker": "—",
+    "unit_price_vnd": null,
+    "sources": [
+     "S5"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "fungicide for root rot (trade names not given)",
+    "active_ingredient": "metalaxyl + mancozeb; dimethomorph + cuprous oxide; phosphonate (KH2PO3 + K2HPO3)",
+    "kind": "pesticide",
+    "use": "root rot, treat then wait 7-10 days before rooting stimulant",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "active ingredients named in procedure",
+    "maker": "—",
+    "unit_price_vnd": null,
+    "sources": [
+     "S5"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "BIO-ADB",
+    "active_ingredient": "microbial compost starter",
+    "kind": "biological",
+    "use": "compost diseased cuttings: 200 g + 1 kg additive + 10 kg lime per tonne, 35-45 days",
+    "dose": "per tonne of cuttings",
+    "phi_days": "n/a",
+    "registration_status": "not a pesticide",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S5"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "lime",
+    "active_ingredient": "calcium oxide/hydroxide",
+    "kind": "soil",
+    "use": "soil disinfection 1-2 t/ha",
+    "dose": "1-2 t/ha",
+    "phi_days": "n/a",
+    "registration_status": "not a pesticide",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S6"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "molluscicide (snails)",
+    "active_ingredient": "metaldehyde; niclosamide",
+    "kind": "pesticide",
+    "use": "snails on dragon fruit (VAAS note), only if registered",
+    "dose": null,
+    "phi_days": null,
+    "registration_status": "must be on the list",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S4"
+    ],
+    "confidence": "low"
+   },
+   {
+    "trade_name": "NPK 20:20:15 + KCl",
+    "active_ingredient": "N-P2O5-K2O",
+    "kind": "fertilizer",
+    "use": "production-year fertilizer: about 2.5 kg NPK 20:20:15 + 200 g KCl per trụ per year (equals 500 g N, 500 g P2O5, 500 g K2O per trụ)",
+    "dose": "per trụ per year, split in small doses",
+    "phi_days": null,
+    "registration_status": "fertilizer",
+    "maker": "—",
+    "unit_price_vnd": null,
+    "sources": [
+     "S19"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "rotted manure",
+    "active_ingredient": "organic",
+    "kind": "fertilizer",
+    "use": "20-30 kg per trụ per year (production years); 10-20 kg at planting",
+    "dose": "per trụ",
+    "phi_days": null,
+    "registration_status": "fertilizer",
+    "maker": "—",
+    "unit_price_vnd": null,
+    "sources": [
+     "S19"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "urea, super phosphate, KCl (single fertilizers)",
+    "active_ingredient": "N, P2O5, K2O",
+    "kind": "fertilizer",
+    "use": "alternatives to NPK; increase K about 20 days after fruit set",
+    "dose": "—",
+    "phi_days": null,
+    "registration_status": "fertilizer",
+    "maker": "—",
+    "unit_price_vnd": null,
+    "sources": [
+     "S19",
+     "S1"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "Ca and B foliar",
+    "active_ingredient": "calcium, boron",
+    "kind": "fertilizer",
+    "use": "before flowering and during fruit set",
+    "dose": "label",
+    "phi_days": null,
+    "registration_status": "fertilizer",
+    "maker": "—",
+    "unit_price_vnd": null,
+    "sources": [
+     "S19"
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "survey_input_use_per_1000m2_2022": {
+   "N_kg": 13.85,
+   "P2O5_kg": 17.28,
+   "K2O_kg": 12.48,
+   "manure_vnd": 1930442,
+   "pesticide_vnd": 1127713,
+   "growth_regulator_vnd": 1577018,
+   "electricity_vnd": 1827432,
+   "herbicide_vnd": 101619,
+   "sources": [
+    "S23"
+   ],
+   "confidence": "medium",
+   "note": "means of 171 households; unit assumed per 1,000 m2 per production period as in the paper's model"
+  }
+ },
+ "pests_diseases": [
+  {
+   "name": "canker / brown spot (đốm nâu), Neoscytalidium dimidiatum",
+   "season": "favoured by 20-35 C and humidity above 80%; worst in rainy months (May-Oct) and after storms/floods (Oct-Nov 2025)",
+   "products": "azoxystrobin + difenoconazole, difenoconazole, copper, propineb, kasugamycin, Trichoderma",
+   "cultural": "remove diseased cladodes, avoid excess N, cut young shoots in rainy season",
+   "sources": [
+    "S5",
+    "S6",
+    "S1",
+    "S8"
+   ],
+   "confidence": "high"
+  },
+  {
+   "name": "root rot and branch die-back (nematode Meloidogyne + Phytophthora, Pythium, Fusarium)",
+   "season": "all year, worst in dry season",
+   "products": "see inputs",
+   "sources": [
+    "S5"
+   ],
+   "confidence": "high"
+  },
+  {
+   "name": "anthracnose (thán thư)",
+   "season": "worst in humid rainy months",
+   "products": "azoxystrobin + difenoconazole, propineb (no registration data found)",
+   "sources": [
+    "S1",
+    "S6"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "thrips (bọ trĩ)",
+   "season": "flowering and fruit set, mainly dry season / off-season crop",
+   "products": "null (no registered product found in this research)",
+   "sources": [
+    "S1"
+   ],
+   "confidence": "low"
+  },
+  {
+   "name": "mealybugs (rệp sáp)",
+   "season": "fruit stage",
+   "products": "spirotetramat (Movento 150OD, Oomoo 150OD)",
+   "sources": [
+    "S4",
+    "S7"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "fruit flies",
+   "season": "ripening",
+   "products": "Ento-Pro 150SL bait",
+   "sources": [
+    "S4"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "snails, ants",
+   "season": "rainy season",
+   "products": "metaldehyde / niclosamide if registered",
+   "sources": [
+    "S4",
+    "S20"
+   ],
+   "confidence": "low"
+  }
+ ],
+ "prices": {
+  "unit": "VND per kg, farm-gate, Lâm Đồng (former Bình Thuận) unless stated; swings of 3x within weeks are normal",
+  "series": [
+   {
+    "date": "2024-05-04",
+    "place": "Bình Thuận/Long An/Tiền Giang",
+    "variety": "white",
+    "grade_or_channel": "bulk/common",
+    "price_vnd_per_kg_low": 20000,
+    "price_vnd_per_kg_high": 25000,
+    "sources": [
+     "S2"
+    ],
+    "confidence": "high",
+    "note": "outside the 24-month window, shown as context; red flesh grade 1 45,000, grade 2 about 40,000, bulk 35,000"
+   },
+   {
+    "date": "2025-09-07",
+    "place": "Đồng Tháp (former Tiền Giang), not Lâm Đồng",
+    "variety": "red",
+    "grade_or_channel": "grade 1",
+    "price_vnd_per_kg_low": 10000,
+    "price_vnd_per_kg_high": 10000,
+    "sources": [
+     "S9"
+    ],
+    "confidence": "medium",
+    "note": "'above 10,000'; grade 2 6,000-8,000; grade 3 a few thousand; white about 10,000"
+   },
+   {
+    "date": "2025-11-20",
+    "place": "Lâm Đồng",
+    "variety": "white",
+    "grade_or_channel": "bulk (mua xô)",
+    "price_vnd_per_kg_low": 12000,
+    "price_vnd_per_kg_high": 16000,
+    "sources": [
+     "S8"
+    ],
+    "confidence": "medium",
+    "note": "one week before 27 Nov 2025; after floods"
+   },
+   {
+    "date": "2025-11-27",
+    "place": "Lâm Đồng (Hàm Thuận area)",
+    "variety": "white",
+    "grade_or_channel": "bulk (mua xô)",
+    "price_vnd_per_kg_low": 20000,
+    "price_vnd_per_kg_high": 22000,
+    "sources": [
+     "S8"
+    ],
+    "confidence": "high",
+    "note": ""
+   },
+   {
+    "date": "2025-11-27",
+    "place": "Lâm Đồng (Hàm Thuận area)",
+    "variety": "red",
+    "grade_or_channel": "bulk (mua xô)",
+    "price_vnd_per_kg_low": 35000,
+    "price_vnd_per_kg_high": 35000,
+    "sources": [
+     "S8"
+    ],
+    "confidence": "high",
+    "note": ""
+   },
+   {
+    "date": "2025-12 (about)",
+    "place": "Bình Thuận (association head)",
+    "variety": "white",
+    "grade_or_channel": "trader at garden",
+    "price_vnd_per_kg_low": 15000,
+    "price_vnd_per_kg_high": 18000,
+    "sources": [
+     "S32"
+    ],
+    "confidence": "low",
+    "note": "search summary of an undated article; red 25,000-40,000; expected 50-70k t in lunar month 12"
+   },
+   {
+    "date": "2026-01 (early)",
+    "place": "Bình Thuận (association)",
+    "variety": "white",
+    "grade_or_channel": "trader at garden",
+    "price_vnd_per_kg_low": 21000,
+    "price_vnd_per_kg_high": 21000,
+    "sources": [
+     "S32"
+    ],
+    "confidence": "low",
+    "note": "red 35,000; search summary, article not opened"
+   },
+   {
+    "date": "2026-01-19",
+    "place": "Hàm Liêm commune",
+    "variety": "white",
+    "grade_or_channel": "garden",
+    "price_vnd_per_kg_low": 30000,
+    "price_vnd_per_kg_high": 30000,
+    "sources": [
+     "S1"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "date": "2026-01/02 pre-Tết peak",
+    "place": "Lâm Đồng",
+    "variety": "white",
+    "grade_or_channel": "peak",
+    "price_vnd_per_kg_low": 27000,
+    "price_vnd_per_kg_high": 27000,
+    "sources": [
+     "S12"
+    ],
+    "confidence": "medium",
+    "note": "red peak 35,000"
+   },
+   {
+    "date": "2026-02-10 (24 tháng Chạp)",
+    "place": "Lâm Đồng (Tuyên Quang etc.)",
+    "variety": "white",
+    "grade_or_channel": "garden",
+    "price_vnd_per_kg_low": 7000,
+    "price_vnd_per_kg_high": 8000,
+    "sources": [
+     "S11"
+    ],
+    "confidence": "high",
+    "note": "crash 3x from peak: many orchards lit at the same time, China exports slowed"
+   },
+   {
+    "date": "2026-03-04",
+    "place": "Lâm Đồng",
+    "variety": "white",
+    "grade_or_channel": "off-season fruit",
+    "price_vnd_per_kg_low": 9000,
+    "price_vnd_per_kg_high": 11000,
+    "sources": [
+     "S12"
+    ],
+    "confidence": "high",
+    "note": ""
+   },
+   {
+    "date": "2026-03-04",
+    "place": "Lâm Đồng",
+    "variety": "red",
+    "grade_or_channel": "off-season fruit",
+    "price_vnd_per_kg_low": 14000,
+    "price_vnd_per_kg_high": 19000,
+    "sources": [
+     "S12"
+    ],
+    "confidence": "high",
+    "note": ""
+   },
+   {
+    "date": "2026-03 (about)",
+    "place": "Lâm Đồng farm",
+    "variety": "white",
+    "grade_or_channel": "annual contract GlobalGAP",
+    "price_vnd_per_kg_low": 18000,
+    "price_vnd_per_kg_high": 18000,
+    "sources": [
+     "S21"
+    ],
+    "confidence": "medium",
+    "note": "red 30,000 in a farm contract (search summary); coop contract 18,000-20,000 (Jul 2026)"
+   },
+   {
+    "date": "2026-04-06",
+    "place": "Lâm Đồng",
+    "variety": "mixed",
+    "grade_or_channel": "GlobalGAP",
+    "price_vnd_per_kg_low": 20000,
+    "price_vnd_per_kg_high": null,
+    "sources": [
+     "S33"
+    ],
+    "confidence": "low",
+    "note": "free market 5,000-9,000; search summary"
+   },
+   {
+    "date": "2026-07 to 2026-08-early",
+    "place": "Lâm Đồng",
+    "variety": "mixed",
+    "grade_or_channel": "forced (chong đèn) fruit",
+    "price_vnd_per_kg_low": 30000,
+    "price_vnd_per_kg_high": 32000,
+    "sources": [
+     "S3b"
+    ],
+    "confidence": "high",
+    "note": "naturally flowering 26,000-29,000"
+   },
+   {
+    "date": "2026-09-01 (about)",
+    "place": "Lâm Đồng",
+    "variety": "mixed",
+    "grade_or_channel": "good fruit, one week before 8 Sep",
+    "price_vnd_per_kg_low": 20000,
+    "price_vnd_per_kg_high": 20000,
+    "sources": [
+     "S3b"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "date": "2026-09-08",
+    "place": "Lâm Đồng",
+    "variety": "mixed",
+    "grade_or_channel": "good fruit",
+    "price_vnd_per_kg_low": 10000,
+    "price_vnd_per_kg_high": 15000,
+    "sources": [
+     "S3",
+     "S3b"
+    ],
+    "confidence": "high",
+    "note": "moldy/off-grade 5,000-7,000; historic lows 3,000-6,000"
+   },
+   {
+    "date": "2026-08 (mid)",
+    "place": "Lâm Đồng",
+    "variety": "red and white",
+    "grade_or_channel": "by grade",
+    "price_vnd_per_kg_low": 3000,
+    "price_vnd_per_kg_high": 11000,
+    "sources": [
+     "S33"
+    ],
+    "confidence": "low",
+    "note": "search summary; conflicts with 20,000 reported in early Sep; check before use"
+   }
+  ],
+  "seasonal_pattern": "Highest Nov-Jan (Tết, China demand Dec-May), crash when many lit orchards harvest together (Feb 2026) and in the main-season glut Aug-Oct; forced fruit has a stabler price than natural fruit in Jul-Aug (S3b). 2017 pattern: lunar months 9-12 12-15k, main season 5-6k, Tết 20-22k (S18)."
+ },
+ "quality_grades": {
+  "standard": "TCVN 7523:2014 (fresh dragon fruit); older TCVN 7523:2005",
+  "classes": {
+   "extra": "typical of variety, only very slight defects",
+   "class_1": "slight shape defects; peel scars at most 1 cm2 (full text) or 5% of surface (summary)",
+   "class_2": "fails class 1; peel defects up to 10% of surface; no sound/rot",
+   "tolerance": "extra may contain up to 5% class 1; class 1 up to 5% class 2"
+  },
+  "size_codes_g": {
+   "A": ">700",
+   "B": "550-700",
+   "C": "350-550",
+   "D": "200-350",
+   "E": "150-200"
+  },
+  "minimum_requirements": "intact, firm, not cracked, stem 15-25 mm, clean, no foreign odour",
+  "us_export_carton": "42 x 31.5 x 12 cm; net carton 5.050-5.332 kg; fruit 321-785 g (large class: 5.43-5.73 kg carton, fruit 780-973 g)",
+  "local_trade_grades": "traders use grade 1 (large, even, smooth skin, good green wings 'tai xanh', glossy), grade 2, grade 3/reject; red-flesh grade 1 is only about 5-10% of output in a 2024 report; Tết market wants fruit weight, sound wings and stem, glossy peel",
+  "sources": [
+   "S24",
+   "S4",
+   "S2",
+   "S1"
+  ],
+  "confidence": "medium"
+ },
+ "markets": {
+  "china": {
+   "share": "largest market; 2025 about USD 320.1 million (5.8% of fruit and veg exports to China), -6.1% on 2024; total dragon fruit exports 11 months 2025 USD 485.2 million, lowest since 2014",
+   "requirements": "growing-area code (mã số vùng trồng) and packing house code registered with Cục BVTV and GACC; both printed on cartons and phytosanitary certificate; labels in Chinese or English, 'For export to China'; traceability label",
+   "sources": [
+    "S4",
+    "S27"
+   ],
+   "confidence": "medium"
+  },
+  "usa": {
+   "treatment": "irradiation, minimum absorbed dose 400 Gy (generic phytosanitary dose)",
+   "requirements": "packing house registered with APHIS; GlobalGAP certification reported; insect-proof carton, screen 1.18 mesh/mm; cartons labelled with PUC (growing area), PHC (packing house) and TFC (treatment facility) codes; irradiation within 24 h or cold hold; facility TPI (Tây Ninh) approved for X-ray in 2026, did about 5,670 t of fruit to the US by gamma in 2025",
+   "volume": "about 10% of dragon fruit exports go to the US (MARD); white flesh almost gone from the US since 2019, small red-flesh volume",
+   "sources": [
+    "S4",
+    "S13",
+    "S27",
+    "S28"
+   ],
+   "confidence": "medium"
+  },
+  "japan": {
+   "treatment": "vapour heat treatment (VHT) 46.5 C for 40 min at 90% humidity or above (target pests Bactrocera dorsalis complex, B. cucurbitae)",
+   "requirements": "white (H. undatus) and red (H. undatus x H. costaricensis) fruit only; packing house linked to VHT plant with insect screens; each fruit wrapped; ventilation net mesh at most 1.6 mm; cartons labelled 'FOR JAPAN' with 3 labels; PUC, PHC, packing date; Japan MRL applies",
+   "sources": [
+    "S4"
+   ],
+   "confidence": "high"
+  },
+  "korea": {
+   "treatment": "VHT",
+   "requirements": "orchards and packing houses registered yearly with Cục BVTV; PUC on harvest crates; cartons labelled 'FOR KOREA' with PUC, PHC and date; Cục BVTV sends lists to the Korean authority before the season",
+   "sources": [
+    "S4"
+   ],
+   "confidence": "high"
+  },
+  "taiwan": {
+   "treatment": "VHT at 46.8 C or above for at least 40 min, humidity 90% or above, then 10 min cold water",
+   "sources": [
+    "S4"
+   ],
+   "confidence": "high"
+  },
+  "eu": {
+   "requirements": "labels with packer or PUC code, origin and commercial specification (class, size, net weight); EU MRL database; Reg. 2021/2246 official controls on listed Vietnamese products (list in deck not specific to dragon fruit); past non-compliance notes for Lepidoptera and Pseudococcidae in dragon fruit shipments 2016",
+   "mrl_values": null,
+   "sources": [
+    "S4"
+   ],
+   "confidence": "low"
+  },
+  "india": {
+   "note": "cited as an export market of the Hàm Minh 30 coop; no requirements found",
+   "sources": [
+    "S21"
+   ],
+   "confidence": "low"
+  },
+  "other_markets_named": "South Korea, India, UAE (Hàm Minh 30); Thailand, Russia (organic yellow-skin coop)",
+  "codes_province_may_2026": {
+   "growing_area_codes": 571,
+   "share_of_area": "97%",
+   "packing_facility_codes": 282,
+   "revoked_2025": {
+    "growing_area": 13,
+    "packing": 2
+   },
+   "sources": [
+    "S15"
+   ],
+   "confidence": "high",
+   "note": "codes are suspended or revoked for false use or breach of technical rules for strict markets"
+  },
+  "channels": "traders and vựa (bulk), export enterprises and cooperatives (95), GlobalGAP contract farming at 18,000-20,000 VND/kg (coop), dried dragon fruit, domestic",
+  "certificates": "VietGAP (about 36% of area), GlobalGAP (540 ha province; 2.5 ha at Hàm Minh 30), organic (small)"
+ },
+ "sensors_or_measurements": {
+  "note": "not a sensor-driven sector in the sources; useful tracked values",
+  "measurements": [
+   {
+    "name": "lit nights per treatment",
+    "normal": "15-20",
+    "source": "S17,S18"
+   },
+   {
+    "name": "hours lit per night",
+    "normal": "5-10",
+    "source": "S18"
+   },
+   {
+    "name": "kWh per ha per crop",
+    "normal": "1,300-2,000 LED",
+    "source": "S16,S17"
+   },
+   {
+    "name": "days bud to harvest",
+    "normal": "about 50",
+    "source": "S18"
+   },
+   {
+    "name": "canker risk",
+    "alarm": "humidity above 80% with 20-35 C",
+    "source": "S5"
+   },
+   {
+    "name": "daily rain, humidity, temperature",
+    "note": "see weather.csv",
+    "source": "S29"
+   }
+  ]
+ },
+ "labour_and_costs": {
+  "survey_2022_per_1000m2": "see inputs.survey_input_use_per_1000m2_2022; labour 8.6 own days + 1.1 hired days; electricity mean 1.83 million VND; manure 1.93 m; growth regulators 1.58 m; pesticides 1.13 m",
+  "lighting_cost_per_kg": "5,000-8,000 VND/kg of fruit (2017); break-even about 10,000 VND/kg (2017)",
+  "profit_per_ha_2024": "250-400 million VND/ha in a high-price year; 15-30 million per 1,000 m2 for small households",
+  "profit_2025": "red flesh about break-even or loss at 6,000-10,000; white about 3,000-4,000 VND/kg profit at about 10,000 (Sep 2025)",
+  "inflation_2026": "input costs rose with fuel (up about 50% at the peak) and fell slowly; farmers cut lighting frequency or paused off-season crops (Mar 2026)",
+  "capex": "LED 9W bulbs about 70 million VND/ha (vendor, 2021); compact about 63 million; incandescent 9.8 million",
+  "sources": [
+   "S2",
+   "S9",
+   "S14",
+   "S17",
+   "S18",
+   "S23"
+  ],
+  "confidence": "medium"
+ },
+ "gaps": [
+  "PHI for every product: not found (Cục BVTV list not retrievable here, no label data in search).",
+  "LĐ17 variety: no source. Variety shares in the area: no source.",
+  "Exact natural flowering months and flower-to-harvest days for the main season in Hàm Thuận Nam: only inferred; stage durations are from a 2017 article.",
+  "Official EVN electricity tariff for agriculture: not found; price derived at about 2,000 VND/kWh.",
+  "Cold storage temperature and time, and names of packing houses in the area: not found (only the code counts).",
+  "EU and China MRL numbers for dragon fruit and per-market MRL tables: not retrieved (the Cục BVTV deck only explains how to look them up).",
+  "US irradiation: 400 Gy from a news snippet; the APHIS treatment manual dose was not checked directly.",
+  "Prices: no monthly series for Jan-Aug 2025 and none for Apr-Jun 2026 by grade; red-flesh grade prices only for Sep 2025 (other province) and May 2024.",
+  "QĐ 34/2025/QĐ-UBND full text (density, procedure) returned 404; density 1,100 trụ/ha comes from a compensation-price snippet.",
+  "Export volumes by market in tonnes: only values (USD) found.",
+  "Coordinates are approximate; Hàm Thuận Nam ward upgrade in 2026 unconfirmed."
+ ]
+}

@@ -1,0 +1,1216 @@
+{
+ "sector": "brackish-water shrimp farming (whiteleg Litopenaeus vannamei main; black tiger Penaeus monodon for comparison)",
+ "place": {
+  "province": "Thành phố Cần Thơ (since 1 Jul 2025; Nghị quyết 202/2025/QH15 merged Cần Thơ + Sóc Trăng + Hậu Giang)",
+  "province_former": "Tỉnh Sóc Trăng",
+  "commune": "Xã Long Phú (Cần Thơ)",
+  "commune_former": [
+   "Thị trấn Long Phú (huyện Long Phú, Sóc Trăng)",
+   "Xã Long Phú (huyện Long Phú, Sóc Trăng)"
+  ],
+  "district_former": "Huyện Long Phú (abolished 1 Jul 2025, two-level government)",
+  "lat": 9.6,
+  "lon": 106.1,
+  "notes": "Sóc Trăng provincial plan merged thị trấn Long Phú + xã Long Phú into one new xã Long Phú (admin centre at the old district People Committee), and a lookup site lists Xã Long Phú among Cần Thơ 103 commune-level units (31 phường, 72 xã, Nghị quyết 1668/NQ-UBTVQH15). I could NOT open the resolution text, so the exact final name and absorbed units are confidence medium. Do not confuse with Phường Long Phú 1 (from the former Hậu Giang Long Mỹ area). Weather grid point used: 9.596N 106.071E. Neighbouring shrimp communes of old Sóc Trăng: Trần Đề, Vĩnh Châu, Mỹ Xuyên (not re-mapped).",
+  "sources": [
+   17,
+   19,
+   20
+  ],
+  "confidence": "medium"
+ },
+ "calendar": {
+  "stocking_window_whiteleg": {
+   "value": "10 Jan - 30 Sep (Sóc Trăng Sở NN-PTNT 2024 calendar); black tiger 15 Mar - 30 Sep; shrimp-rice fields must finish harvest before September; large intensive/lined/2-stage ponds may stock year-round with stored and treated water",
+   "sources": [
+    15
+   ],
+   "confidence": "high",
+   "note": "2024 calendar; the 2025/2026 calendars were not found (Sở issues one each year)."
+  },
+  "crop_length_days": {
+   "intensive_unlined_Tran_De": [
+    78,
+    87
+   ],
+   "lined_and_biofloc_trials_Ca_Mau": [
+    61,
+    90
+   ],
+   "sources": [
+    10,
+    11
+   ],
+   "confidence": "high",
+   "note": "CTU study ponds 78-87 days at 80-140 /m2; harvest 61-72 days at 26-28 g in Cà Mau RAS trials."
+  },
+  "crops_per_year": {
+   "value": "2-3 for intensive ponds (typical 2 main crops + 1 short); NOT verified by a source",
+   "confidence": "low",
+   "sources": []
+  },
+  "stage_offsets_days_from_stocking": {
+   "siphon_start": 30,
+   "disease_risk_windows": {
+    "WSSV": "20-45 and 60-65",
+    "AHPND": "10-45",
+    "EHP": "30-60",
+    "white_feces": "peak in hot dry season, 28-33C",
+    "TSV": "30-70",
+    "IMN": "30-100"
+   },
+   "sources": [
+    10,
+    12
+   ],
+   "confidence": "high"
+  },
+  "disease_months_south": {
+   "WSSV": "Nov-Mar (southern Vietnam)",
+   "AHPND": "all year, peak Mar-Aug when water >30C",
+   "EHP": "all year, peak dry season, water >30C and salinity >25 ppt",
+   "IHHN": "dry season Mar-Jul",
+   "IMN": "Apr-Jun and Sep-Oct (28-32C)",
+   "TSV": "early rainy season / season change with salinity drops",
+   "sources": [
+    12
+   ],
+   "confidence": "medium",
+   "note": "Mapping of the IHHN/IMN/TSV rows to months was read from a PDF text dump and may be shifted by one section; WSSV, AHPND, EHP rows are unambiguous."
+  },
+  "climate_seasons": {
+   "dry": "about Dec-Apr (high salinity, intrusion risk peaks Feb-Apr)",
+   "rainy": "about May-Nov (heavy rain, salinity drop, pH/alkalinity swings)",
+   "sources": [
+    15,
+    16
+   ],
+   "confidence": "medium",
+   "note": "2024 forecast: Mar hot and high salinity, Jun-Jul continuous rain. Use weather.csv for the real last-year pattern."
+  }
+ },
+ "varieties_or_species": {
+  "whiteleg": {
+   "name": "Tôm thẻ chân trắng (Litopenaeus vannamei)",
+   "area_ha_Soc_Trang_2024": 38820,
+   "production_t_2024": 211000,
+   "sources": [
+    21
+   ],
+   "confidence": "medium"
+  },
+  "black_tiger": {
+   "name": "Tôm sú (Penaeus monodon)",
+   "area_ha_Soc_Trang_2024": 12000,
+   "production_t_2024": 24000,
+   "sources": [
+    21
+   ],
+   "confidence": "medium"
+  },
+  "province_2024": {
+   "aquaculture_area_ha": 74139,
+   "brackish_shrimp_stocked_ha": 50820,
+   "brackish_shrimp_production_t": 235000,
+   "sources": [
+    21
+   ],
+   "confidence": "medium",
+   "note": "From a province report summarised in a search result; page not opened by me."
+  },
+  "yield_per_ha": {
+   "intensive_unlined_Tran_De_t_per_ha_crop": [
+    10.74,
+    19.57
+   ],
+   "mean_at_80_90_per_m2": 15.53,
+   "mean_at_130_140_per_m2": 16.55,
+   "sources": [
+    10
+   ],
+   "confidence": "high"
+  },
+  "yield_other": {
+   "Vinh_Chau_survey_t_per_ha": 7.5,
+   "diseased_ponds_Soc_Trang_t_per_ha": 1.35,
+   "healthy_ponds_Soc_Trang_t_per_ha": 7.75,
+   "super_intensive_CTU_trials_t_per_ha": [
+    28.2,
+    41.0
+   ],
+   "Ca_Mau_super_intensive_2021_t_per_ha": [
+    40,
+    50
+   ],
+   "sources": [
+    22
+   ],
+   "confidence": "low",
+   "note": "Secondary figures reported in search-result abstracts, year and exact site unclear."
+  }
+ },
+ "farm_structure": {
+  "pond_area_m2": {
+   "range": [
+    3100,
+    4700
+   ],
+   "depth_m": [
+    1.38,
+    1.43
+   ],
+   "lining": "bank lined (bờ lót bạt), bottom NOT lined; some farms use full HDPE lining",
+   "sources": [
+    10
+   ],
+   "confidence": "high"
+  },
+  "stocking_density_per_m2": {
+   "intensive_unlined": [
+    80,
+    140
+   ],
+   "super_intensive_biofloc_or_RAS": [
+    300,
+    500
+   ],
+   "sources": [
+    10
+   ],
+   "confidence": "medium",
+   "note": "super-intensive values are from my background knowledge and not sourced here; only 80-140 verified."
+  },
+  "equipment": {
+   "paddlewheel_sets_per_pond": [
+    4,
+    5
+   ],
+   "aeration_hours_per_day": 24,
+   "siphon": "automatic from day 30, about 8 min/day",
+   "oxygen_tablets": true,
+   "sources": [
+    10
+   ],
+   "confidence": "high"
+  },
+  "seed": {
+   "size": "PL12-PL13 direct stocking (no nursery) in study ponds; two-stage farms nurse 15-20 days",
+   "price_vnd_per_pl": {
+    "PL8_10_market_Mar_2026": "about 10-12",
+    "nursed_15_20_days": "180-200 (9,000-10,000 per kg)"
+   },
+   "sources": [
+    10,
+    16
+   ],
+   "confidence": "medium"
+  },
+  "members_per_coop_typical": {
+   "value": null,
+   "note": "No public figure found for shrimp co-operatives of Long Phú; generator should choose its own (suggest 25-60 households, 1-4 ponds each)."
+  },
+  "survival_rate": {
+   "value": null,
+   "note": "Not found in sources; derive from yield: e.g. 16 t/ha at 110/m2 and 28 g implies about 52% (calculated, treat as plausible lower bound)."
+  },
+  "FCR": {
+   "value": [
+    1.17,
+    1.37
+   ],
+   "sources": [
+    10
+   ],
+   "confidence": "high",
+   "note": "mean 1.25-1.26; CTU super-intensive 1.09-1.21 (low confidence)."
+  },
+  "feed_per_crop_t_per_ha": {
+   "value": [
+    16.4,
+    26.9
+   ],
+   "sources": [
+    10
+   ],
+   "confidence": "high"
+  },
+  "harvest_size_con_per_kg": {
+   "value": [
+    36,
+    40
+   ],
+   "note": "derived from 26.5-27.6 g mean final weight (CTU RAS trials, 61-72 d); farms harvest earlier/smaller (70-100 con/kg) when disease or price pushes.",
+   "sources": [
+    11
+   ],
+   "confidence": "medium"
+  }
+ },
+ "inputs": [
+  {
+   "trade_name_or_class": "Industrial pellet feed 40-42% crude protein (starter/grower)",
+   "kind": "feed",
+   "active_ingredient": "crude protein 40-42%",
+   "use": "daily feed",
+   "dose": "3-16% of body weight per day, 4 meals/day 07:00,10:30,14:00,17:30; weekly adjustment",
+   "withdrawal_days": null,
+   "registration_status": "Feed must follow TT 16/2026/TT-BNNMT and QCVN on aquafeed (TT 67/2025/TT-BNNMT)",
+   "sources": [
+    10,
+    23
+   ],
+   "confidence": "medium",
+   "note": "Source gives the protein and schedule used in trials, not brands."
+  },
+  {
+   "trade_name_or_class": "CP (C.P. Vietnam) shrimp feed lines",
+   "kind": "feed",
+   "active_ingredient": "protein about 38-42% (unverified)",
+   "use": "daily feed",
+   "dose": "per label",
+   "withdrawal_days": null,
+   "registration_status": "brand assumed on the market; label registration not checked",
+   "sources": [],
+   "confidence": "low",
+   "note": "Brand from general knowledge; no source fetched."
+  },
+  {
+   "trade_name_or_class": "Grobest shrimp feed",
+   "kind": "feed",
+   "active_ingredient": "protein about 38-42% (unverified)",
+   "use": "daily feed",
+   "dose": "per label",
+   "withdrawal_days": null,
+   "registration_status": "not checked",
+   "sources": [],
+   "confidence": "low",
+   "note": "Brand from general knowledge."
+  },
+  {
+   "trade_name_or_class": "Uni-President / Việt Thắng / Tomboy shrimp feed",
+   "kind": "feed",
+   "active_ingredient": "protein about 36-42% (unverified)",
+   "use": "daily feed",
+   "dose": "per label",
+   "withdrawal_days": null,
+   "registration_status": "not checked",
+   "sources": [],
+   "confidence": "low",
+   "note": "Brands from general knowledge."
+  },
+  {
+   "trade_name_or_class": "Probiotic (Bacillus spp., Lactobacillus) generic product",
+   "kind": "probiotic",
+   "active_ingredient": "Bacillus subtilis/licheniformis etc.",
+   "use": "degrade organic matter, suppress Vibrio",
+   "dose": "per label, periodic",
+   "withdrawal_days": 0,
+   "registration_status": "must be on the approved list of environment-treatment products (TT 16/2026/TT-BNNMT)",
+   "sources": [
+    13
+   ],
+   "confidence": "medium",
+   "note": "Cục Thú y guidance recommends periodic probiotics; no trade name verified."
+  },
+  {
+   "trade_name_or_class": "Vitamin C + digestive enzyme + beta-glucan feed additive",
+   "kind": "feed additive",
+   "active_ingredient": "ascorbic acid, beta-glucan",
+   "use": "immunity during weather swings",
+   "dose": "per label",
+   "withdrawal_days": 0,
+   "registration_status": "permitted as feed additive",
+   "sources": [
+    13
+   ],
+   "confidence": "medium",
+   "note": null
+  },
+  {
+   "trade_name_or_class": "Agricultural lime (CaCO3) / dolomite",
+   "kind": "mineral",
+   "active_ingredient": "calcium carbonate, CaMg(CO3)2",
+   "use": "pH and alkalinity",
+   "dose": "pond preparation; top-up when alkalinity <100 mg/L",
+   "withdrawal_days": 0,
+   "registration_status": "allowed",
+   "sources": [
+    13
+   ],
+   "confidence": "medium",
+   "note": "Dose not sourced."
+  },
+  {
+   "trade_name_or_class": "Mineral mix Ca/Mg/K",
+   "kind": "mineral",
+   "active_ingredient": "Ca >200, Mg >600, K >300 mg/L target in low-salinity water",
+   "use": "shrimp moulting",
+   "dose": "per target",
+   "withdrawal_days": 0,
+   "registration_status": "allowed",
+   "sources": [
+    24
+   ],
+   "confidence": "low",
+   "note": "Target values from a single farm protocol document."
+  },
+  {
+   "trade_name_or_class": "Chlorine / TCCA",
+   "kind": "disinfectant",
+   "active_ingredient": "sodium/calcium hypochlorite, trichloroisocyanuric acid",
+   "use": "treat reservoir water; disinfect diseased pond (>=30 ppm)",
+   "dose": "30 ppm minimum for diseased pond water before discharge",
+   "withdrawal_days": null,
+   "registration_status": "allowed disinfectant (Cục Thú y guidance)",
+   "sources": [
+    13
+   ],
+   "confidence": "high",
+   "note": "Not for use in the crop pond with shrimp; withdrawal not defined."
+  },
+  {
+   "trade_name_or_class": "Iodine (povidone-iodine)",
+   "kind": "disinfectant",
+   "active_ingredient": "iodine",
+   "use": "wash nauplii 1-2 ppm (hatchery); water treatment",
+   "dose": "1-2 ppm nauplii wash",
+   "withdrawal_days": null,
+   "registration_status": "allowed disinfectant",
+   "sources": [
+    12
+   ],
+   "confidence": "medium",
+   "note": null
+  },
+  {
+   "trade_name_or_class": "Formalin",
+   "kind": "disinfectant",
+   "active_ingredient": "formaldehyde",
+   "use": "wash nauplii/eggs 100-200 ppm (hatchery)",
+   "dose": "100-200 ppm",
+   "withdrawal_days": null,
+   "registration_status": "allowed in hatchery guidance",
+   "sources": [
+    12
+   ],
+   "confidence": "medium",
+   "note": null
+  },
+  {
+   "trade_name_or_class": "Doxycycline product (e.g. VINADOXYL-TS)",
+   "kind": "veterinary drug",
+   "active_ingredient": "doxycycline",
+   "use": "Vibrio red-body disease, prescription only",
+   "dose": "per label",
+   "withdrawal_days": 28,
+   "registration_status": "listed in a registered vet-drug catalogue (search result)",
+   "sources": [
+    25
+   ],
+   "confidence": "low",
+   "note": "Withdrawal 4 weeks is for that product label; confirm each product label."
+  },
+  {
+   "trade_name_or_class": "Oxytetracycline / tetracycline",
+   "kind": "veterinary drug (restricted)",
+   "active_ingredient": "oxytetracycline",
+   "use": "bacterial disease",
+   "dose": "per label",
+   "withdrawal_days": null,
+   "registration_status": "restricted, MRL 100 ppb",
+   "sources": [
+    14
+   ],
+   "confidence": "medium",
+   "note": "Withdrawal days depend on the product label; not found."
+  },
+  {
+   "trade_name_or_class": "Florfenicol",
+   "kind": "veterinary drug (restricted)",
+   "active_ingredient": "florfenicol",
+   "use": "bacterial disease",
+   "dose": "per label",
+   "withdrawal_days": null,
+   "registration_status": "restricted, MRL 1000 ppb (2009-2012 list)",
+   "sources": [
+    14
+   ],
+   "confidence": "medium",
+   "note": "Find product label for withdrawal; one catalogue product shows 4 weeks (fish product)."
+  },
+  {
+   "trade_name_or_class": "BANNED: chloramphenicol, nitrofurans (furazolidone), malachite green, gentian violet, fluoroquinolones (enrofloxacin, ciprofloxacin, ofloxacin), metronidazole, trichlorfon, cypermethrin, deltamethrin, trifluralin, colchicine",
+   "kind": "banned",
+   "active_ingredient": "see list",
+   "use": "must never be used or appear in records",
+   "dose": "n/a",
+   "withdrawal_days": null,
+   "registration_status": "banned (TT 15/2009 and amendments; carried in later circulars)",
+   "sources": [
+    14
+   ],
+   "confidence": "high",
+   "note": "List is the 2009-2012 version; verify against the current circular before relying on it."
+  }
+ ],
+ "pests_diseases": [
+  {
+   "name": "White spot (WSSV)",
+   "season": "Nov-Mar in the south (season change)",
+   "shrimp_age_days": "20-45 and 60-65",
+   "signs": "sudden feed stop, pink-red body, white spots 0.5-2 mm, mortality 80-100% in 2-5 days",
+   "measures": "PCR-screened seed, reservoir water treatment, crab fence, chlorine 30 ppm for infected pond, report to vet authority",
+   "share": "40-50% of reported outbreaks nationally",
+   "sources": [
+    12
+   ],
+   "confidence": "high"
+  },
+  {
+   "name": "AHPND/EMS",
+   "season": "all year, peak Mar-Aug (>30 C, organic load)",
+   "shrimp_age_days": "10-45",
+   "measures": "clean seed (PCR), probiotics, avoid overfeeding",
+   "sources": [
+    12
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "EHP (microsporidia)",
+   "season": "dry season; water >30 C and salinity >25 ppt",
+   "shrimp_age_days": "30-60",
+   "signs": "slow growth, uneven size",
+   "sources": [
+    12
+   ],
+   "confidence": "high"
+  },
+  {
+   "name": "White feces syndrome (WFS)",
+   "season": "hot spells, 28-33 C, pH swings, low bottom oxygen",
+   "signs": "white floating faecal strands at pond corners, pale shrunken hepatopancreas",
+   "measures": "lower feed, siphon, probiotics",
+   "sources": [
+    12
+   ],
+   "confidence": "high"
+  },
+  {
+   "name": "TSV, IHHN, IMN, YHD",
+   "season": "see calendar.disease_months_south",
+   "sources": [
+    12
+   ],
+   "confidence": "low"
+  },
+  {
+   "name": "Shock from heavy rain",
+   "season": "rainy season, sudden salinity/pH drop",
+   "effect": "feed refusal, surface gasping, mass mortality; early harvest at a loss",
+   "sources": [
+    16
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Salinity intrusion",
+   "season": "dry season",
+   "note": "Province stocking calendar is built around it; farms store water.",
+   "sources": [
+    15
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Loss rate in Sóc Trăng 2024",
+   "value": "damaged area held below 5.4% of stocked area",
+   "sources": [
+    21
+   ],
+   "confidence": "low"
+  }
+ ],
+ "prices": {
+  "unit": "VND/kg",
+  "series": [
+   {
+    "date": "2026-12-01",
+    "species": "whiteleg",
+    "size_con_per_kg": 100,
+    "price_vnd_per_kg": 95000,
+    "place": "national median of trader quotes (Cần Thơ, Cà Mau, An Giang...)",
+    "source": 6,
+    "confidence": "medium",
+    "note": "at-pond price; 31 quotes in last 7 days for 80 con/kg, range 110,000-117,000"
+   },
+   {
+    "date": "2026-12-01",
+    "species": "whiteleg",
+    "size_con_per_kg": 90,
+    "price_vnd_per_kg": 104000,
+    "place": "national median of trader quotes (Cần Thơ, Cà Mau, An Giang...)",
+    "source": 6,
+    "confidence": "medium",
+    "note": "at-pond price; 31 quotes in last 7 days for 80 con/kg, range 110,000-117,000"
+   },
+   {
+    "date": "2026-12-01",
+    "species": "whiteleg",
+    "size_con_per_kg": 80,
+    "price_vnd_per_kg": 115000,
+    "place": "national median of trader quotes (Cần Thơ, Cà Mau, An Giang...)",
+    "source": 6,
+    "confidence": "medium",
+    "note": "at-pond price; 31 quotes in last 7 days for 80 con/kg, range 110,000-117,000"
+   },
+   {
+    "date": "2026-12-01",
+    "species": "whiteleg",
+    "size_con_per_kg": 70,
+    "price_vnd_per_kg": 115000,
+    "place": "national median of trader quotes (Cần Thơ, Cà Mau, An Giang...)",
+    "source": 6,
+    "confidence": "medium",
+    "note": "at-pond price; 31 quotes in last 7 days for 80 con/kg, range 110,000-117,000"
+   },
+   {
+    "date": "2026-12-01",
+    "species": "whiteleg",
+    "size_con_per_kg": 60,
+    "price_vnd_per_kg": 117000,
+    "place": "national median of trader quotes (Cần Thơ, Cà Mau, An Giang...)",
+    "source": 6,
+    "confidence": "medium",
+    "note": "at-pond price; 31 quotes in last 7 days for 80 con/kg, range 110,000-117,000"
+   },
+   {
+    "date": "2026-12-01",
+    "species": "whiteleg",
+    "size_con_per_kg": 50,
+    "price_vnd_per_kg": 125000,
+    "place": "national median of trader quotes (Cần Thơ, Cà Mau, An Giang...)",
+    "source": 6,
+    "confidence": "medium",
+    "note": "at-pond price; 31 quotes in last 7 days for 80 con/kg, range 110,000-117,000"
+   },
+   {
+    "date": "2026-12-01",
+    "species": "whiteleg",
+    "size_con_per_kg": 40,
+    "price_vnd_per_kg": 135000,
+    "place": "national median of trader quotes (Cần Thơ, Cà Mau, An Giang...)",
+    "source": 6,
+    "confidence": "medium",
+    "note": "at-pond price; 31 quotes in last 7 days for 80 con/kg, range 110,000-117,000"
+   },
+   {
+    "date": "2026-12-01",
+    "species": "whiteleg",
+    "size_con_per_kg": 30,
+    "price_vnd_per_kg": 165000,
+    "place": "national median of trader quotes (Cần Thơ, Cà Mau, An Giang...)",
+    "source": 6,
+    "confidence": "medium",
+    "note": "at-pond price; 31 quotes in last 7 days for 80 con/kg, range 110,000-117,000"
+   },
+   {
+    "date": "2026-12-01",
+    "species": "whiteleg",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 240000,
+    "place": "national median of trader quotes (Cần Thơ, Cà Mau, An Giang...)",
+    "source": 6,
+    "confidence": "medium",
+    "note": "at-pond price; 31 quotes in last 7 days for 80 con/kg, range 110,000-117,000"
+   },
+   {
+    "date": "2026-11-30",
+    "species": "whiteleg",
+    "size_con_per_kg": 80,
+    "price_vnd_per_kg": 112000,
+    "place": "Cà Mau (trader quotes)",
+    "source": 6,
+    "confidence": "medium",
+    "note": null
+   },
+   {
+    "date": "2026-10-31",
+    "species": "whiteleg",
+    "size_con_per_kg": 100,
+    "price_vnd_per_kg": 93000,
+    "place": "Đắk Lắk (old Phú Yên), reference only",
+    "source": 3,
+    "confidence": "high",
+    "note": "not Mekong"
+   },
+   {
+    "date": "2026-10-31",
+    "species": "whiteleg",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 262000,
+    "place": "Cà Mau",
+    "source": 3,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-10-31",
+    "species": "black tiger",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 300000,
+    "place": "Cà Mau",
+    "source": 3,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-10-31",
+    "species": "black tiger",
+    "size_con_per_kg": 30,
+    "price_vnd_per_kg": 172000,
+    "place": "Cà Mau",
+    "source": 3,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-10-15",
+    "species": "whiteleg",
+    "size_con_per_kg": 100,
+    "price_vnd_per_kg": 92000,
+    "place": "Đắk Lắk (reference)",
+    "source": 2,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-10-15",
+    "species": "whiteleg",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 260000,
+    "place": "Cà Mau",
+    "source": 2,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-10-15",
+    "species": "black tiger",
+    "size_con_per_kg": 30,
+    "price_vnd_per_kg": 171000,
+    "place": "Cà Mau",
+    "source": 2,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-09-30",
+    "species": "whiteleg",
+    "size_con_per_kg": 100,
+    "price_vnd_per_kg": 92000,
+    "place": "Đắk Lắk (reference)",
+    "source": 4,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-09-30",
+    "species": "whiteleg",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 262000,
+    "place": "Cà Mau",
+    "source": 4,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-09-30",
+    "species": "black tiger",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 300000,
+    "place": "Cà Mau",
+    "source": 4,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-09-30",
+    "species": "black tiger",
+    "size_con_per_kg": 30,
+    "price_vnd_per_kg": 175000,
+    "place": "Cà Mau",
+    "source": 4,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-08-31",
+    "species": "whiteleg",
+    "size_con_per_kg": 100,
+    "price_vnd_per_kg": 87000,
+    "place": "Đắk Lắk (reference)",
+    "source": 5,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-08-31",
+    "species": "whiteleg",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 263000,
+    "place": "Cà Mau",
+    "source": 5,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-08-31",
+    "species": "black tiger",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 304000,
+    "place": "Cà Mau",
+    "source": 5,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-08-31",
+    "species": "black tiger",
+    "size_con_per_kg": 30,
+    "price_vnd_per_kg": 173000,
+    "place": "Cà Mau",
+    "source": 5,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-07-31",
+    "species": "whiteleg",
+    "size_con_per_kg": 100,
+    "price_vnd_per_kg": 90000,
+    "place": "Đắk Lắk (reference, derived: Aug 87,000 is 3,000 lower)",
+    "source": 5,
+    "confidence": "medium",
+    "note": null
+   },
+   {
+    "date": "2026-06-30",
+    "species": "whiteleg",
+    "size_con_per_kg": null,
+    "price_vnd_per_kg": null,
+    "place": "Cà Mau",
+    "source": 9,
+    "confidence": "high",
+    "note": "only changes vs May: size 20 down up to 17,500; sizes 30-100 down 5,500-11,000; tiger 20-40 down 6,000-15,000"
+   },
+   {
+    "date": "2026-04-15",
+    "species": "whiteleg",
+    "size_con_per_kg": 100,
+    "price_vnd_per_kg": 95000,
+    "place": "Đắk Lắk/Phú Yên (reference)",
+    "source": 8,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-04-15",
+    "species": "whiteleg",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 248000,
+    "place": "Cà Mau",
+    "source": 8,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-04-15",
+    "species": "black tiger",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 280000,
+    "place": "Cà Mau",
+    "source": 8,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-04-15",
+    "species": "black tiger",
+    "size_con_per_kg": 30,
+    "price_vnd_per_kg": 165000,
+    "place": "Cà Mau",
+    "source": 8,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-03-15",
+    "species": "whiteleg",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 252000,
+    "place": "Cà Mau (derived: April is 4,000 lower)",
+    "source": 8,
+    "confidence": "medium",
+    "note": null
+   },
+   {
+    "date": "2026-03-04",
+    "species": "whiteleg",
+    "size_con_per_kg": 100,
+    "price_vnd_per_kg": 90000,
+    "place": "An Giang (Miệt Thứ)",
+    "source": 18,
+    "confidence": "low",
+    "note": "approximate, from a search summary"
+   },
+   {
+    "date": "2026-01-15",
+    "species": "whiteleg",
+    "size_con_per_kg": 100,
+    "price_vnd_per_kg": 105000,
+    "place": "Đắk Lắk/Phú Yên (reference)",
+    "source": 7,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-01-15",
+    "species": "whiteleg",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 255000,
+    "place": "Cà Mau",
+    "source": 7,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-01-15",
+    "species": "black tiger",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 280000,
+    "place": "Cà Mau",
+    "source": 7,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2026-01-15",
+    "species": "black tiger",
+    "size_con_per_kg": 30,
+    "price_vnd_per_kg": 165000,
+    "place": "Cà Mau",
+    "source": 7,
+    "confidence": "high",
+    "note": null
+   },
+   {
+    "date": "2025-12-15",
+    "species": "whiteleg",
+    "size_con_per_kg": 100,
+    "price_vnd_per_kg": 104000,
+    "place": "Đắk Lắk/Phú Yên (reference; Jan is +1,000)",
+    "source": 7,
+    "confidence": "medium",
+    "note": null
+   },
+   {
+    "date": "2025-12-15",
+    "species": "whiteleg",
+    "size_con_per_kg": 20,
+    "price_vnd_per_kg": 255000,
+    "place": "Cà Mau",
+    "source": 7,
+    "confidence": "medium",
+    "note": "stable to Jan"
+   },
+   {
+    "date": "2025-12-31",
+    "species": "whiteleg",
+    "size_con_per_kg": null,
+    "price_vnd_per_kg": null,
+    "place": "Vĩnh Long (size 20-25: 240,000-260,000)",
+    "source": 26,
+    "confidence": "low",
+    "note": null
+   }
+  ],
+  "note": "Sóc Trăng-specific monthly prices per size 100/70/50 for 2025-mid 2026 were NOT found. The best verified series is Cà Mau (size 20) and a central-highland reference for size 100. Use tepbac 2026-12-01 as the size ladder: price rises about 10-20 percent between each step 100->80->50->30. Typical 2025-2026 range of size 100: 80,000-105,000.",
+  "undated_ranges": {
+   "Mekong_100_per_kg_90000_95000": {
+    "source": 27,
+    "confidence": "low",
+    "note": "articles with unclear year"
+   },
+   "size_30_160000_180000": {
+    "confidence": "low"
+   },
+   "size_50_70": "110,000-130,000 (unclear year)"
+  },
+  "farmgate_vs_lined_pond": {
+   "lined_pond_100_per_kg": 95000,
+   "earthen_pond_100_per_kg": [
+    80000,
+    85000
+   ],
+   "source": 27,
+   "confidence": "low",
+   "note": "Cà Mau article, year unclear"
+  },
+  "trend_2026": "Price fell after Tet 2026, softened further in June (peak harvest), stable to slightly up Sep-Dec 2026 (sources 2-5,9)."
+ },
+ "quality_grades": {
+  "by_count_con_per_kg": [
+   20,
+   30,
+   40,
+   50,
+   60,
+   70,
+   80,
+   90,
+   100
+  ],
+  "commercial_buckets": [
+   "20-25",
+   "30-40",
+   "50-70",
+   "80-100"
+  ],
+  "other": "uniformity, firm shell, no red body, no black gill, no antibiotic residue; processing plants test residues; head-on size count; price steps shown in prices.series",
+  "sources": [
+   6,
+   27
+  ],
+  "confidence": "medium"
+ },
+ "markets": {
+  "export_2026": {
+   "Vietnam_seafood_export_Q1_2026_USD_billion": 2.64,
+   "growth_pct": 14.5,
+   "Mar_2026_USD_million": 926.91,
+   "sources": [
+    8
+   ],
+   "confidence": "high"
+  },
+  "Taiwan_2025": {
+   "shrimp_export_USD_million": 100.745,
+   "growth_pct": 40.8,
+   "share_pct": 50.12,
+   "sources": [
+    7
+   ],
+   "confidence": "high"
+  },
+  "processors_buyers": {
+   "names": [
+    "Minh Phú",
+    "Sao Ta (Sóc Trăng)",
+    "Stapimex (Sóc Trăng)",
+    "Camimex",
+    "Thuận Phước",
+    "Thông Thuận"
+   ],
+   "sources": [
+    28
+   ],
+   "confidence": "low",
+   "note": "Only Sao Ta and Minh Phú appear in a headline I saw; the rest from general knowledge, not verified."
+  },
+  "channels": [
+   "traders (thương lái) at pond",
+   "processing plant purchasing stations in Sóc Trăng, Cà Mau, Bạc Liêu",
+   "co-operative collective sale"
+  ],
+  "requirements": {
+   "antibiotics": "banned and MRL-limited lists (source 14)",
+   "traceability": "pond code, seed quarantine certificate, treatment log",
+   "certificates": "VietGAP/ASC/BAP commonly asked; not researched here"
+  },
+  "confidence": "low"
+ },
+ "sensors_or_measurements": {
+  "DO_mg_per_L": {
+   "normal": ">4 (Cục Thú y); QCVN >=3.5",
+   "alarm": "<3 night, <2 emergency",
+   "observed": [
+    3.31,
+    5.57
+   ],
+   "sources": [
+    10,
+    13
+   ],
+   "confidence": "medium",
+   "note": "alarm levels are conventional, not from the sources."
+  },
+  "pH": {
+   "normal": [
+    7.5,
+    8.5
+   ],
+   "QCVN": [
+    7,
+    9
+   ],
+   "observed_range": [
+    5.93,
+    9.1
+   ],
+   "daily_swing": "<=0.5 recommended (not found in a Vietnamese source: gap)",
+   "alarm": "<7.0 or >9.0",
+   "sources": [
+    10,
+    13
+   ],
+   "confidence": "medium"
+  },
+  "salinity_ppt": {
+   "QCVN_intake": [
+    5,
+    35
+   ],
+   "observed_Tran_De_Oct_Jan": [
+    9.4,
+    10.6
+   ],
+   "dry_season": "higher; EHP risk above 25",
+   "rainy": "drops, WSSV/TSV risk at sudden drop",
+   "sources": [
+    10,
+    12
+   ],
+   "confidence": "medium"
+  },
+  "temperature_C": {
+   "QCVN": [
+    18,
+    33
+   ],
+   "optimal_feeding": [
+    27,
+    31
+   ],
+   "note": "feed intake falls ~50% at 24 C",
+   "observed_ponds": [
+    28.0,
+    32.3
+   ],
+   "sources": [
+    10,
+    11
+   ],
+   "confidence": "high"
+  },
+  "alkalinity_mg_CaCO3_L": {
+   "normal": ">100 (Cục Thú y); QCVN 60-180",
+   "observed_mean": [
+    188.6,
+    190.3
+   ],
+   "alarm": "<60",
+   "sources": [
+    10,
+    13
+   ],
+   "confidence": "high"
+  },
+  "TAN_NH4N_mg_L": {
+   "observed_mean": [
+    0.49,
+    0.57
+   ],
+   "safe": "<2 (Boyd); 2.44/3.55/3.95 at 15/25/35 ppt (Lin and Chen)",
+   "sources": [
+    10,
+    11
+   ],
+   "confidence": "high"
+  },
+  "NO2N_mg_L": {
+   "observed_mean": [
+    2.39,
+    4.17
+   ],
+   "safe": "6.1 for PL at 15 ppt; growth drops at 20",
+   "sources": [
+    10,
+    11
+   ],
+   "confidence": "medium"
+  },
+  "NH3_mg_L": {
+   "value": null,
+   "note": "no official Vietnamese threshold found; common practice <0.1"
+  },
+  "H2S_mg_L": {
+   "value": null,
+   "note": "\"minimum allowed\" only (Cục Thú y); common practice <0.01-0.05"
+  },
+  "COD_mg_L": {
+   "QCVN": "<=150",
+   "observed": [
+    11.7,
+    12.9
+   ],
+   "sources": [
+    10
+   ],
+   "confidence": "high"
+  },
+  "QCVN_status": "QCVN 02-19:2014/BNNPTNT: one page says it was replaced on 2023-11-01, another not; verify the current standard."
+ },
+ "labour_and_costs": {
+  "production_cost_vnd_per_kg": {
+   "Ca_Mau_whiteleg": 75000,
+   "CTU_lined_ponds_Mekong_survey": 81100,
+   "sources": [
+    29
+   ],
+   "confidence": "low",
+   "note": "both from summaries; years 2020-2025 unclear"
+  },
+  "cost_per_ha_crop": {
+   "Vinh_Chau_vnd_million": 567.25,
+   "lined_pond_Mekong_vnd_billion": 1.3,
+   "sources": [
+    29
+   ],
+   "confidence": "low"
+  },
+  "cost_items": [
+   "seed",
+   "feed (largest, 16-27 t/ha)",
+   "electricity for aeration 24 h/day",
+   "probiotics and minerals",
+   "lime",
+   "labour",
+   "fuel",
+   "harvest",
+   "bank interest"
+  ],
+  "breakeven_check": {
+   "note": "At about 75,000-85,000 VND/kg cost, size 100 at 80,000-105,000 gives thin margin; size 50-70 at 110,000-125,000 gives about 25,000-45,000/kg profit."
+  },
+  "seed_price": {
+   "see": "farm_structure.seed"
+  },
+  "labour": {
+   "value": null,
+   "note": "no source"
+  }
+ },
+ "gaps": [
+  "Sóc Trăng-specific monthly farm-gate prices by size 100/70/50 for 2025: not found; only Cà Mau size 20 and a central-highland size 100 are verified.",
+  "No dated size-70 and size-50 prices except 2026-12-01 national median.",
+  "Survival rate, crops per year, super-intensive densities: no verified source.",
+  "Feed brand protein %, feed tables by age: no source fetched; brand names flagged low confidence.",
+  "Withdrawal days of approved drugs: only one product label seen (4 weeks, doxycycline); current approved-product list (Cục Thủy sản/Cục Thú y) was not retrievable.",
+  "NH3, H2S, pH daily swing thresholds: no Vietnamese official source found.",
+  "Final commune name and absorbed units for Long Phú: resolution text not opened; Cần Thơ portal pbgdpl.cantho.gov.vn unreachable (DNS error).",
+  "Hatchery certificate details and quarantine fee/time: only the legal basis found (TT 03/2026/TT-BNNMT, TT 16/2026/TT-BNNMT, Luật Thủy sản 2017 amended, NĐ 26/2019, NĐ 37/2024).",
+  "Several price articles (laodong.vn, tuoitre tags) could not be fetched; their numbers were not used except noted undated ranges.",
+  "Weather: written (365 rows, 2025-11-30 to 2026-11-29)."
+ ]
+}

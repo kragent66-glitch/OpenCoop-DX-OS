@@ -1,0 +1,1041 @@
+{
+ "sector": "tea",
+ "place": [
+  {
+   "cooperative": "HTX Chè Tân Cương (generic dev cooperative)",
+   "province": "Thái Nguyên",
+   "province_former": "Thái Nguyên (merged with Bắc Kạn from 1 Jul 2025, name kept; Nghị quyết 202/2025/QH15)",
+   "commune": "xã Tân Cương",
+   "commune_former": [
+    "xã Tân Cương (thành phố Thái Nguyên)",
+    "xã Thịnh Đức",
+    "xã Bình Sơn"
+   ],
+   "lat": 21.55,
+   "lon": 105.7,
+   "notes": "New xã Tân Cương formed 1 Jul 2025 by merging Tân Cương, Thịnh Đức, Bình Sơn (Nghị quyết 1683/NQ-UBTVQH15, art.1). Coordinates approximate (used for weather.csv; Open-Meteo snapped to 21.5466,105.7362, elevation 86 m). Former thành phố Thái Nguyên level no longer exists (two-level government). Hamlets named in a 2026 survey: Khe Lim, Nam Đồng, Hồng Thái 1, Hồng Thái 2.",
+   "source_ids": [
+    1,
+    2,
+    3
+   ],
+   "confidence": "medium"
+  },
+  {
+   "cooperative": "HTX Chè La Bằng (generic dev cooperative)",
+   "province": "Thái Nguyên",
+   "province_former": "Thái Nguyên",
+   "commune": "xã La Bằng",
+   "commune_former": [
+    "xã La Bằng (huyện Đại Từ)",
+    "xã Hoàng Nông",
+    "xã Tiên Hội"
+   ],
+   "lat": 21.58,
+   "lon": 105.62,
+   "notes": "New xã La Bằng formed 1 Jul 2025 from La Bằng, Hoàng Nông, Tiên Hội (Nghị quyết 1683/NQ-UBTVQH15, khoản 31). Huyện Đại Từ abolished as an administrative level; the separate new xã Đại Từ is a different unit (Bình Thuận, Khôi Kỳ, Mỹ Yên, Lục Ba). Coordinates approximate (not verified against a gazetteer); weather.csv is for the Tân Cương point, La Bằng is about 8 km west so use it as proxy.",
+   "source_ids": [
+    1,
+    2,
+    3
+   ],
+   "confidence": "medium"
+  }
+ ],
+ "calendar": {
+  "flushes": {
+   "summary": "Plucking roughly March to October for green tea; winter flush (vụ đông) late Nov to Jan only under cover/for Tết; spring tea arrives from late Feb/early Mar. Local sources do NOT give an official lứa table for Thái Nguyên.",
+   "spring_xuan": {
+    "months": "2-4 (first buds from late Feb/early Mar; 2025 spring had 2 pickings in early March)",
+    "price_note": "spring and winter flush sell highest",
+    "source_ids": [
+     7
+    ],
+    "confidence": "medium"
+   },
+   "main_summer_he": {
+    "months": "5-8",
+    "confidence": "low"
+   },
+   "autumn_winter_thu_dong": {
+    "months": "9-11 (open field); Dec-Jan only with greenhouse/Tết teas",
+    "source_ids": [
+     6
+    ],
+    "confidence": "low"
+   },
+   "interval_days": {
+    "spaced_picking_hai_dan_lua": "30-35 days per flush (research, Vietnam general)",
+    "hai_san_trat": "25-30 flushes per year, PHI-unsafe (7-10 days)",
+    "hai_ky_by_hand_or_machine": "cuts number of pickings 60% vs san trật; pick when 70-75% of buds qualify",
+    "spring_to_main_gap": "main-season tea about 35-40 days after spring harvest (2025 report)",
+    "source_ids": [
+     5,
+     7
+    ],
+    "confidence": "medium"
+   },
+   "flushes_per_year_estimate": {
+    "value": "6-8 on spaced picking; dispersed (non-intensive) plots 4-6; premium đinh line 5-7 batches per year (seller claim)",
+    "source_ids": [
+     5,
+     13
+    ],
+    "confidence": "low",
+    "note": "Generator default suggestion: 7 flushes, lứa 1 about 1 Mar, then every 30-35 d, last about 20 Oct; winter-flush sold for Tết (1.5-2x price)."
+   }
+  },
+  "plucking_standards": [
+   {
+    "name": "1 tôm 1 lá",
+    "use": "nõn, đinh, premium",
+    "source_ids": [
+     8
+    ],
+    "confidence": "medium"
+   },
+   {
+    "name": "1 tôm 2 lá",
+    "use": "mainstream green tea, highest bud weight and yield per flush",
+    "source_ids": [
+     8
+    ],
+    "confidence": "medium"
+   },
+   {
+    "name": "1 tôm 2-3 lá",
+    "use": "standard processing",
+    "source_ids": [
+     5
+    ],
+    "confidence": "medium"
+   },
+   {
+    "name": "1 tôm (đinh)",
+    "use": "đinh, picked about 5-7 am for premium",
+    "source_ids": [
+     9,
+     8
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "pruning_and_fertilizing": {
+   "organic_basal": "Dec-Jan after pruning (đốn)",
+   "n_split": "Feb, May, Aug (restoration tea) / Mar, May, Jul, Sep for NPK 3:1:2 (matcha-type programme)",
+   "source_ids": [
+    5
+   ],
+   "confidence": "medium"
+  },
+  "pest_windows": {
+   "rầy xanh": "Mar-May and Sep-Oct (season change)",
+   "bọ xít muỗi": "Apr-May, Jul-Aug, Oct-Dec",
+   "phồng lá": "Mar-May and Sep-Oct, 15-20 C humid",
+   "thối búp": "Jul-Sep long rain, 27 C, RH>90%",
+   "đốm xám": "May-Oct",
+   "nhện đỏ": "dry hot spells; Lâm Đồng Jan-Apr (other region)",
+   "source_ids": [
+    5
+   ],
+   "confidence": "medium"
+  }
+ },
+ "varieties_or_species": [
+  {
+   "name": "Trung du (local, small-leaf)",
+   "share_pct": "about 5% of La Bằng; 5.7-14.3% in Tân Cương sample (2026)",
+   "role": "soul of the Tân Cương GI flavour, shrinking; conservation scheme 2021-2025 above 27 billion VND",
+   "source_ids": [
+    4,
+    10,
+    11
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "LDP1",
+   "share_pct": "dominant new variety; 21.05 of 22.61 million cuttings certified in 2023",
+   "yield_t_per_ha": "about 12-15 (province avg 11.8-12.4; Tân Cương 15 t/ha cited 2020)",
+   "source_ids": [
+    4,
+    10,
+    11,
+    12
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "TRI777",
+   "share_pct": "1.56 million cuttings certified 2023",
+   "source_ids": [
+    4
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Kim Tuyên",
+   "note": "named as high-yield new variety; trial 10-year mean 6.89 t/ha (not Thái Nguyên-specific)",
+   "source_ids": [
+    10,
+    14
+   ],
+   "confidence": "low"
+  },
+  {
+   "name": "PH1",
+   "note": "PH10 about 83% of LDP1 yield in a trial; PH1 itself not found",
+   "confidence": "low"
+  },
+  {
+   "name": "Phúc Thọ, Long Vân, VN20",
+   "note": "named for La Bằng new varieties",
+   "source_ids": [
+    11
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Bát Tiên",
+   "note": null,
+   "confidence": "low",
+   "gap": "No source found."
+  }
+ ],
+ "yield": {
+  "fresh_leaf_t_per_ha_per_year": {
+   "province_avg": [
+    11.83,
+    12.38
+   ],
+   "tan_cuong_survey_2026": {
+    "viet_gap": 10.8,
+    "non_viet_gap": 9.5
+   },
+   "tan_cuong_2020": 15.0,
+   "tan_cuong_commune_2025": "8376 t / 651.92 ha = 12.8",
+   "source_ids": [
+    10,
+    12,
+    15
+   ],
+   "confidence": "medium"
+  },
+  "per_flush": {
+   "value": null,
+   "note": "Not published. Derive: annual / flushes; 15-20 kg dried shoot tea per sào (360 m2 Bắc Bộ) per picking in spring 2025 = about 417-556 kg dry/ha, i.e. about 2-2.8 t fresh/ha at 5:1.",
+   "source_ids": [
+    7
+   ],
+   "confidence": "low"
+  }
+ },
+ "farm_structure": {
+  "tan_cuong": {
+   "tea_area_ha": [
+    651.92,
+    657
+   ],
+   "vietgap_ha": 184.49,
+   "cooperatives": 31,
+   "craft_villages": 12,
+   "ocop_products": "22+, 3-5 star",
+   "fresh_output_t": "6100 t Jan-May 2026; 8376 t/yr (2025)",
+   "target_area_ha_2030": 1000,
+   "survey_sample_area_per_household_ha": "about 1.17 (non-VietGAP) to 1.47 (VietGAP) computed from survey totals; sample, high",
+   "source_ids": [
+    2,
+    10,
+    16
+   ],
+   "confidence": "medium"
+  },
+  "la_bang": {
+   "tea_area_ha": 1135.7,
+   "in_production_ha": 1079.3,
+   "vietgap_ha": 360,
+   "organic_ha": 17,
+   "growing_area_code_ha": 65.31,
+   "cooperatives": 10,
+   "production_groups_viet_gap_or_organic": 28,
+   "small_processing_shops": 160,
+   "ocop_products": 6,
+   "collective_trademark_since": 2011,
+   "source_ids": [
+    11,
+    17
+   ],
+   "confidence": "medium"
+  },
+  "sample_cooperatives": [
+   {
+    "name": "Chè La Bằng coop (founded 2006)",
+    "raw_ha": 30,
+    "organic_ha": 17,
+    "households": "nearly 200",
+    "workers": "7 permanent + 12-15 seasonal"
+   },
+   {
+    "name": "HTX Hảo Đạt (Tân Cương)",
+    "raw_ha": "about 60 (2025) vs 18 (older)",
+    "output": "about 100 t commercial tea/yr",
+    "staff": "60+ regular, 200+ seasonal",
+    "source_ids": [
+     18
+    ]
+   },
+   {
+    "name": "HTX Tâm Trà (Tân Cương)",
+    "raw_ha": 120,
+    "members": 26,
+    "confidence": "low"
+   }
+  ],
+  "typical_household_ha": "0.3-1.5 ha; members per cooperative 20-200 households",
+  "province_context": {
+   "tea_ha": 22177,
+   "fresh_t": 275725,
+   "value_billion_vnd": 14000,
+   "cooperatives_2023": 163,
+   "enterprises_2023": 38,
+   "craft_villages": 251,
+   "viet_gap_pct_2023": 70,
+   "organic_viet_gap_ha_2023": 5148,
+   "area_codes_2023": 45,
+   "ocop_tea_products_2023": 151,
+   "source_ids": [
+    4,
+    10
+   ]
+  },
+  "gap": "Member count of Tân Cương cooperatives other than samples not published; household count for both communes not found."
+ },
+ "inputs": [
+  {
+   "trade_name": "Rufast 3EC",
+   "active_ingredient": "acrinathrin",
+   "type": "pesticide",
+   "use": "nhện đỏ",
+   "dose": "0.15 l/ha in 400 l water",
+   "phi_days": 7,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Applaud 10WP / Encofezin / Butyl",
+   "active_ingredient": "buprofezin",
+   "type": "pesticide",
+   "use": "rầy xanh, bọ xít muỗi",
+   "dose": "0.5-1.5 kg/ha in 320-500 l",
+   "phi_days": 7,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Trebon 10EC",
+   "active_ingredient": "etofenprox",
+   "type": "pesticide",
+   "use": "bọ trĩ, bọ xít muỗi",
+   "dose": "0.7 l/ha in 700 l",
+   "phi_days": 7,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Comite 73EC",
+   "active_ingredient": "propargite",
+   "type": "pesticide",
+   "use": "nhện đỏ",
+   "dose": "8-25 ml/10 l (400-700 l/ha)",
+   "phi_days": 7,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Padan 50SP",
+   "active_ingredient": "cartap",
+   "type": "pesticide",
+   "use": "rầy xanh",
+   "dose": "1.5 kg/ha in 500 l",
+   "phi_days": 7,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Nissorun 5EC",
+   "active_ingredient": "hexythiazox",
+   "type": "pesticide",
+   "use": "nhện đỏ",
+   "dose": "0.4-0.6 l/ha in 400 l",
+   "phi_days": 7,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Bestox 5EC",
+   "active_ingredient": "alpha-cypermethrin",
+   "type": "pesticide",
+   "use": "bọ cánh tơ",
+   "dose": "0.4-0.6 l/ha in 400 l",
+   "phi_days": 5,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Mospilan 3EC",
+   "active_ingredient": "acetamiprid",
+   "type": "pesticide",
+   "use": "rầy xanh",
+   "dose": "0.5-0.75 l/ha in 500 l",
+   "phi_days": 7,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Dandy 15EC",
+   "active_ingredient": "pyridaben",
+   "type": "pesticide",
+   "use": "nhện đỏ",
+   "dose": "1.0-1.5 l/ha in 600 l",
+   "phi_days": 3,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "BTB 16BTN / Dipel",
+   "active_ingredient": "Bacillus thuringiensis",
+   "type": "pesticide",
+   "use": "sâu róm, sâu cuốn lá, bọ xít muỗi",
+   "dose": "0.5-2.0 l/ha in 800 l",
+   "phi_days": 3,
+   "registration_status": "biological; Dipel in 2026 draft list for chè",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19,
+    20
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Abapro 5.8EC",
+   "active_ingredient": "abamectin/emamectin type (label to confirm)",
+   "type": "pesticide",
+   "use": "rầy xanh",
+   "dose": "per label",
+   "phi_days": null,
+   "registration_status": "in 2026 draft Phụ lục I for rầy xanh/chè (draft, not final)",
+   "unit_price_vnd": null,
+   "source_ids": [
+    20
+   ],
+   "confidence": "low"
+  },
+  {
+   "trade_name": "Manage 5WP",
+   "active_ingredient": "imibenconazole",
+   "type": "pesticide",
+   "use": "bệnh phồng lá",
+   "dose": "3.0-4.5 kg/ha in 400 l",
+   "phi_days": 7,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19,
+    20
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Daconil 75WP",
+   "active_ingredient": "chlorothalonil",
+   "type": "pesticide",
+   "use": "đốm lá",
+   "dose": "1.5-2.5 per ha in 400 l",
+   "phi_days": 14,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted; check current registration",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "low"
+  },
+  {
+   "trade_name": "Tilt Super 300EC",
+   "active_ingredient": "difenoconazole+propiconazole",
+   "type": "pesticide",
+   "use": "đốm lá",
+   "dose": "0.2-0.5 l/ha in 400 l",
+   "phi_days": 14,
+   "registration_status": "PHI/dose from QD 88/2001/QD-BNN (old list; labels today may differ, check label); name also in 2026 draft list unless noted; check current registration",
+   "unit_price_vnd": null,
+   "source_ids": [
+    19
+   ],
+   "confidence": "low"
+  },
+  {
+   "trade_name": "Sokupi 36AS / DC-Tron Plus",
+   "active_ingredient": "biological (Sokupi 36 AS; DC-Tron Plus plant oil)",
+   "type": "pesticide",
+   "use": "rầy xanh, bọ cánh tơ, nhện đỏ",
+   "dose": "per label",
+   "phi_days": null,
+   "registration_status": "named as effective biologicals for VietGAP tea",
+   "unit_price_vnd": null,
+   "source_ids": [
+    5
+   ],
+   "confidence": "low"
+  },
+  {
+   "trade_name": "Urê",
+   "active_ingredient": "N 46%",
+   "type": "fertilizer",
+   "use": "N top-dressing",
+   "dose": "bearing tea total N 200 kg/ha/yr (restoration); split Feb, May, Aug",
+   "phi_days": null,
+   "source_ids": [
+    5
+   ],
+   "confidence": "medium",
+   "unit_price_vnd": null
+  },
+  {
+   "trade_name": "Supe lân",
+   "active_ingredient": "P2O5",
+   "type": "fertilizer",
+   "use": "basal Dec-Jan",
+   "dose": "up to 300 kg P2O5/ha restoration",
+   "phi_days": null,
+   "source_ids": [
+    5
+   ],
+   "confidence": "medium",
+   "unit_price_vnd": null
+  },
+  {
+   "trade_name": "Kali clorua (KCl)",
+   "active_ingredient": "K2O 60%",
+   "type": "fertilizer",
+   "use": "K top-dressing Feb and Jun; raises resistance to thối búp",
+   "dose": "200 kg K2O/ha restoration",
+   "phi_days": null,
+   "source_ids": [
+    5
+   ],
+   "confidence": "medium",
+   "unit_price_vnd": null
+  },
+  {
+   "trade_name": "NPK 3:1:2",
+   "active_ingredient": "N-P-K",
+   "type": "fertilizer",
+   "use": "main programme, 4 splits Mar 30%, May 20%, Jul 30%, Sep 20%",
+   "dose": "700-800 kg/ha/yr",
+   "phi_days": null,
+   "source_ids": [
+    5
+   ],
+   "confidence": "medium",
+   "unit_price_vnd": null
+  },
+  {
+   "trade_name": "Phân hữu cơ vi sinh",
+   "active_ingredient": "organic + microbes",
+   "type": "fertilizer",
+   "use": "basal after pruning Dec-Jan; Xuân Dương 2026 plan priced it 9,500 VND/kg",
+   "dose": "3,000-7,000 kg/ha; 25-30 t/ha organic for restoration",
+   "phi_days": null,
+   "unit_price_vnd": 9500,
+   "source_ids": [
+    5,
+    21
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "Phân bón lá sinh học",
+   "active_ingredient": "foliar biological",
+   "type": "fertilizer",
+   "use": "supplement",
+   "dose": "53 l per 3 ha in plan",
+   "phi_days": null,
+   "unit_price_vnd": 150000,
+   "unit": "VND/l",
+   "source_ids": [
+    21
+   ],
+   "confidence": "medium"
+  },
+  {
+   "trade_name": "MgSO4",
+   "active_ingredient": "Mg",
+   "type": "fertilizer",
+   "use": "Feb 60%, May 40%",
+   "dose": "75-85 kg/ha",
+   "phi_days": null,
+   "source_ids": [
+    5
+   ],
+   "confidence": "medium",
+   "unit_price_vnd": null
+  },
+  {
+   "trade_name": "Đậu tương ủ",
+   "active_ingredient": "fermented soybean",
+   "type": "fertilizer",
+   "use": "irrigated Feb and May/Aug; 30-60 days before picking",
+   "dose": "1,000 kg/ha",
+   "phi_days": null,
+   "source_ids": [
+    5
+   ],
+   "confidence": "low",
+   "unit_price_vnd": null
+  }
+ ],
+ "inputs_note": "phi_days from old Quyết định 88/2001/QĐ-BNN; the 2026 draft Phụ lục I (dự thảo Thông tư BNNMT, accessed 2026-12-01) lists registered trade names but no PHI. Spaced picking implies a gap of 7-10 days or more; labels govern. The generator must enforce a no-harvest window per phi_days.",
+ "pests_diseases": [
+  {
+   "name": "rầy xanh (Empoasca flavescens)",
+   "months": "3-5, 9-10",
+   "products": [
+    "Applaud 10WP",
+    "Mospilan 3EC",
+    "Padan 50SP",
+    "Abapro 5.8EC",
+    "Sokupi 36AS"
+   ],
+   "source_ids": [
+    5,
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "bọ xít muỗi (Helopeltis theivora)",
+   "months": "4-5, 7-8, 10-12",
+   "products": [
+    "Trebon 10EC",
+    "Applaud 10WP",
+    "Dipel"
+   ],
+   "source_ids": [
+    5,
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "bọ cánh tơ",
+   "months": "dry/warm spells (not stated)",
+   "products": [
+    "Bestox 5EC",
+    "Sokupi 36AS"
+   ],
+   "confidence": "low"
+  },
+  {
+   "name": "nhện đỏ",
+   "months": "dry, 20-30 C",
+   "products": [
+    "Comite 73EC",
+    "Nissorun 5EC",
+    "Dandy 15EC",
+    "Rufast 3EC"
+   ],
+   "source_ids": [
+    5,
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "sâu róm",
+   "months": "per-season outbreak",
+   "products": [
+    "BTB 16BTN"
+   ],
+   "confidence": "low"
+  },
+  {
+   "name": "bệnh phồng lá (Exobasidium vexans)",
+   "months": "3-5, 9-10",
+   "products": [
+    "Manage 5WP",
+    "Biobus"
+   ],
+   "source_ids": [
+    5,
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "bệnh thối búp",
+   "months": "7-9",
+   "products": [
+    "biological; 2026 list has Citrus oil MAP Green etc."
+   ],
+   "source_ids": [
+    5,
+    20
+   ],
+   "confidence": "low"
+  },
+  {
+   "name": "đốm xám",
+   "months": "5-10",
+   "products": [
+    "Daconil 75WP",
+    "Tilt Super"
+   ],
+   "confidence": "low"
+  }
+ ],
+ "prices": {
+  "fresh_leaf_vnd_per_kg": [
+   {
+    "date": "2020-10-15",
+    "place": "Đại Từ (Tân Linh, Yên Lãng, Phú Cường)",
+    "min": 23000,
+    "max": 26000,
+    "grade": "búp tươi",
+    "source_ids": [
+     22
+    ],
+    "confidence": "medium"
+   },
+   {
+    "date": "2026-09-04",
+    "place": "La Bằng",
+    "min": 35000,
+    "max": 70000,
+    "grade": "búp tươi, varies with season",
+    "source_ids": [
+     11
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "dried_tea_vnd_per_kg": [
+   {
+    "date": "2024-02-09",
+    "place": "Phú Lương (Tức Tranh)",
+    "grade": "chè búp khô, organic",
+    "min": 400000,
+    "max": 500000,
+    "source_ids": [
+     6
+    ],
+    "confidence": "medium"
+   },
+   {
+    "date": "2024-02-09",
+    "place": "HTX Khe Cốc",
+    "grade": "đinh / tôm nõn gift",
+    "min": 800000,
+    "max": 1200000,
+    "source_ids": [
+     6
+    ],
+    "confidence": "medium"
+   },
+   {
+    "date": "2024-05-14",
+    "place": "Thái Nguyên",
+    "grade": "móc câu",
+    "min": 300000,
+    "max": 500000,
+    "source_ids": [
+     4
+    ],
+    "confidence": "medium"
+   },
+   {
+    "date": "2024-05-14",
+    "place": "Thái Nguyên",
+    "grade": "tôm nõn",
+    "min": 600000,
+    "max": 1000000,
+    "source_ids": [
+     4
+    ],
+    "confidence": "medium"
+   },
+   {
+    "date": "2024-05-14",
+    "place": "Thái Nguyên specialty areas",
+    "grade": "đinh",
+    "min": 2500000,
+    "max": 5000000,
+    "note": "some 10-12 million",
+    "source_ids": [
+     4
+    ],
+    "confidence": "medium"
+   },
+   {
+    "date": "2025-03-04",
+    "place": "Tân Cương, La Bằng, Trại Cài etc.",
+    "grade": "chè búp khô spring",
+    "min": 300000,
+    "max": 350000,
+    "note": "2024 spring 200000; expected main season 150000-200000 35-40 days later",
+    "source_ids": [
+     7
+    ],
+    "confidence": "medium"
+   },
+   {
+    "date": "2025-03-04",
+    "place": "same",
+    "grade": "chè búp khô main season (expected)",
+    "min": 150000,
+    "max": 200000,
+    "source_ids": [
+     7
+    ],
+    "confidence": "low"
+   },
+   {
+    "date": "2026-06-14",
+    "place": "Tân Cương coop",
+    "grade": "chè đinh",
+    "min": 300000,
+    "max": 30000000,
+    "note": "huge spread by pick time and hour",
+    "source_ids": [
+     2
+    ],
+    "confidence": "low"
+   },
+   {
+    "date": "2026-09-04",
+    "place": "La Bằng",
+    "grade": "common chè búp khô",
+    "min": 200000,
+    "max": 500000,
+    "source_ids": [
+     11
+    ],
+    "confidence": "medium"
+   },
+   {
+    "date": "2026-09-04",
+    "place": "La Bằng",
+    "grade": "specialty cooperative teas",
+    "min": 800000,
+    "max": 1500000,
+    "source_ids": [
+     11
+    ],
+    "confidence": "medium"
+   },
+   {
+    "date": "2026-11-02",
+    "place": "La Bằng",
+    "grade": "chè búp khô average",
+    "min": 200000,
+    "max": 500000,
+    "note": "specialty 1-3 million",
+    "source_ids": [
+     17
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "retail_list_2026_09_15_vnd_per_kg": {
+   "source_ids": [
+    13
+   ],
+   "confidence": "low",
+   "note": "single seller list, retail incl VAT, Đại Từ",
+   "items": {
+    "Trà Tấm Đinh": 220000,
+    "Trà Bắc Truyền Thống": 250000,
+    "Trà Xanh Đặc Sản": 350000,
+    "Móc Câu Đặc Biệt": 450000,
+    "Nõn Cánh Hạc": 650000,
+    "Nõn Hảo Hạng": 800000,
+    "Đinh Tiên Sơn": 2500000,
+    "Đinh Tiến Vua": 4000000
+   }
+  },
+  "seasonality": "Spring and winter (Tết) flush highest; winter-flush 1.5-2x main season; main-season falls to 150-200k dried.",
+  "gap": "No monthly farm-gate fresh leaf series by grade found; only 2 dated fresh-leaf points. Generator should model fresh price as dried price divided by 5-6 times a margin, within 25-70k band."
+ },
+ "quality_grades": {
+  "dried_grades_high_to_low": [
+   {
+    "grade": "đinh",
+    "note": "single bud, picked 5-7 am, >10 kg fresh per kg dry (seller)"
+   },
+   {
+    "grade": "tôm nõn",
+    "note": "bud + 1 leaf, 8-10 kg fresh per kg dry (seller)"
+   },
+   {
+    "grade": "móc câu",
+    "note": "curled hook shape"
+   },
+   {
+    "grade": "chè búp (xanh đặc sản / truyền thống)",
+    "note": "1 tôm 2-3 lá"
+   },
+   {
+    "grade": "tấm / bắc",
+    "note": "lower grade, 5.5-6 kg fresh per kg dry (seller)"
+   }
+  ],
+  "fresh_leaf_grades": null,
+  "fresh_to_dry_ratio": {
+   "general_seller_page": "5-10 kg fresh per 1 kg dry depending on grade",
+   "brief_claimed_4_5_to_5": "not confirmed by any source found; use 4.5-5.5 for búp thường, 8-10 for nõn, 10+ for đinh",
+   "source_ids": [
+    13
+   ],
+   "confidence": "low"
+  },
+  "processing_batch": null,
+  "gap": "Fresh-leaf buying grades (loại 1,2,3) and batch sizes of cooperative roasting machines not found."
+ },
+ "markets": {
+  "channels": [
+   "thương lái (traditional)",
+   "cooperative retail and gift boxes at Tết (over 20 buyers contracted 2 t for Tết, Khe Cốc)",
+   "OCOP stores, e-commerce, social media",
+   "F&B chains and matcha (Lạc Yên Trà; French, South Korean targets)",
+   "tourism experience at the plantation (Tân Cương)"
+  ],
+  "gi_and_brands": {
+   "Tân Cương GI": "certificate Sept 2017 (Cục SHTT), about 1500 ha across six xã, 30+ users; protected under EVFTA per a source",
+   "La Bằng": "collective trademark since 2011",
+   "source_ids": [
+    23,
+    24
+   ],
+   "confidence": "medium"
+  },
+  "certification": {
+   "tan_cuong_vietgap_ha": 184.49,
+   "la_bang_vietgap_ha": 360,
+   "la_bang_organic_ha": 17,
+   "la_bang_area_code_ha": 65.31,
+   "vietgap_premium_pct": "10-15 (survey)",
+   "source_ids": [
+    2,
+    10,
+    11
+   ],
+   "confidence": "medium"
+  },
+  "export": {
+   "note": "Province has 25 export growing-area codes of 45 (2023). No MRL or volume for Tân Cương/La Bằng specifically.",
+   "source_ids": [
+    4
+   ],
+   "confidence": "low"
+  }
+ },
+ "sensors_or_measurements": {
+  "weather_driven": [
+   "rainfall and humidity > 90% with 27 C raise thối búp risk",
+   "drought spells raise nhện đỏ",
+   "humid 15-20 C raises phồng lá"
+  ],
+  "farm_records": [
+   "pick date, kg fresh per flush, PHI end date, VietGAP diary"
+  ],
+  "gap": "No IoT thresholds found; none standard for this crop."
+ },
+ "labour_and_costs": {
+  "tan_cuong_survey_2026_thousand_vnd_per_ha_per_year": {
+   "fertilizer": [
+    26900,
+    32540
+   ],
+   "pesticide": [
+    14300,
+    10300
+   ],
+   "labour": [
+    42500,
+    45600
+   ],
+   "fuel": [
+    25250,
+    25250
+   ],
+   "other": [
+    28600,
+    30400
+   ],
+   "total_reported": [
+    137550,
+    141850
+   ],
+   "note": "first value non-VietGAP, second VietGAP; article's own units look inconsistent; VietGAP total mis-sums to 144090",
+   "source_ids": [
+    10
+   ],
+   "confidence": "low"
+  },
+  "revenue": "Province processed value 250-300 million VND/ha, specialty areas 400-650 million (2020); Phú Lương 320 million VND/ha/yr (2024)",
+  "source_ids": [
+   21,
+   25
+  ],
+  "confidence": "medium",
+  "labour": "cooperative workers earn 9-10 million VND/month in tea cooperatives (2026)",
+  "new_planting_cost": "Xuân Dương plan: 22,000 plants/ha at 5,000 VND (110 million), organic fertilizer 5,500 kg at 9,500 (not in these communes, but a public unit price)"
+ },
+ "gaps": [
+  "Official lứa table for Thái Nguyên (months, days) not found; flush calendar partly inferred (low confidence).",
+  "Per-flush yield not published.",
+  "No monthly farm-gate series; only about 14 dated points, 2 fresh.",
+  "Fresh leaf buy grades and batch sizes not found.",
+  "Fresh:dry 4.5-5:1 from the brief not source-confirmed.",
+  "Giống Bát Tiên and PH1 not found.",
+  "PHI values are from 2001 list; current Cục BVTV list in dự thảo without PHI.",
+  "Member counts per cooperative and household counts not found; commune coordinates approximate.",
+  "Export MRLs/volumes specific to the two communes not found.",
+  "Weather for La Bằng uses Tân Cương coordinates."
+ ]
+}

@@ -1,0 +1,28 @@
+# Sources (tea, Thái Nguyên). All accessed 2026-12-01. "snippet" = only seen in a search summary, page not read in full. Terms of use: none stated on the pages read; facts and short paraphrases only.
+
+1. Nghị quyết 1683/NQ-UBTVQH15 (2025) sắp xếp đơn vị hành chính cấp xã tỉnh Thái Nguyên | Ủy ban Thường vụ Quốc hội, via Hoatieu | https://hoatieu.vn/phap-luat/nghi-quyet-1683-nq-ubtvqh15-2025-233533 | Tân Cương and La Bằng merges. Province merger: Nghị quyết 202/2025/QH15 (cited in the preamble, text not read).
+2. Bạt ngàn đồi chè vùng Tân Cương | Tiền Phong | https://tienphong.vn/bat-ngan-doi-che-vung-tan-cuong-post1851075.tpo | published 2026-06-14
+3. Thái Nguyên: Tên gọi của 92 xã, phường mới sau sáp nhập | Tạp chí Công Thương | https://tapchicongthuong.vn/thai-nguyen--ten-goi-cua-92-xa--phuong-moi-sau-sap-nhap-141882.htm | 2025-06-18
+4. Tăng cường vai trò quản lý nhà nước đối với sự phát triển bền vững ngành Chè của tỉnh Thái Nguyên | Tạp chí Quản lý nhà nước | https://www.quanlynhanuoc.vn/2024/05/14/tang-cuong-vai-tro-quan-ly-nha-nuoc-doi-voi-su-phat-trien-ben-vung-nganh-che-cua-tinh-thai-nguyen | 2024-05-14
+5. Tài liệu hướng dẫn sản xuất chè bền vững | Cục/Trung tâm Khuyến nông Quốc gia | https://khuyennongvn.gov.vn/data/documents/0/2024/04/12/hangweb/huong-dan-san-xuat-che-ben-vung-out.pdf | 2024-04 (nationwide guide, not Thái Nguyên specific)
+6. Chè Phú Lương lên hương dịp Tết... | VnBusiness | https://vnbusiness.vn/che-phu-luong-len-huong-dip-tet-nong-dan-mo-hoi-vi-gia-ban-cao.html | 2024-02-09
+7. Chè xuân được mùa, được giá | Báo Thái Nguyên | https://baothainguyen.vn/kinh-te/202503/che-xuan-duoc-mua-duoc-gia-8190a55 | 2025-03-04
+8. Ảnh hưởng của công thức hái đến chè Trung du tại Sông Cầu (Đồng Hỷ) | Tạp chí KH Đại học Thái Nguyên | https://jst.tnu.edu.vn/jst/article/view/11494 | snippet
+9. Nâng tầm giá trị chè Tân Cương từ chuỗi giá trị bền vững (HTX Hảo Đạt) | VnEconomy | https://vneconomy.vn/nang-tam-gia-tri-che-tan-cuong-tu-chuoi-gia-tri-ben-vung.htm | 2025-12-19
+10. Các yếu tố ảnh hưởng tới phát triển sản xuất chè theo VietGAP xã Tân Cương | Tạp chí Công Thương | https://tapchicongthuong.vn/cac-yeu-to-anh-huong-toi-phat-trien-san-xuat-che-theo-tieu-chuan-vietgap-tren-dia-ban-xa-tan-cuong--tinh-thai-nguyen-516462.htm | 2026-05-11. Some numbers look internally inconsistent (price 140-180 thousand/kg is not fresh leaf).
+11. Nâng cao giá trị thương hiệu chè La Bằng của Thái Nguyên | VietnamPlus | https://www.vietnamplus.vn/nang-cao-gia-tri-thuong-hieu-che-la-bang-cua-thai-nguyen-post1134254.amp | 2026-09-04
+12. Thái Nguyên khẳng định vị thế "Đệ nhất danh chè" | Báo Nhân Dân | https://nhandan.vn/ocop/thai-nguyen-khang-dinh-vi-the-de-nhat-danh-che-post475310.html | 2020-06-22
+13. Bảng giá chè Thái Nguyên theo phẩm cấp (seller page, HTX Tâm Trà Việt) | https://htxtamtraviet.com/bang-gia-che-thai-nguyen-theo-pham-cap/ | list dated 2026-09-15; commercial, low confidence
+14. Tạp chí KH Nông nghiệp Việt Nam, variety trial comparison PH10/Kim Tuyên/LDP1 | VAAS | https://tapchi.vaas.vn/sites/tapchi.vaas.vn/files/tapchi/2021-09/tc1_3.pdf | snippet
+15. Thái Nguyên phát triển diện tích chè giống mới | Báo Nhân Dân | https://nhandan.vn/thai-nguyen-phat-trien-dien-tich-che-giong-moi-post327672.html | snippet (yield 123.8 tạ/ha, Tân Cương 150 tạ/ha)
+16. HTX Tâm Trà, Tân Cương (120 ha, 26 members) | VnBusiness | https://vnbusiness.vn/nho-trong-san-vat-que-huong-htx-co-doanh-thu-hon-chuc-ty-dongnam.html | snippet, low confidence
+17. La Bằng đẩy mạnh ứng dụng khoa học công nghệ... | Tạp chí Công Thương | https://tapchicongthuong.vn/magazine/la-bang-day-manh-ung-dung-khoa-hoc-cong-nghe--phat-trien-vung-che-theo-huong-hien-dai-va-ben-vung-562799.htm | 2026-11-02
+18. HTX chè Hảo Đạt (20 members, 70 linked households, 18 ha) | VnBusiness | https://vnbusiness.vn/htx-che-o-thai-nguyen-mo-loi-lam-giau-tu-du-lich-trai-nghiem.html | snippet; conflicts with source 9 (60 ha)
+19. Quyết định 88/2001/QĐ-BNN, Danh mục thuốc BVTV trên cây chè | Bộ NN&PTNT, via LuatVietnam | https://luatvietnam.vn/nong-nghiep/quyet-dinh-88-2001-qd-bnn-2001-danh-muc-thuoc-bao-ve-thuc-vat-tren-cay-che-358713-d1.html | 2001, old; PHI use with care
+20. Dự thảo Phụ lục I Danh mục thuốc BVTV được phép sử dụng (TT BNNMT 2026) | Chính phủ (dự thảo) | https://datafiles.chinhphu.vn/cpp/files/duthaovbpl/2026/Thang10/4.1.-phu-luc-1-danh-muc-duoc-phep-su-dung.pdf | draft, Oct 2026; no PHI column
+21. Kế hoạch 177/KH-UBND xã Xuân Dương (Thái Nguyên) cải tạo, thâm canh chè 2026 | UBND xã Xuân Dương | https://storage-vnportal.vnpt.vn/gov-tnn/10090/FileQuanTriTinTuc/KH thâm canh cây chè.pdf | 2026-06-24; other commune, used only for public unit prices
+22. Giữ uy tín, nông dân Thái Nguyên phát bỏ chè quá lứa | Báo Nhân Dân | https://nhandan.vn/ocop/giu-uy-tin-nong-dan-thai-nguyen-phat-bo-che-qua-lua-post620391.html | 2020-10-15
+23. Gìn giữ hồn cốt chè Tân Cương (GI certificate Sept 2017) | Bộ Công Thương | https://moit.gov.vn/tu-hao-hang-viet-nam/gin-giu-hon-cot-che-tan-cuong.html | snippet
+24. Tăng cường bảo vệ thương hiệu chè Tân Cương | VOV | https://vov.vn/kinh-te/tang-cuong-bao-ve-thuong-hieu-che-tan-cuong-post1140083.vov | snippet
+25. Thu nhập từ cây chè dẫn đầu khối hợp tác xã ở Thái Nguyên | Nông nghiệp và Môi trường | https://nongnghiepmoitruong.vn/thu-nhap-tu-cay-che-dan-dau-khoi-hop-tac-xa-o-thai-nguyen-d818823.html | 2026-06-29
+26. Open-Meteo Historical Weather API (ERA5 reanalysis based) | https://archive-api.open-meteo.com/v1/archive | Data CC BY 4.0, attribution: "Weather data by Open-Meteo.com". Queried 2026-12-01 for 2025-11-30 to 2026-11-29 at 21.55N 105.70E.

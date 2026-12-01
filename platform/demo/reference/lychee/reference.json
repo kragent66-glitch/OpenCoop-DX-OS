@@ -1,0 +1,1159 @@
+{
+ "sector": "lychee_export_luc_ngan",
+ "place": {
+  "province": "Bắc Ninh",
+  "province_former": "Bắc Giang (merged into Bắc Ninh, 1 Jul 2025, Resolution 202/2025/QH15)",
+  "commune": "Phường Phượng Sơn (ward), thuộc khu vực thị xã Chũ cũ",
+  "commune_former": [
+   "Xã Phượng Sơn, huyện Lục Ngạn, tỉnh Bắc Giang (until early 2025)",
+   "Phường Phượng Sơn, thị xã Chũ (early 2025 - 30 Jun 2025; Chũ was split from Lục Ngạn district in early 2025)"
+  ],
+  "absorbed_units": [
+   "Xã Quý Sơn",
+   "Xã Mỹ An",
+   "Phường Phượng Sơn (old)"
+  ],
+  "neighbours_new_units": {
+   "former_Chu_town": [
+    "Phường Chũ (from Chũ, Thanh Hải, Hồng Giang, Trù Hựu)",
+    "Phường Phượng Sơn (from Quý Sơn, Mỹ An, Phượng Sơn)",
+    "Xã Nam Dương (from Tân Mộc, Nam Dương)",
+    "Xã Kiên Lao (from Kiên Thành, Kiên Lao)"
+   ],
+   "former_Luc_Ngan_district": [
+    "Xã Biển Động",
+    "Xã Lục Ngạn (HQ Phì Điền; from Tân Hoa, TT Phì Điền, Giáp Sơn, Đồng Cốc, Tân Quang)",
+    "Xã Đèo Gia",
+    "Xã Sơn Hải",
+    "Xã Tân Sơn",
+    "Xã Biên Sơn",
+    "Xã Sa Lý"
+   ]
+  },
+  "lat": 21.37,
+  "lon": 106.62,
+  "coords_note": "approximate (weather grid cell 21.406N 106.622E, elev 4 m); not verified against a gazetteer",
+  "notes": "The dispatch called Phượng Sơn 'a commune of Lục Ngạn district'. Sources: until early 2025 yes; since then it is a ward of thị xã Chũ and since 1 Jul 2025 a ward (phường) of Bắc Ninh province, level-2 government, no district. Legal basis for the ward merge: Resolution 1658/NQ-UBTVQH15 of 16 Jun 2025 (from secondary site; verify). Provincial totals: 99 commune-level units (66 xã, 33 phường). Phượng Sơn is one of the priority supervision communes named for 2025 with Quý Sơn, Mỹ An, Kiên Lao (S7).",
+  "sources": [
+   "S9",
+   "S10",
+   "S1",
+   "S7"
+  ],
+  "confidence": "medium"
+ },
+ "calendar": {
+  "note": "Harvest windows are sourced; earlier stages mix sourced statements and standard Northern Vietnam practice (marked).",
+  "harvest_windows": [
+   {
+    "year": 2025,
+    "variety_group": "vải sớm (early)",
+    "window": "2025-05-20..2025-06-15 (Bắc Giang plan)",
+    "sources": [
+     "S-search-2025"
+    ],
+    "confidence": "medium",
+    "note": "Season came later than usual in 2025 (Vietnam Fruit and Vegetable Association, S5); Hải Dương early harvest began 25 May (S2)"
+   },
+   {
+    "year": 2025,
+    "variety_group": "vải chính vụ Thanh Hà (main)",
+    "window": "2025-06-10..2025-07-30 (plan); peak harvest and price collapse around 20-30 Jun (S4); sold out by late Jul (S3)",
+    "sources": [
+     "S2",
+     "S3",
+     "S4"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "year": 2026,
+    "variety_group": "early",
+    "window": "from 2026-05-25",
+    "sources": [
+     "S15"
+    ],
+    "confidence": "medium",
+    "note": "Bắc Ninh plan, whole province"
+   },
+   {
+    "year": 2026,
+    "variety_group": "main",
+    "window": "from 2026-06-10; overall season 20 May - 20 Jul",
+    "sources": [
+     "S15",
+     "S6"
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "yearly_cycle": [
+   {
+    "stage": "post-harvest pruning and recovery fertilizer",
+    "months": "Jun-Jul (immediately after harvest; fertilize within ~10 days)",
+    "sources": [
+     "S16",
+     "S23"
+    ],
+    "confidence": "medium",
+    "note": "Prune to remove 70-80% of old leaf; lime, organic and microbial fertilizer; clear drainage"
+   },
+   {
+    "stage": "autumn flush (lộc thu), second fertilizing, pest watch on new flush (sâu đo, sâu cuốn lá, sâu róm)",
+    "months": "Aug-Oct",
+    "sources": [
+     "S16"
+    ],
+    "confidence": "low",
+    "note": "Months are standard practice; S16 only names the pests on new flushes"
+   },
+   {
+    "stage": "flower-bud induction: cold weather, water restriction at root zone, stop winter flush (lộc đông)",
+    "months": "Dec-Jan",
+    "sources": [
+     "S23",
+     "S14"
+    ],
+    "confidence": "medium",
+    "note": "Cold snap is the no.1 trigger; a mild winter (+0.5-1 C) caused the poor 2026 crop (S14)"
+   },
+   {
+    "stage": "bud burst and flowering",
+    "months": "Feb-Mar (late Feb - Mar in 2026)",
+    "sources": [
+     "S23",
+     "S14"
+    ],
+    "confidence": "medium",
+    "note": "Downy blight (sương mai) attacks at flowering and fruit set; drizzle/fog from late Feb-Mar 2026 hurt pollination"
+   },
+   {
+    "stage": "fruit set and early fruit drop control (Ca, B foliar)",
+    "months": "Mar-Apr",
+    "sources": [
+     "S23"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "stage": "fruit growth; fruit-borer (sâu đục cuống quả) peak",
+    "months": "Apr-May; borer peak late Apr - early May, then from red-stalk stage until harvest",
+    "sources": [
+     "S20",
+     "S23"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "stage": "harvest",
+    "months": "late May - Jul (early cultivars from ~20-25 May; main crop 10 Jun - end Jul)",
+    "sources": [
+     "S2",
+     "S15"
+    ],
+    "confidence": "high"
+   }
+  ],
+  "stage_day_offsets": {
+   "note": "No sourced day offsets from flowering to harvest found. Typical: ~70-90 days from fruit set to harvest (general knowledge, low confidence).",
+   "confidence": "low"
+  },
+  "biennial_pattern": "2024 poor (Lục Ngạn ~49,900 t on 17,360 ha), 2025 bumper (Bắc Giang 165,000 t province, S2/S5), 2026 poor (Bắc Ninh ~95,000 t forecast vs 215,000 t in 2025, S14).",
+  "stop_spray_before_harvest_days": {
+   "value": "15-20",
+   "note": "field practice reported for Hải Dương fruit; not label PHI",
+   "sources": [
+    "S28"
+   ],
+   "confidence": "low"
+  }
+ },
+ "varieties_or_species": {
+  "varieties": [
+   {
+    "name": "Vải thiều Thanh Hà (chính vụ, main crop)",
+    "share_of_area_pct": 73,
+    "share_note": "Bắc Ninh 2025: 21,700 of 29,700 ha; 2026: 21,600 of 29,800 ha (S15,S6). 2025 output about 130,100 t of 205,400 t sold (S-search-2025)",
+    "harvest": "10 Jun - end Jul",
+    "sources": [
+     "S6",
+     "S-search-2025"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "name": "Vải thiều chín sớm (lai chín sớm, vải sớm, includes Phúc Hòa/Tân Yên type, 'U hồng' by trade)",
+    "share_of_area_pct": 27,
+    "share_note": "8,000 ha 2025; 8,200 ha 2026. Output 2025 about 75,300 t",
+    "harvest": "20 May - 15 Jun",
+    "sources": [
+     "S6",
+     "S-search-2025"
+    ],
+    "confidence": "medium",
+    "note": "No sourced split between 'lai chín sớm' and 'U hồng' within the early group. U hồng is an early cultivar in general knowledge; do not assign a share."
+   }
+  ],
+  "area_ha": {
+   "Bac_Ninh_whole_province_2025": 29700,
+   "Bac_Ninh_2026": 29800,
+   "Bac_Giang_old_province_May_2025": "35,000+ (other source 30,000)",
+   "Luc_Ngan_district_2024": 17360,
+   "Luc_Ngan_plus_Chu_2025": "17,500+",
+   "Chu_town_2025": 7200,
+   "sources": [
+    "S1",
+    "S6",
+    "S8",
+    "S3"
+   ],
+   "confidence": "medium"
+  },
+  "yield_t_per_ha": [
+   {
+    "value": "4.3",
+    "context": "Bắc Giang province average 2016",
+    "confidence": "medium",
+    "sources": [
+     "S-search-yield"
+    ]
+   },
+   {
+    "value": "7.3 early / 5.0 main",
+    "context": "Bắc Giang plan 2024 (55,000 t on 7,500 ha; 110,000 t on 22,200 ha), derived",
+    "confidence": "medium",
+    "sources": [
+     "S-search-yield"
+    ]
+   },
+   {
+    "value": "7.5-8.5",
+    "context": "early cultivars, intensive",
+    "confidence": "low",
+    "sources": [
+     "S-search-yield"
+    ]
+   },
+   {
+    "value": "10-12",
+    "context": "a Quất Du 2 export orchard, 2025, grower report",
+    "confidence": "low",
+    "sources": [
+     "S8"
+    ]
+   },
+   {
+    "value": "2.9",
+    "context": "Lục Ngạn 2024 (49,900 t / 17,360 ha) - poor year",
+    "confidence": "medium",
+    "sources": [
+     "S-search-yield"
+    ]
+   },
+   {
+    "value": "~6",
+    "context": "Chũ town 2025 forecast (43,000 t / 7,200 ha), derived",
+    "confidence": "medium",
+    "sources": [
+     "S1"
+    ]
+   },
+   {
+    "value": "~3.2",
+    "context": "Bắc Ninh 2026 forecast (95,068 t / 29,800 ha), derived",
+    "confidence": "medium",
+    "sources": [
+     "S15"
+    ]
+   }
+  ],
+  "yield_per_tree_kg": null,
+  "yield_per_tree_note": "Not found (searched the Hải Dương/VietGAP handbook, which could not be read). Derive: 5-8 t/ha divided by 300-400 trees/ha gives 12-27 kg/tree (low confidence).",
+  "tree_density_per_ha": {
+   "value": "300-400 (intensive grafted trees; was 150-200)",
+   "sources": [
+    "S-search-yield"
+   ],
+   "confidence": "medium",
+   "note": "A Bắc Giang trial used 400 trees/ha (2012-2014)"
+  }
+ },
+ "farm_structure": {
+  "household_orchard_area_ha": null,
+  "note_household": "No sourced average per household. Cooperative-level facts only. Generator suggestion (low confidence, not sourced): 0.5-3 ha lychee per household.",
+  "cooperatives": [
+   {
+    "name": "HTX Nông nghiệp Hồng Xuân (Hồng Giang, Lục Ngạn)",
+    "members": "8 founding; 18 official + 100+ associated now",
+    "area_ha": "180+ (fruit and vegetables); started ~20 ha",
+    "certs": "VietGAP and GlobalGAP; OCOP 5-star lychee",
+    "sources": [
+     "S22"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "name": "HTX Sản xuất và tiêu thụ vải thiều Lục Ngạn",
+    "members": "150+ (founded 2017 with a few dozen households)",
+    "sources": [
+     "S22"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "name": "HTX Nông nghiệp Thanh Hải (Chũ)",
+    "members": null,
+    "sources": [
+     "S1"
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "typical_cooperative_size_members": "20-150 (the fictional HTX Vải thiều Lục Ngạn can use ~80-150 members; derived from the two sourced cooperatives)",
+  "certified_area": {
+   "Chu_town_VietGAP_ha": 5024.81,
+   "Chu_town_GlobalGAP_ha": 50,
+   "Bac_Ninh_VietGAP_ha": 17500,
+   "Bac_Ninh_GlobalGAP_ha": 255,
+   "sources": [
+    "S1",
+    "S7",
+    "S15"
+   ],
+   "confidence": "medium"
+  },
+  "growing_area_codes": {
+   "Luc_Ngan_Chu": 126,
+   "Chu_town": 49,
+   "Chu_town_by_market": {
+    "China": 14,
+    "Japan": 16,
+    "Australia": 13,
+    "Thailand": 6
+   },
+   "Bac_Ninh_2026": "241 codes on 17,450+ ha (240 in S6)",
+   "Bac_Giang_2025": "469 codes on 19,300+ ha",
+   "packing_facility_codes": {
+    "Chu_town": 20,
+    "Bac_Ninh_2026": 42,
+    "Bac_Giang_2025": 55
+   },
+   "sources": [
+    "S1",
+    "S15",
+    "S2",
+    "S6"
+   ],
+   "confidence": "medium"
+  }
+ },
+ "inputs": {
+  "phi_policy": "PHI not found on any fetched source; read the label/Danh muc. Generator rule: stop all sprays >=15 days before harvest (field practice reported S20/S28; old rule TT 03/2013 said fruit-tree products must have PHI <=7 days). Use phi_days_generator=15 for plausible data.",
+  "note": "Trade names come from provincial advisories and the national product list snippets. The current Danh muc (Thong tu 2026 draft, S27) was not readable offline; confirm registration for lychee before using as a real recommendation. Active ingredients for names not stated in sources are from general knowledge (flagged).",
+  "pesticides": [
+   {
+    "trade_name": "Agrovertin 50EC",
+    "active_ingredient": "abamectin (general knowledge)",
+    "type": "insecticide",
+    "use": "sâu đục cuống quả/vải",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "listed for lychee in a product list (S-search-inputs)",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S-search-inputs"
+    ],
+    "confidence": "medium",
+    "note": "phi_generator_days=15"
+   },
+   {
+    "trade_name": "Ankamec 3.6EC",
+    "active_ingredient": "abamectin",
+    "type": "insecticide-acaricide",
+    "use": "bọ xít, nhện đỏ, sâu đục cuống quả on vải",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "listed for vải",
+    "maker": "Công ty CP Bell",
+    "unit_price_vnd": null,
+    "sources": [
+     "S-search-pests"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "trade_name": "Andomec 5EC / 5WP",
+    "active_ingredient": "abamectin",
+    "type": "acaricide",
+    "use": "nhện lông nhung on vải",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "listed for vải",
+    "maker": "Công ty CP Nicotex",
+    "unit_price_vnd": null,
+    "sources": [
+     "S-search-pests"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "trade_name": "Emamectin benzoate products (e.g. Emingold 160SC = emamectin 10 g/l + indoxacarb 150 g/l)",
+    "active_ingredient": "emamectin benzoate (+ indoxacarb)",
+    "type": "insecticide",
+    "use": "bọ xít, sâu đục cuống quả; spray late Apr - early May; double spray 5-7 days apart on dense orchards",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "Tân Yên advisory 2024 recommends the emamectin group; Emingold lychee registration unconfirmed",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S20"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "trade_name": "Actara",
+    "active_ingredient": "thiamethoxam (general knowledge)",
+    "type": "insecticide",
+    "use": "bọ xít, rệp on flowers/young fruit; spray twice 7-10 days apart with mineral oil Cantex",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "named in JICA/extension doc (older)",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S19"
+    ],
+    "confidence": "low",
+    "note": ""
+   },
+   {
+    "trade_name": "Trebon",
+    "active_ingredient": "etofenprox (general knowledge)",
+    "type": "insecticide",
+    "use": "bọ xít",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "named in JICA/extension doc (older)",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S19"
+    ],
+    "confidence": "low",
+    "note": ""
+   },
+   {
+    "trade_name": "Sherpa",
+    "active_ingredient": "cypermethrin (general knowledge)",
+    "type": "insecticide",
+    "use": "bọ xít",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "named in JICA/extension doc (older)",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S19"
+    ],
+    "confidence": "low",
+    "note": ""
+   },
+   {
+    "trade_name": "Cantex (dầu khoáng)",
+    "active_ingredient": "mineral oil",
+    "type": "adjuvant/insecticide",
+    "use": "mixed with the above for bọ xít",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "named in JICA doc",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S19"
+    ],
+    "confidence": "low",
+    "note": ""
+   },
+   {
+    "trade_name": "Ortur / Regent / Pegasus / Danitol",
+    "active_ingredient": "(Ortur: fenpyroximate? unconfirmed; Regent: fipronil; Pegasus: diafenthiuron; Danitol: fenpropathrin - general knowledge)",
+    "type": "acaricide",
+    "use": "nhện lông nhung when spring flush appears",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "named in JICA doc (older); some actives have since been restricted",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S19"
+    ],
+    "confidence": "low",
+    "note": ""
+   },
+   {
+    "trade_name": "Ridomil",
+    "active_ingredient": "metalaxyl (+mancozeb) (general knowledge)",
+    "type": "fungicide",
+    "use": "sương mai (downy blight): 2 sprays, 7-10 days before and after flowering",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "named in JICA doc (older)",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S19"
+    ],
+    "confidence": "low",
+    "note": ""
+   },
+   {
+    "trade_name": "Genol / Lilacter",
+    "active_ingredient": "eugenol (min 99%)",
+    "type": "botanical fungicide",
+    "use": "sương mai, thán thư",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "recommended in Tân Yên advisory 2024",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S20"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "trade_name": "Mancozeb 85%+",
+    "active_ingredient": "mancozeb",
+    "type": "fungicide",
+    "use": "sương mai",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "recommended in Tân Yên advisory 2024",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S20"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "trade_name": "Amistar 250SC",
+    "active_ingredient": "azoxystrobin",
+    "type": "fungicide",
+    "use": "thán thư on fruit; repeat after 5-7 days when severe",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "recommended in Tân Yên advisory 2024",
+    "maker": "Syngenta (general knowledge)",
+    "unit_price_vnd": null,
+    "sources": [
+     "S20"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "trade_name": "Amity Top 500SC",
+    "active_ingredient": "azoxystrobin + difenoconazole",
+    "type": "fungicide",
+    "use": "thán thư on fruit",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "recommended in Tân Yên advisory 2024",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S20"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "trade_name": "Zineb / Bordeaux mixture (Boocdo)",
+    "active_ingredient": "zineb / copper sulfate + lime",
+    "type": "fungicide",
+    "use": "mốc sương, before and after flowering",
+    "dose": "per label",
+    "phi_days": null,
+    "registration_status": "named in JICA doc (older)",
+    "maker": null,
+    "unit_price_vnd": null,
+    "sources": [
+     "S19"
+    ],
+    "confidence": "low",
+    "note": ""
+   }
+  ],
+  "fertilizers": [
+   {
+    "name": "Phân hữu cơ vi sinh",
+    "per_tree_kg_per_year": "5",
+    "tree_age": "10-15 yr",
+    "split": "3 times: ~10 days after harvest, at clear flowering, at fruit growth",
+    "sources": [
+     "S23"
+    ],
+    "confidence": "medium",
+    "note": "from a lai-trứng lychee guide; used as proxy for Thanh Hà"
+   },
+   {
+    "name": "Urê (46% N)",
+    "per_tree_kg_per_year": "0.8-1.0",
+    "tree_age": "10-15 yr",
+    "sources": [
+     "S23"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "name": "Lân supe",
+    "per_tree_kg_per_year": "1.5-2.0",
+    "tree_age": "10-15 yr",
+    "sources": [
+     "S23"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "name": "Kali clorua (KCl)",
+    "per_tree_kg_per_year": "1.0-1.2 (trial: 2.0 kg/tree raised yield 3.7 kg/tree vs control)",
+    "tree_age": "10-15 yr",
+    "sources": [
+     "S23",
+     "S-search-yield"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "name": "Small N-P-K top-up when buds emerge",
+    "timing": "early Feb",
+    "sources": [
+     "S23"
+    ],
+    "confidence": "low"
+   },
+   {
+    "name": "Ca + B foliar, biological products after fruit set",
+    "timing": "Mar-Apr",
+    "sources": [
+     "S23"
+    ],
+    "confidence": "medium"
+   },
+   {
+    "name": "Vôi (lime)",
+    "timing": "after harvest",
+    "sources": [
+     "S16"
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "unit_prices": "No public unit prices found.",
+  "min_products_requirement_note": "15 pesticide lines + 7 fertilizer lines; PHI is null for all (gap)."
+ },
+ "pests_diseases": [
+  {
+   "name": "Sâu đục cuống quả (stink-bug-like fruit/stalk borer, Conopomorpha sinensis)",
+   "months": "late Apr - Jun; peak late Apr-early May, then from red-stalk stage",
+   "products": [
+    "Emamectin group",
+    "abamectin (Ankamec, Agrovertin)",
+    "Emingold"
+   ],
+   "sources": [
+    "S20"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Bọ xít nhãn vải (Tessaratoma)",
+   "months": "Feb-May (flowers and young fruit)",
+   "products": [
+    "Actara",
+    "Trebon",
+    "Sherpa + Cantex",
+    "Ankamec"
+   ],
+   "sources": [
+    "S19",
+    "S-search-pests"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Nhện lông nhung (erineum mite)",
+   "months": "Jan-Mar, when spring flush appears",
+   "products": [
+    "Andomec",
+    "Ortur/Regent/Pegasus/Danitol"
+   ],
+   "sources": [
+    "S19",
+    "S-search-pests"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Sương mai / downy blight (Peronophythora litchii)",
+   "months": "Feb-Apr (flowering, fruit set); rises with humid, drizzly weather",
+   "products": [
+    "Ridomil",
+    "Mancozeb",
+    "Eugenol (Genol, Lilacter)"
+   ],
+   "sources": [
+    "S19",
+    "S20",
+    "S14"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Thán thư / anthracnose",
+   "months": "Apr-Jun, fruit",
+   "products": [
+    "Amistar",
+    "Amity Top",
+    "Eugenol"
+   ],
+   "sources": [
+    "S20"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Sâu đo, sâu cuốn lá, sâu róm",
+   "months": "on new flushes after harvest (Jul-Oct)",
+   "products": [],
+   "sources": [
+    "S16"
+   ],
+   "confidence": "low"
+  },
+  {
+   "name": "Ruồi đục quả Bactrocera dorsalis (quarantine pest)",
+   "months": "pre-export",
+   "products": [
+    "post-harvest treatment: methyl bromide fumigation or irradiation"
+   ],
+   "sources": [
+    "S11"
+   ],
+   "confidence": "high"
+  }
+ ],
+ "prices": {
+  "note": "Farm-gate unless noted. 2025 was a bumper year with a mid-season price collapse; 2026 a short crop with record prices. No monthly series by grade exists in the public sources found; the dated points below are what could be verified.",
+  "points": [
+   {
+    "date": "2025-05-28",
+    "value": "~35,000",
+    "unit": "VND/kg",
+    "place": "Bắc Giang cooperative (Japan contract)",
+    "variety_or_grade": "export contract, early",
+    "sources": [
+     "S2"
+    ],
+    "confidence": "medium",
+    "note": "export contract price; Japan retail ~1,800 yen/kg (~310,000 VND/kg)"
+   },
+   {
+    "date": "2025-06-05",
+    "value": "63,000-70,000",
+    "unit": "VND/kg",
+    "place": "Giáp Sơn weighing point, Lục Ngạn",
+    "variety_or_grade": "early fruit",
+    "sources": [
+     "S-search-2025",
+     "S-search-prices"
+    ],
+    "confidence": "low",
+    "note": "highest ever for that seller; 7 Jun province average 45,000-70,000 (Sở Công Thương, via search summary)"
+   },
+   {
+    "date": "2025-06-09",
+    "value": "30,000-35,000",
+    "unit": "VND/kg",
+    "place": "Thanh Hà, Hải Dương",
+    "variety_or_grade": "early fruit, before the drop",
+    "sources": [
+     "S5"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "date": "2025-06-22",
+    "value": "35,000-40,000",
+    "unit": "VND/kg",
+    "place": "Lục Ngạn",
+    "variety_or_grade": "grade 1 early",
+    "sources": [
+     "S4"
+    ],
+    "confidence": "medium",
+    "note": "as reported 21-23 Jun"
+   },
+   {
+    "date": "2025-06-25",
+    "value": "11,000-18,000",
+    "unit": "VND/kg",
+    "place": "Lục Ngạn",
+    "variety_or_grade": "common main-crop price",
+    "sources": [
+     "S4"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "date": "2025-06-25",
+    "value": "25,000-30,000",
+    "unit": "VND/kg",
+    "place": "Lục Ngạn",
+    "variety_or_grade": "lots with origin code and good packing",
+    "sources": [
+     "S4",
+     "S5"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "date": "2025-06-25",
+    "value": "3,000",
+    "unit": "VND/kg",
+    "place": "Phố Kim wholesale market, Chũ",
+    "variety_or_grade": "lowest ordinary grade",
+    "sources": [
+     "S4"
+    ],
+    "confidence": "medium",
+    "note": "season low"
+   },
+   {
+    "date": "2025-06-27",
+    "value": "8,000-20,000",
+    "unit": "VND/kg",
+    "place": "Lục Ngạn",
+    "variety_or_grade": "main season, by quality",
+    "sources": [
+     "S5"
+    ],
+    "confidence": "medium",
+    "note": "a grower reported ~10,000 (one third lower than 2024); production cost 8,000-12,000"
+   },
+   {
+    "date": "2025-06-27",
+    "value": "25,000-40,000",
+    "unit": "VND/kg",
+    "place": "southern retail markets",
+    "variety_or_grade": "retail",
+    "sources": [
+     "S5"
+    ],
+    "confidence": "medium",
+    "note": "down ~30% from early June"
+   },
+   {
+    "date": "2025-07-31",
+    "value": "15,000-22,000",
+    "unit": "VND/kg",
+    "place": "season average (one article)",
+    "variety_or_grade": "all grades",
+    "sources": [
+     "S-search-2025"
+    ],
+    "confidence": "low",
+    "note": "possibly full-season average"
+   },
+   {
+    "date": "2026-04-28",
+    "value": "~40,000",
+    "unit": "VND/kg",
+    "place": "Bắc Ninh (companies' contracts)",
+    "variety_or_grade": "early",
+    "sources": [
+     "S15"
+    ],
+    "confidence": "medium",
+    "note": ""
+   },
+   {
+    "date": "2026-05-02",
+    "value": "50,000-95,000",
+    "unit": "VND/kg",
+    "place": "northern provinces",
+    "variety_or_grade": "farm-gate, early",
+    "sources": [
+     "S14"
+    ],
+    "confidence": "medium",
+    "note": "called the highest ever; retail early fruit 140,000-180,000; air-freight lots 195,000-210,000"
+   },
+   {
+    "date": "2026-05",
+    "value": "60,000-70,000",
+    "unit": "VND/kg",
+    "place": "Bắc Ninh (30,100 t harvested at that point)",
+    "variety_or_grade": "early",
+    "sources": [
+     "S16"
+    ],
+    "confidence": "low",
+    "note": "article date later; stated as earlier in season"
+   }
+  ],
+  "cost_of_production_vnd_per_kg": "8,000-12,000 (2025, grower/press)",
+  "cost_source": [
+   "S5"
+  ],
+  "retail_abroad": {
+   "US_Japan_vnd_per_kg": "200,000-300,000",
+   "France_vnd_per_kg": "500,000-600,000",
+   "sources": [
+    "S3"
+   ],
+   "confidence": "medium"
+  }
+ },
+ "quality_grades": {
+  "note": "No official grade standard text found. Press and traders use 'loại 1' (large, red, with code and packing), 'loại thường', and sorting for export.",
+  "grades": [
+   {
+    "name": "Loại 1 / export",
+    "criteria": "from registered orchard with code, uniform size, packed; fetches 25,000-40,000 in 2025",
+    "confidence": "low"
+   },
+   {
+    "name": "Loại thường (main grade)",
+    "criteria": "mixed size; 8,000-20,000 in 2025",
+    "confidence": "low"
+   },
+   {
+    "name": "Loại thấp/xô",
+    "criteria": "poor or late fruit; 3,000-4,000 in late Jun 2025",
+    "confidence": "medium",
+    "sources": [
+     "S4",
+     "S5"
+    ]
+   }
+  ],
+  "size_class_mm_or_g": null,
+  "gap": "TCVN/ export carton size classes not found."
+ },
+ "markets": {
+  "channels": {
+   "domestic": "wholesale markets (e.g. Phố Kim, Chũ), traders, supermarkets; retail in the South",
+   "China": "~98.8% of Bắc Ninh exports in 2025 (77,200 t); via Lạng Sơn and Lào Cai, 2-3 containers/day from Bắc Giang; June 2025 China US$27M of US$35M",
+   "sources": [
+    "S4",
+    "S5",
+    "S3",
+    "S-search-exports"
+   ],
+   "confidence": "medium"
+  },
+  "export_totals": {
+   "vietnam_H1_2025_usd_m": 45.4,
+   "growth_pct": 92,
+   "Bac_Ninh_export_2025_t": "~63,000 (34.5% of volume)",
+   "Bac_Giang_planned_non_China_2025_t": 2500,
+   "confidence": "medium",
+   "sources": [
+    "S3",
+    "S24",
+    "S8"
+   ]
+  },
+  "named_buyers_traders": [
+   "Senkyu (Japan, plan 200 t, 1,000+ stores)",
+   "Aeon Japan via Toàn Cầu (sales from 9 Jun 2025)",
+   "Costco (US/Canada, first listing Jun 2025)",
+   "Safeway (earlier)",
+   "L&V Food Supply, CT Choice (Houston importers)",
+   "Amway, Rồng Đỏ, Toàn Cầu, Dragon Garden, Ameii Việt Nam, Drogen Bery, Vifoco (2026 buyers/contracts, S15)"
+  ],
+  "by_market": {
+   "Japan": {
+    "requirements": [
+     "Method per MAFF Notice 1634 (13 Dec 2019): methyl bromide fumigation in a gas-tight chamber; load <=34.8% of chamber volume; chamber leak tests (10 g MB/m3, >=70% remaining at 48 h, or pressure decay 500->50 Pa in >=22 s, or 250->50 Pa in >=60 s)",
+     "From 2025 Japan authorised Vietnam to supervise treatment itself; 3 irradiation + 3 fumigation facilities inspected; first ~5 t lot treated at a facility in Lục Ngạn",
+     "Packaging vent holes covered with mesh <1.6 mm; repacking only at a dedicated facility fumigated each year",
+     "Labels 'PLANT QUARANTINE VIETNAM' and 'FOR JAPAN'",
+     "Vietnamese PPD inspects >5% of cartons for Bactrocera dorsalis; Japanese inspector countersigns the phytosanitary certificate",
+     "Registered growing-area codes; Chũ has 16 codes for Japan"
+    ],
+    "vapour_heat_treatment": "Not applicable: no source shows VHT for lychee to Japan. The brief's VHT premise was not confirmed; methyl bromide fumigation and irradiation were found.",
+    "mb_dose_g_per_m3": null,
+    "mb_dose_note": "not in the fetched doc",
+    "sources": [
+     "S11",
+     "S-search-japan",
+     "S1"
+    ],
+    "confidence": "medium"
+   },
+   "US": {
+    "requirements": [
+     "Irradiation mandatory; minimum 400 Gy (a journal article, 2016); APHIS also requires registered orchards and packing houses",
+     "Toàn Phát irradiation plant (TPI) approved by APHIS for gamma Co-60 and X-ray (2026 news)",
+     "3 new growing codes at Phúc Hòa (Tân Yên) approved effective 20 Mar 2025",
+     "First 2025 lot air-freighted direct to Houston, 18 Jun 2025; other lots irradiated in Vietnam and shipped by sea"
+    ],
+    "facility_codes": null,
+    "sources": [
+     "S17",
+     "S18",
+     "S13",
+     "S-search-us"
+    ],
+    "confidence": "medium",
+    "note": "APHIS orchard/packhouse/treatment facility codes not found."
+   },
+   "Australia": {
+    "requirements": [
+     "Orchards under GAP, inspected and coded by PPD; production records",
+     "Packhouses recognised by PPD before each season; ventilation gaps <1.6 mm",
+     "Cartons labelled with orchard, packhouse and treatment-facility codes",
+     "Irradiation minimum 400 Gy at approved facilities (2015: Sơn Sơn, An Phú in HCMC; Hanoi Irradiation Centre recognised 20 Jun 2016)",
+     "Phytosanitary certificate states the irradiated lychee programme"
+    ],
+    "Chu_codes": 13,
+    "facility_codes": null,
+    "sources": [
+     "S12",
+     "S13",
+     "S1"
+    ],
+    "confidence": "medium",
+    "note": "2015-2016 sources; check the current Australian import conditions"
+   },
+   "EU": {
+    "requirements": [
+     "Demanding market; GlobalGAP area small (Bắc Giang 204 ha 2025; Bắc Ninh 255 ha 2026)",
+     "MRL list: not collected"
+    ],
+    "volume": null,
+    "sources": [
+     "S-search-eu",
+     "S15"
+    ],
+    "confidence": "low"
+   },
+   "Korea": {
+    "requirements": null,
+    "volume": null,
+    "note": "Listed as a potential market only; nothing found",
+    "confidence": "low"
+   },
+   "Singapore": {
+    "requirements": null,
+    "volume": null,
+    "note": "Named as 2025 market for Bắc Giang; no requirements found",
+    "sources": [
+     "S8"
+    ],
+    "confidence": "low"
+   },
+   "China": {
+    "requirements": [
+     "Registered growing area codes and packing facility codes (Chũ: 14 codes for China)",
+     "Bulk border trade via Lào Cai, Lạng Sơn"
+    ],
+    "sources": [
+     "S1",
+     "S5"
+    ],
+    "confidence": "medium"
+   }
+  },
+  "mrl_lists": "not collected (gap)"
+ },
+ "sensors_or_measurements": {
+  "note": "Orchard measurements the cooperative can track. No sourced alarm thresholds, except days to harvest.",
+  "tracked": [
+   {
+    "name": "Air temperature Dec-Jan (flower induction cold)",
+    "normal": "cold spells help; mild winter reduces flowering",
+    "alarm": null,
+    "confidence": "low",
+    "sources": [
+     "S23",
+     "S14"
+    ]
+   },
+   {
+    "name": "Humidity / drizzle at flowering (Feb-Mar)",
+    "alarm": "prolonged drizzle/fog raises blight and cuts fruit set",
+    "confidence": "low",
+    "sources": [
+     "S14"
+    ]
+   },
+   {
+    "name": "Days since last spray vs PHI",
+    "alarm": "harvest before PHI end not allowed; field practice stop 15-20 days before harvest",
+    "confidence": "low",
+    "sources": [
+     "S28"
+    ]
+   },
+   {
+    "name": "Irrigation water quality",
+    "note": "checked by supervision teams",
+    "confidence": "medium",
+    "sources": [
+     "S7"
+    ]
+   }
+  ]
+ },
+ "labour_and_costs": {
+  "cost_per_kg_vnd": "8,000-12,000",
+  "cost_per_ha_non_production": ">15,000,000 VND (10,000,000 for China-bound)",
+  "revenue_example": {
+   "yield_t_per_ha": "10-12",
+   "revenue_vnd_per_ha": ">400,000,000",
+   "price_vnd_per_kg": 35000,
+   "source": [
+    "S8"
+   ],
+   "confidence": "low",
+   "note": "Phúc Hòa grower, early crop sold under Japan contract"
+  },
+  "profit_claim": "~200 million VND/ha profit in a 2023 source is inconsistent with its own yield (derived revenue ~115 million VND/ha at 20,000 VND/kg); do not use.",
+  "cost_item_breakdown": null,
+  "gap": "No per-item cost table (fertilizer, pesticide, labour, packaging) found.",
+  "revenue_2025_Bac_Ninh_vnd_bn": "over 9,000 (incl. services; one earlier count 6,200-6,250)",
+  "revenue_2026_Bac_Ninh_vnd_bn": "over 9,000 (+44.2% vs 2025) despite >35% output drop",
+  "sources": [
+   "S16",
+   "S-search-2025"
+  ],
+  "confidence": "medium"
+ },
+ "gaps": [
+  "PHI (thời gian cách ly) for every product: not on any readable source; the Danh muc and handbook PDFs could not be parsed. phi_days is null; generator should use >=15 days.",
+  "Registration status for lychee confirmed only by product-list snippets (Ankamec, Andomec, Agrovertin); others are advisory names.",
+  "No official province spray programme with dates by stage found (the Bắc Giang 2024 production plan and the Hải Dương VietGAP handbook were unreachable; Bắc Giang portals no longer resolve after the merger).",
+  "Yield per tree, household orchard area, number of households and members of a typical HTX are not sourced (two cooperatives only).",
+  "MRL lists for EU, Korea, Singapore, Japan, US, Australia and China: not found.",
+  "Irradiation facility codes and APHIS/DAFF orchard-packhouse code formats: not found; dose 400 Gy for US and Australia found. Methyl bromide dose for Japan not in the fetched text.",
+  "Japan vapour heat treatment for lychee: not supported by any source (fumigation/irradiation instead).",
+  "Korea and Singapore requirements and volumes: not found. Export volumes by market besides China (~98.8% of Bắc Ninh exports) are not public per market.",
+  "Monthly price series by grade for the last 24 months: only dated points listed; no weekly or monthly series. Mid-2025 numbers partly via secondary summaries (confidence low).",
+  "Lat/lon of Phượng Sơn approximate.",
+  "Open-Meteo weather written for 2025-11-30..2026-11-29 (365 rows) - a lychee year; note the 2025 harvest season itself is outside this window (use the 2026 season in the CSV)."
+ ]
+}
