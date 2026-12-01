@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Realistic dev data: generator scaffold, common layer, tea sector and the `demo-data` command (dev and CI only).** `python -m dxos_cli demo-data [HTX ...] [--reset] [--seed N] [--anchor YYYY-MM-DD]`, also `./dxos demo data ...` and `make demo-data` (`DEMO_DATA_ARGS=--reset` to remove), builds a year of history (the 365 days before the anchor, default today in Vietnam) for the demo cooperatives by writing SQL directly, one transaction per cooperative, with triggers off for the run (so history has no `audit.events` rows). Package `platform/cli/dxos_cli/demo_data/`: `common.py` (seeded `Rng` per `<HTX>:<seed>`, Vietnam-day helpers, weather loader with a year-earlier fallback, price series interpolated between dated reference points with seasonal shape and bounded noise, fictional names from parts lists, the `rd_<HTX>_<table>_<n>` key convention, the in-memory `Plan` with foreign-key validation, the parameterised writer, reset and the per-cooperative "already generated" check), a registry of sectors in `__init__.py`, and `tea.py` for `TC` (60 households) and `LB` (45): parcels, flushes, daily leaf prices per grade, weighing tickets that respect the pesticide waiting period, journal, input advances, monthly settlement with ledger, roasting batches at the fresh/dry ratio, lots with trace snapshots, certificates (VietGAP; organic at LB), partners, sales and payments, weather cache. `platform/demo/reference/tea/defaults.json` holds every value the research left open, each with why and confidence. A cooperative that is missing or already generated is skipped with the reason. Tests: `platform/cli/tests/test_demo_data_common.py`, `test_demo_data_tea.py` (no database).
+
 ## [1.42.0] - 2026-12-01
 
 ### Added

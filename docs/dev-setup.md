@@ -249,6 +249,26 @@ Job riêng ở cuối `.github/workflows/ci.yml` (không sửa `apps-smoke`, `br
 
 Số đo là của một lần chạy; thời gian dựng stack phụ thuộc cache lớp và tốc độ tải của runner nên có thể dao động vài phút.
 
+### Dữ liệu dev thật (`make demo-data`)
+
+Các seed demo chỉ cho mỗi HTX vài dòng. `make demo-data` (hay `./dxos demo data [HTX...] [--reset] [--seed N] [--anchor YYYY-MM-DD]`) dựng thêm **một năm lịch sử** (365 ngày trước ngày neo, mặc định hôm nay theo giờ Việt Nam) cho các HTX mẫu, để tổng quan, biểu đồ, quyết toán, truy xuất và trợ lý AI có dữ liệu như một HTX thật. Hiện có ngành chè cho `TC` (60 hộ mới) và `LB` (45 hộ mới); các ngành còn lại được thêm vào cùng lệnh khi bộ sinh của chúng xong. Chỉ dùng ở dev và CI, không chạy trên VPS demo.
+
+```bash
+make demo-seed && ./dxos demo accounts   # HTX và tài khoản phải có trước (lệnh seed demo)
+make demo-data                           # cả sáu HTX có trong cơ sở dữ liệu; HTX chưa có hoặc chưa có bộ sinh thì bị bỏ qua và nói lý do
+./dxos demo data TC --seed 7 --anchor 2026-12-01   # một HTX, hạt giống và ngày neo tự chọn
+make demo-data DEMO_DATA_ARGS="TC LB --reset"      # xoá đúng những dòng bộ sinh đã tạo (khoá rd_<HTX>_...)
+```
+
+Chạy ở container `dxos-cli`, ghi thẳng SQL trong **một giao dịch cho mỗi HTX** (không đi qua API vì API chỉ cho ghi lùi 3-7 ngày). Chạy lại là an toàn: HTX đã có hộ `rd_<HTX>_households_*` thì bị bỏ qua ("đã có, không thêm gì"). Cùng mã nguồn, hạt giống và ngày neo cho cùng dữ liệu. Với chè, mỗi HTX có hộ và thửa (người hư cấu ghép từ danh sách họ, tên đệm, tên; số điện thoại `0900<mã HTX><số>`), 8 lứa hái từ tháng 3 đến tháng 10, giá lá tươi theo hạng cho từng ngày, phiếu cân (khoảng 2.500-3.000 phiếu mỗi HTX), nhật ký canh tác có phun thuốc và thời gian cách ly, ứng vật tư, quyết toán theo tháng kèm sổ cái, mẻ sao theo tỉ lệ tươi/khô, lô có truy xuất và chứng nhận, đơn bán và thanh toán, thời tiết từng ngày.
+
+Cần biết:
+
+- **Lịch sử không có dòng `audit.events`**: bộ sinh tắt trigger trong giao dịch của nó (`session_replication_role = replica`, cần tài khoản `agrimarket` là superuser như trong compose dev) nên không có nhật ký kiểm toán, không có sự kiện hộp thư đi và không bị chặn bởi trigger chỉ-ghi-thêm khi `--reset`. Nhật ký kiểm toán chỉ có thao tác từ lúc chạy trở đi. Vì khoá ngoại không được kiểm trong lúc ghi, bộ sinh tự kiểm chúng trên bản kế hoạch trước khi ghi.
+- Tệp chứng nhận là dòng ghi chú, không có tệp thật trong kho đối tượng (bấm tải sẽ không có gì); chứng nhận ghi rõ "dữ liệu dev, không phải chứng nhận thật".
+- Nguồn của mọi con số: `platform/demo/reference/<ngành>/SOURCES.md` (và `reference.json`); giá trị nguồn không có nằm trong `defaults.json` kèm lý do và độ tin cậy. Thời tiết là Open-Meteo (CC BY 4.0).
+- `--reset` chỉ xoá dòng có khoá `rd_<HTX>_` (hộ, thửa, phiếu, lô...), không đụng seed demo, người dùng hay dữ liệu thật; cần quyền superuser vì phải qua trigger chỉ-ghi-thêm của sổ cái và thanh toán.
+
 ### Kịch bản theo vai
 
 - **Quản lý (`manager_tc`)**: Tổng quan, mục giá lá (`/manager/leaf-prices`) thấy giá hôm nay của ba hạng; Mẻ sao (`/manager/processing`) mở mẻ đã xong, tỉ lệ 4,75 trong dải 4,5 đến 5,0; Lô (`/manager/lots`) mở `TC-CHE-A3-001`; Chứng nhận (`/manager/certificates`) thấy VietGAP mẫu còn hạn; Quyết toán (`/manager/settlements`) mở kỳ đã chốt, xem phiếu của hộ Hoàng Văn Tâm có mã VietQR và khoản ứng phân NPK đã trừ.
