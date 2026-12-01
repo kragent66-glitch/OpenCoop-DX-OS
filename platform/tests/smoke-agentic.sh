@@ -37,4 +37,5 @@ source platform/tests/smoke-app-actions.sh
 source platform/tests/smoke-strategy.sh
 source platform/tests/smoke-voice.sh
 source platform/tests/smoke-intake.sh
+source platform/tests/smoke-care.sh
 echo "agentic smoke passed"
