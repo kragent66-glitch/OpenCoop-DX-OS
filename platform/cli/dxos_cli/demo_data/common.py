@@ -96,6 +96,11 @@ class Rng:
 
 # --- dates ------------------------------------------------------------------------------------------------------------
 
+def vn_now() -> datetime:
+    """The clock in Vietnam as an aware datetime (a function so tests can fix it; modules call it as `common.vn_now()`)."""
+    return datetime.now(VN_TZ)
+
+
 def vn_today(now: datetime | None = None) -> date:
     """Today in Vietnam. `now` is a naive UTC datetime (tests); default is the clock."""
     moment = datetime.now(timezone.utc) if now is None else now.replace(tzinfo=timezone.utc)

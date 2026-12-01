@@ -27,7 +27,9 @@ def reference():
 @pytest.fixture(scope="module")
 def plan(reference):
     ref, defaults = reference
-    return dragon_fruit.build("BT", Rng("BT", SEED), ANCHOR, ref, defaults)
+    with pytest.MonkeyPatch.context() as mp:  # a fixed anchor in the past: the clock must not matter
+        mp.setattr(common, "vn_now", lambda: datetime(2026, 12, 5, 9, 0, tzinfo=VN_TZ))
+        return dragon_fruit.build("BT", Rng("BT", SEED), ANCHOR, ref, defaults)
 
 
 @pytest.fixture(scope="module")
@@ -65,7 +67,9 @@ def test_defaults_file_documents_every_value():
 
 def test_same_seed_and_anchor_give_identical_plans_and_another_seed_differs(reference, plan):
     ref, defaults = reference
-    assert dragon_fruit.build("BT", Rng("BT", SEED), ANCHOR, ref, defaults).rows == plan.rows
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(common, "vn_now", lambda: datetime(2026, 12, 9, 22, 0, tzinfo=VN_TZ))
+        assert dragon_fruit.build("BT", Rng("BT", SEED), ANCHOR, ref, defaults).rows == plan.rows
     other = dragon_fruit.build("BT", Rng("BT", SEED + 1), ANCHOR, ref, defaults)
     assert [r["name"] for r in other.rows["core.households"]] != [r["name"] for r in plan.rows["core.households"]]
 
@@ -348,3 +352,28 @@ def test_dates_stay_inside_the_history(plan):
         assert all(start <= row[column] <= end for row in rows(plan, table)), table
     for table in ("intake_tickets", "cultivation_logs", "packing_batches", "export_lots", "lighting_logs"):
         assert all(row["created_at"].tzinfo is not None and row["created_at"] < datetime(2026, 12, 1, tzinfo=VN_TZ) for row in rows(plan, table)), table
+
+
+def test_every_ticket_older_than_three_days_is_packed_into_a_batch_of_its_own_market(plan):
+    packed = {l["ticket_id"] for l in rows(plan, "batch_tickets")}
+    cutoff = ANCHOR - timedelta(days=4)
+    old = [t for t in rows(plan, "intake_tickets") if not t["voided"] and t["harvested_on"] <= cutoff]
+    assert old and all(t["id"] in packed for t in old)
+    assert any(t["market_code"] == "VN" for t in old)
+    assert not any(t["voided"] and t["id"] in packed for t in rows(plan, "intake_tickets"))
+    recent = [t for t in rows(plan, "intake_tickets") if t["harvested_on"] > cutoff]
+    assert all(ANCHOR - t["harvested_on"] <= timedelta(days=3) for t in recent)
+    assert {b["market_code"] for b in rows(plan, "packing_batches")} == {"VN", *EXPORT}
+    assert not [t for t in rows(plan, "intake_tickets") if not t["voided"] and t["id"] not in packed and t["harvested_on"] <= cutoff]
+
+
+def test_cold_room_readings_reach_the_current_hour_only_when_the_anchor_is_today(reference, plan):
+    ref, defaults = reference
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(common, "vn_now", lambda: datetime(2026, 12, 1, 14, 35, tzinfo=VN_TZ))
+        live = dragon_fruit.build("BT", Rng("BT", SEED), ANCHOR, ref, defaults)
+    midnight = datetime(2026, 12, 1, tzinfo=VN_TZ)
+    old, new = plan.rows["telemetry.asset_readings"], live.rows["telemetry.asset_readings"]
+    assert max(r["ts"] for r in old) < midnight and max(r["ts"] for r in new) == datetime(2026, 12, 1, 14, tzinfo=VN_TZ)
+    assert len([r for r in new if r["ts"] >= midnight]) == 2 * 2 * 15
+    assert [r for r in new if r["ts"] < midnight] == old

@@ -28,7 +28,9 @@ def reference():
 @pytest.fixture(scope="module")
 def plan(reference):
     ref, defaults = reference
-    return shrimp.build("ST", Rng("ST", SEED), ANCHOR, ref, defaults)
+    with pytest.MonkeyPatch.context() as mp:  # a fixed anchor in the past: the clock must not matter
+        mp.setattr(common, "vn_now", lambda: datetime(2026, 12, 5, 9, 0, tzinfo=VN_TZ))
+        return shrimp.build("ST", Rng("ST", SEED), ANCHOR, ref, defaults)
 
 
 @pytest.fixture(scope="module")
@@ -74,7 +76,9 @@ def test_defaults_file_documents_every_value():
 
 def test_same_seed_and_anchor_give_identical_plans_and_another_seed_differs(reference, plan):
     ref, defaults = reference
-    assert shrimp.build("ST", Rng("ST", SEED), ANCHOR, ref, defaults).rows == plan.rows
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(common, "vn_now", lambda: datetime(2026, 12, 9, 22, 0, tzinfo=VN_TZ))
+        assert shrimp.build("ST", Rng("ST", SEED), ANCHOR, ref, defaults).rows == plan.rows
     other = shrimp.build("ST", Rng("ST", SEED + 1), ANCHOR, ref, defaults)
     assert [r["name"] for r in other.rows["core.households"]] != [r["name"] for r in plan.rows["core.households"]]
 
@@ -486,3 +490,20 @@ def test_the_writer_statements_name_real_columns_and_types():
         for column in spec.casts:
             assert column in spec.columns, (spec.name, column)
         insert_statement(spec)  # builds without a database
+
+
+def test_readings_reach_the_current_hour_only_when_the_anchor_is_today(reference, plan):
+    ref, defaults = reference
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(common, "vn_now", lambda: datetime(2026, 12, 1, 14, 35, tzinfo=VN_TZ))
+        live = shrimp.build("ST", Rng("ST", SEED), ANCHOR, ref, defaults)
+    old = plan.rows["telemetry.asset_readings"]
+    new = live.rows["telemetry.asset_readings"]
+    midnight = datetime(2026, 12, 1, tzinfo=VN_TZ)
+    assert max(r["ts"] for r in new) == datetime(2026, 12, 1, 14, tzinfo=VN_TZ) and max(r["ts"] for r in old) < midnight
+    today = [r for r in new if r["ts"] >= midnight]
+    assert today and {r["ts"].hour for r in today} == set(range(15))
+    growing = {c["batch"]["pond_code"] for c in crops(live) if c["harvest"] is None}
+    assert {r["asset_code"] for r in today} == growing
+    assert [r for r in new if r["ts"] < midnight] == old  # the history before the anchor is the same
+    assert len(today) == len(growing) * 4 * 15

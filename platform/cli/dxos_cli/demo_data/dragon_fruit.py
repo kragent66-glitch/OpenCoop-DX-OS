@@ -24,6 +24,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from dxos_cli.demo_data import common
 from dxos_cli.demo_data.common import (
     ACTOR, GeneratorError, People, Plan, Ref, Rng, TableSpec, VN_TZ, WeatherSeries, ascii_upper, half_up, history_days, key, marker_uuid, marker_where,
     phone, price_series, reference_root,
@@ -140,6 +141,8 @@ class DragonFruitBuilder:
         self.days = history_days(anchor)
         self.start = self.days[0]
         self.last_day = anchor - timedelta(days=1)
+        now = common.vn_now()  # an anchor that is today also gets the cold-room hours of today up to this hour; a past anchor does not read the clock
+        self.now_hour = now.hour if anchor == now.date() else None
         self.year = anchor.year if anchor.month >= 10 else anchor.year - 1
         self.weather = WeatherSeries.load(reference_root() / SECTOR / "weather.csv")
         self.counters: dict[str, int] = {}
@@ -465,7 +468,10 @@ class DragonFruitBuilder:
         spec = d["batches"]
         facility_for = {market: [f for f in self.facilities if market in f["markets"]] for market, _, _ in MARKETS}
         by_market: dict[str, list[dict]] = {}
+        cutoff = self.anchor - timedelta(days=4)  # the last three days stay unpacked, everything older is in a batch of its own market
         for ticket in sorted(self.tickets, key=lambda t: (t["harvested_on"], t["orchard"].code, t["grade_code"])):
+            if ticket["harvested_on"] > cutoff:
+                continue
             by_market.setdefault(ticket["market_code"], []).append(ticket)
         batches = []
         for market, tickets in by_market.items():
@@ -474,7 +480,7 @@ class DragonFruitBuilder:
                 if group and (ticket is None or (ticket["harvested_on"] - group[0]["harvested_on"]).days > spec["window_days"]
                               or sum(t["weight_kg"] for t in group) + ticket["weight_kg"] > spec["max_kg"]):
                     packed = group[-1]["harvested_on"] + timedelta(days=1)
-                    if packed <= self.last_day and (market != "VN" or rng.chance(spec["vn_share"])):
+                    if packed <= self.last_day:
                         batches.append((packed, market, group))
                     group = []
                 if ticket is not None:
@@ -528,9 +534,9 @@ class DragonFruitBuilder:
                           registered_at=created)
             rng = self.rng.child(f"cold/{room['code']}")
             day = first
-            while day <= self.last_day:
+            while day <= (self.anchor if self.now_hour is not None else self.last_day):
                 weather = self.weather.get(day)
-                for hour in range(24):
+                for hour in range(self.now_hour + 1 if day == self.anchor else 24):
                     temperature = room["setpoint_c"] + rng.gauss(0, t["noise"])
                     if hour in t["defrost_hours"]:
                         temperature += t["defrost_rise"]

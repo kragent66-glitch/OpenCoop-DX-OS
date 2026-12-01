@@ -20,6 +20,7 @@ import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+from dxos_cli.demo_data import common
 from dxos_cli.demo_data.common import (
     ACTOR, GeneratorError, People, Plan, Ref, Rng, TableSpec, VN_TZ, WeatherSeries, ascii_upper, history_days, key, marker_uuid, marker_where,
     phone, price_series, reference_root,
@@ -170,6 +171,8 @@ class ShrimpBuilder:
         self.days = history_days(anchor)
         self.start = self.days[0]
         self.last_day = anchor - timedelta(days=1)
+        now = common.vn_now()  # an anchor that is today also gets the sensor hours of today up to this hour; a past anchor does not read the clock
+        self.now_hour = now.hour if anchor == now.date() else None
         self.weather = WeatherSeries.load(reference_root() / SECTOR / "weather.csv")
         self.counters: dict[str, int] = {}
         self.people = People("south", rng.child("people"), defaults["khmer_share"])
@@ -782,10 +785,10 @@ class ShrimpBuilder:
             for crop in pond["crops"]:
                 if crop.harvest < first or crop.stock > self.last_day:
                     continue
-                end = min(crop.harvest, self.last_day)
+                end = min(crop.harvest, self.anchor if self.now_hour is not None else self.last_day)
                 day = max(first, crop.stock + timedelta(days=1))
                 while day <= end:
-                    for hour in range(24):
+                    for hour in range(self.now_hour + 1 if day == self.anchor else 24):
                         self.reading_row(pond, crop, day, hour, offset, rng, t, noise)
                     day += timedelta(days=1)
 

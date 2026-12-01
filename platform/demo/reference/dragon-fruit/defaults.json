@@ -553,7 +553,6 @@
       "value": {
         "window_days": 3,
         "max_kg": 8000,
-        "vn_share": 0.5,
         "shrinkage_pct": [
           2.0,
           8.0,
