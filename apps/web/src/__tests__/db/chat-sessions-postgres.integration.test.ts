@@ -184,11 +184,12 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
       await service.recordStaffTurn(careHtx, first.sessionId, 'Em chào anh, em là nhân viên HTX')
       await expect(service.recordAssistantTurn(careHtx, first.sessionId, 'x', null, 'open')).rejects.toMatchObject({ code: 'chat_session_status' })
 
-      // The customer writes during the handoff: the session stays handed_off and an idle episode starts.
+      // While handed off the session holds the customer's turn and the staff reply.
       const detail = await service.getCare(careHtx, first.sessionId)
       expect(detail.messages.map((m) => m.role)).toEqual(['user', 'staff'])
 
-      // A second open session of the same customer blocks the release.
+      // Task 1 behaviour, changed by Task 2 (a customer message during a handoff will join that session): a second open
+      // session of the same customer blocks the release.
       const blocker = await open('c-4', 'tin mới')
       expect(blocker.sessionId).not.toBe(first.sessionId)
       await expect(service.release(careHtx, first.sessionId)).rejects.toMatchObject({ code: 'care_session_transition' })
