@@ -13,6 +13,7 @@ except ModuleNotFoundError:  # the SDK commands (`dxos`) never need it
 import yaml
 
 from dxos_cli import builder, commands, outbox, store
+from dxos_cli.demo_data.common import DEFAULT_SEED
 from dxos_cli.gateway import GatewayError, sync_gateway
 from dxos_cli.manifest import ManifestError, load_manifest, read_core_version, repo_root, validate_manifest
 from dxos_cli.sdk import cmd_validate  # one implementation, shared with the pip package
@@ -140,6 +141,20 @@ def cmd_events(args) -> int:
     return 0
 
 
+def cmd_demo_data(args) -> int:
+    """demo-data [HTX ...] [--reset] [--seed N] [--anchor YYYY-MM-DD]: the dev data generator (platform/cli/dxos_cli/demo_data)."""
+    from dxos_cli import demo_data
+    from dxos_cli.demo_data.common import GeneratorError, parse_anchor, vn_today
+
+    try:
+        anchor = parse_anchor(args.anchor) if args.anchor else vn_today()
+        with psycopg.connect(os.environ["DXOS_DB_URL"], autocommit=True) as conn:
+            return demo_data.run(conn, args.htx, reset=args.reset, seed=args.seed, anchor=anchor)
+    except (GeneratorError, psycopg.Error, KeyError) as exc:
+        print(f"demo-data: {exc}", file=sys.stderr)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dxos")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -190,6 +205,11 @@ def main(argv: list[str] | None = None) -> int:
     subscribe.add_argument("url")
     events.add_parser("unsubscribe", help="Bỏ đăng ký và xoá con trỏ").add_argument("name")
     events.add_parser("list", help="Liệt kê nơi nhận, vị trí, số lần thử và số sự kiện bị bỏ qua")
+    demo = sub.add_parser("demo-data", help="Sinh một năm dữ liệu dev thật cho các HTX mẫu (chỉ dev và CI)")
+    demo.add_argument("htx", nargs="*", metavar="HTX", help="TC LB ST BT LN MX; bỏ trống là cả sáu")
+    demo.add_argument("--reset", action="store_true", help="Xoá đúng những dòng bộ sinh đã tạo thay vì sinh thêm")
+    demo.add_argument("--seed", type=int, default=DEFAULT_SEED, help="Hạt giống ngẫu nhiên (mặc định 2026): cùng hạt giống và ngày neo cho cùng dữ liệu")
+    demo.add_argument("--anchor", metavar="YYYY-MM-DD", help="Ngày neo: lịch sử là 365 ngày trước đó (mặc định hôm nay theo giờ Việt Nam)")
     args = parser.parse_args(argv)
     if args.command in ("prepare", "commit", "enable", "abort", "remove", "list", "upgrade-prepare", "upgrade-commit", "workflows-archive", "workflows-rollback"):
         return cmd_install(args)
@@ -199,6 +219,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_builder(args)
     if args.command == "events":
         return cmd_events(args)
+    if args.command == "demo-data":
+        return cmd_demo_data(args)
     if args.command == "manifest-id":
         return cmd_manifest_id(args.dir)
     if args.command == "gateway-sync":

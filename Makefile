@@ -15,6 +15,7 @@ export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 .PHONY: demo-seed demo-base-seed demo-seed-shrimp demo-seed-dragon-fruit demo-up builder-image gateway-sync web-up web-stop gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
 .PHONY: demo-seed-lychee
 .PHONY: demo-seed-rice
+.PHONY: demo-data
 
 # APISIX mounts $(RUNTIME)/gateway/apisix.yaml; create it before any container starts, or Docker makes it a directory.
 gateway-sync:
@@ -99,6 +100,13 @@ demo-seed-lychee: gateway-sync
 # seasons, AWD readings, inputs and a harvest lot (platform/demo/seed-rice.sh). No sensors, so no MQTT. Safe to repeat.
 demo-seed-rice: gateway-sync
 	bash platform/demo/seed-rice.sh
+
+# A year of realistic history for the demo cooperatives (TC and LB tea today; the other sectors as their generators land): households, parcels,
+# weighing, settlement, batches, lots, sales, weather. Dev and CI only, never the demo VPS. Safe to repeat (a cooperative that has it is skipped);
+# `make demo-data DEMO_DATA_ARGS=--reset` removes what it made. Run after the demo seeds (the cooperatives and their plugins must exist).
+DEMO_DATA_ARGS ?=
+demo-data:
+	./dxos demo data $(DEMO_DATA_ARGS)
 
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
 # README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story, the LN lychee demo, the MX rice demo, the ST shrimp demo and the BT dragon fruit demo. Prebuilt images only (the shrimp-farm and dragon-fruit apps are built from
