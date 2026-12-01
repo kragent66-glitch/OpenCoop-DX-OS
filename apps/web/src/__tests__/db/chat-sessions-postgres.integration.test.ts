@@ -248,5 +248,16 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
       expect(expired).toContainEqual({ id: b, htxCode: careHtx, sessionId: first.sessionId })
       expect(await care.finish(b as string, careHtx, 'done')).toBe(false)
     })
+
+    it('the attempts cap holds as a backstop: a pending request already claimed 3 times is never claimed again, and requeue never goes below 0', async () => {
+      const session = await open('c-7')
+      const id = (await care.enqueue({ htxCode: careHtx, sessionId: session.sessionId, text: 'còn hàng?', grounding: {} })) as string
+      await prisma.$executeRaw`UPDATE platform.care_requests SET attempts = 3 WHERE id = ${id}::uuid`
+      expect((await care.claim(careHtx, 5, new Date())).map((r) => r.id)).not.toContain(id)
+      await prisma.$executeRaw`UPDATE platform.care_requests SET status = 'claimed', attempts = 0 WHERE id = ${id}::uuid`
+      expect(await care.requeue(id, careHtx)).toBe(true)
+      const row = await prisma.$queryRaw<{ attempts: number }[]>`SELECT attempts FROM platform.care_requests WHERE id = ${id}::uuid`
+      expect(row[0].attempts).toBe(0)
+    })
   })
 })

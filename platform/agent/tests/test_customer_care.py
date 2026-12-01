@@ -136,6 +136,20 @@ def test_a_model_that_turns_busy_after_the_claim_releases_the_request():
     assert gateway.claims == 1 and gateway.released == ["r1"] and gateway.results == []
 
 
+def test_the_settings_are_read_once_per_cycle_even_when_the_model_is_busy():
+    reads: list[int] = []
+
+    def settings() -> AgentSettings:
+        reads.append(1)
+        return AgentSettings()
+
+    run_care_once(Gateway([REQUEST]), {"ollama": Busy()}, settings, NOW)
+    assert len(reads) == 1
+    reads.clear()
+    run_care_once(Gateway([REQUEST]), {"ollama": ReplayProvider(fixtures={"default": GOOD})}, settings, NOW)
+    assert len(reads) == 1
+
+
 def test_an_available_external_provider_still_claims_while_the_local_model_is_busy():
     class External(ReplayProvider):
         name = "anthropic"

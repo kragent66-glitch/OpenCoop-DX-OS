@@ -42,6 +42,29 @@ describe('care reply rendering: facts come from the grounding, byte for byte', (
   })
 })
 
+describe('care reply rendering: a colon after an ordinary word is fine', () => {
+  it.each(['Dạ có các loại sau:', 'Bên em có những loại như sau: chè Shan.', 'Gồm:', 'Lô hàng: {lot:TC-CHE-20261110-001}', 'Note: hello ạ', 'bao gồm: chè xanh, chè đen', '{product:P1}: {price:P1}', 'Ghi chú:\nCảm ơn ạ'])(
+    'passes "%s"',
+    (text) => {
+      expect(render(text)).toMatchObject({ ok: true })
+    },
+  )
+  it('passes number words in speech that are not a long run of digits', () => {
+    expect(render('Một hai ba hôm nữa có hàng ạ, em không biết chính xác.')).toMatchObject({ ok: true })
+  })
+})
+
+describe('care reply rendering: one pass, a grounding value is never scanned again', () => {
+  it('does not expand a placeholder that sits inside a product name', () => {
+    const g: CareGrounding = { ...G, products: [{ ...G.products[0], name: 'Chè {shop}' }] }
+    expect(renderCareReply(['{product:P1}'], g, SID).ok).toBe(false) // a brace left in the rendered text is refused, not expanded
+  })
+  it('refuses a rendered reply that still holds a brace or a lookalike', () => {
+    const g: CareGrounding = { ...G, contact: { ...G.contact, address: 'Số ｛1｝' } }
+    expect(renderCareReply(['{address}'], g, SID).ok).toBe(false)
+  })
+})
+
 describe('care reply rendering: unknown placeholders fail', () => {
   it.each([
     '{price:P9}', '{product:P9}', '{lot:TC-CHE-1}', '{lot_link:X}', '{product_link:P2}', '{cert:VG-1}', '{price:}', '{foo:P1}', '{price}', '{phone2}',
@@ -67,7 +90,12 @@ const REFUSED: Record<string, string[]> = {
   ],
   'handles, domains and schemes': [
     '@evilshop', 'liên hệ @ai_do', 'a@b', 'evil.com', 'bit.ly/x', 't.ly', 'is.gd/abc', 'evil.cc', 'evil.ru', 'shop.example/evil', 'www.evil', 'x.test', 'đặt tại shop.vn', 'vào zalo.me',
-    'http://evil', 'https://x.test/q/ABC', 'javascript:alert', 'data:text', 'zalo:chat', 'tel:0912', 'mailto:a', 'ftp:x', 'Note: hello', 'ＨＴＴＰ：//evil', 'ｅｖｉｌ．ｃｏｍ', 'ＨＴＴＰＳ://x',
+    'http://evil', 'https://x.test/q/ABC', 'javascript:alert', 'data:text', 'zalo:chat', 'tel:0912', 'mailto:a', 'ftp:x', 'http:', 'tel:0909', 'zalo:x', 'sms:x', 'như sau:evil', 'ＨＴＴＰ：//evil', 'ｅｖｉｌ．ｃｏｍ', 'evil。com', 'evil｡com', 'evil․com', 'evil﹒com', 'bit。ly/x', 'ＨＴＴＰＳ://x',
+  ],
+  'lookalike braces': ['｛shop｝', '❴shop❵', '｛price:P1｝', 'chào {', 'chào }', '｛', '⦃shop⦄'],
+  'spelled-out digits and English amounts': [
+    'gọi không chín một hai', 'không chín không tám', 'không   chín - một , hai', 'khôngchínmộthai', 'một hai ba bốn', 'bảy tám chín mười', 'tư lăm sáu bảy', 'linh mốt lẻ ba',
+    'fifty thousand dong', 'two hundred', 'one million', 'ten dollars', 'ten', 'zero', 'nine', 'a hundred', 'thousand', 'dollar', 'dong',
   ],
   'redaction marker': ['Gọi [đã ẩn] nhé', '[ĐÃ ẨN]', '[đã​ ẩn]'],
   'empty': ['', '   ', '\n'],

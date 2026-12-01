@@ -11,9 +11,8 @@ export type RenderResult =
 // `new RegExp(.., 'u')` from a string: the build target does not accept the `u` flag in a literal.
 const re = (source: string, flags = '') => new RegExp(source, `${flags}u`)
 
-const KEYED = re('\\{(price|product|lot|lot_link|product_link|cert):([^{}\\s]+)\\}', 'g')
-const PLAIN = re('\\{(shop|htx_page|phone|address)\\}', 'g')
-const ANY_PLACEHOLDER = re('\\{(?:(?:price|product|lot|lot_link|product_link|cert):[^{}\\s]+|shop|htx_page|phone|address)\\}', 'g')
+// One regex for every placeholder, used both to blank them out for the checks and to render them in a single pass over the model text.
+const PLACEHOLDER = re('\\{(?:(price|product|lot|lot_link|product_link|cert):([^{}\\s]+)|(shop|htx_page|phone|address))\\}', 'g')
 /** The mask the redactor writes (`providers/redaction.py` MASK): a model that saw masked data may echo it. */
 const REDACTION_MARK = '[đã ẩn]'
 
@@ -24,12 +23,22 @@ const AMOUNT_WORDS = re(
     '(?<!\\p{L})(?:đồng(?! (?:ý|thời|bộ|nghiệp))|vnđ|vnd|usd|nghìn|nghin|ngàn|triệu|trieu|tỷ|tỉ|chục|trăm|xu(?! hướng))(?!\\p{L})',
     `(?<!\\p{L})giá\\s+${NUMBER_WORD}(?!\\p{L})(?!\\s+(?:nay|ngoái|sau|trước|mới|qua))`,
     `(?<!\\p{L})${NUMBER_WORD}\\s+k(?!\\p{L})`,
+    // English number and currency words (whole words).
+    '(?<![\\p{L}])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|dollars?|dong)(?![\\p{L}])',
   ].join('|')
 )
+// Four or more Vietnamese digit words in a row, in any spacing: a number or a phone read out in words.
+const DIGIT_WORD = '(?:không|một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín|mười|linh|lẻ)'
+const DIGIT_RUN = re(`(?<!\\p{L})${DIGIT_WORD}(?:[\\s,.-]*${DIGIT_WORD}){3,}(?!\\p{L})`)
 const NUMBER = re('\\p{N}')
 const CURRENCY = re('[\\p{Sc}$€£¥]')
-const DOMAIN = re('[a-z0-9-]+\\.[a-z]{2,}(?!\\p{L})')
-const SCHEME = re('[a-z][a-z0-9+.-]*:')
+// Every full stop that a client may read as a dot (NFKC maps most to `.`, not U+3002 and U+FF61).
+const DOT = '[.\\u3002\\uFF61\\u2024\\uFF0E\\uFE52\\u0589\\u06D4\\u0701\\u0702\\u1362\\u166E\\u1803\\u1809\\u2E3C\\uA4FF\\uA60E\\uA6F3]'
+const DOMAIN = re(`[a-z0-9-]+${DOT}[a-z]{2,}(?!\\p{L})`)
+// A real scheme: a known name, or a token that starts with a letter run and a colon followed directly by a non-space. "như sau:" is a plain colon.
+const SCHEME = re('(?<![\\p{L}\\p{N}+.-])(?:(?:https?|javascript|vbscript|data|blob|file|ftp|tel|sms|mailto|zalo|tg|viber|whatsapp|intent|wss?):|[a-z][a-z0-9+.-]+:(?=\\S))')
+// Braces and their lookalikes; NFKC already folds the full-width ones to `{` and `}`.
+const BRACES = re('[{}\\u2774\\u2775\\u2983\\u2984\\uFE5B\\uFE5C\\uFF5B\\uFF5D]')
 const FORMAT_CHARS = re('\\p{Cf}', 'g')
 
 const fmtPrice = (vnd: number) => `${String(vnd).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}đ`
@@ -40,47 +49,48 @@ function plainWords(outside: string): boolean {
   const clean = outside.replace(FORMAT_CHARS, '')
   const folded = clean.normalize('NFKC').toLowerCase()
   if (NUMBER.test(clean) || NUMBER.test(folded)) return false
-  return !(CURRENCY.test(folded) || AMOUNT_WORDS.test(folded) || folded.indexOf('@') >= 0 || DOMAIN.test(folded) || SCHEME.test(folded))
+  return !(CURRENCY.test(folded) || AMOUNT_WORDS.test(folded) || DIGIT_RUN.test(folded) || folded.indexOf('@') >= 0 || DOMAIN.test(folded) || SCHEME.test(folded))
 }
 
 function renderOne(part: string, g: CareGrounding, sessionId: string, products: string[]): string | { reason: Exclude<RenderResult, { ok: true }>['reason'] } {
   if (!part.trim()) return { reason: 'empty' }
-  const outside = part.replace(ANY_PLACEHOLDER, ' ')
-  if (/[{}]/.test(outside)) return { reason: 'malformed' }
+  const outside = part.replace(PLACEHOLDER, ' ')
+  if (BRACES.test(outside.replace(FORMAT_CHARS, '').normalize('NFKC'))) return { reason: 'malformed' }
   if (outside.replace(FORMAT_CHARS, '').normalize('NFKC').toLowerCase().indexOf(REDACTION_MARK.normalize('NFKC')) >= 0) return { reason: 'redacted' }
   if (!plainWords(outside)) return { reason: 'forbidden_text' }
 
   let unknown = false
   const product = (code: string) => g.products.filter((p) => p.code === code)[0]
   const lot = (code: string) => g.lots.filter((l) => l.code === code)[0]
-  const out = part
-    .replace(KEYED, (_m, kind: string, key: string) => {
-      const p = kind.indexOf('product') === 0 || kind === 'price' ? product(key) : undefined
-      const l = kind.indexOf('lot') === 0 ? lot(key) : undefined
-      const c = kind === 'cert' ? g.certificates.filter((x) => x.number === key)[0] : undefined
-      const found = p ?? l ?? c
-      if (!found) {
-        unknown = true
-        return ''
-      }
-      if (p && products.indexOf(p.code) < 0) products.push(p.code)
-      switch (kind) {
-        case 'price': return fmtPrice(p!.price_vnd)
-        case 'product': return `${p!.name} ${p!.pack}`
-        case 'lot': return l!.code
-        case 'lot_link': return l!.url
-        case 'product_link':
-          if (!p!.url) unknown = true
-          return p!.url ? withCareRef(p!.url, sessionId) : ''
-        default: return `${c!.kind} số ${c!.number}, hạn ${fmtDay(c!.expires_on)}`
-      }
-    })
-    .replace(PLAIN, (_m, kind: string) => {
-      const value = kind === 'shop' ? (g.shop_url ? withCareRef(g.shop_url, sessionId) : null) : kind === 'htx_page' ? g.htx_url : kind === 'phone' ? g.contact.phone : g.contact.address
+  // One pass over the model's text: a value taken from the grounding is never scanned again, so it cannot expand another placeholder.
+  const out = part.replace(PLACEHOLDER, (_m, kind: string | undefined, key: string | undefined, plain: string | undefined) => {
+    if (plain) {
+      const value = plain === 'shop' ? (g.shop_url ? withCareRef(g.shop_url, sessionId) : null) : plain === 'htx_page' ? g.htx_url : plain === 'phone' ? g.contact.phone : g.contact.address
       if (!value) unknown = true
       return value ?? ''
-    })
-  return unknown ? { reason: 'unknown_placeholder' } : out
+    }
+    const p = kind === 'price' || kind === 'product' || kind === 'product_link' ? product(key as string) : undefined
+    const l = kind === 'lot' || kind === 'lot_link' ? lot(key as string) : undefined
+    const c = kind === 'cert' ? g.certificates.filter((x) => x.number === key)[0] : undefined
+    if (!(p ?? l ?? c)) {
+      unknown = true
+      return ''
+    }
+    if (p && products.indexOf(p.code) < 0) products.push(p.code)
+    switch (kind) {
+      case 'price': return fmtPrice(p!.price_vnd)
+      case 'product': return `${p!.name} ${p!.pack}`
+      case 'lot': return l!.code
+      case 'lot_link': return l!.url
+      case 'product_link':
+        if (!p!.url) unknown = true
+        return p!.url ? withCareRef(p!.url, sessionId) : ''
+      default: return `${c!.kind} số ${c!.number}, hạn ${fmtDay(c!.expires_on)}`
+    }
+  })
+  if (unknown) return { reason: 'unknown_placeholder' }
+  // A brace or lookalike still in the rendered text (from a grounding value) is refused too.
+  return BRACES.test(out.replace(FORMAT_CHARS, '').normalize('NFKC')) ? { reason: 'malformed' } : out
 }
 
 /**

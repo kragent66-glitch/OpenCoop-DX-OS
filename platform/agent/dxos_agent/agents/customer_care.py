@@ -133,18 +133,25 @@ def run_care_once(
 ) -> int:
     """Claim the pending care requests of one cooperative and answer each; returns how many were handled."""
     del now
-    local_busy = getattr(providers.get("ollama"), "busy", False)
-    if local_busy:
-        # The local model is writing a bulletin. Claim only when an external provider can answer; otherwise claim nothing, so no attempt is spent.
-        provider, fallback = choose_providers(load_settings(), AGENT_NAME, providers, default_provider=default_provider)
-        if all(getattr(p, "busy", False) for p in ([provider] if fallback is None else [provider, fallback])):
-            return 0
+    settings: list[AgentSettings] = []
+
+    def chain_now() -> list[LLMProvider]:
+        if not settings:  # one settings read per cycle, however many times the chain is needed
+            settings.append(load_settings())
+        provider, fallback = choose_providers(settings[0], AGENT_NAME, providers, default_provider=default_provider)
+        return [provider] if fallback is None else [provider, fallback]
+
+    def all_busy(chain: Sequence[LLMProvider]) -> bool:
+        return all(getattr(p, "busy", False) for p in chain)
+
+    # The local model is writing a bulletin: claim only when an external provider can answer, so no attempt is spent.
+    if getattr(providers.get("ollama"), "busy", False) and all_busy(chain_now()):
+        return 0
     requests = gateway.claim_care_requests(CLAIM_LIMIT)
     if not requests:
         return 0
-    provider, fallback = choose_providers(load_settings(), AGENT_NAME, providers, default_provider=default_provider)
-    chain = [provider] if fallback is None else [provider, fallback]
-    if all(getattr(p, "busy", False) for p in chain):
+    chain = chain_now()
+    if all_busy(chain):
         # The model turned busy after the claim (a race): the request goes back and the web gives the attempt back.
         for request in requests:
             gateway.release_care_request(str(request["id"]))
