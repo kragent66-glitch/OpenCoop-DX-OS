@@ -164,6 +164,7 @@ func (s *Server) createTicket(w http.ResponseWriter, r *http.Request, c Claims) 
 		s.serverError(w, "create ticket", err)
 		return
 	}
+	s.sendEvents(ctx, c.Htx)
 	s.redirect(w, r, "/intake/tickets?day="+harvested.Format(dateLayout))
 }
 
@@ -226,5 +227,6 @@ func (s *Server) voidTicket(w http.ResponseWriter, r *http.Request, c Claims) {
 		s.intakePage(w, r, c, ticket.HarvestedOn, http.StatusConflict, "Phiếu này đã hủy rồi.", false)
 		return
 	}
+	s.sendEvents(r.Context(), c.Htx)
 	s.redirect(w, r, "/intake/tickets?day="+ticket.HarvestedOn.Format(dateLayout))
 }

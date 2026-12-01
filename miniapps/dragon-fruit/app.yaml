@@ -7,7 +7,7 @@ description: Quản lý vườn thanh long xuất khẩu của HTX, gồm số t
 version: 0.1.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.29.0", services: [audit, files, notify] }
+requires: { core: ">=1.36.0", services: [audit, files, notify, events] }
 runtime:
   build: .
   port: 8080
@@ -109,7 +109,7 @@ store:
     - Thuốc và thời gian cách ly theo thị trường, nhật ký canh tác (ngày, vườn, công việc, thuốc, liều, người ghi)
     - Loại quả, bảng giá ngày, phiếu cân (vườn, thị trường, loại, khối lượng, đơn giá, thành tiền)
     - Mẻ đóng gói (thị trường, cơ sở, khối lượng vào và ra, hao hụt, lý do, số thùng) và lô xuất (mã lô, mã vùng trồng, mã cơ sở đóng gói, kho lạnh)
-    - Kho lạnh (mã, tên, ngưỡng nhiệt độ) và các cảnh báo trợ lý đã đề xuất trong ngày
+    - Kho lạnh (mã, tên, ngưỡng nhiệt độ), cảnh báo trợ lý trong ngày và sự kiện gửi hộp sự kiện lõi (phiếu cân, tạm ứng điện; không mang số tiền)
   personal_data: Mã hộ của vườn, người ghi nhật ký canh tác và chong đèn, giá mua trên phiếu cân; chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai hay trong chuỗi kiểm toán.
   core_reads:
     - Danh sách hộ qua Hasura bằng token của người dùng
