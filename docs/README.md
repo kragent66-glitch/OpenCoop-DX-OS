@@ -2,9 +2,9 @@
 SPDX-License-Identifier: MIT
 SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
-# Hệ thống Tài liệu OpenTea DX-OS
+# Hệ thống Tài liệu OpenCoop DX-OS
 
-Thư mục `docs/` là nguồn sự thật về nghiệp vụ, kiến trúc 3 tầng **DX-OS Open-Core** (mô hình **HPDI** của TS. Tạ Tuấn Anh), hợp đồng kỹ thuật và lộ trình phát triển sản phẩm cho **Hợp tác xã (HTX) Chè Việt Nam**.
+Thư mục `docs/` là nguồn sự thật về nghiệp vụ, kiến trúc 3 tầng **DX-OS Open-Core** (mô hình **HPDI** của TS. Tạ Tuấn Anh), hợp đồng kỹ thuật và lộ trình phát triển sản phẩm cho **OpenCoop DX-OS** (hợp tác xã đa ngành, với **OpenTea** là Domain Plugin tham chiếu đầu tiên).
 
 ---
 
@@ -12,34 +12,39 @@ Thư mục `docs/` là nguồn sự thật về nghiệp vụ, kiến trúc 3 t�
 
 | Vai trò | Đọc theo thứ tự | Mục tiêu |
 |---|---|---|
-| **PO / BA / Ban quản trị HTX** | 1. [Phân tích Nghiệp vụ (BA)](./business-analysis.md)<br>2. [Lộ trình Sản phẩm Chiến lược](./product-roadmap.md)<br>3. [ADR 0005: Chuỗi giá trị Chè & Multi-Tenant](./adr/0005-multi-tenant-tea-value-chain-dxos.md) | Hiểu đúng mô hình HPDI + Poka-yoke cho HTX chè, mô hình SaaS đa HTX, vai trò và thứ tự ưu tiên xây dựng tính năng. |
-| **Kỹ sư Lõi & Mini-app** | 1. [Ngữ cảnh Dự án & Thuật ngữ](./project-context.md)<br>2. [Quy tắc & Giới hạn Cứng](./rules-and-limits.md)<br>3. [Lược đồ CSDL](./database-schema.md) & [Hợp đồng API](./api-contract.md)<br>4. [Hướng dẫn Viết Mini-app](./miniapps.md) | Nắm kiến trúc Hexagonal, rào chắn bảo mật/tenant, quy tắc đặt tên mã, hợp đồng APISIX/Hasura và AppKit. |
-| **Platform / DevOps** | 1. [Cài đặt Môi trường Dev](./dev-setup.md)<br>2. [Đặc tả Tầng 1a](./specs/2026-11-08-tier1-core-platform-design.md), [1b](./specs/2026-11-08-tier1b-zero-trust-edge-design.md), [1c](./specs/2026-11-09-tier1c-data-events-design.md)<br>3. [Cấu trúc Mẫu P.A.R.A HTX Chè](./templates/para-tea-cooperative/1-projects/spring-tea-flush-2026/README.md) | Dựng hạ tầng Keycloak, APISIX, Hasura, SeaweedFS, ClamAV, Mosquitto, DataOps Parquet/DuckDB, Ollama. |
-| **QA / Kiểm toán Hệ thống** | 1. [Chiến lược Kiểm thử](./testing-strategy.md)<br>2. [Sổ Ghi nhận Sai lệch (Deviation Register)](./deviation-register.md)<br>3. [Benchmark Agent](./benchmark.md) | Kiểm thử tự động, kiểm tra không hồi quy, theo dõi sai lệch đã biết và hiệu năng agent. |
+| **Giám khảo & BTC OLP PMNM 2026** | 1. [Hướng dẫn Chấm thi & Đối chiếu PoF](./judging-guide.md)<br>2. [Kịch bản Demo 12 phút & Q&A](./demo-and-qa.md)<br>3. [Lộ trình Sản phẩm v2.0](./product-roadmap-v2.md) & [ADR 0006](./adr/0006-opencoop-multi-coop-agentic-dxos.md) | Kiểm chứng nhanh 6 tiêu chí PoF (50đ), 4 nguyên lý TS. Tạ Tuấn Anh bằng lệnh thật, tách bạch giấy phép OSI và kịch bản demo đa ngành. |
+| **PO / BA / Ban quản trị HTX** | 1. [Lộ trình Sản phẩm v2.0](./product-roadmap-v2.md)<br>2. [Phân tích Nghiệp vụ (BA)](./business-analysis.md)<br>3. [Lộ trình v1.x](./product-roadmap.md) & [ADR 0005](./adr/0005-multi-tenant-tea-value-chain-dxos.md) | Hiểu đúng mô hình 3 tầng (Lõi → 3 App ngang → 5 Ngành dọc), HPDI + Poka-yoke và mô hình SaaS đa HTX. |
+| **Kỹ sư Lõi & Mini-app** | 1. [Ngữ cảnh Dự án & Thuật ngữ](./project-context.md)<br>2. [Quy tắc & Giới hạn Cứng](./rules-and-limits.md)<br>3. [Lược đồ CSDL](./database-schema.md) & [Hợp đồng API](./api-contract.md)<br>4. [Hướng dẫn Viết Mini-app](./miniapps.md) | Nắm kiến trúc Hexagonal, rào chắn bảo mật/tenant, quy tắc đặt tên mã, hợp đồng APISIX/Hasura và `dxos-cli` SDK (Go/Python/Node). |
+| **Platform / DevOps** | 1. [Cài đặt Môi trường Dev](./dev-setup.md)<br>2. [Đặc tả Tầng 1a](./specs/2026-11-08-tier1-core-platform-design.md), [1b](./specs/2026-11-08-tier1b-zero-trust-edge-design.md), [1c](./specs/2026-11-09-tier1c-data-events-design.md)<br>3. [Cấu trúc Mẫu P.A.R.A](./templates/para-tea-cooperative/1-projects/spring-tea-flush-2026/README.md) | Dựng hạ tầng Keycloak, APISIX, Hasura, SeaweedFS, ClamAV, Mosquitto, DataOps Parquet/DuckDB, `dxos-outbox`, Ollama. |
+| **QA / Kiểm toán Hệ thống** | 1. [Chiến lược Kiểm thử](./testing-strategy.md)<br>2. [Sổ Ghi nhận Sai lệch (Deviation Register)](./deviation-register.md)<br>3. [Benchmark Agent](./benchmark.md) | Kiểm thử tự động (`sector-acceptance`, `db-integration`), kiểm tra không hồi quy, theo dõi sai lệch đã biết và hiệu năng agent. |
 
 ---
 
 ## 2. Danh mục Tài liệu Chính thức
 
 ### Tài liệu Sống (Living Reference Documents)
-- [business-analysis.md](./business-analysis.md) — Đặc tả phân tích nghiệp vụ toàn diện cho HTX Chè Việt Nam trên khung HPDI & 3 tầng DX-OS.
-- [product-roadmap.md](./product-roadmap.md) — Lộ trình sản phẩm chiến lược 5 giai đoạn, ma trận vai trò – màn hình, phân loại danh mục tính năng và KPI chuyển đổi số.
-- [project-context.md](./project-context.md) — Điểm vào cho AI Agent & Developer: tech stack, kiến trúc, thuật ngữ miền Chè, tài liệu tham chiếu.
-- [rules-and-limits.md](./rules-and-limits.md) — Bất biến kiến trúc, giới hạn kỹ thuật, quy tắc nghiệp vụ, bảo mật và quy chuẩn mã nguồn.
-- [database-schema.md](./database-schema.md) — Tài liệu tham khảo các schema PostgreSQL (`public`, `audit`, `telemetry`, `platform`, `app_*`) và đối chiếu với `schema.prisma`.
-- [api-contract.md](./api-contract.md) — Hợp đồng API của Web App, Internal Agent/Telegram/Staff endpoints và Mini-app Gateway.
-- [miniapps.md](./miniapps.md) — Chuẩn phát triển Mini-app Tầng 3 (`app.yaml`, AppKit, Hasura RLS, `./dxos` CLI).
-- [dev-setup.md](./dev-setup.md) — Hướng dẫn khởi chạy và thiết lập môi trường phát triển cục bộ.
-- [testing-strategy.md](./testing-strategy.md) — Chiến lược kiểm thử Unit, Integration, E2E Playwright và Smoke Platform.
+- [judging-guide.md](./judging-guide.md) — **Hướng dẫn chấm thi OLP PMNM 2026**: đối chiếu 6 tiêu chí PoF (50đ), 4 lệnh kiểm chứng 4 nguyên lý DX-OS và ma trận giấy phép OSI vs tùy chọn.
+- [demo-and-qa.md](./demo-and-qa.md) — **Kịch bản Demo 12 phút duy nhất**, phân công làm chủ mã nguồn cho 3 thành viên và bộ Q&A phản biện thẳng.
+- [product-roadmap-v2.md](./product-roadmap-v2.md) — **Lộ trình sản phẩm v2.0 (OpenCoop DX-OS)**: tách Lõi dùng chung, Xưởng AI Agentic và mở rộng đa ngành.
+- [business-analysis.md](./business-analysis.md) — Đặc tả phân tích nghiệp vụ toàn diện trên khung HPDI & 3 tầng DX-OS (tham chiếu miền Chè).
+- [product-roadmap.md](./product-roadmap.md) — Lộ trình sản phẩm v1.x (GĐ0–GĐ4), ma trận vai trò – màn hình và KPI chuyển đổi số.
+- [project-context.md](./project-context.md) — Điểm vào cho AI Agent & Developer: tech stack, kiến trúc, thuật ngữ và quy chuẩn mã nguồn.
+- [rules-and-limits.md](./rules-and-limits.md) — Bất biến kiến trúc, giới hạn kỹ thuật, quy tắc nghiệp vụ, bảo mật và rào chắn `core.outbox`.
+- [database-schema.md](./database-schema.md) — Tài liệu tham khảo các schema PostgreSQL (`public`, `core`, `audit`, `telemetry`, `platform`, `app_*`) và đối chiếu với `schema.prisma`.
+- [api-contract.md](./api-contract.md) — Hợp đồng API của Web App, Internal Agent/Telegram/Staff endpoints, `/api/internal/app-core/*` và Mini-app Gateway.
+- [miniapps.md](./miniapps.md) — Chuẩn phát triển Mini-app Tầng 3 (`app.yaml`, AppKit, Hasura RLS, `./dxos` & `dxos-cli` SDK 3 ngôn ngữ).
+- [dev-setup.md](./dev-setup.md) — Hướng dẫn khởi chạy cục bộ, `db-integration.sh`, nâng cấp/lùi bản và kịch bản seed 4 HTX (`TC`, `ST`, `LN`, `MX`).
+- [testing-strategy.md](./testing-strategy.md) — Chiến lược kiểm thử Unit, Integration, E2E Playwright, `sector-acceptance` và Smoke Platform.
 - [deviation-register.md](./deviation-register.md) — Sổ theo dõi các sai lệch kỹ thuật & nghiệp vụ đã ghi nhận.
 - [benchmark.md](./benchmark.md) — Kết quả đo kiểm bộ kịch bản Agentic AI theo từng nhà cung cấp mô hình.
 
 ### Quyết định Kiến trúc (`docs/adr/`)
-- [0001-n8n-workflow-engine.md](./adr/0001-n8n-workflow-engine.md) — Sử dụng n8n làm bộ điều phối quy trình & lối thoát sang Kestra.
+- [0001-n8n-workflow-engine.md](./adr/0001-n8n-workflow-engine.md) — Sử dụng n8n (tùy chọn) làm bộ điều phối quy trình & lối thoát sang Kestra.
 - [0002-miniapp-architecture.md](./adr/0002-miniapp-architecture.md) — Kiến trúc Mini-app Tầng 3 chạy tách container sau cổng APISIX.
 - [0003-agentic-layer.md](./adr/0003-agentic-layer.md) — Kiến trúc lớp AI vận hành 3 vùng tin cậy & sổ kiểm toán băm.
 - [0004-external-llm-providers.md](./adr/0004-external-llm-providers.md) — Tích hợp tùy chọn LLM bên ngoài với lớp che PII và ngân sách HTX.
 - [0005-multi-tenant-tea-value-chain-dxos.md](./adr/0005-multi-tenant-tea-value-chain-dxos.md) — Định hướng SaaS đa HTX, chuỗi giá trị chè khép kín chuẩn DX-OS & rào chắn Poka-yoke cho con người.
+- [0006-opencoop-multi-coop-agentic-dxos.md](./adr/0006-opencoop-multi-coop-agentic-dxos.md) — Chuyển hóa lên **OpenCoop DX-OS v2.0**: Lõi dùng chung đa HTX, Xưởng AI Agentic và bộ công cụ mở rộng đa ngành.
 
 ### Thư mục Lịch sử, Nhật ký & Mẫu (`docs/specs/`, `docs/plans/`, `docs/timelines/`, `docs/templates/`)
 - `docs/specs/` — Đặc tả thiết kế theo từng mốc triển khai (giữ nguyên nội dung lịch sử; chỉ cập nhật dòng `Trạng thái` và phụ lục định hướng khi có thay đổi).
