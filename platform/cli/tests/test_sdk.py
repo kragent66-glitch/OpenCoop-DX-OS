@@ -107,7 +107,7 @@ def test_init_refuses_a_non_empty_directory_and_accepts_an_empty_one(tmp_path):
         scaffold.init("okay", "python", tmp_path / "d", "N", "P", 2026)
 
 
-@pytest.mark.parametrize("bad", ['say "hi"', "back\\slash", "two\nlines", "x" * 81, ""])
+@pytest.mark.parametrize("bad", ['say "hi"', "back\\slash", "two\nlines", "x" * 81, "", "a\u2028b", "a\u0085b", "a\u2029b"])
 def test_init_refuses_a_name_that_would_break_the_manifest(tmp_path, bad):
     with pytest.raises(scaffold.ScaffoldError):
         scaffold.init("okay", "python", tmp_path / "d", bad, "P", 2026)
@@ -241,3 +241,30 @@ def test_sdk_sync_check_names_each_differing_copy_and_sync_fixes_them(tmp_path):
     assert stale.returncode == 1 and "core-version.txt" in stale.stderr and "manifest.schema.json" not in stale.stderr
     assert (data / "core-version.txt").read_text() == "0.0.1\n"
     assert run_sync(root, "--bogus").returncode == 2
+
+
+def test_a_failed_post_check_removes_a_directory_init_created_but_not_an_existing_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdk, "cmd_reuse", lambda dirs: 1)
+    fresh = tmp_path / "fresh"
+    assert sdk.main(["init", "okay", "--template", "python", "--dir", str(fresh), "--publisher", "P"]) == 1
+    assert not fresh.exists()
+    existing = tmp_path / "existing"
+    existing.mkdir()
+    assert sdk.main(["init", "okay", "--template", "python", "--dir", str(existing), "--publisher", "P"]) == 1
+    assert existing.is_dir()  # it was there before: never removed
+
+
+def test_the_operator_module_without_psycopg_says_how_to_install_it():
+    code = "import sys; sys.modules['psycopg'] = None; import runpy; runpy.run_module('dxos_cli', run_name='__main__')"
+    done = subprocess.run([sys.executable, "-c", code], cwd=CLI_DIR, env={"PATH": os.environ["PATH"]}, capture_output=True, text=True)
+    assert done.returncode == 1 and "pip install 'dxos-cli[operator]'" in done.stderr and "Traceback" not in done.stderr
+
+
+def test_repo_copies_follow_dxos_repo_root(tmp_path, monkeypatch):
+    from dxos_cli import manifest
+    monkeypatch.chdir(tmp_path)  # no repo files here
+    monkeypatch.delenv("DXOS_REPO_ROOT", raising=False)
+    assert manifest.repo_copies_present() is False
+    monkeypatch.setenv("DXOS_REPO_ROOT", str(REPO))
+    assert manifest.repo_copies_present() is True
+    assert manifest._schema() == json.loads((REPO / "platform" / "apps" / "manifest.schema.json").read_text())

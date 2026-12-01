@@ -123,3 +123,10 @@ def test_outside_git_hidden_and_build_directories_are_skipped(tmp_path):
     write(tmp_path, "src/y.py", "no header\n")
     errors, _ = reuse_check.check([tmp_path])
     assert len(errors) == 1 and "y.py" in errors[0]
+
+
+def test_a_huge_file_without_newlines_is_read_only_in_part(tmp_path):
+    write(tmp_path, "big.txt", b"x" * (50 * 1024 * 1024))
+    errors, _ = reuse_check.check([tmp_path])
+    assert len(errors) == 1
+    assert len(reuse_check._head(tmp_path / "big.txt")) <= 4096

@@ -3,6 +3,7 @@
 """Lệnh `dxos` của gói pip dxos-cli: init, validate, reuse. Không nhập psycopg hay module vận hành."""
 import argparse
 import datetime
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -65,6 +66,7 @@ def cmd_init(args) -> int:
         print("Cần --publisher (tên người hoặc nhóm giữ bản quyền)", file=sys.stderr)
         return 1
     dest = Path(args.dir) if args.dir else Path(args.id)
+    existed = dest.exists()
     try:
         scaffold.init(args.id, args.template, dest, args.name or args.id, publisher, datetime.date.today().year)
     except scaffold.ScaffoldError as exc:
@@ -72,6 +74,8 @@ def cmd_init(args) -> int:
         return 1
     print(f"Đã tạo {dest} từ mẫu {args.template}")
     if cmd_validate([str(dest)]) or cmd_reuse([str(dest)]):
+        if not existed:
+            shutil.rmtree(dest, ignore_errors=True)  # only what this call created
         return 1
     print(f"Bước tiếp theo:\n  cd {dest} && {TEST_COMMANDS[args.template]}\n  dxos dev {dest}")
     return 0

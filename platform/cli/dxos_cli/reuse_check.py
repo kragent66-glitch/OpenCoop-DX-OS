@@ -52,8 +52,8 @@ def list_files(directory: Path) -> list[str]:
 
 def _head(path: Path) -> str:
     with path.open("rb") as handle:
-        lines = [handle.readline() for _ in range(10)]
-    return b"".join(lines).decode("utf-8", "replace")
+        head = handle.read(4096)  # bounded: a minified file has no newline to stop at
+    return "\n".join(head.decode("utf-8", "replace").split("\n")[:10])
 
 
 def _has_header(text: str) -> bool:

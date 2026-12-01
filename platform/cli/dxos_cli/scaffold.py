@@ -19,8 +19,8 @@ class ScaffoldError(Exception):
 
 def _check_text(label: str, value: str) -> None:
     # The values land inside double quotes in app.yaml and inside comment lines: no quote, backslash or control character.
-    if not value or len(value) > 80 or '"' in value or "\\" in value or any(ord(c) < 32 or ord(c) == 127 for c in value):
-        raise ScaffoldError(f"{label} phải dài 1 đến 80 ký tự, không có dấu \", dấu \\ hay ký tự điều khiển")
+    if not value or len(value) > 80 or '"' in value or "\\" in value or not value.isprintable():
+        raise ScaffoldError(f"{label} phải dài 1 đến 80 ký tự, không có dấu \", dấu \\ hay ký tự không in được (kể cả xuống dòng)")
 
 
 def init(app_id: str, template: str, dest: Path, name: str, publisher: str, year: int) -> list[Path]:

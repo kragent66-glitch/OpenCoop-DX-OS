@@ -6,7 +6,10 @@ import sys
 import time
 from pathlib import Path
 
-import psycopg
+try:
+    import psycopg
+except ModuleNotFoundError:  # the SDK commands (`dxos`) never need it
+    sys.exit("Lệnh vận hành cần psycopg: chạy pip install 'dxos-cli[operator]'")
 import yaml
 
 from dxos_cli import builder, commands, outbox, store
