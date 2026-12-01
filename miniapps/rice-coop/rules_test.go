@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -255,3 +256,27 @@ func TestValidators(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// Postgres refuses year 0, so a date before 2000 is a RuleError before it, not a 500 from the database.
+func TestDatesBefore2000AreARuleError(t *testing.T) {
+	for day, want := range map[string]bool{"2000-01-01": true, "1999-12-31": false, "0000-01-01": false, "0001-06-15": false, "2026-12-01": true} {
+		if validDate(day) != want {
+			t.Errorf("validDate(%q) = %v, want %v", day, !want, want)
+		}
+	}
+	rule := func(err error) bool { _, ok := err.(*RuleError); return ok }
+	if !rule(validateSeason(Season{Code: "DX2627", Name: "x", SowFrom: "0000-01-01", SowTo: "2026-12-15"})) {
+		t.Error("a season starting in year 0 is not a RuleError")
+	}
+	if !rule(validatePlanting(Planting{Variety: "ST25", DurationDays: 95, SowedOn: "1999-01-01"})) {
+		t.Error("a sowing in 1999 is not a RuleError")
+	}
+	var store PgStore
+	one := "0000-01-01"
+	if err := store.SaveStage(context.Background(), "MX", "S", "R1", "SOWING", &one, nil); !rule(err) {
+		t.Errorf("a stage planned in year 0: %v", err)
+	}
+	if err := store.SaveStage(context.Background(), "MX", "S", "R1", "SOWING", nil, &one); !rule(err) {
+		t.Errorf("a stage done in year 0: %v", err)
+	}
+}

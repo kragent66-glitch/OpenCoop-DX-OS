@@ -127,7 +127,11 @@ func harvestEvent(l RiceLot, householdID string) (topic, subject string, payload
 		map[string]any{"lot_code": l.Code, "season_code": l.SeasonCode, "plot_code": l.PlotCode, "household_id": household, "weight_kg": l.WeightKg}
 }
 
-func validDate(day string) bool { _, err := time.Parse(dateFormat, day); return err == nil }
+// validDate: a real day from the year 2000 on. Postgres refuses year 0, and an earlier year is a typing mistake for every date here.
+func validDate(day string) bool {
+	t, err := time.Parse(dateFormat, day)
+	return err == nil && t.Year() >= 2000
+}
 
 func runes(s string) int { return utf8.RuneCountInString(s) }
 
