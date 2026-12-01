@@ -9,6 +9,8 @@ import { prisma } from '@/infrastructure/db/prisma.client'
 const DIGEST_LINES = 5
 const DIGEST_LINE_MAX = 110
 const TOP = 5
+/** Shown for a product turn stored before the name was kept: never the catalogue id. */
+const UNKNOWN_PRODUCT = 'sản phẩm không rõ'
 
 /** Raw SQL over `platform.workflow_core_runs` and the care tables; every query is scoped by `htx_code`. */
 export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
@@ -96,23 +98,32 @@ export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
   }
 
   async demandSignals(htxCode: string, since: Date): Promise<DemandSignals> {
-    // A13's writer stores `intent` and, when the reply names a product, `product` on each assistant part (`PostgresCareReplyWriter.send`);
-    // customer messages carry no intent. Only the first part of an answer counts, so a three-part answer is one question, not three.
-    const top = async (key: 'product' | 'intent') => {
-      const rows = await prisma.$queryRaw<{ name: string; count: number }[]>`
-        SELECT lower(m.intent ->> ${key}::text) AS name, count(*)::int AS count
-        FROM platform.chat_messages m JOIN platform.chat_sessions s ON s.id = m.session_id
-        WHERE m.htx_code = ${htxCode} AND s.workflow_kind IN ('sales', 'cs') AND m.role = 'assistant' AND m.created_at >= ${since}
-          AND NOT EXISTS (
-            SELECT 1 FROM platform.chat_messages p
-            WHERE p.session_id = m.session_id AND p.turn_index = m.turn_index - 1 AND p.role = 'assistant' AND p.intent IS NOT NULL
-          )
-          AND m.intent ->> ${key}::text IS NOT NULL AND m.intent ->> ${key}::text <> ''
-        GROUP BY 1 ORDER BY count DESC, name LIMIT ${TOP}
-      `
-      return rows
-    }
-    return { products: await top('product'), intents: await top('intent') }
+    // A13's writer stores `intent`, and when the reply names a product, `product` (the catalogue code, never shown) and `product_name`
+    // (the rendered name and pack) on each assistant part (`PostgresCareReplyWriter.send`); customer messages carry no intent.
+    // Only the first part of an answer counts, so a three-part answer is one question, not three.
+    const products = await prisma.$queryRaw<{ name: string; count: number }[]>`
+      SELECT coalesce(nullif(m.intent ->> ${'product_name'}::text, ''), ${UNKNOWN_PRODUCT}) AS name, count(*)::int AS count
+      FROM platform.chat_messages m JOIN platform.chat_sessions s ON s.id = m.session_id
+      WHERE m.htx_code = ${htxCode} AND s.workflow_kind IN ('sales', 'cs') AND m.role = 'assistant' AND m.created_at >= ${since}
+        AND NOT EXISTS (
+          SELECT 1 FROM platform.chat_messages p
+          WHERE p.session_id = m.session_id AND p.turn_index = m.turn_index - 1 AND p.role = 'assistant' AND p.intent IS NOT NULL
+        )
+        AND m.intent ->> 'product' IS NOT NULL AND m.intent ->> 'product' <> ''
+      GROUP BY 1 ORDER BY count DESC, name LIMIT ${TOP}
+    `
+    const intents = await prisma.$queryRaw<{ name: string; count: number }[]>`
+      SELECT lower(m.intent ->> ${'intent'}::text) AS name, count(*)::int AS count
+      FROM platform.chat_messages m JOIN platform.chat_sessions s ON s.id = m.session_id
+      WHERE m.htx_code = ${htxCode} AND s.workflow_kind IN ('sales', 'cs') AND m.role = 'assistant' AND m.created_at >= ${since}
+        AND NOT EXISTS (
+          SELECT 1 FROM platform.chat_messages p
+          WHERE p.session_id = m.session_id AND p.turn_index = m.turn_index - 1 AND p.role = 'assistant' AND p.intent IS NOT NULL
+        )
+        AND m.intent ->> 'intent' IS NOT NULL AND m.intent ->> 'intent' <> ''
+      GROUP BY 1 ORDER BY count DESC, name LIMIT ${TOP}
+    `
+    return { products, intents }
   }
 }
 

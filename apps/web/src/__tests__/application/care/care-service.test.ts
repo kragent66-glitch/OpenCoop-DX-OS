@@ -127,8 +127,8 @@ describe('CareService.applyResult', () => {
     expect(bad.sessions.handOffAutomatically).toHaveBeenCalled()
     const odd = setup()
     await odd.service.applyResult('TC', 'r1', { ...good, intent: 'hack' }, NOW)
-    const parts = (odd.replies.send.mock.calls[0] as unknown as [{ parts: { intent: string; text: string; product?: string }[] }])[0].parts
-    expect(parts[0]).toMatchObject({ intent: 'other', text: RENDERED, product: 'P1' })
+    const parts = (odd.replies.send.mock.calls[0] as unknown as [{ parts: { intent: string; text: string; product?: string; productName?: string }[] }])[0].parts
+    expect(parts[0]).toMatchObject({ intent: 'other', text: RENDERED, product: 'P1', productName: 'Chè Shan 100g' })
   })
   it('drops the reply silently when the session was handed off meanwhile: request done, nothing written', async () => {
     const { service, replies, requests, sessions } = setup()

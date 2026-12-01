@@ -21,6 +21,10 @@ const FEEDBACK_WINDOW_MS = 30 * DAY_MS
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000
 const CHANNELS: AppNotification['channels'] = ['in_app', 'telegram']
 const BODY_MAX = 500
+/** What a manager reads for each intent A13 records. */
+const INTENT_LABELS: Record<string, string> = {
+  product: 'hỏi sản phẩm', price: 'hỏi giá', stock: 'hỏi còn hàng', order: 'muốn đặt', trace: 'hỏi nguồn gốc', certificate: 'hỏi chứng nhận', complaint: 'khiếu nại', other: 'khác',
+}
 /** The core's care ops have a budget of their own, so a burst of handoffs cannot be starved by (or starve) a plugin's 30 an hour. */
 export const CARE_NOTIFY_BUDGET: AppNotifyBudget = { scope: 'workflow-core', perHour: 120 }
 /** Fixed and polite: the AI does not write this one, so it can never promise, price or advise. */
@@ -100,7 +104,7 @@ export class WorkflowCoreService {
       const demand = await store.demandSignals(ctx.htxCode, new Date(now.getTime() - 7 * DAY_MS))
       if (demand.products.length === 0 && demand.intents.length === 0) return { skip: 'nothing_to_report' }
       const list = (items: { name: string; count: number }[]) => items.map((i) => `${i.name} (${i.count})`).join(', ')
-      const parts = [demand.products.length ? `Sản phẩm được hỏi nhiều: ${list(demand.products)}.` : '', demand.intents.length ? `Nhu cầu hay gặp: ${list(demand.intents)}.` : '']
+      const parts = [demand.products.length ? `Sản phẩm được hỏi nhiều: ${list(demand.products)}.` : '', demand.intents.length ? `Nhu cầu hay gặp: ${list(demand.intents.map((i) => ({ ...i, name: INTENT_LABELS[i.name] ?? 'khác' })))}.` : '']
       return notify(['manager'], 'Nhu cầu của khách trong tuần', parts.filter(Boolean).join('\n'))
     }
     const session = sessionId === null ? null : await store.careSession(ctx.htxCode, sessionId)

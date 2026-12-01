@@ -273,11 +273,12 @@ describe('care.daily_digest', () => {
 describe('care.demand_signals', () => {
   it('names the products and intents asked about most', async () => {
     const t = setup()
-    t.store.demand = { products: [{ name: 'chè shan tuyết', count: 4 }], intents: [{ name: 'hỏi giá', count: 9 }] }
+    t.store.demand = { products: [{ name: 'chè shan tuyết', count: 4 }], intents: [{ name: 'price', count: 9 }, { name: 'complaint', count: 2 }, { name: 'weird', count: 1 }] }
     expect((await t.service.run('care.demand_signals', ctx, {})).status).toBe('done')
     expect(t.sent[0].audience).toEqual({ roles: ['manager'] })
     expect(t.sent[0].body).toContain('chè shan tuyết (4)')
-    expect(t.sent[0].body).toContain('hỏi giá (9)')
+    expect(t.sent[0].body).toContain('hỏi giá (9), khiếu nại (2), khác (1)')
+    expect(t.sent[0].body).not.toContain('price')
   })
   it('runs once a week: a rerun on Wednesday is a duplicate, the next Monday is not', async () => {
     const t = setup()

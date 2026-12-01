@@ -17,11 +17,18 @@ const RECENT_TURNS = 6
 const TURN_TEXT_MAX = 240
 export const CARE_HANDOFF_NOTE = 'Dạ, em đã chuyển tin nhắn của anh/chị tới cán bộ HTX. Anh/chị vui lòng chờ trong giây lát ạ.'
 
+function productName(g: CareGrounding, code: string): string | undefined {
+  const p = g.products.find((x) => x.code === code)
+  return p ? `${p.name} ${p.pack}`.trim() : undefined
+}
+
 export interface CareReplyPart {
   text: string
   intent: string
   /** The first product the reply names (from its placeholders); stored so demand can be counted. */
   product?: string
+  /** The rendered name and pack of that product, so the demand note never shows the catalogue code. */
+  productName?: string
   /** Rendered suggestions for staff, stored with the last part. */
   quickReplies?: string[]
 }
@@ -110,7 +117,7 @@ export class CareService {
         parts = rendered.parts.map((text, i) => ({
           text,
           intent: result.intent,
-          ...(rendered.products[0] && { product: rendered.products[0] }),
+          ...(rendered.products[0] && { product: rendered.products[0], productName: productName(grounding, rendered.products[0]) }),
           ...(i === last && quickReplies.length ? { quickReplies } : {}),
         }))
       }

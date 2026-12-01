@@ -20,7 +20,7 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
       let turn = session.turn_count
       for (const part of input.parts) {
         turn += 1
-        const intent = JSON.stringify({ intent: part.intent, ...(part.product && { product: part.product }), ...(part.quickReplies?.length && { quick_replies: part.quickReplies }) })
+        const intent = JSON.stringify({ intent: part.intent, ...(part.product && { product: part.product, ...(part.productName && { product_name: part.productName }) }), ...(part.quickReplies?.length && { quick_replies: part.quickReplies }) })
         await writeTurn(tx, input.htxCode, input.sessionId, session, turn, 'assistant', part.text, intent)
       }
       await tx.$executeRaw`
