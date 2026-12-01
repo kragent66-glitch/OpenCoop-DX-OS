@@ -133,3 +133,19 @@ button.secondary, a.button.secondary {
 }
 button.secondary:hover { color: #FFFFFF; background: var(--df-stem); border-color: var(--df-stem); }
 
+/* ---------- 5. Tables and forms ---------- */
+table { border-color: var(--df-line); background: var(--df-card); }
+thead th {
+  color: var(--df-skin-deep);
+  background: var(--df-blush);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+tbody tr:hover td { background: color-mix(in srgb, var(--df-blush) 40%, transparent); }
+form { border-color: var(--df-line); }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--df-skin) 55%, transparent);
+  outline-offset: 2px;
+}
+
