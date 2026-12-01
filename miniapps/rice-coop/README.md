@@ -71,10 +71,10 @@ Ngoài khoảng, kể cả ngày tương lai, trang báo 400 với khoảng cho 
 
 ## Hành động có người duyệt
 
-Cả hai hành động `risk: low`, `money: false`, **không có `food_safety`**: lúa không có khoá cách ly ở 0.1.0 (quyết định 15 của đặc tả), nên theo luật của Giai đoạn 3 hai hành động này không bị ép luôn chờ người duyệt; chúng có thể tự chạy khi HTX bật chế độ tự vận hành, còn mặc định vẫn chờ người có quyền duyệt.
+Cả hai hành động `risk: low`, `money: false`, **không có `food_safety`**: lúa không có khoá cách ly ở 0.1.0 (quyết định 15 của đặc tả), nên theo luật của Giai đoạn 3 chúng không bị ép luôn chờ người duyệt. Chỉ `notify_stage_due` (đề xuất của worker, `origins` mặc định) có thể tự chạy khi HTX bật chế độ tự vận hành; `record_water_level` có `origins: [user]`, bản nháp của người dùng không bao giờ tự chạy và luôn chờ người có quyền duyệt.
 
 - `record_water_level` (người dùng nhắn "ruộng R1 nước âm 12 cm"): người gửi (`Requested-By`) là người ghi, người duyệt (header Acting) là `approved_by_sub`; thiếu người gửi thì 400. Ngày đo là ngày Việt Nam của `Requested-At`, ngoài [hôm nay − 3, hôm nay] thì 409. Người gửi `farmer` phải có thửa của hộ mình (xét lại trên dòng thửa đã khoá). Số đo đi qua cùng `AddReading` như form nên khoá duy nhất của ngày là người quyết cuối (409 nếu trùng ngày). Mực nước ngoài [−40, +30] bị từ chối ở bước guardrail và ở đây. Ảnh của đề xuất không chuyển vào số đo (hợp đồng actor chưa mang tệp). Kiểm toán `AWD_RECORDED` kèm `source`, `recorded_by_sub`, `approved_by_sub` (mã, không tên); lõi không nhận thì 502 và không lưu gì.
-- `notify_stage_due` (từ worker): `preview_vi` dùng nhãn ngày dd/mm/yyyy (`planned_on_vi`). Báo hộ trước (tài khoản của hộ, nếu có), rồi cán bộ và trưởng HTX; thông báo hộ lỗi thì 424 và chưa báo cán bộ.
+- `notify_stage_due` (từ worker; mỗi mốc chỉ được đề xuất cho tới khi đã gửi nhắc, cột `stages.reminded_on` của migration 002; đổi ngày dự kiến thì xoá dấu và được nhắc lại, nên tự vận hành không gửi cùng một lời nhắc ba ngày liền): `preview_vi` dùng nhãn ngày dd/mm/yyyy (`planned_on_vi`). Báo hộ trước (tài khoản của hộ, nếu có), rồi cán bộ và trưởng HTX; thông báo hộ lỗi thì 424 và chưa báo cán bộ.
 
 ## Dữ liệu mẫu
 

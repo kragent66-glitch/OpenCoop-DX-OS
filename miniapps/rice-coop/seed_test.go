@@ -48,6 +48,12 @@ func TestSeedCountsAndShape(t *testing.T) {
 	if sowed["R1"] != addDays(today, -12) || sowed["R2"] != addDays(today, -19) || sowed["R3"] != addDays(today, -5) {
 		t.Errorf("sowing days = %v", sowed)
 	}
+	// the open season's plantings are marked the way AddPlanting leaves them: nothing done yet
+	for _, x := range stages {
+		if x.DoneOn != "" {
+			t.Errorf("a stage of the open season is marked done: %+v", x)
+		}
+	}
 	// R2 tillers tomorrow: the case of season-watch
 	due := dueStages(stages, today, 2)
 	if len(due) != 1 || due[0].PlotCode != "R2" || due[0].Stage != "TILLERING" || due[0].PlannedOn != addDays(today, 1) {

@@ -60,3 +60,28 @@ func TestDashboardCards(t *testing.T) {
 	empty, _, _ := newTestServer(t)
 	mustStatus(t, doJSON(empty, "GET", "/dashboards/overview", manager, ""), 200)
 }
+
+// The stages card counts what the worker counts: active plots only.
+func TestDashboardStagesCardLeavesStoppedPlotsOut(t *testing.T) {
+	server, store, _ := seededDemo(t)
+	stages := func() float64 {
+		var answer struct {
+			Cards []card `json:"cards"`
+		}
+		_ = json.Unmarshal(doJSON(server, "GET", "/dashboards/overview", manager, "").Body.Bytes(), &answer)
+		for _, c := range answer.Cards {
+			if c.Label == "Mốc thời vụ trong 7 ngày" {
+				return c.Value.(float64)
+			}
+		}
+		return -1
+	}
+	before := stages()
+	if before < 1 {
+		t.Fatalf("stages = %v", before)
+	}
+	_ = store.DeactivatePlot(context.Background(), "MX", "R2")
+	if after := stages(); after != before-1 {
+		t.Errorf("stages after stopping R2 = %v, was %v", after, before)
+	}
+}

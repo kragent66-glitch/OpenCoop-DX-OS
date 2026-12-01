@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -32,9 +33,17 @@ func pgStore(t *testing.T) *PgStore {
 	}
 	ctx := context.Background()
 	schema := fmt.Sprintf("rice_t_%d", time.Now().UnixNano())
-	migration, err := os.ReadFile("migrations/001_init.sql")
-	if err != nil {
-		t.Fatal(err)
+	files, err := filepath.Glob("migrations/*.sql") // Glob sorts: 001, 002, ...
+	if err != nil || len(files) == 0 {
+		t.Fatal("no migration found")
+	}
+	var migration []byte
+	for _, file := range files {
+		part, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		migration = append(append(migration, part...), '\n')
 	}
 	admin, err := pgx.Connect(ctx, raw)
 	if err != nil {
@@ -510,5 +519,36 @@ func TestPGSeedOverviewAndDueStages(t *testing.T) {
 		if s.DoneOn == "" {
 			t.Errorf("stage %s of HT26 is not done", s.Stage)
 		}
+	}
+}
+
+func TestPGStageReminderIsSentOncePerStage(t *testing.T) {
+	store, ctx, htx := pgStore(t), context.Background(), "PGL"
+	today := vnDay(time.Now())
+	if _, err := store.Seed(ctx, htx, today); err != nil {
+		t.Fatal(err)
+	}
+	if due, _ := store.DueStages(ctx, htx, today, 2, 10); len(due) != 1 {
+		t.Fatalf("due = %+v", due)
+	}
+	if err := store.MarkStageReminded(ctx, htx, "DX2627", "R2", "TILLERING", today); err != nil {
+		t.Fatal(err)
+	}
+	if due, _ := store.DueStages(ctx, htx, today, 2, 10); len(due) != 0 {
+		t.Errorf("a reminded stage is still due: %+v", due)
+	}
+	moved := addDays(today, 2)
+	if err := store.SaveStage(ctx, htx, "DX2627", "R2", "TILLERING", &moved, nil); err != nil {
+		t.Fatal(err)
+	}
+	if due, _ := store.DueStages(ctx, htx, today, 2, 10); len(due) != 1 {
+		t.Errorf("a moved stage is not due again: %+v", due)
+	}
+	// the stages card leaves a stopped plot out
+	if err := store.DeactivatePlot(ctx, htx, "R2"); err != nil {
+		t.Fatal(err)
+	}
+	if o, _ := store.Overview(ctx, htx, today); o.StagesDue != 0 {
+		t.Errorf("overview = %+v", o)
 	}
 }

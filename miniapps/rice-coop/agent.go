@@ -242,5 +242,9 @@ func (s *Server) notifyStageDue(w http.ResponseWriter, r *http.Request, c Claims
 			return
 		}
 	}
+	// Every notice went out: season-watch stops suggesting this stage. A failure here only means one more suggestion tomorrow.
+	if err := s.store.MarkStageReminded(r.Context(), c.Htx, stage.SeasonCode, plot.Code, stage.Stage, s.today()); err != nil {
+		s.logf("mark reminded: %v", err)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"notified_household": plot.HouseholdUserID != ""})
 }

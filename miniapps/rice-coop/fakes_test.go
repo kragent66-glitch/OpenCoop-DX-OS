@@ -24,7 +24,8 @@ type fakeStore struct {
 	readings  map[string][]WaterReading
 	lots      map[string][]RiceLot
 	nextID    int
-	failOn    string // a method name that fails with a plain error
+	reminded  map[string]string // htx/season/plot/stage -> the day the reminder was sent
+	failOn    string            // a method name that fails with a plain error
 }
 
 var _ Store = (*fakeStore)(nil)
@@ -268,6 +269,7 @@ func (f *fakeStore) SaveStage(_ context.Context, htx, season, plot, stage string
 		if x.SeasonCode == season && x.PlotCode == plot && x.Stage == stage {
 			if plannedOn != nil {
 				x.PlannedOn = *plannedOn
+				delete(f.reminded, htx+"/"+season+"/"+plot+"/"+stage)
 			}
 			if doneOn != nil {
 				x.DoneOn = *doneOn
@@ -615,7 +617,7 @@ func (f *fakeStore) Overview(_ context.Context, htx, today string) (Overview, er
 	}
 	o.AWDRead = len(read)
 	for _, x := range f.stages[htx] {
-		if x.DoneOn == "" && f.seasons[htx][x.SeasonCode].Status == "OPEN" && x.PlannedOn >= today && x.PlannedOn <= addDays(today, 7) {
+		if x.DoneOn == "" && f.plots[htx][x.PlotCode].Active && f.seasons[htx][x.SeasonCode].Status == "OPEN" && x.PlannedOn >= today && x.PlannedOn <= addDays(today, 7) {
 			o.StagesDue++
 		}
 	}
@@ -632,7 +634,7 @@ func (f *fakeStore) DueStages(_ context.Context, htx, today string, withinDays, 
 	defer f.mu.Unlock()
 	var live []Stage
 	for _, x := range f.stages[htx] {
-		if x.Stage != "SOWING" && f.seasons[htx][x.SeasonCode].Status == "OPEN" && f.plots[htx][x.PlotCode].Active {
+		if x.Stage != "SOWING" && f.seasons[htx][x.SeasonCode].Status == "OPEN" && f.plots[htx][x.PlotCode].Active && f.reminded[htx+"/"+x.SeasonCode+"/"+x.PlotCode+"/"+x.Stage] == "" {
 			live = append(live, x)
 		}
 	}
@@ -651,6 +653,16 @@ func (f *fakeStore) DueStages(_ context.Context, htx, today string, withinDays, 
 		out = out[:limit]
 	}
 	return out, f.fail("DueStages")
+}
+
+func (f *fakeStore) MarkStageReminded(_ context.Context, htx, season, plot, stage, day string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.reminded == nil {
+		f.reminded = map[string]string{}
+	}
+	f.reminded[htx+"/"+season+"/"+plot+"/"+stage] = day
+	return f.fail("MarkStageReminded")
 }
 
 func (f *fakeStore) Seed(_ context.Context, htx, today string) (SeedCounts, error) {
@@ -679,7 +691,7 @@ func (f *fakeStore) Seed(_ context.Context, htx, today string) (SeedCounts, erro
 		f.plantings[htx] = append(f.plantings[htx], p)
 		for _, d := range stageDates(p.SowedOn, p.DurationDays) {
 			x := Stage{SeasonCode: p.SeasonCode, PlotCode: p.PlotCode, Stage: d.Stage, PlannedOn: d.PlannedOn}
-			if done[p.SeasonCode+"/"+p.PlotCode] || d.Stage == "SOWING" {
+			if done[p.SeasonCode+"/"+p.PlotCode] {
 				x.DoneOn = d.PlannedOn
 			}
 			f.stages[htx] = append(f.stages[htx], x)

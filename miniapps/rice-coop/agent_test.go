@@ -371,3 +371,45 @@ func (n *notifySpy) Notify(_ context.Context, _ Caller, note Notification) error
 	n.sent = append(n.sent, note)
 	return nil
 }
+
+// A stage is suggested until its reminder was sent: self-operation must not send the same reminder three days in a row.
+func TestSeasonWatchSuggestsAStageOnlyUntilItsReminderWasSent(t *testing.T) {
+	server, store, _ := seededDemo(t)
+	watch := func() []suggestion {
+		var answer struct {
+			Suggestions []suggestion `json:"suggestions"`
+		}
+		_ = json.Unmarshal(doJSON(server, "GET", "/agent/season-watch", agentToken, "").Body.Bytes(), &answer)
+		return answer.Suggestions
+	}
+	if len(watch()) != 1 {
+		t.Fatalf("suggestions = %+v", watch())
+	}
+	body := `{"plot_code":"R2","stage":"TILLERING"}`
+	mustStatus(t, postJSON(server, "/agent/actions/notify-stage-due", actorToken, body, requested("manager", "", "", "")...), 200)
+	if got := watch(); len(got) != 0 {
+		t.Errorf("a reminded stage was suggested again: %+v", got)
+	}
+	// the next day it is still not suggested
+	server.cfg.Now = func() time.Time { return testNow.Add(24 * time.Hour) }
+	if got := watch(); len(got) != 0 {
+		t.Errorf("a reminded stage was suggested the next day: %+v", got)
+	}
+	server.cfg.Now = func() time.Time { return testNow }
+	// a failed notification does not count as sent
+	core := &fakeCore{}
+	spy := &notifySpy{fakeCore: core, failUsers: true}
+	server.core = spy
+	_ = store.SavePlot(context.Background(), "MX", Plot{Code: "R2", Name: "Ruộng sau kênh", HouseholdID: "hh_mx_2", HouseholdUserID: "u-r2", AWDEnrolled: true, Rotation: "RICE_ONLY"})
+	moved := "2026-12-03" // moving the planned day asks for a new reminder
+	if err := store.SaveStage(context.Background(), "MX", "DX2627", "R2", "TILLERING", &moved, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := watch(); len(got) != 1 {
+		t.Fatalf("a moved stage was not suggested again: %+v", got)
+	}
+	mustStatus(t, postJSON(server, "/agent/actions/notify-stage-due", actorToken, body, requested("manager", "", "", "")...), 424)
+	if got := watch(); len(got) != 1 {
+		t.Errorf("a failed reminder was counted as sent: %+v", got)
+	}
+}

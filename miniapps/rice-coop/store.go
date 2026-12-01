@@ -184,6 +184,8 @@ type Store interface {
 	Overview(ctx context.Context, htx, today string) (Overview, error)
 	// DueStages lists the undone stages of active plots in open seasons planned in [today, today + withinDays] (SOWING left out), earliest first.
 	DueStages(ctx context.Context, htx, today string, withinDays, limit int) ([]Stage, error)
+	// MarkStageReminded records that the reminder of a stage was sent, so season-watch stops suggesting it (a new planned day clears it).
+	MarkStageReminded(ctx context.Context, htx, season, plot, stage, day string) error
 	// Seed writes the demo of spec 4.6 relative to today, only when the cooperative has no plot yet; no window checks.
 	Seed(ctx context.Context, htx, today string) (SeedCounts, error)
 }
@@ -223,7 +225,8 @@ VALUES ($1, $2, $3, $4, $5, $6::date, NULLIF($7, ''), $8, $9)`
 	sqlListStages  = `SELECT ` + stageColumns + ` FROM stages WHERE htx_code = $1 AND season_code = $2 ORDER BY plot_code, planned_on, stage`
 	sqlInsertStage = `INSERT INTO stages (htx_code, season_code, plot_code, stage, planned_on) VALUES ($1, $2, $3, $4, $5::date)`
 	sqlUpdateStage = `UPDATE stages SET planned_on = COALESCE($5::text::date, planned_on),
-  done_on = CASE WHEN $6::text IS NULL THEN done_on WHEN $6::text = '' THEN NULL ELSE $6::text::date END
+  done_on = CASE WHEN $6::text IS NULL THEN done_on WHEN $6::text = '' THEN NULL ELSE $6::text::date END,
+  reminded_on = CASE WHEN $5::text IS NULL THEN reminded_on ELSE NULL END
 WHERE htx_code = $1 AND season_code = $2 AND plot_code = $3 AND stage = $4`
 	sqlMarkHarvest = `UPDATE stages SET done_on = COALESCE(done_on, $4::date) WHERE htx_code = $1 AND season_code = $2 AND plot_code = $3 AND stage = 'HARVEST'`
 
@@ -252,15 +255,17 @@ WHERE htx_code = $1 AND starts_with(lot_code, $2::text) AND substring(lot_code f
   (SELECT count(DISTINCT w.plot_code) FROM water_readings w JOIN plots p ON p.htx_code = w.htx_code AND p.code = w.plot_code
     WHERE w.htx_code = $1 AND p.active AND p.awd_enrolled AND w.measured_on > $2::date - 7 AND w.measured_on <= $2::date),
   (SELECT count(*) FROM stages st JOIN seasons s ON s.htx_code = st.htx_code AND s.code = st.season_code
-    WHERE st.htx_code = $1 AND st.done_on IS NULL AND s.status = 'OPEN' AND st.planned_on BETWEEN $2::date AND $2::date + 7),
+    JOIN plots p ON p.htx_code = st.htx_code AND p.code = st.plot_code
+    WHERE st.htx_code = $1 AND st.done_on IS NULL AND s.status = 'OPEN' AND p.active AND st.planned_on BETWEEN $2::date AND $2::date + 7),
   (SELECT COALESCE(sum(l.weight_kg), 0) FROM harvest_lots l JOIN seasons s ON s.htx_code = l.htx_code AND s.code = l.season_code
     WHERE l.htx_code = $1 AND s.status = 'OPEN')`
 	sqlDueStages = `SELECT st.season_code, st.plot_code, st.stage, to_char(st.planned_on, 'YYYY-MM-DD'), ''
 FROM stages st JOIN seasons s ON s.htx_code = st.htx_code AND s.code = st.season_code JOIN plots p ON p.htx_code = st.htx_code AND p.code = st.plot_code
-WHERE st.htx_code = $1 AND st.done_on IS NULL AND st.stage <> 'SOWING' AND s.status = 'OPEN' AND p.active
+WHERE st.htx_code = $1 AND st.done_on IS NULL AND st.reminded_on IS NULL AND st.stage <> 'SOWING' AND s.status = 'OPEN' AND p.active
   AND st.planned_on BETWEEN $2::date AND $2::date + $3::int
 ORDER BY st.planned_on, st.plot_code, st.stage LIMIT $4`
-	sqlInsertLot = `INSERT INTO harvest_lots (htx_code, lot_code, season_code, plot_code, harvested_on, weight_kg, moisture_pct, recorded_by_sub, recorded_by_name)
+	sqlMarkReminded = `UPDATE stages SET reminded_on = $5::date WHERE htx_code = $1 AND season_code = $2 AND plot_code = $3 AND stage = $4 AND reminded_on IS NULL`
+	sqlInsertLot    = `INSERT INTO harvest_lots (htx_code, lot_code, season_code, plot_code, harvested_on, weight_kg, moisture_pct, recorded_by_sub, recorded_by_name)
 VALUES ($1, $2, $3, $4, $5::date, $6, $7::float8, $8, $9)`
 )
 
@@ -270,7 +275,7 @@ var allSQL = []string{
 	sqlListSeasons, sqlGetSeason, sqlInsertSeason, sqlUpdateSeason, sqlCloseSeason, sqlCountPlants,
 	sqlListPlantings, sqlHasPlanting, sqlInsertPlanting, sqlListStages, sqlInsertStage, sqlUpdateStage, sqlMarkHarvest,
 	sqlListInputs, sqlInsertInput, sqlListReadings, sqlGetReading, sqlHasReading, sqlInsertReading,
-	sqlListLots, sqlMaxLotNumber, sqlInsertLot, sqlCountPlots, sqlOverview, sqlDueStages,
+	sqlListLots, sqlMaxLotNumber, sqlInsertLot, sqlCountPlots, sqlOverview, sqlDueStages, sqlMarkReminded,
 }
 
 // maxCodeAttempts is how often a lot is numbered again after a clash on the unique key.
@@ -790,7 +795,7 @@ func (s *PgStore) Seed(ctx context.Context, htx, today string) (SeedCounts, erro
 				if _, err := tx.Exec(ctx, sqlInsertStage, htx, p.SeasonCode, p.PlotCode, d.Stage, d.PlannedOn); err != nil {
 					return err
 				}
-				if finished := done[p.SeasonCode+"/"+p.PlotCode] || d.Stage == "SOWING"; finished { // a sown plot has done its first stage
+				if done[p.SeasonCode+"/"+p.PlotCode] { // the closed season's stages are all done; the open season's are left as AddPlanting leaves them
 					day := d.PlannedOn
 					if _, err := tx.Exec(ctx, sqlUpdateStage, htx, p.SeasonCode, p.PlotCode, d.Stage, nil, &day); err != nil {
 						return err
@@ -823,4 +828,12 @@ func (s *PgStore) Seed(ctx context.Context, htx, today string) (SeedCounts, erro
 		return SeedCounts{}, err
 	}
 	return counts, nil
+}
+
+func (s *PgStore) MarkStageReminded(ctx context.Context, htx, season, plot, stage, day string) error {
+	if !validDate(day) {
+		return errors.New("day is not a date")
+	}
+	_, err := s.pool.Exec(ctx, sqlMarkReminded, htx, season, plot, stage, day)
+	return err
 }
