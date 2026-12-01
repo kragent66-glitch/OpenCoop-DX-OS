@@ -29,7 +29,10 @@ export const zaloLinkService = (): ZaloLinkService => new ZaloLinkService(zaloIn
 const lazyIntake: ZaloIntake = {
   onText: async (link, msgId, text) => (await import('./zalo-intake-services')).zaloIntake().onText(link, msgId, text),
 }
-export const zaloWebhookService = (): ZaloWebhookService => new ZaloWebhookService(zaloInboundRepository(), lazyIntake)
+export const zaloWebhookService = (): ZaloWebhookService => new ZaloWebhookService(zaloInboundRepository(), lazyIntake, undefined, {
+    linkHelp: (zaloUserId, text) => zaloCsOutbox().enqueueLinkHelp(zaloUserId, text),
+    linkDone: (htxCode, zaloUserId, text) => zaloCsOutbox().enqueue([{ htxCode, zaloUserId, kind: 'link_done', text }]),
+  })
 
 /** The replies of the Zalo chat; a result the window did not allow becomes an in-app notice. */
 export const zaloCsOutbox = (): ZaloCsOutbox =>

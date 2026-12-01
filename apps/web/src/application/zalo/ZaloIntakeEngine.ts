@@ -18,6 +18,8 @@ export const FLOW_TTL_MS = 15 * 60 * 1000
 /** The assistant answers within 60 s or the request expires; the waiting mark outlives that a little. */
 export const WAIT_TTL_MS = 3 * 60 * 1000
 const SOURCE_KEY = '__source_ref'
+/** The assistant request a waiting sentence started: only its own answer may start the flow. */
+const REQUEST_KEY = '__request_id'
 
 export const ZALO_TEXT = {
   waiting: 'Mình đang xử lý tin trước của bạn, bạn đợi một chút nhé.',
@@ -46,8 +48,8 @@ export interface ZaloIntakeEngineDeps {
   reply(htxCode: string, zaloUserId: string, text: string): Promise<void>
   /** The chat flow of a plugin action that takes drafts from users; built-in tea flows are never offered. */
   actionOf(htxCode: string, name: string): ChatAction | undefined
-  /** Starts an assistant request for the sentence; false when the cooperative's agent is offline. */
-  submit(user: ZaloUser, text: string, now: Date): Promise<boolean>
+  /** Starts an assistant request for the sentence and returns its id; null when the cooperative's agent is offline. */
+  submit(user: ZaloUser, text: string, now: Date): Promise<string | null>
   photos: PhotoStore
   /** Example sentences of the actions this sender may start, for the guidance. */
   examples?(user: ZaloUser): Promise<string[]>
@@ -73,11 +75,12 @@ export class ZaloIntakeEngine {
     const conv = await this.live(user, now)
     if (!conv) {
       if (word === 'huy' || word === 'gui') return this.say(user, ZALO_TEXT.nothingToDo)
-      if (!(await this.deps.submit(user, text, now))) return this.say(user, ZALO_TEXT.offline)
+      const requestId = await this.deps.submit(user, text, now)
+      if (!requestId) return this.say(user, ZALO_TEXT.offline)
       // The assistant answers later; the message id is kept so the draft it leads to is named after this first message.
       return this.deps.conversations.save({
         zaloUserId: user.zaloUserId, htxCode: user.tenant.htxCode, flow: null, step: null,
-        state: { [SOURCE_KEY]: `zalo:${msgId}` }, options: [], expiresAt: new Date(now.getTime() + WAIT_TTL_MS),
+        state: { [SOURCE_KEY]: `zalo:${msgId}`, [REQUEST_KEY]: requestId }, options: [], expiresAt: new Date(now.getTime() + WAIT_TTL_MS),
       })
     }
     if (word === 'huy') return this.drop(user, ZALO_TEXT.cancelled)
@@ -100,16 +103,21 @@ export class ZaloIntakeEngine {
     await this.advance(user, { ...conv, state: { ...conv.state, [step.slot]: key } }, action, now)
   }
 
-  /** The assistant's intent for the waiting sentence: a plugin action starts its flow; anything else gets the guidance. */
-  async applyIntent(user: ZaloUser, intent: Intent, now: Date): Promise<void> {
-    const waiting = await this.deps.conversations.get(user.zaloUserId)
+  /**
+   * The assistant's intent for the waiting sentence: a plugin action starts its flow; anything else gets the guidance. An
+   * answer counts only while that very request is the one the member waits for: after "Huỷ", a newer sentence, expiry or a
+   * running flow it is dropped without a word.
+   */
+  async applyIntent(user: ZaloUser, intent: Intent, now: Date, requestId: string): Promise<void> {
+    const waiting = await this.live(user, now)
+    if (!waiting || waiting.flow !== null || waiting.state[REQUEST_KEY] !== requestId) return
     const action = intent.type === 'action' && intent.name.startsWith('app.') ? this.deps.actionOf(user.tenant.htxCode, intent.name) : undefined
     if (intent.type !== 'action' || !action || !this.allowed(action, user)) {
       await this.deps.conversations.delete(user.zaloUserId)
       return this.say(user, ZALO_TEXT.guidance((await this.deps.examples?.(user)) ?? []))
     }
     const { slots, extra } = action.prefill ? action.prefill(intent.args) : { slots: {}, extra: {} }
-    const sourceRef = typeof waiting?.state[SOURCE_KEY] === 'string' ? waiting.state[SOURCE_KEY] : `zalo:${now.getTime()}`
+    const sourceRef = typeof waiting.state[SOURCE_KEY] === 'string' ? waiting.state[SOURCE_KEY] : `zalo:${now.getTime()}`
     const conv: ZaloConversation = {
       zaloUserId: user.zaloUserId, htxCode: user.tenant.htxCode, flow: action.name, step: null,
       state: { ...slots, ...extra, [SOURCE_KEY]: sourceRef }, options: [], expiresAt: new Date(now.getTime() + FLOW_TTL_MS),

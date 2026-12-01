@@ -36,6 +36,11 @@ describe('GET /api/internal/zalo/cs-outbox', () => {
     expect(requireZaloCaller).toHaveBeenCalled()
   })
 
+  it('expires only the Zalo assistant requests, never the Telegram ones', async () => {
+    await getCs(new Request('http://x/api/internal/zalo/cs-outbox'), NO_PARAMS)
+    expect(expire).toHaveBeenCalledWith(expect.any(Date), 'zalo')
+  })
+
   it('a failing expiry of assistant requests does not fail the lease', async () => {
     expire.mockRejectedValue(new Error('db'))
     expect((await getCs(new Request('http://x/api/internal/zalo/cs-outbox'), NO_PARAMS)).status).toBe(200)

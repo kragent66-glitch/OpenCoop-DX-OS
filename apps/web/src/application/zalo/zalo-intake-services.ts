@@ -92,5 +92,5 @@ export async function applyZaloIntent(row: AssistantRequestRow, intent: Intent, 
   await ensureAppActions()
   const user = await resolveUser(link)
   if (!user) return tell(link.htxCode, zaloUserId, NO_PERMISSION_VI)
-  await zaloIntakeEngine().applyIntent(user, intent, now)
+  await zaloIntakeEngine().applyIntent(user, intent, now, row.id)
 }

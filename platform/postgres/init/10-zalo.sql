@@ -130,11 +130,12 @@ CREATE TABLE IF NOT EXISTS platform.zalo_conversations (
 
 -- Replies of the two-way Zalo chat (v2 phase 3): free-text consultation messages inside Zalo's interaction window.
 -- At most 6 attempts; no quiet hours (a reply to a message just sent). Not audited, like zalo_outbox.
+-- link_help / link_done answer a sender who is not linked yet (no cooperative): the only kinds with a NULL htx_code.
 CREATE TABLE IF NOT EXISTS platform.zalo_cs_outbox (
   id              uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
-  htx_code        text        NOT NULL,
+  htx_code        text,
   zalo_user_id    text        NOT NULL,
-  kind            text        NOT NULL CHECK (kind IN ('chat', 'result', 'plugin_notify')),
+  kind            text        NOT NULL,
   text            text        NOT NULL CHECK (char_length(text) BETWEEN 1 AND 2000),
   status          text        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'leased', 'sent', 'failed', 'skipped')),
   attempts        integer     NOT NULL DEFAULT 0,
@@ -145,7 +146,14 @@ CREATE TABLE IF NOT EXISTS platform.zalo_cs_outbox (
   created_at      timestamptz NOT NULL DEFAULT now(),
   sent_at         timestamptz
 );
+-- A table made by an earlier build had htx_code NOT NULL and three kinds: move it to the shape above (safe to run again).
+ALTER TABLE platform.zalo_cs_outbox ALTER COLUMN htx_code DROP NOT NULL;
+ALTER TABLE platform.zalo_cs_outbox DROP CONSTRAINT IF EXISTS zalo_cs_outbox_kind_check;
+ALTER TABLE platform.zalo_cs_outbox ADD CONSTRAINT zalo_cs_outbox_kind_check CHECK (kind IN ('chat', 'result', 'plugin_notify', 'link_help', 'link_done'));
+ALTER TABLE platform.zalo_cs_outbox DROP CONSTRAINT IF EXISTS zalo_cs_outbox_htx_code_check;
+ALTER TABLE platform.zalo_cs_outbox ADD CONSTRAINT zalo_cs_outbox_htx_code_check CHECK (htx_code IS NOT NULL OR kind IN ('link_help', 'link_done'));
 CREATE INDEX IF NOT EXISTS zalo_cs_outbox_due ON platform.zalo_cs_outbox (status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS zalo_cs_outbox_link_help ON platform.zalo_cs_outbox (zalo_user_id, created_at) WHERE kind = 'link_help';
 
 -- Row audit only on the consents, the one table that records a person's decision and has an id (audit.capture_row reads NEW.id).
 -- The outbox churns on every lease, settings and templates are keyed by name, and the credentials are secret.

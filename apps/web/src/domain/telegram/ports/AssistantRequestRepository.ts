@@ -8,8 +8,9 @@ export type AssistantRequestStatus = 'pending' | 'claimed' | 'done' | 'failed' |
 export interface AssistantRequestRow {
   id: string
   htxCode: string
-  telegramUserId: string
-  chatId: string
+  /** Null for a request of the Zalo channel (read `channel` first). */
+  telegramUserId: string | null
+  chatId: string | null
   userId: string
   role: AssistantRole
   text: string
@@ -39,7 +40,8 @@ export interface NewAssistantRequest {
 /** A request that timed out: the lease route answers its chat with the timeout reply and the menu. */
 export interface ExpiredAssistantRequest {
   htxCode: string
-  chatId: string
+  /** Null for a request of the Zalo channel. */
+  chatId: string | null
   role: AssistantRole
   channel?: 'telegram' | 'zalo'
   zaloUserId?: string | null
@@ -66,5 +68,5 @@ export interface AssistantRequestRepository {
   /** Moves a claimed request of this cooperative to `done` or `failed`, blanks its text; false when it was not claimed. */
   finish(id: string, htxCode: string, status: 'done' | 'failed', runId: string | null): Promise<boolean>
   /** Pending or claimed requests created before the cutoff become `expired`, and their text is blanked. */
-  expireOlderThan(cutoff: Date): Promise<ExpiredAssistantRequest[]>
+  expireOlderThan(cutoff: Date, channel?: 'telegram' | 'zalo'): Promise<ExpiredAssistantRequest[]>
 }

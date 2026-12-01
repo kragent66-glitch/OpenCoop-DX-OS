@@ -105,3 +105,35 @@ def test_an_error_status_or_an_unreachable_host_is_a_failed_download(origin):
     _routes, base = origin
     assert reason(base + "/missing") == "download_failed"
     assert reason("http://127.0.0.1:1/x") == "download_failed"
+
+
+def test_an_error_answer_is_closed_not_left_to_the_garbage_collector(monkeypatch):
+    import io
+    import urllib.error
+    import urllib.request
+
+    body = io.BytesIO(b"nope")
+    error = urllib.error.HTTPError("https://cdn.example/x.jpg", 404, "Not Found", {}, body)  # type: ignore[arg-type]
+
+    def fail(self, *args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", fail)
+    with pytest.raises(MediaError) as raised:
+        download_image("https://cdn.example/x.jpg", ("cdn.example",))
+    assert raised.value.reason == "download_failed"
+    assert body.closed
+
+
+def test_a_refused_redirect_and_an_error_status_leave_no_socket_for_the_garbage_collector(origin):
+    import gc
+    import warnings
+
+    routes, base = origin
+    routes["/to-other"] = (302, {"Location": "http://localhost:1/x.png"}, b"")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert reason(base + "/to-other") == "download_failed"
+        assert reason(base + "/missing") == "download_failed"
+        gc.collect()
+    assert [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)] == []

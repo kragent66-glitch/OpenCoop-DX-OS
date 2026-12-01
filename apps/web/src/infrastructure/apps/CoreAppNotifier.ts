@@ -49,7 +49,7 @@ export class CoreAppNotifier implements AppNotifier {
     const memberIds = Array.from(new Set(members.map((m) => m.keycloak_user_id)))
 
     // Nobody to notify: no slot is taken.
-    if (memberIds.length === 0) return { limited: false, queued: { in_app: 0, telegram: 0 } }
+    if (memberIds.length === 0) return { limited: false, queued: { in_app: 0, telegram: 0, ...(n.channels.includes('zalo') && { zalo: 0 }) } }
     if (!(await this.reserve(ctx.appId, ctx.htxCode, n.title, n.channels))) return { limited: true }
 
     let inApp = 0

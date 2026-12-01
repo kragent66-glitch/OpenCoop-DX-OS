@@ -10,7 +10,7 @@ const row = (over: Partial<CsOutboxRow> = {}): CsOutboxRow => ({ id: 'r1', htxCo
 
 function make(found: CsOutboxRow | null, claimed: CsOutboxRow[] = []) {
   const repo = {
-    insert: jest.fn(async () => undefined), claimDue: jest.fn(async () => claimed), find: jest.fn(async () => found),
+    insertLinkHelp: jest.fn(async () => true), insert: jest.fn(async () => undefined), claimDue: jest.fn(async () => claimed), find: jest.fn(async () => found),
     markSent: jest.fn(async () => undefined), markFailed: jest.fn(async () => undefined), markRetry: jest.fn(async () => undefined), markSkipped: jest.fn(async () => undefined),
   }
   const inApp = jest.fn(async () => undefined)
@@ -80,5 +80,28 @@ describe('ZaloCsOutbox', () => {
     const done = make(row({ status: 'sent' }))
     expect(await done.outbox.recordResult('r1', { ok: false, error: 'x' })).toBe('sent')
     expect(done.repo.markRetry).not.toHaveBeenCalled()
+  })
+
+  it('a platform reply (link help) is queued with no cooperative, at most one per Zalo user in 10 minutes', async () => {
+    const { repo, outbox } = make(null)
+    expect(await outbox.enqueueLinkHelp('z1', 'Hãy liên kết')).toBe(true)
+    expect(repo.insertLinkHelp).toHaveBeenCalledWith('z1', 'Hãy liên kết', new Date(NOW.getTime() - 10 * 60 * 1000))
+    repo.insertLinkHelp.mockResolvedValueOnce(false)
+    expect(await outbox.enqueueLinkHelp('z1', 'Hãy liên kết')).toBe(false)
+  })
+
+  it('the linked confirmation is a link_done row under the link cooperative', async () => {
+    const { repo, outbox } = make(null)
+    await outbox.enqueue([{ htxCode: 'ST', zaloUserId: 'z1', kind: 'link_done', text: 'Đã liên kết' }])
+    expect(repo.insert).toHaveBeenCalledWith([{ htxCode: 'ST', zaloUserId: 'z1', kind: 'link_done', text: 'Đã liên kết' }])
+  })
+
+  it('a leased platform row (no cooperative) reaches the relay like any other, and a result on it sends nothing in the app', async () => {
+    const platform = row({ htxCode: null, kind: 'link_help' as never })
+    const { inApp, outbox, repo } = make(platform, [platform])
+    expect((await outbox.lease(5)).items).toHaveLength(1)
+    await outbox.recordResult('r1', { ok: false, error: 'w', out_of_window: true })
+    expect(repo.markSkipped).toHaveBeenCalled()
+    expect(inApp).not.toHaveBeenCalled()
   })
 })

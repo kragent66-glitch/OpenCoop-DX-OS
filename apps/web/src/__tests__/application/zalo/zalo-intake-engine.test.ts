@@ -33,7 +33,7 @@ function make(over: { action?: ChatAction | undefined; submit?: boolean } = {}) 
     save: jest.fn(async (c: ZaloConversation) => void store.set(c.zaloUserId, c)),
     delete: jest.fn(async (id: string) => void store.delete(id)),
   }
-  const submit = jest.fn(async () => over.submit ?? true)
+  const submit = jest.fn(async (): Promise<string | null> => ((over.submit ?? true) ? 'req-1' : null))
   const photos = { put: jest.fn(), get: jest.fn(), delete: jest.fn() }
   const engine = new ZaloIntakeEngine({
     conversations, reply: async (_h, _z, text) => void sent.push(text), submit, photos,
@@ -41,8 +41,14 @@ function make(over: { action?: ChatAction | undefined; submit?: boolean } = {}) 
   })
   return { engine, store, sent, submit, conversations, photos }
 }
-const startFlow = (m: ReturnType<typeof make>, args: Record<string, unknown> = {}) =>
-  m.engine.applyIntent(user, { type: 'action', name: feed.name, args }, NOW)
+/** The state a sentence leaves while the assistant works on it (what `handleText` writes), unless a test already sent one. */
+const wait = (m: ReturnType<typeof make>) => {
+  if (!m.store.has('z1')) m.store.set('z1', { zaloUserId: 'z1', htxCode: 'ST', flow: null, step: null, state: { __source_ref: 'zalo:seed', __request_id: 'req-1' }, options: [], expiresAt: new Date(NOW.getTime() + 180_000) })
+}
+const startFlow = (m: ReturnType<typeof make>, args: Record<string, unknown> = {}) => {
+  wait(m)
+  return m.engine.applyIntent(user, { type: 'action', name: feed.name, args }, NOW, 'req-1')
+}
 
 beforeEach(() => jest.clearAllMocks())
 
@@ -51,7 +57,7 @@ describe('ZaloIntakeEngine', () => {
     const m = make()
     await m.engine.handleText(user, 'msg-1', 'cho ao 3 an 20 kg', NOW)
     expect(m.submit).toHaveBeenCalledWith(user, 'cho ao 3 an 20 kg', NOW)
-    expect(m.store.get('z1')).toMatchObject({ flow: null, state: { __source_ref: 'zalo:msg-1' } })
+    expect(m.store.get('z1')).toMatchObject({ flow: null, state: { __source_ref: 'zalo:msg-1', __request_id: 'req-1' } })
     expect(m.sent).toEqual([])
     await m.engine.handleText(user, 'msg-2', 'alo', NOW)
     expect(m.submit).toHaveBeenCalledTimes(1)
@@ -154,10 +160,12 @@ describe('ZaloIntakeEngine', () => {
 
   it('plugin actions only: a built-in or unknown action, or a role outside the starters, gets the guidance', async () => {
     const m = make()
-    await m.engine.applyIntent(user, { type: 'action', name: 'journal.create', args: {} }, NOW)
-    await m.engine.applyIntent(user, { type: 'tool', name: 'today', args: {} }, NOW)
-    await m.engine.applyIntent(user, { type: 'unknown' }, NOW)
-    await m.engine.applyIntent({ ...user, tenant: { ...user.tenant, role: 'manager' } }, { type: 'action', name: feed.name, args: {} }, NOW)
+    for (const intent of [{ type: 'action', name: 'journal.create', args: {} }, { type: 'tool', name: 'today', args: {} }, { type: 'unknown' }] as const) {
+      wait(m)
+      await m.engine.applyIntent(user, intent, NOW, 'req-1')
+    }
+    wait(m)
+    await m.engine.applyIntent({ ...user, tenant: { ...user.tenant, role: 'manager' } }, { type: 'action', name: feed.name, args: {} }, NOW, 'req-1')
     expect(m.sent).toHaveLength(4)
     for (const text of m.sent) expect(text).toContain('chưa hiểu')
     expect(m.store.has('z1')).toBe(false)
@@ -192,7 +200,8 @@ describe('ZaloIntakeEngine', () => {
     const m = make({ action: withPhoto })
     await m.engine.handleImage(user, 'img-1', { bytes: Buffer.from([0xff, 0xd8, 0xff]), mimeType: 'image/jpeg' }, NOW)
     expect(m.sent.at(-1)).toContain('chưa cần ảnh')
-    await m.engine.applyIntent(user, { type: 'action', name: withPhoto.name, args: {} }, NOW)
+    wait(m)
+    await m.engine.applyIntent(user, { type: 'action', name: withPhoto.name, args: {} }, NOW, 'req-1')
     expect(m.sent.at(-1)).toBe('Gửi một ảnh minh chứng.')
     await m.engine.handleText(user, 'm', 'ảnh đây', NOW)
     expect(m.sent.at(-1)).toBe('Gửi một ảnh minh chứng.')
@@ -207,5 +216,36 @@ describe('ZaloIntakeEngine', () => {
     await m.engine.handleText(user, 'm', 'Duyệt đề xuất 1', NOW)
     expect(m.submit).toHaveBeenCalled()
     expect(feed.execute).not.toHaveBeenCalled()
+  })
+
+  it('an answer for a wait the member cancelled starts nothing and says nothing', async () => {
+    const m = make()
+    await m.engine.handleText(user, 'msg-1', 'cho ăn', NOW)
+    await m.engine.handleText(user, 'msg-2', 'Huỷ', NOW)
+    m.sent.length = 0
+    await m.engine.applyIntent(user, { type: 'action', name: feed.name, args: {} }, NOW, 'req-1')
+    expect(m.sent).toEqual([])
+    expect(m.store.has('z1')).toBe(false)
+  })
+
+  it('a late answer for an older request does not take the source of the newer message', async () => {
+    const m = make()
+    await m.engine.handleText(user, 'msg-1', 'cho ăn', NOW)
+    await m.engine.handleText(user, 'msg-2', 'Huỷ', NOW)
+    m.submit.mockResolvedValueOnce('req-2')
+    await m.engine.handleText(user, 'msg-3', 'cho ăn 5 kg', NOW)
+    await m.engine.applyIntent(user, { type: 'action', name: feed.name, args: {} }, NOW, 'req-1')
+    expect(m.sent).toEqual(['Đã huỷ.'])
+    expect(m.store.get('z1')).toMatchObject({ flow: null, state: { __source_ref: 'zalo:msg-3', __request_id: 'req-2' } })
+    await m.engine.applyIntent(user, { type: 'action', name: feed.name, args: {} }, NOW, 'req-2')
+    expect(m.store.get('z1')).toMatchObject({ flow: feed.name, state: { __source_ref: 'zalo:msg-3' } })
+  })
+
+  it('an answer once the flow already runs is ignored', async () => {
+    const m = make()
+    await startFlow(m)
+    const before = m.sent.length
+    await m.engine.applyIntent(user, { type: 'action', name: feed.name, args: {} }, NOW, 'req-1')
+    expect(m.sent).toHaveLength(before)
   })
 })

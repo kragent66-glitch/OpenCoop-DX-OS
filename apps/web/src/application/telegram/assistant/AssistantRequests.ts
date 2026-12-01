@@ -33,15 +33,14 @@ export class AssistantRequests implements AssistantSubmitter {
     private readonly onZaloExpired?: (rows: { htxCode: string; zaloUserId: string }[]) => Promise<void>
   ) {}
 
-  /** A sentence from a linked Zalo user (spec 4.6): the same request table, channel `zalo`; false when the agent is offline. */
-  async submitZalo(user: { zaloUserId: string; tenant: { htxCode: string; userId: string; role: string } }, text: string, now: Date): Promise<boolean> {
-    if (text.length > ASSISTANT_TEXT_MAX) return false
-    if (!(await this.agentOnline(user.tenant.htxCode, now))) return false
-    if (!this.requests.createForZalo) return false
-    await this.requests.createForZalo({
+  /** A sentence from a linked Zalo user (spec 4.6): the same request table, channel `zalo`; the request id, or null when the agent is offline. */
+  async submitZalo(user: { zaloUserId: string; tenant: { htxCode: string; userId: string; role: string } }, text: string, now: Date): Promise<string | null> {
+    if (text.length > ASSISTANT_TEXT_MAX) return null
+    if (!(await this.agentOnline(user.tenant.htxCode, now))) return null
+    if (!this.requests.createForZalo) return null
+    return this.requests.createForZalo({
       htxCode: user.tenant.htxCode, zaloUserId: user.zaloUserId, userId: user.tenant.userId, role: user.tenant.role as AssistantRole, text,
     })
-    return true
   }
 
   async submit(user: ChatUser, text: string, now: Date, messageId?: number, photoKey?: string): Promise<boolean> {
@@ -69,8 +68,10 @@ export class AssistantRequests implements AssistantSubmitter {
     return this.requests.claim(htxCode, limit, now)
   }
 
-  async expire(now: Date): Promise<ExpiredAssistantRequest[]> {
-    const all = await this.requests.expireOlderThan(new Date(now.getTime() - ASSISTANT_TIMEOUT_MS))
+  /** `channel` limits the expiry to one channel: the Zalo relay's route must never expire a Telegram request it cannot answer. */
+  async expire(now: Date, channel?: 'telegram' | 'zalo'): Promise<ExpiredAssistantRequest[]> {
+    const cutoff = new Date(now.getTime() - ASSISTANT_TIMEOUT_MS)
+    const all = await (channel ? this.requests.expireOlderThan(cutoff, channel) : this.requests.expireOlderThan(cutoff))
     const zalo = all.filter((row) => row.channel === 'zalo' && row.zaloUserId)
     if (zalo.length) await this.onZaloExpired?.(zalo.map((row) => ({ htxCode: row.htxCode, zaloUserId: row.zaloUserId as string }))).catch((err) => logger.error('Zalo: could not answer expired requests', { err }))
     const expired = all.filter((row) => row.channel !== 'zalo')
