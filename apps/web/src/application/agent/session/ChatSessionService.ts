@@ -8,10 +8,16 @@ import type {
   UnsummarizedSessionSlice,
 } from '@/domain/agent/chat-session'
 import type { ChatSessionRepository } from '@/domain/agent/ports/ChatSessionRepository'
+import { logger } from '@/lib/logger'
 
 const RECENT_TURN_LIMIT = 6
 const TURN_TEXT_MAX = 240
-const SUMMARY_MAX = 800
+/** The stored limit; the prompt cap is the same number (the summarizer asks for no more). */
+const SUMMARY_MAX = 1200
+/** A session with no message for this long is closed, and the next message opens a new one. */
+export const SESSION_IDLE_MS = 24 * 60 * 60 * 1000
+/** Raw chat text is kept this many days (owner decision 2026-12-02); summaries stay. */
+export const CHAT_MESSAGE_RETENTION_DAYS = 90
 const DEFAULT_SUMMARY_MIN_DELTA = 8
 const DEFAULT_SUMMARY_BATCH_LIMIT = 5
 const DEFAULT_SUMMARY_TURNS_LIMIT = 20
@@ -26,6 +32,8 @@ export interface RecordUserTurnInput {
   activeFlow?: string | null
   activeStep?: string | null
   collectedSlots?: Record<string, unknown>
+  /** For the idle check; tests pass it. */
+  now?: Date
 }
 
 /** Coordinates multi-turn session history, bounded prompt context, and rolling summaries. */
@@ -35,13 +43,18 @@ export class ChatSessionService {
   async recordUserTurnAndBuildContext(
     input: RecordUserTurnInput
   ): Promise<{ sessionId: string; context: SessionPromptContext }> {
-    const session = await this.repo.getOrCreateOpen({
+    const open = {
       htxCode: input.htxCode,
       channel: input.channel,
       externalUserId: input.externalUserId,
       linkedUserId: input.linkedUserId ?? null,
       workflowKind: input.workflowKind ?? 'intake',
-    })
+    }
+    let session = await this.repo.getOrCreateOpen(open)
+    if ((input.now ?? new Date()).getTime() - session.lastMessageAt.getTime() > SESSION_IDLE_MS) {
+      await this.repo.closeOpenSession(open.htxCode, open.channel, open.externalUserId, open.workflowKind)
+      session = await this.repo.getOrCreateOpen(open)
+    }
 
     const activeFlow = input.activeFlow !== undefined ? input.activeFlow : session.activeFlow
     const activeStep = input.activeStep !== undefined ? input.activeStep : session.activeStep
@@ -87,6 +100,25 @@ export class ChatSessionService {
       content: content.slice(0, 2000),
       intent,
     })
+  }
+
+  /** A flow ended (sent, cancelled, expired): nothing of it may reach the next request. A failure never reaches the chat. */
+  async endFlow(htxCode: string, channel: ChatSessionChannel, externalUserId: string): Promise<void> {
+    try {
+      await this.repo.clearFlowState(htxCode, channel, externalUserId, 'intake')
+    } catch (err) {
+      logger.error('ChatSessionService: could not clear the flow state', { err })
+    }
+  }
+
+  /** The daily retention: this cooperative's raw messages older than 90 days are deleted. */
+  purgeExpired(htxCode: string, now: Date): Promise<number> {
+    return this.repo.deleteMessagesOlderThan(htxCode, new Date(now.getTime() - CHAT_MESSAGE_RETENTION_DAYS * 24 * 60 * 60 * 1000))
+  }
+
+  /** The user unlinked Telegram or Zalo: their raw messages go, their summaries stay. */
+  eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number> {
+    return this.repo.eraseForUser(channel, who)
   }
 
   listPendingSummaries(htxCode: string, limit = DEFAULT_SUMMARY_BATCH_LIMIT): Promise<UnsummarizedSessionSlice[]> {
