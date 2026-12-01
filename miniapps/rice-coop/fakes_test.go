@@ -384,7 +384,7 @@ func (f *fakeStore) Readings(_ context.Context, htx, plot string, days int, toda
 	defer f.mu.Unlock()
 	var out []WaterReading
 	for _, r := range f.readings[htx] {
-		if (plot == "" || r.PlotCode == plot) && r.MeasuredOn > addDays(today, -days) {
+		if (plot == "" || r.PlotCode == plot) && r.MeasuredOn > addDays(today, -days) && r.MeasuredOn <= today {
 			out = append(out, r)
 		}
 	}

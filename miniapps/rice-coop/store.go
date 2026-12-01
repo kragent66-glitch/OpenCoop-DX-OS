@@ -238,7 +238,7 @@ VALUES ($1, $2, $3, $4::date, $5, $6, $7::float8, $8, $9, $10) RETURNING ` + inp
 	readingColumns = `id::text, plot_code, to_char(measured_on, 'YYYY-MM-DD'), level_cm, COALESCE(photo_key, ''), source, recorded_by_sub, recorded_by_name, COALESCE(approved_by_sub, '')`
 	// days days: today and the days - 1 before it, counted from the day the route passes (the same day the writes use).
 	sqlListReadings = `SELECT ` + readingColumns + ` FROM water_readings WHERE htx_code = $1 AND ($2::text = '' OR plot_code = $2::text)
-AND measured_on > $4::date - $3::int ORDER BY measured_on DESC, plot_code, created_at DESC`
+AND measured_on > $4::date - $3::int AND measured_on <= $4::date ORDER BY measured_on DESC, plot_code, created_at DESC`
 	sqlGetReading    = `SELECT ` + readingColumns + ` FROM water_readings WHERE htx_code = $1 AND id = $2::uuid`
 	sqlHasReading    = `SELECT EXISTS (SELECT 1 FROM water_readings WHERE htx_code = $1 AND plot_code = $2 AND measured_on = $3::date)`
 	sqlInsertReading = `INSERT INTO water_readings (htx_code, plot_code, measured_on, level_cm, photo_key, source, recorded_by_sub, recorded_by_name, approved_by_sub)
