@@ -1,19 +1,32 @@
 {{/* SPDX-License-Identifier: MIT */}}
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
 {{define "content"}}{{with .Data}}{{with .Trace}}<h1>Truy xuất lô thanh long {{.Lot.LotCode}}</h1>
-<table>
+<p>Thanh long thị trường <span class="df-market df-market-{{.Lot.Market}}">{{.Lot.Market}}</span>, {{number .Lot.KgOut}} kg, từ {{.Orchards}} vườn có mã vùng trồng {{range $i, $p := .PUCs}}{{if $i}}, {{end}}<b>{{$p.Code}}</b>{{else}}(không có){{end}}.</p>
+<ol class="df-journey">
+<li><b>Ra hoa</b><span>{{range $i, $c := .Cycles}}{{if not $i}}{{day $c.BloomOn}}{{end}}{{else}}Không ghi{{end}}</span></li>
+<li><b>Thu hái</b><span>{{day .HarvestFrom}}{{if not (.HarvestTo.Equal .HarvestFrom)}} – {{day .HarvestTo}}{{end}}</span></li>
+<li><b>Đóng gói</b><span>{{day .Lot.PackedOn}}{{if .Facility.Code}} · {{.Facility.Code}}{{end}}</span></li>
+<li><b>Kho lạnh</b><span>{{if .Lot.ColdRoomCode}}{{.Lot.ColdRoomCode}}{{else}}Không ghi{{end}}</span></li>
+</ol>
+<table class="df-facts">
 <tbody>
 <tr><th>Thị trường</th><td data-label="Thị trường">{{.Lot.Market}}</td></tr>
 <tr><th>Mã vùng trồng</th><td data-label="Mã vùng trồng">{{range .PUCs}}{{.Code}}{{if .HasCert}} (có chứng nhận){{end}} {{else}}Không có{{end}}</td></tr>
 <tr><th>Ngày thu</th><td data-label="Ngày thu">{{day .HarvestFrom}}{{if not (.HarvestTo.Equal .HarvestFrom)}} đến {{day .HarvestTo}}{{end}}</td></tr>
 <tr><th>Số vườn</th><td data-label="Số vườn">{{.Orchards}} vườn, {{.VietGAPOrchards}} vườn có chứng nhận VietGAP</td></tr>
 <tr><th>Cơ sở đóng gói</th><td data-label="Cơ sở đóng gói">{{if .Facility.Code}}{{.Facility.Code}}{{if .Facility.HasCert}} (có chứng nhận){{end}}{{else}}Không có{{end}}</td></tr>
-<tr><th>Ngày đóng gói</th><td data-label="Ngày đóng gói">{{day .Lot.PackedOn}}</td></tr>
-<tr><th>Khối lượng</th><td data-label="Khối lượng">{{number .Lot.KgOut}} kg</td></tr>
 <tr><th>Kho lạnh</th><td data-label="Kho lạnh">{{if .Lot.ColdRoomCode}}{{.Lot.ColdRoomCode}}{{with $.Data.Temps}}{{if .Count}}: {{number .Min}} đến {{number .Max}} °C ({{.Count}} số đo từ ngày đóng gói){{else}}: chưa có số đo{{end}}{{end}}{{else}}Không ghi{{end}}</td></tr>
 </tbody>
 </table>
-<h2>Đợt hoa</h2>
+{{with $.Data.Temps}}{{if .Count}}<h2>Nhiệt độ kho lạnh</h2>
+<svg class="df-temp" viewBox="0 0 520 54" role="img" aria-label="Nhiệt độ kho từ {{number .Min}} đến {{number .Max}} °C, vùng an toàn 5 đến 8 °C">
+<rect class="df-temp-scale" x="10" y="14" width="500" height="18" rx="9"/>
+<rect class="df-temp-safe" x="{{tempX 5}}" y="14" width="{{tempW 5 8}}" height="18"/>
+<rect class="df-temp-range" x="{{tempX .Min}}" y="18" width="{{tempW .Min .Max}}" height="10" rx="5"/>
+<text x="10" y="48">0 °C</text><text x="{{tempX 5}}" y="48">5</text><text x="{{tempX 8}}" y="48">8</text><text x="478" y="48">15 °C</text>
+</svg>
+<p>Vạch hồng là nhiệt độ đo được từ ngày đóng gói; nền xanh là vùng bảo quản 5 đến 8 °C.</p>
+{{end}}{{end}}<h2>Đợt hoa</h2>
 {{if .Cycles}}<ul>
 {{range .Cycles}}<li>{{kind .Kind}}, ra hoa ngày {{day .BloomOn}}</li>
 {{end}}</ul>
@@ -38,6 +51,6 @@
 {{else if eq .Chain "no_event"}}<p class="notice">Chưa có sự kiện kiểm toán cho lô này.</p>
 {{else}}<p class="notice">Chưa kiểm tra được chuỗi kiểm toán, hãy thử lại sau.</p>
 {{end}}{{if .EventHash}}<p>Mã băm của sự kiện tạo lô: <code>{{groups .EventHash}}</code></p>
-{{end}}{{if .QR}}<p>{{.QR}}</p>
-<p><a href="{{.QRURL}}">Địa chỉ trang này</a></p>
+{{end}}{{if .QR}}<div class="df-qr">{{.QR}}
+<p>Quét mã để mở lại trang này.<br><a href="{{.QRURL}}">Địa chỉ trang này</a></p></div>
 {{end}}{{end}}{{end}}
