@@ -130,13 +130,23 @@ func TestPGSecondReadingOnTheSameDayIsRefused(t *testing.T) {
 	if v, _ := store.PlotAWD(ctx, htx, "NOPE", today); v.Known {
 		t.Error("a missing plot is known")
 	}
-	if list, err := store.Readings(ctx, htx, "R1", 14); err != nil || len(list) != 2 || list[0].MeasuredOn != today {
+	if list, err := store.Readings(ctx, htx, "R1", 14, today); err != nil || len(list) != 2 || list[0].MeasuredOn != today {
 		t.Errorf("Readings = %+v, %v", list, err)
 	}
-	if list, _ := store.Readings(ctx, htx, "", 14); len(list) != 2 {
+	if list, _ := store.Readings(ctx, htx, "", 14, today); len(list) != 2 {
 		t.Errorf("Readings of every plot = %d", len(list))
 	}
-	if list, _ := store.Readings(ctx, "OTHER", "", 14); len(list) != 0 {
+	// A reading of 14 days back is outside "the last 14 days" of today, and inside it for the day before.
+	if _, err := store.pool.Exec(ctx, `INSERT INTO water_readings (htx_code, plot_code, measured_on, level_cm, source, recorded_by_sub, recorded_by_name) VALUES ($1, 'R1', $2::date, 0, 'form', 'u', 'n')`, htx, addDays(today, -14)); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := store.Readings(ctx, htx, "R1", 14, today); len(list) != 2 {
+		t.Errorf("a reading 14 days back is inside the last 14 days: %d", len(list))
+	}
+	if list, _ := store.Readings(ctx, htx, "R1", 14, addDays(today, -1)); len(list) != 2 { // yesterday, 14 days back, and not today's
+		t.Errorf("readings counted from yesterday = %d", len(list))
+	}
+	if list, _ := store.Readings(ctx, "OTHER", "", 14, today); len(list) != 0 {
 		t.Errorf("Readings of another cooperative = %d", len(list))
 	}
 	if err := store.DeactivatePlot(ctx, htx, "R1"); err != nil {
@@ -351,7 +361,7 @@ func TestPGHookFailureRollsEverythingBack(t *testing.T) {
 	if _, err := store.AddReading(ctx, htx, readingOn("R1", today, 2), today, boom); !errors.As(err, &refused) {
 		t.Fatalf("reading with a failing hook: %v", err)
 	}
-	if list, _ := store.Readings(ctx, htx, "", 14); len(list) != 0 {
+	if list, _ := store.Readings(ctx, htx, "", 14, today); len(list) != 0 {
 		t.Errorf("a reading survived the rollback: %+v", list)
 	}
 	// The day is free again: a retry works.

@@ -376,14 +376,13 @@ func (f *fakeStore) AddReading(ctx context.Context, htx string, in ReadingInput,
 	return out, nil
 }
 
-// Readings of the fake has no clock: it returns the readings of the plot, newest day first, and leaves the day count to the real
-// store (the SQL text test and the Postgres test cover it).
-func (f *fakeStore) Readings(_ context.Context, htx, plot string, _ int) ([]WaterReading, error) {
+// Readings keeps the readings of the last days Vietnam days counted from today (the same window as the SQL), newest day first.
+func (f *fakeStore) Readings(_ context.Context, htx, plot string, days int, today string) ([]WaterReading, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []WaterReading
 	for _, r := range f.readings[htx] {
-		if plot == "" || r.PlotCode == plot {
+		if (plot == "" || r.PlotCode == plot) && r.MeasuredOn > addDays(today, -days) {
 			out = append(out, r)
 		}
 	}
@@ -550,6 +549,12 @@ func TestFakeStoreFollowsTheRulesOfTheRealStore(t *testing.T) {
 	reading.MeasuredOn = "2026-11-30"
 	if _, err := f.AddReading(ctx, htx, reading, today, nil); err != nil {
 		t.Errorf("reading in a closed season: %v", err)
+	}
+	if list, _ := f.Readings(ctx, htx, "R1", 3, today); len(list) != 2 { // today and 2026-11-30; the window is 3 Vietnam days
+		t.Errorf("Readings window = %d", len(list))
+	}
+	if list, _ := f.Readings(ctx, htx, "R1", 1, today); len(list) != 1 {
+		t.Errorf("Readings window of one day = %d", len(list))
 	}
 	if v, _ := f.PlotAWD(ctx, htx, "R1", today); !v.Known || !v.HasReading {
 		t.Errorf("verdict = %+v", v)

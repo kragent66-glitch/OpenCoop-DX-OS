@@ -251,9 +251,9 @@ func TestLocalDSNRefusesEverythingButLocalHosts(t *testing.T) {
 	}
 }
 
-// The readings list asks for days in the Vietnam calendar, not the database's time zone.
-func TestReadingsListUsesTheVietnamDay(t *testing.T) {
-	if !strings.Contains(sqlListReadings, "Asia/Ho_Chi_Minh") {
+// The readings list counts days from the "today" the route passes (the same day the writes use), not from the database clock.
+func TestReadingsListCountsFromTheGivenDay(t *testing.T) {
+	if strings.Contains(sqlListReadings, "now()") || strings.Contains(sqlListReadings, "Asia/Ho_Chi_Minh") || !strings.Contains(sqlListReadings, "$4::date - $3::int") {
 		t.Errorf("sqlListReadings:\n%s", sqlListReadings)
 	}
 }

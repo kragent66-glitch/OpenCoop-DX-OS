@@ -174,7 +174,7 @@ type Store interface {
 	Inputs(ctx context.Context, htx, plot string, limit int) ([]InputLog, error) // plot "" means every plot
 
 	AddReading(ctx context.Context, htx string, in ReadingInput, today string, hook TxHook) (WaterReading, error)
-	Readings(ctx context.Context, htx, plot string, days int) ([]WaterReading, error) // the last days Vietnam days; plot "" means every plot
+	Readings(ctx context.Context, htx, plot string, days int, today string) ([]WaterReading, error) // the last days days counted from today (the route's Vietnam day); plot "" means every plot
 	Reading(ctx context.Context, htx, id string) (WaterReading, bool, error)
 	PlotAWD(ctx context.Context, htx, plot, day string) (PlotVerdict, error) // read only, takes no lock
 
@@ -227,9 +227,9 @@ WHERE htx_code = $1 AND season_code = $2 AND plot_code = $3 AND stage = $4`
 VALUES ($1, $2, $3, $4::date, $5, $6, $7::float8, $8, $9, $10) RETURNING ` + inputColumns
 
 	readingColumns = `id::text, plot_code, to_char(measured_on, 'YYYY-MM-DD'), level_cm, COALESCE(photo_key, ''), source, recorded_by_sub, recorded_by_name, COALESCE(approved_by_sub, '')`
-	// days Vietnam days: today and the days - 1 before it. The database clock is read in the Vietnam zone.
+	// days days: today and the days - 1 before it, counted from the day the route passes (the same day the writes use).
 	sqlListReadings = `SELECT ` + readingColumns + ` FROM water_readings WHERE htx_code = $1 AND ($2::text = '' OR plot_code = $2::text)
-AND measured_on > (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - $3::int ORDER BY measured_on DESC, plot_code, created_at DESC`
+AND measured_on > $4::date - $3::int ORDER BY measured_on DESC, plot_code, created_at DESC`
 	sqlGetReading    = `SELECT ` + readingColumns + ` FROM water_readings WHERE htx_code = $1 AND id = $2::uuid`
 	sqlHasReading    = `SELECT EXISTS (SELECT 1 FROM water_readings WHERE htx_code = $1 AND plot_code = $2 AND measured_on = $3::date)`
 	sqlInsertReading = `INSERT INTO water_readings (htx_code, plot_code, measured_on, level_cm, photo_key, source, recorded_by_sub, recorded_by_name, approved_by_sub)
@@ -604,8 +604,11 @@ func (s *PgStore) AddReading(ctx context.Context, htx string, in ReadingInput, t
 	return out, nil
 }
 
-func (s *PgStore) Readings(ctx context.Context, htx, plot string, days int) ([]WaterReading, error) {
-	rows, err := s.pool.Query(ctx, sqlListReadings, htx, plot, days)
+func (s *PgStore) Readings(ctx context.Context, htx, plot string, days int, today string) ([]WaterReading, error) {
+	if !validDate(today) {
+		return nil, errors.New("today is not a date")
+	}
+	rows, err := s.pool.Query(ctx, sqlListReadings, htx, plot, days, today)
 	if err != nil {
 		return nil, err
 	}
