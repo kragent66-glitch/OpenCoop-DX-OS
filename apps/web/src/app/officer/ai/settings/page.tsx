@@ -14,8 +14,8 @@ export default async function OfficerAiSettingsPage() {
 
   return (
     <>
-      <CareSwitch />
       <AgentSettingsPanel role="officer" />
+      <CareSwitch />
       <AutopilotSection role="officer" />
     </>
   )
