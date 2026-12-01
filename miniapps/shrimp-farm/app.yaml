@@ -7,7 +7,7 @@ description: Quản lý ao nuôi tôm của HTX, gồm tuyến kênh, lịch th�
 version: 0.7.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.36.0", services: [audit, files, notify] }
+requires: { core: ">=1.38.0", services: [audit, files, notify] }
 runtime:
   build: .
   port: 8080
