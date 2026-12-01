@@ -1,0 +1,25 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Vụ lúa và lịch thời vụ</h1>
+{{with .Data}}{{if .Seasons}}<table>
+<thead><tr><th>Mã vụ</th><th>Tên vụ</th><th>Khung xuống giống</th><th>Trạng thái</th></tr></thead>
+<tbody>
+{{range .Seasons}}<tr>
+<td data-label="Mã vụ"><a href="{{$.Href (printf "/seasons/%s" .Code)}}">{{.Code}}</a></td>
+<td data-label="Tên vụ">{{.Name}}</td>
+<td data-label="Khung xuống giống">{{viday .SowFrom}} đến {{viday .SowTo}}</td>
+<td data-label="Trạng thái">{{if eq .Status "OPEN"}}<span class="pill">Đang mở</span>{{else}}Đã đóng{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có vụ nào.</p>
+{{end}}{{if .CanEdit}}<h2>Thêm hoặc sửa vụ</h2>
+<p>Nhập mã vụ đã có để đổi tên; khung xuống giống chỉ sửa được khi vụ chưa có gieo sạ nào.</p>
+<form method="post" action="{{$.Action "/seasons"}}">
+<label>Mã vụ <input name="code" maxlength="20" pattern="[A-Z0-9][A-Z0-9\-]+" placeholder="DX2728" required></label>
+<label>Tên vụ <input name="name" maxlength="80" placeholder="Đông Xuân 2027–2028" required></label>
+<label>Xuống giống từ <input name="sow_from" type="date" min="2000-01-01" required></label>
+<label>Đến <input name="sow_to" type="date" min="2000-01-01" required></label>
+<button type="submit">Lưu vụ</button>
+</form>
+{{end}}{{end}}{{end}}

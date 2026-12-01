@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 # Acceptance of the Phase 4 sectors (spec docs/specs/2026-12-01-v2-phase4-sectors-and-sdk-design.md, section 4.6): the household page and
-# API for every cooperative, and the lychee-orchard plugin installed for LN. Run by the CI job `sector-acceptance` on a seeded stack with
+# API for every cooperative, the lychee-orchard plugin installed for LN and the rice-coop plugin installed for MX. Run by the CI job `sector-acceptance` on a seeded stack with
 # the web (make platform-up, npm run seed, make web-up); platform/tests/smoke-apps.sh is not touched, so the two plugins live only here.
-# The smoke installs lychee-orchard and removes it with --purge at the end (the audit history stays); the job seeds the demo afterwards.
+# The smoke installs lychee-orchard and rice-coop and removes each with --purge at the end of its section (the audit history stays); the job seeds the demos afterwards.
 # shellcheck disable=SC1091,SC2015  # the sourced helpers are not followed; `check && pass || fail` is the idiom of the smokes (pass never fails)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -30,6 +30,7 @@ RUNTIME="docker/runtime/${COMPOSE_PROJECT_NAME:-docker}"  # per compose project,
 APP_GW="http://apisix:9081"
 app_curl() { $COMPOSE exec -T hasura curl "$@"; }
 LN_FARMER_ID=6f2c9a10-1b3d-4e5f-8a01-0000000000c1
+MX_FARMER_ID=6f2c9a10-1b3d-4e5f-8a01-0000000000d1
 TC_FARMER_ID=6f2c9a10-1b3d-4e5f-8a01-0000000000a1
 DEMO_PW="${DEMO_PASSWORD:-Test1234!}"  # the password of the demo accounts (realm default, or what make demo-up gave them)
 
@@ -60,6 +61,14 @@ ly_core() {
   app_curl "${args[@]}" "$APP_GW/api/internal/apps/core$path" <<<"header = \"X-Dxos-App-Gateway: $secret\""
 }
 ly_rows() { psql_app "select count(*) from app_lychee_orchard.$1"; }
+rc_outside() { git status --porcelain | grep -v -F ' miniapps/rice-coop/' | LC_ALL=C sort || true; }
+# rc_post <token> <path> [curl args]: as ly_post for rice-coop (the water and lots forms take a urlencoded body as well as multipart).
+rc_post() {
+  local token="$1" path="$2"; shift 2
+  app_curl -s -X POST -w $'\n%{http_code}' -H "Authorization: Bearer $token" "$@" "$APP_GW/apps/rice-coop$path"
+}
+rc_code() { local out; out="$(rc_post "$@")"; printf '%s' "${out##*$'\n'}"; }
+rc_rows() { psql_app "select count(*) from app_rice_coop.$1"; }
 
 # Whatever fails, leave nothing behind: the smoke household, the plugin (its containers, route and schema outlive this script),
 # the phone and address of the household the lock check touched.
@@ -69,6 +78,7 @@ cleanup() {
   [ -z "$SMOKE_HH" ] || psql_app "delete from households where id = '$SMOKE_HH'" >/dev/null 2>&1 || true
   [ -z "$TC_HH" ] || psql_app "update households set phone = '$TC_HH_PHONE', address = nullif('$TC_HH_ADDRESS', '') where id = '$TC_HH'" >/dev/null 2>&1 || true
   ./dxos remove lychee-orchard --purge >/dev/null 2>&1 || true
+  ./dxos remove rice-coop --purge >/dev/null 2>&1 || true
 }
 on_exit() { local rc=$?; cleanup; exit "$rc"; }
 trap on_exit EXIT
@@ -219,3 +229,85 @@ assert_eq "$(psql_app "select count(*) from audit.events where id <= $LY_AUDIT_M
 assert_eq "$(psql_app "select count(*) from core.outbox where id <= $LY_OUTBOX_MAX")" "$LY_OUTBOX_BEFORE" "--purge deleted no row of core.outbox"
 chain_ok "audit chain intact after the lychee-orchard purge"
 assert_eq "$(ly_outside)" "$LY_OUTSIDE_BEFORE" "git status shows no change outside miniapps/lychee-orchard/ after the install, the seed and the remove"
+
+echo "[rice-coop acceptance]"
+# The fifth industry on the same core: the plugin is installed for the rice cooperative MX only. The user-mode half through the browser
+# is apps/web/tests/e2e/story/rice-coop.spec.ts; here the gateway, the core API and the database are checked. No photo upload here: it
+# goes with the signed-in person's own token, which the story and the plugin tests cover.
+RC_ENV="$RUNTIME/apps/rice-coop.env"
+RC="$COMPOSE -f $RUNTIME/apps/rice-coop.compose.yml"
+# The audit history and the outbox outlive --purge, so a rerun counts only the rows of this run (those after the last row now).
+RC_AUDIT_FLOOR=$(psql_app "select coalesce(max(id), 0) from audit.events")
+RC_OUTBOX_FLOOR=$(psql_app "select coalesce(max(id), 0) from core.outbox")
+./dxos remove rice-coop --purge >/dev/null 2>&1 || true  # a fresh schema, whatever an earlier run left
+$COMPOSE exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -q < platform/demo/mx-htx.sql >/dev/null || fail "platform/demo/mx-htx.sql did not load"
+assert_eq "$(psql_app "select count(*) from htx_profiles where htx_code='MX' and cardinality(enabled_packs) = 0")" 1 "cooperative MX exists with no industry pack"
+assert_eq "$(psql_app "select count(*) from households h join htx_profiles p on p.id = h.htx_profile_id where p.htx_code='MX' and h.id in ('hh_mx_1','hh_mx_2','hh_mx_3')")" 3 "MX has its three households"
+assert_eq "$(psql_app "select keycloak_user_id from households where id = 'hh_mx_1'")" "$MX_FARMER_ID" "hh_mx_1 is linked to farmer_mx"
+./dxos demo accounts ${DEMO_PASSWORD:+--password "$DEMO_PASSWORD"} manager_mx officer_mx farmer_mx >/dev/null && pass "./dxos demo accounts manager_mx officer_mx farmer_mx exits 0" || fail "./dxos demo accounts for MX"
+TM_MX=$(demo_token manager_mx); [ -n "$TM_MX" ] || fail "manager_mx token empty"
+TF_MX=$(demo_token farmer_mx); [ -n "$TF_MX" ] || fail "farmer_mx token empty"
+
+RC_OUTSIDE_BEFORE="$(rc_outside)"
+./dxos install miniapps/rice-coop --htx MX && pass "./dxos install miniapps/rice-coop --htx MX exits 0" || fail "./dxos install miniapps/rice-coop --htx MX"
+assert_eq "$(enabled_for rice-coop)" MX "rice-coop is enabled for MX only"
+RC_CID=$(docker ps -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-docker}" --filter "label=com.docker.compose.service=app-rice-coop")
+[ -n "$RC_CID" ] || fail "app-rice-coop is not running"
+assert_eq "$(docker inspect -f '{{.State.Health.Status}}' "$RC_CID")" healthy "app-rice-coop is healthy by its own healthcheck (a scratch image: no shell)"
+RC_SECRET=$(sed -n 's/^DXOS_APP_GATEWAY_SECRET=//p' "$RC_ENV")  # handed to curl on stdin, never printed
+[ -n "$RC_SECRET" ] || fail "rice-coop has no gateway secret in its env file"
+
+# seed-demo runs inside the container as an exec-form argv; a second run adds nothing.
+OUT=$($RC exec -T app-rice-coop /rice-coop seed-demo MX) || fail "rice-coop seed-demo MX failed"
+grep -q 'seed-demo MX: plots=4 plantings=4 readings=20 lots=1' <<<"$OUT" && pass "seed-demo MX adds 4 plots, 4 plantings, 20 readings and 1 lot" || fail "seed-demo MX printed: $OUT"
+OUT=$($RC exec -T app-rice-coop /rice-coop seed-demo MX) || fail "the second rice-coop seed-demo MX failed"
+grep -q 'nothing added' <<<"$OUT" && pass "a second seed-demo MX adds nothing" || fail "second seed-demo MX printed: $OUT"
+assert_eq "$(rc_rows "plots where htx_code = 'MX'")" 4 "MX has 4 plots"
+assert_eq "$(rc_rows "water_readings where htx_code = 'MX'")" 20 "MX has 20 AWD readings"
+assert_eq "$(rc_rows "harvest_lots where htx_code = 'MX'")" 1 "MX has 1 harvest lot"
+# Weak while only MX is installed (no other cooperative has a row to find): it guards the schema, the isolation is the 403 just below.
+RC_TABLES=$(psql_app "select table_name from information_schema.columns where table_schema = 'app_rice_coop' and column_name = 'htx_code' order by 1")
+assert_eq "$(wc -w <<<"$RC_TABLES" | tr -d ' ')" 7 "the plugin has seven tables that carry htx_code"
+for t in $RC_TABLES; do
+  assert_eq "$(rc_rows "$t where htx_code <> 'MX'")" 0 "$t holds no row of another cooperative"
+done
+
+# Isolation: the app serves MX only, so app mode for TC (a cooperative it is not enabled for) is refused by the core.
+assert_eq "$(ly_core "$RC_SECRET" TC POST /audit/events '{"op":"RICE_LOT_RECORDED","subject":"lot:TC-LUA-1"}')" 403 "app mode with X-Dxos-Htx TC, a cooperative rice-coop is not enabled for -> 403"
+assert_eq "$(psql_app "select count(*) from audit.events where op = 'RICE_LOT_RECORDED' and id > $RC_AUDIT_FLOOR")" 0 "the refused call wrote no audit row"
+
+# AWD: one reading per plot and day. The seed leaves R1 without a reading for today.
+RC_TODAY=$(vn_day 0)
+assert_eq "$(rc_code "$TM_MX" /water --data-urlencode plot_code=R1 --data-urlencode "measured_on=$RC_TODAY" --data-urlencode level_cm=-10)" 303 "an AWD reading for R1 today -> 303"
+OUT=$(rc_post "$TM_MX" /water --data-urlencode plot_code=R1 --data-urlencode "measured_on=$RC_TODAY" --data-urlencode level_cm=-12)
+assert_eq "${OUT##*$'\n'}" 409 "a second AWD reading for R1 the same day -> 409"
+grep -q 'đã có số đo' <<<"$OUT" && pass "the answer says 'đã có số đo'" || fail "the 409 does not name the duplicate: $OUT"
+assert_eq "$(rc_rows "water_readings where htx_code = 'MX' and plot_code = 'R1' and measured_on = '$RC_TODAY'")" 1 "R1 has one reading for today"
+assert_eq "$(psql_app "select count(*) from audit.events where op = 'AWD_RECORDED' and row_id = 'plot:R1' and source = 'app:rice-coop' and id > $RC_AUDIT_FLOOR")" 1 "audit.events has one AWD_RECORDED row for R1 from app:rice-coop"
+# A farmer writes readings only on the plots of their own household: R2 belongs to hh_mx_2, the farmer's household is hh_mx_1.
+assert_eq "$(rc_code "$TF_MX" /water --data-urlencode plot_code=R2 --data-urlencode "measured_on=$RC_TODAY" --data-urlencode level_cm=-5)" 403 "farmer_mx recording a reading for the plot of another household -> 403"
+assert_eq "$(rc_rows "water_readings where htx_code = 'MX' and plot_code = 'R2' and measured_on = '$RC_TODAY'")" 0 "the refused reading left R2 without one for today"
+
+# A harvest lot: refused for the closed season, stored for the open one, audited and announced.
+assert_eq "$(rc_code "$TM_MX" /lots --data-urlencode season_code=HT26 --data-urlencode plot_code=R1 --data-urlencode "harvested_on=$RC_TODAY" --data-urlencode weight_kg=500)" 409 "a lot for the closed season HT26 -> 409"
+assert_eq "$(rc_rows "harvest_lots where htx_code = 'MX'")" 1 "the refused lot left the seeded lot only"
+assert_eq "$(rc_code "$TM_MX" /lots --data-urlencode season_code=DX2627 --data-urlencode plot_code=R1 --data-urlencode "harvested_on=$RC_TODAY" --data-urlencode weight_kg=500)" 303 "a lot for R1 in the open season DX2627 -> 303"
+assert_eq "$(rc_rows "harvest_lots where htx_code = 'MX'")" 2 "MX has 2 harvest lots"
+assert_eq "$(psql_app "select count(*) from audit.events where op = 'RICE_LOT_RECORDED' and source = 'app:rice-coop' and id > $RC_AUDIT_FLOOR")" 1 "audit.events has one RICE_LOT_RECORDED row from app:rice-coop"
+assert_eq "$(psql_app "select count(*) from core.outbox where htx_code = 'MX' and topic = 'app.rice-coop.harvest_lot.recorded' and id > $RC_OUTBOX_FLOOR")" 1 "core.outbox has one app.rice-coop.harvest_lot.recorded event of MX"
+assert_eq "$(psql_app "select count(*) from core.outbox where topic like 'app.rice-coop.%' and htx_code <> 'MX' and id > $RC_OUTBOX_FLOOR")" 0 "no event of the plugin is stamped for another cooperative"
+chain_ok "audit chain intact after the lot"
+
+# Remove with --purge: the app, its route and its schema go; the audit history and the outbox stay.
+# Every row present before the purge must still be there; the live stack may append rows meanwhile, so the total is not compared.
+RC_AUDIT_MAX=$(psql_app "select coalesce(max(id), 0) from audit.events")
+RC_AUDIT_BEFORE=$(psql_app "select count(*) from audit.events where id <= $RC_AUDIT_MAX")
+RC_OUTBOX_MAX=$(psql_app "select coalesce(max(id), 0) from core.outbox")
+RC_OUTBOX_BEFORE=$(psql_app "select count(*) from core.outbox where id <= $RC_OUTBOX_MAX")
+./dxos remove rice-coop --purge >/dev/null && pass "./dxos remove rice-coop --purge exits 0" || fail "./dxos remove rice-coop --purge"
+assert_eq "$(app_containers rice-coop)" 0 "app-rice-coop container removed"
+assert_eq "$(psql_app "select count(*) from pg_namespace where nspname='app_rice_coop'")" 0 "--purge dropped schema app_rice_coop"
+assert_eq "$(psql_app "select count(*) from audit.events where id <= $RC_AUDIT_MAX")" "$RC_AUDIT_BEFORE" "--purge deleted no row of audit.events"
+assert_eq "$(psql_app "select count(*) from core.outbox where id <= $RC_OUTBOX_MAX")" "$RC_OUTBOX_BEFORE" "--purge deleted no row of core.outbox"
+chain_ok "audit chain intact after the rice-coop purge"
+assert_eq "$(rc_outside)" "$RC_OUTSIDE_BEFORE" "git status shows no change outside miniapps/rice-coop/ after the install, the seed and the remove"

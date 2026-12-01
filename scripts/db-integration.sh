@@ -15,6 +15,8 @@
 # database container's network, and fails when one of its tests skipped.
 # It then runs the Postgres tests of miniapps/lychee-orchard (LYCHEE_TEST_DB_URL, one throwaway schema per test, dropped at the end):
 # the real SQL of its store, and the race of a spray and a lot on one block, which no other job executes. Skipped tests fail the run.
+# It also runs the Postgres tests of miniapps/rice-coop (RICE_TEST_DB_URL, one throwaway schema per test, dropped at the end): the
+# real SQL of its store (one AWD reading per plot per day, closed seasons, lot numbers under concurrency). Skipped tests fail the run.
 # The container binds 127.0.0.1 on a free port and is removed on every exit path. Needs docker and apps/web/node_modules.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -269,7 +271,27 @@ lychee_store_test() {
   cd "$ROOT/apps/web"
 }
 
-[ "$patterns" = 1 ] || { round_trip; go_store_test; lychee_store_test; }
+# The Postgres tests of rice-coop: its migration is applied by the tests themselves in a schema of their own, so only the database
+# has to exist. Same shared-network container as the outbox test; the URL reaches docker by name, not in argv.
+rice_store_test() {
+  cd "$ROOT"
+  local out="$TMP_DIR/rice-store.txt" list="$TMP_DIR/rice-list.txt" want
+  local -a run=(docker run --rm --name "$NAME-go" --network "container:$NAME" -v "$ROOT/miniapps/rice-coop:/src:ro" -w /src -e RICE_TEST_DB_URL golang:1.27-alpine go test -count=1)
+  export RICE_TEST_DB_URL="postgresql://$USER_NAME:$POSTGRES_PASSWORD@127.0.0.1:5432/$DB_NAME"
+  # The number of tests to expect is the number of TestPG functions of the package, not a number written here.
+  "${run[@]}" -list '^TestPG' ./... >"$list" || { echo "FAIL: could not list the TestPG tests of miniapps/rice-coop" >&2; exit 1; }
+  want=$(grep -c '^TestPG' "$list" || true)
+  [ "$want" -gt 0 ] || { echo "FAIL: miniapps/rice-coop has no TestPG test" >&2; exit 1; }
+  # With pipefail a failing go test makes the pipeline fail, so this message is reached.
+  "${run[@]}" -v -run PG ./... 2>&1 | tee "$out" || { echo "FAIL: the Go store tests of miniapps/rice-coop failed" >&2; exit 1; }
+  if grep -q -e '--- SKIP' "$out" || [ "$(grep -c -e '--- PASS: TestPG' "$out")" -ne "$want" ]; then
+    echo "FAIL: a rice-coop store test skipped, or not all $want ran (is RICE_TEST_DB_URL reaching it?)" >&2; exit 1
+  fi
+  unset RICE_TEST_DB_URL
+  cd "$ROOT/apps/web"
+}
+
+[ "$patterns" = 1 ] || { round_trip; go_store_test; lychee_store_test; rice_store_test; }
 
 # Not exec: the trap must still remove the container.
 set +e

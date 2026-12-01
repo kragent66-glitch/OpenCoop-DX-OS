@@ -350,6 +350,7 @@ jobs:
             miniapps/coop-finance/go.sum
             miniapps/coop-ledger/go.sum
             miniapps/lychee-orchard/go.sum
+            miniapps/rice-coop/go.sum
             platform/outbox/go.sum
       - name: Outbox Unit Tests
         run: cd platform/outbox && go vet ./... && go test ./...
@@ -390,6 +391,7 @@ jobs:
           (cd miniapps/coop-finance && go vet ./... && go test ./...)
           (cd miniapps/coop-ledger && go vet ./... && go test ./...)
           (cd miniapps/lychee-orchard && go vet ./... && go test ./...)
+          (cd miniapps/rice-coop && go vet ./... && go test ./...)
           for app in tea-tour leaf-purchase tea-shop farm-supply custom-books htx-dashboard ocop-dossier tea-cupping workshop-hygiene; do
             (cd "miniapps/$app" && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error)
           done
@@ -1133,7 +1135,7 @@ jobs:
           df -h /
       - name: Start Platform
         run: make platform-up
-      # The base seed makes TC, LB, ST and the households the smoke reads; LN comes from the demo scripts below.
+      # The base seed makes TC, LB, ST and the households the smoke reads; LN and MX come from the demo scripts below.
       - name: Seed Demo Data
         working-directory: apps/web
         env:
@@ -1149,7 +1151,7 @@ jobs:
       - name: Install Chromium
         working-directory: apps/web
         run: npx playwright install --with-deps chromium
-      # First, because it installs lychee-orchard and removes it with --purge: what follows leaves the apps installed for the browser.
+      # First, because it installs lychee-orchard and rice-coop and removes each with --purge: what follows leaves the apps installed for the browser.
       - name: Sector Smoke Test
         run: bash platform/tests/smoke-sectors.sh
       - name: Seed Shrimp Farm Demo For ST
@@ -1157,6 +1159,9 @@ jobs:
       - name: Seed Lychee Demo For LN
         # The demo command itself: it adds LN, creates its three accounts, installs lychee-orchard for LN and seeds the blocks, sprays and lots.
         run: bash platform/demo/seed-lychee.sh
+      - name: Seed Rice Coop Demo For MX
+        # The demo command itself: it adds MX, creates its three accounts, installs rice-coop for MX and seeds the plots, seasons and readings.
+        run: bash platform/demo/seed-rice.sh
       - name: Lychee Orchard Story Browser Test
         working-directory: apps/web
         env:
@@ -1164,6 +1169,28 @@ jobs:
           E2E_LYCHEE_ORCHARD: installed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/lychee-orchard.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
+      - name: Rice Coop Story Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_RICE_COOP: installed
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/story/rice-coop.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
+      # Last before the screenshots: after the three seeds and both stories, each plugin is on its own cooperative and nowhere else, and the
+      # tea cooperatives still have their pack.
+      - name: Four Sector Check
+        run: |
+          set -euo pipefail
+          psql_ci() { docker compose -f docker/docker-compose.yml exec -T postgres psql -U agrimarket -d agrimarket -tA -c "$1"; }
+          got=$(psql_ci "select app_id || '|' || htx_code from platform.app_enablements where app_id in ('shrimp-farm', 'lychee-orchard', 'rice-coop') order by 1")
+          want=$'lychee-orchard|LN\nrice-coop|MX\nshrimp-farm|ST'
+          if [ "$got" != "$want" ]; then
+            echo "app enablements are not one cooperative each: expected" >&2; echo "$want" >&2; echo "got" >&2; echo "$got" >&2
+            exit 1
+          fi
+          tea=$(psql_ci "select count(*) from core.htx_profiles where htx_code in ('TC', 'LB') and 'tea-core' = any(enabled_packs)")
+          if [ "$tea" != 2 ]; then echo "TC and LB must both keep tea-core in enabled_packs; found $tea" >&2; exit 1; fi
+          echo "shrimp-farm -> ST, lychee-orchard -> LN, rice-coop -> MX; TC and LB keep tea-core"
       - name: Upload Screenshots
         if: always()
         uses: actions/upload-artifact@v4

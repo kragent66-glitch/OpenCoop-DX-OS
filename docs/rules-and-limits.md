@@ -845,6 +845,16 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
 - **Mã:** lô thu `<MÃ KHỐI>-<YYMMDD>-<n>`; lô xuất `<HTX>-XK-YYYYMMDD-<n>`; `n` = số lớn nhất hiện có + 1, thử lại tối đa 10 lần khi đụng khoá duy nhất.
 - **Sự kiện `export_batch.closed`:** `{batch_code, market, total_kg, lines: [{household_id | null, quantity_kg}]}` gộp theo hộ, không tên, không tiền, dưới 4096 byte với 40 lô.
 
+### 3.39 Lúa gạo (`rice-coop`, phần 1: lược đồ, kho dữ liệu, luật thuần)
+
+- **Cửa sổ ngày (ngày Việt Nam, giờ máy chủ hoặc `Requested-At`):** `measured_on` trong [hôm nay − 3, hôm nay]; `applied_on` và `harvested_on` trong [hôm nay − 7, hôm nay]. Ngoài cửa sổ, kể cả ngày tương lai, kho dữ liệu trả `*WindowError`. Lúc 17:30 UTC ngày 1/12 đã là ngày 2/12 ở Việt Nam, và cửa sổ tính theo ngày 2/12.
+- **Vụ đóng (`CLOSED`):** từ chối gieo sạ, nhật ký vật tư và lô thu hoạch mới của vụ đó (`*SeasonClosedError`); số đo AWD gắn với thửa, không với vụ, nên vẫn ghi được. Khung xuống giống của vụ chỉ sửa được khi vụ chưa có gieo sạ; tên vụ sửa được luôn. Ghi gieo sạ, vật tư, lô khoá dòng vụ (dùng chung) trước, rồi dòng thửa; đóng vụ cập nhật dòng vụ nên chờ các lần ghi đang chạy, và lần ghi sau thấy vụ đã đóng.
+- **Gieo sạ:** thời gian sinh trưởng 80–150 ngày; ngày sạ lệch khung của vụ vẫn được lưu (trang hiện cảnh báo, không chặn). Lưu gieo sạ tạo sáu mốc trong cùng giao dịch: `SOWING` S, `TILLERING` S+20, `PANICLE` S+N−50, `FLOWERING` S+N−30, `RIPENING` S+N−15, `HARVEST` S+N. Các hệ số là quy ước thực hành chưa xác minh từ nguồn chính thức; cán bộ sửa được ngày dự kiến và đánh dấu đã làm.
+- **Số đo AWD:** mỗi thửa một số đo mỗi ngày (khoá `UNIQUE (htx_code, plot_code, measured_on)`; lần thứ hai: `*DuplicateReadingError`, "Thửa {mã} đã có số đo ngày {ngày}"); thửa phải còn hoạt động và đang theo AWD; `level_cm` −50..50. Số đo không sửa, không xoá (giới hạn đã biết của 0.1.0). Nông dân chỉ ghi trên thửa có `household_user_id` là của mình, xét trên dòng thửa đã khoá.
+- **Lô thu hoạch:** mã `<MÃ THỬA>-<YYMMDD>-<n>`, `n` = số lớn nhất hiện có + 1, thử lại tối đa 10 lần khi đụng khoá chính; ghi lô đánh dấu mốc `HARVEST` đã làm (giữ ngày đầu nếu đã có) trong cùng giao dịch. `weight_kg` 1–200000; `moisture_pct` 5–40, có thể bỏ trống. Vật tư: lượng từ 0,001 đến dưới 999999999, đơn vị `kg g l ml`.
+- **Sự kiện `harvest_lot.recorded`:** `subject = harvest_lot:<mã lô>`, payload `{lot_code, season_code, plot_code, household_id | null, weight_kg}`, không tên, không tiền, dưới 4096 byte. Ghi kiểm toán và phát sự kiện nằm trong giao dịch (hook): lõi không nhận thì huỷ cả giao dịch (`*CoreNotAccepted`).
+- **Kiểm thử:** luật và SQL (văn bản câu lệnh, thứ tự khoá, `READ COMMITTED`) chạy ở CI; các test PostgreSQL thật (`RICE_TEST_DB_URL`) chạy ở `scripts/db-integration.sh`.
+
 ## 4. Security Rules
 
 ### 4.1 Authentication

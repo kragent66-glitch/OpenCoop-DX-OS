@@ -274,6 +274,14 @@ Go 1.27, built into a `FROM scratch` image like `shrimp-farm`. One direct depend
 |---------|---------|---------|---------|
 | [jackc/pgx](https://github.com/jackc/pgx) | v5.13.0 | MIT | PostgreSQL driver and pool for the plugin's own schema; the same pin as `shrimp-farm` and `dragon-fruit` |
 
+### Mini-app `rice-coop` (`miniapps/rice-coop`)
+
+Go 1.27, built into a `FROM scratch` image like `shrimp-farm`. One direct dependency (the indirect ones are the ones of `pgx`):
+
+| Package | Version | License | Purpose |
+|---------|---------|---------|---------|
+| [jackc/pgx](https://github.com/jackc/pgx) | v5.13.0 | MIT | PostgreSQL driver and pool for the plugin's own schema; the same pin as `shrimp-farm` and `dragon-fruit` |
+
 > **\* n8n License Note:** n8n uses the Sustainable Use License (fair-code, source-available,
 > not OSI-approved). DX-AgriMarket does NOT import, link, or bundle n8n source code.
 > Communication is exclusively via HTTP API. n8n is an optional, replaceable component.
