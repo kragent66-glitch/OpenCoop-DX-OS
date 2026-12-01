@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A container restart no longer leaves `/tmp` read-only for the non-root user.** A tmpfs mounted on a path the image does not have (`FROM scratch`: `dxos-outbox` and the Go plugins) is created 1777 on the first start but comes back `0755 root` after `docker restart` or a Docker restart, so `dxos-outbox` could no longer write its heartbeat and stayed unhealthy (seen on a dev stack after Docker Desktop restarted; `make platform-up` and `make up-core` then stop on it), and a Go plugin could not spill a large upload to `/tmp`. Every `/tmp` tmpfs in `docker/docker-compose.yml` and in the app compose written by `./dxos install` now sets `mode=1777`. Existing containers keep the old mount until they are recreated: `make platform-up` recreates the core services, and `./dxos upgrade <dir>` or a reinstall the apps.
+
 ## [1.42.0] - 2026-12-01
 
 ### Added
