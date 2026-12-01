@@ -71,7 +71,9 @@ export class FakeZaloRepository implements ZaloRepository {
   }
   async touchHeartbeat() { this.heartbeats++ }
   async credentials() { return this.stored }
-  async saveCredentials(i: { accessTokenEnc: string; refreshTokenEnc: string; expiresAt: Date }) { this.stored = { ...i, updatedAt: new Date() } }
+  async saveCredentials(i: { accessTokenEnc: string; refreshTokenEnc: string; expiresAt: Date; appId?: string | null; webhookSecretEnc?: string | null }) {
+    this.stored = { ...i, appId: i.appId ?? this.stored?.appId ?? null, webhookSecretEnc: i.webhookSecretEnc ?? this.stored?.webhookSecretEnc ?? null, updatedAt: new Date() }
+  }
 }
 
 export function seedHousehold(repo: FakeZaloRepository, id = 'hh-1', phone = '0912345678', htxCode = 'TC', optedIn = true) {

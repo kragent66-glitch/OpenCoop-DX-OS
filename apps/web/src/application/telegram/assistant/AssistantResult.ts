@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { OutboxInsert } from '@/domain/telegram/ports/TelegramRepository'
-import type { AssistantRequestRepository, ExpiredAssistantRequest } from '@/domain/telegram/ports/AssistantRequestRepository'
+import type { AssistantRequestRepository, AssistantRequestRow, ExpiredAssistantRequest } from '@/domain/telegram/ports/AssistantRequestRepository'
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import type { ChatEngine } from '../chat/ChatEngine'
 import type { ChatUserResolver } from '../chat/ChatUserResolver'
@@ -21,6 +21,8 @@ export interface AssistantResultDeps {
   /** Deletes the photo of a request whose sender can no longer be answered. */
   photos?: { delete(key: string): Promise<void> }
   enqueue(rows: OutboxInsert[]): Promise<void>
+  /** Answers a Zalo request (channel `zalo`): starts the numbered chat flow of the plugin action, or the guidance. */
+  zalo?: { applyIntent(row: AssistantRequestRow, intent: Intent, now: Date): Promise<void> }
 }
 
 /** Turns an outbox-style reply into the row the lease sends later. */
@@ -43,14 +45,15 @@ export function assistantTimeoutInserts(
   /** The enabled packs per cooperative, so the menu hides the tea buttons of a cooperative without `tea-core`. */
   packsByHtx?: ReadonlyMap<string, readonly string[]>
 ): OutboxInsert[] {
-  return expired.map((row) => ({
+  // A Zalo request has no chat: its timeout goes through the Zalo queue (AssistantRequests.expire), never here.
+  return expired.flatMap((row) => (row.chatId === null ? [] : [{
     htxCode: row.htxCode,
     chatId: row.chatId,
     op: 'send' as const,
     text: TELEGRAM_TEXT.assistantTimeout,
     buttons: callbackKey ? menuKeyboard(row.role, callbackKey, packsByHtx?.get(row.htxCode)) : null,
     purpose: 'reply' as const,
-  }))
+  }]))
 }
 
 /** Accepts the agent's intent for a claimed request: the request is finished first, then its intent runs as the user. */
@@ -69,6 +72,12 @@ export class AssistantResultUseCase {
     if (row.status !== 'claimed') return 'conflict'
     if (!(await this.deps.requests.finish(requestId, htxCode, 'done', runId))) return 'conflict'
 
+    if (row.channel === 'zalo') {
+      await this.deps.zalo?.applyIntent(row, intent, now)
+      return 'ok'
+    }
+    // A Telegram request always has both ids (the table's CHECK); the compiler needs the proof.
+    if (!row.telegramUserId || !row.chatId) return 'ok'
     const link = await this.deps.links.activeUserLinkByTelegramUser(row.telegramUserId)
     const user = link ? await this.deps.users.resolve(link) : null
     const sourceRef = `telegram:${row.chatId}:${row.messageId ?? row.id}`

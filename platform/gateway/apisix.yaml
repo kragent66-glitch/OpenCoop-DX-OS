@@ -299,6 +299,20 @@ routes:
         headers:
           set:
             X-Dxos-Gateway: "${{DXOS_INTERNAL_GATEWAY_SECRET:=dev-internal-gateway-secret}}"
+  # Zalo OA webhook (public): no token, the web checks the event signature. Per-IP rate limit and a 64 KB body cap here;
+  # the web enforces the same cap. Forward a public HTTPS URL to port 9080 for it (docs/api-contract.md).
+  - id: zalo-webhook
+    uri: /api/public/zalo/webhook
+    methods: [POST]
+    upstream_id: web
+    plugins:
+      limit-count:
+        count: 120
+        time_window: 60
+        key: remote_addr
+        rejected_code: 429
+      client-control:
+        max_body_size: 65536
   # The web's own token (client dxos-web-service) for the disease API when there is no browser session: a photo sent in
   # Telegram chat (issue #80). Internal port only, POST only; the user route above refuses this token.
   - id: internal-web-disease

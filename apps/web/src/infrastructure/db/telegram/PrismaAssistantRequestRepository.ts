@@ -9,14 +9,15 @@ import type {
   AssistantRole,
   ExpiredAssistantRequest,
   NewAssistantRequest,
+  NewZaloAssistantRequest,
 } from '@/domain/telegram/ports/AssistantRequestRepository'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 type RequestDbRow = {
   id: string
   htx_code: string
-  telegram_user_id: string
-  chat_id: string
+  telegram_user_id: string | null
+  chat_id: string | null
   user_id: string
   role: AssistantRole
   text: string
@@ -25,11 +26,13 @@ type RequestDbRow = {
   run_id: string | null
   message_id: string | null
   photo_key: string | null
+  channel: 'telegram' | 'zalo'
+  zalo_user_id: string | null
 }
 
 // Prisma.raw: a plain string inside a $queryRaw template is sent as a bound value, not as SQL.
 const REQUEST_COLUMNS = Prisma.raw(`id::text AS id, htx_code, telegram_user_id::text AS telegram_user_id,
-  chat_id::text AS chat_id, user_id, role, text, status, created_at, run_id::text AS run_id, message_id::text AS message_id, photo_key`)
+  chat_id::text AS chat_id, user_id, role, text, status, created_at, run_id::text AS run_id, message_id::text AS message_id, photo_key, channel, zalo_user_id`)
 
 function mapRequest(r: RequestDbRow): AssistantRequestRow {
   return {
@@ -45,6 +48,8 @@ function mapRequest(r: RequestDbRow): AssistantRequestRow {
     runId: r.run_id,
     messageId: r.message_id,
     photoKey: r.photo_key,
+    channel: r.channel,
+    zaloUserId: r.zalo_user_id,
   }
 }
 
@@ -55,6 +60,15 @@ export class PrismaAssistantRequestRepository implements AssistantRequestReposit
       INSERT INTO platform.assistant_requests (htx_code, telegram_user_id, chat_id, user_id, role, text, message_id, photo_key)
       VALUES (${request.htxCode}, ${request.telegramUserId}::bigint, ${request.chatId}::bigint, ${request.userId},
               ${request.role}, ${request.text}, ${request.messageId ?? null}::bigint, ${request.photoKey ?? null})
+      RETURNING id::text AS id
+    `
+    return rows[0].id
+  }
+
+  async createForZalo(request: NewZaloAssistantRequest): Promise<string> {
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO platform.assistant_requests (htx_code, channel, zalo_user_id, user_id, role, text)
+      VALUES (${request.htxCode}, 'zalo', ${request.zaloUserId}, ${request.userId}, ${request.role}, ${request.text})
       RETURNING id::text AS id
     `
     return rows[0].id
@@ -92,13 +106,17 @@ export class PrismaAssistantRequestRepository implements AssistantRequestReposit
     return rows.length > 0
   }
 
-  async expireOlderThan(cutoff: Date): Promise<ExpiredAssistantRequest[]> {
-    const rows = await prisma.$queryRaw<{ htx_code: string; chat_id: string; role: AssistantRole; photo_key: string | null }[]>`
+  async expireOlderThan(cutoff: Date, channel?: 'telegram' | 'zalo'): Promise<ExpiredAssistantRequest[]> {
+    const rows = await prisma.$queryRaw<{ htx_code: string; chat_id: string | null; role: AssistantRole; photo_key: string | null; channel: 'telegram' | 'zalo'; zalo_user_id: string | null }[]>`
       UPDATE platform.assistant_requests
       SET status = 'expired', finished_at = now(), text = ''
       WHERE status IN ('pending', 'claimed') AND created_at < ${cutoff}
-      RETURNING htx_code, chat_id::text AS chat_id, role, photo_key
+        AND (${channel ?? null}::text IS NULL OR channel = ${channel ?? null})
+      RETURNING htx_code, chat_id::text AS chat_id, role, photo_key, channel, zalo_user_id
     `
-    return rows.map((r) => ({ htxCode: r.htx_code, chatId: r.chat_id, role: r.role, ...(r.photo_key && { photoKey: r.photo_key }) }))
+    return rows.map((r) => ({
+      htxCode: r.htx_code, chatId: r.chat_id, role: r.role, channel: r.channel, zaloUserId: r.zalo_user_id,
+      ...(r.photo_key && { photoKey: r.photo_key }),
+    }))
   }
 }

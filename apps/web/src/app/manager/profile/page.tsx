@@ -16,6 +16,7 @@ import { TrainingConsentSwitch } from './_components/TrainingConsentSwitch'
 import { AccountSection } from '@/components/ui'
 import { Panel } from '@/components/ui/Panel'
 import { TelegramLinkCard } from '@/components/features/telegram/TelegramLinkCard'
+import { ZaloLinkCard } from '@/components/features/zalo/ZaloLinkCard'
 import { PublicNamesSetting } from '@/components/features/certificates/PublicNamesSetting'
 import layout from '@/components/layout/AppShell/manager-page.module.css'
 import styles from './page.module.css'
@@ -81,6 +82,7 @@ export default async function HtxProfilePage() {
             </div>
           </Panel>
           <TelegramLinkCard role="manager" />
+          <ZaloLinkCard />
           <div className={styles.settings}>
             <PublicNamesSetting />
             {isTeaOrUnknown(profile?.enabledPacks) && <TrainingConsentSwitch />}

@@ -135,3 +135,36 @@ describe('DecideProposalUseCase replies and the requester', () => {
     expect(exec.mock.calls[0]).toHaveLength(3)
   })
 })
+
+describe('ProposalReplyNotifier on Zalo', () => {
+  const zaloProposal: Proposal = { ...base, replyChannel: 'zalo', sourceRef: 'zalo:msg-1' }
+  const make = (zaloLink: unknown) => {
+    const links = { activeUserLinkByUser: jest.fn(async () => null), enqueue: jest.fn(async () => undefined) }
+    const zalo = { activeLinkByUser: jest.fn(async () => zaloLink), enqueue: jest.fn(async () => undefined) }
+    const inApp = jest.fn(async () => undefined)
+    return { links, zalo, inApp, notifier: new ProposalReplyNotifier({ links: links as never, inApp, zalo: zalo as never }) }
+  }
+  const link = { zaloUserId: 'z-42', userId: 'u-farmer', htxCode: 'TC' }
+
+  it('queues a result row for the active Zalo link and never touches Telegram', async () => {
+    const { links, zalo, inApp, notifier } = make(link)
+    await notifier.notify(zaloProposal, 'executed', 'Ghi cho ăn')
+    expect(zalo.enqueue).toHaveBeenCalledWith([{ htxCode: 'TC', zaloUserId: 'z-42', kind: 'result', text: 'Đã ghi: Ghi cho ăn' }])
+    expect(links.enqueue).not.toHaveBeenCalled()
+    expect(inApp).not.toHaveBeenCalled()
+  })
+
+  it('without a Zalo link the requester gets the in-app notice', async () => {
+    const { zalo, inApp, notifier } = make(null)
+    await notifier.notify(zaloProposal, 'rejected', 'Sai ao')
+    expect(zalo.enqueue).not.toHaveBeenCalled()
+    expect(inApp).toHaveBeenCalledWith('u-farmer', 'TC', expect.any(String), 'Không được duyệt: Sai ao')
+  })
+
+  it('a Zalo link of another cooperative is no link', async () => {
+    const { zalo, inApp, notifier } = make({ ...link, htxCode: 'LB' })
+    await notifier.notify(zaloProposal, 'executed', 'x')
+    expect(zalo.enqueue).not.toHaveBeenCalled()
+    expect(inApp).toHaveBeenCalled()
+  })
+})

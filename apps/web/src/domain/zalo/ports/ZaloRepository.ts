@@ -76,6 +76,9 @@ export interface StoredCredentials {
   refreshTokenEnc: string
   expiresAt: Date
   updatedAt: Date
+  /** The Zalo app id and the encrypted webhook signing key; null until the platform admin enters them. */
+  appId?: string | null
+  webhookSecretEnc?: string | null
 }
 
 /** Persistence of the `platform.zalo_*` tables. */
@@ -104,5 +107,6 @@ export interface ZaloRepository {
   deliveries(htxCode: string, filter: DeliveryFilter): Promise<OutboxRow[]>
   touchHeartbeat(version: string | null): Promise<void>
   credentials(): Promise<StoredCredentials | null>
-  saveCredentials(input: { accessTokenEnc: string; refreshTokenEnc: string; expiresAt: Date }, actor: string): Promise<void>
+  /** A null or missing `appId` / `webhookSecretEnc` keeps the stored value, so a token refresh never clears them. */
+  saveCredentials(input: { accessTokenEnc: string; refreshTokenEnc: string; expiresAt: Date; appId?: string | null; webhookSecretEnc?: string | null }, actor: string): Promise<void>
 }
