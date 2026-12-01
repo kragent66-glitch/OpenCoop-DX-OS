@@ -11,6 +11,8 @@ import type { TelegramConversation, TelegramRepository } from '@/domain/telegram
 import { TELEGRAM_BUTTON, TELEGRAM_TEXT } from '../messages'
 import type { OutboxReply, UpdateResponse } from '../TelegramUpdateHandler'
 import type { ReplyButton } from '../TelegramUpdateHandler'
+import { PHOTO_FIELD } from '@/application/agent/intake/schema-flow'
+import { intakePhotoKey } from '@/infrastructure/storage/intake-photo-key'
 import { menuKeyboard, MENU_LABEL, type MenuKey } from './menu'
 import { editButton } from './mini-app'
 import { normalizeText } from './normalize'
@@ -50,7 +52,9 @@ const CHOICES_KEY = '__choices'
 const SOURCE_KEY = '__source_ref'
 /** What the sentence filled for a plugin action, kept so the steps after the first question are not asked again. */
 const PREFILL_KEY = '__prefill'
-const KEPT_META = [SOURCE_KEY, PREFILL_KEY]
+/** The photo of a plugin draft (a key under `intake/`): sent with the sentence, or answered at the photo step. */
+const PHOTO_KEY = PHOTO_FIELD
+const KEPT_META = [SOURCE_KEY, PREFILL_KEY, PHOTO_KEY]
 const CARD_FIRST = -1
 const CARD_SECOND = -2
 
@@ -62,8 +66,8 @@ export type ConversationStore = Pick<TelegramRepository, 'conversationOf' | 'set
 
 /** Starts a request for the assistant; false when the cooperative's agent is offline or the text is too long. */
 export interface AssistantSubmitter {
-  /** `messageId` is the Telegram message of the sentence; it names the draft a plugin action may produce. */
-  submit(user: ChatUser, text: string, now: Date, messageId?: number): Promise<boolean>
+  /** `messageId` is the Telegram message of the sentence; it names the draft a plugin action may produce. `photoKey` is the photo sent with it. */
+  submit(user: ChatUser, text: string, now: Date, messageId?: number, photoKey?: string): Promise<boolean>
 }
 
 export interface ProposalMessage {
@@ -86,6 +90,8 @@ export interface ChatEngineDeps {
   proposalMessages: (htxCode: string, proposalIds: string[]) => Promise<ProposalMessage[]>
   /** The plugin action `app.<id>.<action>` of this cooperative that accepts user drafts; they are reached by sentence only. */
   appActions?: (htxCode: string, name: string) => ChatAction | undefined
+  /** True when a plugin action of this sender's cooperative takes a photo from their role: only then is a captioned photo kept for the draft. */
+  photoIntake?: (user: ChatUser) => Promise<boolean>
   /** Loads the plugin actions before a flow of one is resumed (the catalogue of a fresh process starts empty). */
   warmApps?: () => Promise<void>
 }
@@ -99,6 +105,9 @@ export interface CallbackPress {
   chatId: number
   messageId: number
 }
+
+/** An image that came with a sentence. */
+type AttachedPhoto = Extract<IncomingPhoto, { kind: 'image' }>
 
 export type IncomingPhoto =
   | { kind: 'image'; bytes: Buffer; mimeType: 'image/jpeg' | 'image/png' }
@@ -187,7 +196,7 @@ export class ChatEngine {
   }
 
   /** A private text message from a linked user, after the M2 reject reason has had its turn in the handler. */
-  async onText(user: ChatUser, rawText: string, now: Date, messageId?: number): Promise<UpdateResponse> {
+  async onText(user: ChatUser, rawText: string, now: Date, messageId?: number, photo?: AttachedPhoto): Promise<UpdateResponse> {
     const text = rawText.trim()
     const command = commandOf(text)
     const open = await this.deps.repo.conversationOf(user.telegramUserId)
@@ -215,7 +224,7 @@ export class ChatEngine {
       if (!isLabsEnabled()) return only([send(user.chatId, TELEGRAM_TEXT.featureNotOpen)])
       return only([send(user.chatId, await this.deps.appRequests.submit(user, text))])
     }
-    return this.askAssistant(user, text, now, messageId)
+    return this.askAssistant(user, text, now, messageId, photo)
   }
 
   /** A photo's caption is the message text unless a flow waits for this photo: inside a photo step the photo wins. */
@@ -223,7 +232,12 @@ export class ChatEngine {
     const chat = user.chatId
     const open = await this.deps.repo.conversationOf(user.telegramUserId)
     const text = caption.trim()
-    if (text && !this.waitsForPhoto(open, now)) return this.onText(user, text, now, messageId)
+    if (text && !this.waitsForPhoto(open, now, user.tenant.htxCode)) {
+      // The caption is the sentence; an image that came through is kept for the draft it may produce.
+      const fits = photo.kind === 'image' && photo.bytes.length <= PHOTO_MAX_BYTES
+      const attached = fits && (await this.deps.photoIntake?.(user)) ? photo : undefined
+      return this.onText(user, text, now, messageId, attached)
+    }
     if (open?.kind !== 'flow' || open.flow === null) return only([send(chat, TELEGRAM_TEXT.photoOutsideFlow)])
     if (expired(open, now)) {
       await this.discard(user.telegramUserId)
@@ -246,7 +260,7 @@ export class ChatEngine {
     }
     if (photo.bytes.length > PHOTO_MAX_BYTES) return only([send(chat, TELEGRAM_TEXT.photoTooLarge)])
 
-    const key = step.photoKey(user)
+    const key = step.photoKey(user, photo.mimeType)
     await this.deps.photos.put(key, photo.bytes, photo.mimeType)
     return this.advance(user, action, { ...open.state, [step.slot]: key }, open.step + 1, now)
   }
@@ -370,7 +384,24 @@ export class ChatEngine {
   }
 
   /** Runs an intent the assistant returned (contract C7). The caller sends the replies through the outbox. */
-  async applyIntent(user: ChatUser, intent: Intent, now: Date, sourceRef?: string): Promise<OutboxReply[]> {
+  async applyIntent(user: ChatUser, intent: Intent, now: Date, sourceRef?: string, photoKey?: string): Promise<OutboxReply[]> {
+    const replies = await this.runIntent(user, intent, now, sourceRef, photoKey)
+    if (photoKey) await this.dropPhotoUnlessHeld(user, photoKey)
+    return replies
+  }
+
+  /** The photo sent with a sentence belongs to the flow it started; when no flow holds it, it is deleted. */
+  private async dropPhotoUnlessHeld(user: ChatUser, photoKey: string): Promise<void> {
+    const open = await this.deps.repo.conversationOf(user.telegramUserId)
+    if (open?.state[PHOTO_KEY] === photoKey) return
+    try {
+      await this.deps.photos.delete(photoKey)
+    } catch (err) {
+      logger.error('Telegram: could not delete an orphan photo', { err })
+    }
+  }
+
+  private async runIntent(user: ChatUser, intent: Intent, now: Date, sourceRef?: string, photoKey?: string): Promise<OutboxReply[]> {
     if (intent.type === 'tool') {
       const tool = this.toolNamed(intent.name)
       if (!tool) return [this.notUnderstood(user)]
@@ -381,7 +412,8 @@ export class ChatEngine {
       const action = this.actionNamed(intent.name, user.tenant.htxCode)
       if (!action) return [this.notUnderstood(user)]
       const { slots, extra } = action.prefill ? action.prefill(intent.args) : { slots: sanitizeArgs(action.args, intent.args), extra: {} }
-      return (await this.startAction(user, action.name, slots, now, { extra, sourceRef })).replies
+      const takesPhoto = action.photo !== undefined
+      return (await this.startAction(user, action.name, slots, now, { extra: { ...extra, ...(photoKey && takesPhoto && { [PHOTO_KEY]: photoKey }) }, sourceRef })).replies
     }
     return [this.notUnderstood(user)]
   }
@@ -534,7 +566,8 @@ export class ChatEngine {
     let meta: ExecuteMeta | undefined
     try {
       const sourceRef = typeof row.state[SOURCE_KEY] === 'string' ? (row.state[SOURCE_KEY] as string) : undefined
-      meta = sourceRef ? { sourceRef } : undefined
+      const photoKey = typeof row.state[PHOTO_KEY] === 'string' ? (row.state[PHOTO_KEY] as string) : undefined
+      meta = sourceRef || photoKey ? { ...(sourceRef && { sourceRef }), ...(photoKey && { photoKey }) } : undefined
       line = await (meta
         ? action.execute(payload.data, user, { photos: this.deps.photos }, now, meta)
         : action.execute(payload.data, user, { photos: this.deps.photos }, now))
@@ -605,11 +638,26 @@ export class ChatEngine {
     return only([send(user.chatId, TELEGRAM_TEXT.askPrompt)])
   }
 
-  private async askAssistant(user: ChatUser, text: string, now: Date, messageId?: number): Promise<UpdateResponse> {
-    const accepted = await (messageId === undefined
-      ? this.deps.requests.submit(user, text, now)
-      : this.deps.requests.submit(user, text, now, messageId))
-    if (!accepted) return only([this.notUnderstood(user)])
+  private async askAssistant(user: ChatUser, text: string, now: Date, messageId?: number, photo?: AttachedPhoto): Promise<UpdateResponse> {
+    let photoKey: string | undefined
+    if (photo) {
+      photoKey = intakePhotoKey(user.tenant.htxCode, photo.mimeType)
+      try {
+        await this.deps.photos.put(photoKey, photo.bytes, photo.mimeType)
+      } catch (err) {
+        logger.error('Telegram: could not store the photo of a sentence', { err })
+        return only([send(user.chatId, TELEGRAM_TEXT.photoFailed)])
+      }
+    }
+    const accepted = await (photoKey !== undefined
+      ? this.deps.requests.submit(user, text, now, messageId, photoKey)
+      : messageId === undefined
+        ? this.deps.requests.submit(user, text, now)
+        : this.deps.requests.submit(user, text, now, messageId))
+    if (!accepted) {
+      if (photoKey) await this.deps.photos.delete(photoKey).catch((err) => logger.error('Telegram: could not delete an orphan photo', { err }))
+      return only([this.notUnderstood(user)])
+    }
     return only([send(user.chatId, TELEGRAM_TEXT.thinking)])
   }
 
@@ -677,6 +725,7 @@ export class ChatEngine {
     for (; index < action.steps.length; index++) {
       const step = action.steps[index]
       if (step.when && !step.when(withoutMeta(state))) continue
+      if (step.kind === 'photo' && typeof state[step.slot] === 'string') continue // the photo came with the sentence
       if (step.slot in prefilled) {
         const value = await this.prefillValue(user, step, prefilled[step.slot], state)
         if (value !== undefined) {
@@ -772,15 +821,18 @@ export class ChatEngine {
   }
 
   /** True when the open flow is at an unexpired photo step. */
-  private waitsForPhoto(row: TelegramConversation | null, now: Date): boolean {
+  private waitsForPhoto(row: TelegramConversation | null, now: Date, htxCode: string): boolean {
     if (row?.kind !== 'flow' || expired(row, now) || row.step === null || row.step < 0) return false
-    return this.actionNamed(row.flow)?.steps[row.step]?.kind === 'photo'
+    return this.actionNamed(row.flow, htxCode)?.steps[row.step]?.kind === 'photo'
   }
 
   /** The photos a flow holds: the answers of its photo steps. */
   private photoKeysOf(row: TelegramConversation): string[] {
     const steps = this.actionNamed(row.flow)?.steps ?? []
-    return steps.flatMap((step) => (step.kind === 'photo' && typeof row.state[step.slot] === 'string' ? [row.state[step.slot] as string] : []))
+    const keys = steps.flatMap((step) => (step.kind === 'photo' && typeof row.state[step.slot] === 'string' ? [row.state[step.slot] as string] : []))
+    // A plugin action is not found without the cooperative, but its photo is always in the same state key.
+    const pending = row.state[PHOTO_KEY]
+    return typeof pending === 'string' && !keys.includes(pending) ? [...keys, pending] : keys
   }
 
   /** Deletes the stored photos of a dropped flow. A photo that cannot be deleted is logged and never blocks the reply. */

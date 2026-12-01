@@ -5,7 +5,7 @@ import type { CampaignRepository } from '@/domain/agent/ports/CampaignRepository
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import type { ImprovementRepository, ImprovementSettlement } from '@/domain/agent/ports/ImprovementRepository'
 import type { DecisionChannel, Proposal, ProposalStatus } from '@/domain/agent/proposal'
-import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
+import { DomainError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 import { ensureAppActions, getAction, type ActionDefinition, type ApproverRole, type ExecuteContext } from './action-catalog'
 import type { EvidenceLoaders } from './actions/journal-evidence'
@@ -203,14 +203,21 @@ export class DecideProposalUseCase {
       throw new ValidationError('INVALID_PAYLOAD')
     }
 
-    const stale = await definition.isStale(parsedPayload.data, proposal.evidence, {
-      htxCode: input.tenant.htxCode,
-      loaders: this.loaders,
-    })
+    let stale: boolean | string
+    try {
+      stale = await definition.isStale(parsedPayload.data, proposal.evidence, {
+        htxCode: input.tenant.htxCode,
+        loaders: this.loaders,
+      })
+    } catch (err) {
+      if (err instanceof PolicyCheckUnavailableError) return { outcome: 'check_unavailable' }
+      throw err
+    }
     if (stale) {
-      const changed = await this.repo.markStale(input.tenant.htxCode, proposal.id, { actorId: input.tenant.userId, autopilot })
+      const reasonVi = typeof stale === 'string' ? stale : undefined
+      const changed = await this.repo.markStale(input.tenant.htxCode, proposal.id, { actorId: input.tenant.userId, autopilot, ...(reasonVi && { reasonVi }) })
       // Nothing changed means someone decided it first, which is the more useful answer.
-      return changed ? { outcome: 'stale' } : this.readConflict(input.tenant.htxCode, proposal.id)
+      return changed ? { outcome: 'stale', ...(reasonVi && { reasonVi }) } : this.readConflict(input.tenant.htxCode, proposal.id)
     }
 
     // Re-judged now, after the stale check and before the claim; a proposal from before 1.34.0 simply has no stored verdicts.

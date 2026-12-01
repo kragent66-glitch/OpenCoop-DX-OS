@@ -18,6 +18,8 @@ export interface AssistantResultDeps {
   links: Pick<TelegramRepository, 'activeUserLinkByTelegramUser'>
   users: Pick<ChatUserResolver, 'resolve'>
   engine: Pick<ChatEngine, 'applyIntent'>
+  /** Deletes the photo of a request whose sender can no longer be answered. */
+  photos?: { delete(key: string): Promise<void> }
   enqueue(rows: OutboxInsert[]): Promise<void>
 }
 
@@ -69,8 +71,12 @@ export class AssistantResultUseCase {
 
     const link = await this.deps.links.activeUserLinkByTelegramUser(row.telegramUserId)
     const user = link ? await this.deps.users.resolve(link) : null
+    const sourceRef = `telegram:${row.chatId}:${row.messageId ?? row.id}`
+    if (!user && row.photoKey) await this.deps.photos?.delete(row.photoKey).catch(() => undefined)
     const replies: OutboxReply[] = user
-      ? await this.deps.engine.applyIntent(user, intent, now, `telegram:${row.chatId}:${row.messageId ?? row.id}`)
+      ? await (row.photoKey
+          ? this.deps.engine.applyIntent(user, intent, now, sourceRef, row.photoKey)
+          : this.deps.engine.applyIntent(user, intent, now, sourceRef))
       : [{ op: 'send', chat_id: Number(row.chatId), text: TELEGRAM_TEXT.noPermission('Trợ lý Telegram') }]
     await this.deps.enqueue(replies.map((reply) => toOutboxInsert(htxCode, reply)))
     return 'ok'

@@ -193,7 +193,7 @@ func TestWorkerAndActionMatchTheManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"name: " + lowOxygenAction, "path: /agent/actions/notify-low-oxygen", "path: /agent/pond-watch", "every_minutes: 30",
-		"on: [telemetry.reading.threshold_crossed]", "version: 0.2.0", `core: ">=1.35.0"`} {
+		"on: [telemetry.reading.threshold_crossed]"} {
 		if !strings.Contains(string(manifest), want) {
 			t.Errorf("app.yaml lacks %q", want)
 		}

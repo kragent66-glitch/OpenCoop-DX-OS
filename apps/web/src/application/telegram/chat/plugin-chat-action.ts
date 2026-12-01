@@ -3,7 +3,9 @@
 
 import { z } from 'zod'
 import { evidenceDigest } from '@/domain/agent/evidence'
-import { PolicyBlockedError, ValidationError } from '@/domain/errors'
+import { PHOTO_UNREADABLE_VI, intakeFileEvidence } from '@/application/agent/actions/journal-evidence'
+import { intakePhotoKey } from '@/infrastructure/storage/intake-photo-key'
+import { PolicyBlockedError, PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
 import type { ActionDefinition } from '@/application/agent/action-catalog'
 import { evaluateProposalPolicy } from '@/application/agent/policy'
 import type { CreateUserDraftUseCase } from '@/application/agent/intake/CreateUserDraftUseCase'
@@ -25,9 +27,29 @@ export interface PluginChatActionDeps {
   drafts: Pick<CreateUserDraftUseCase, 'execute'>
 }
 
+const PHOTO_PROMPT_VI = 'Gửi một ảnh minh chứng.'
+
+/** A storage failure while reading the photo is "try again" with its own text, not the generic failure. */
+async function readPhoto(photos: { get(key: string): Promise<Buffer> }, key: string): Promise<Buffer> {
+  try {
+    return await photos.get(key)
+  } catch {
+    throw new PolicyCheckUnavailableError(PHOTO_UNREADABLE_VI)
+  }
+}
+
 const stringOf = (value: unknown): string => String(value)
 
 function flowStep(step: SchemaStep, definition: ActionDefinition): FlowStep {
+  if (step.kind === 'photo') {
+    return {
+      slot: step.field,
+      promptVi: PHOTO_PROMPT_VI,
+      kind: 'photo',
+      optional: false,
+      photoKey: (user, mimeType = 'image/jpeg') => intakePhotoKey(user.tenant.htxCode, mimeType),
+    }
+  }
   const promptVi = definition.intake?.fields[step.field]?.descriptionVi ?? `Nhập ${step.field}:`
   const base = { slot: step.field, promptVi }
   switch (step.kind) {
@@ -89,6 +111,7 @@ export function pluginChatAction(definition: ActionDefinition, deps: PluginChatA
     routes: [],
     args: [],
     steps: asked.map((step) => flowStep(step, definition)),
+    ...(definition.photo && definition.photo !== 'none' && { photo: definition.photo }),
     payloadSchema: schema as unknown as ChatAction['payloadSchema'],
     consequenceVi: definition.risk === 'high' ? 'Việc này sẽ được gửi cho người duyệt trước khi ghi.' : null,
     prefill(args) {
@@ -111,8 +134,10 @@ export function pluginChatAction(definition: ActionDefinition, deps: PluginChatA
       const shown = result.verdicts.filter((v) => v.outcome !== 'allow').sort((a, b) => Number(b.outcome === 'block') - Number(a.outcome === 'block'))
       return { lines: shown.slice(0, REVIEW_LINES_MAX).map((v) => v.reason_vi.slice(0, REVIEW_LINE_MAX)), blocked: shown.some((v) => v.outcome === 'block') }
     },
-    async execute(payload, user, _deps, now, meta) {
+    async execute(payload, user, chat, now, meta) {
+      const photoKey = meta?.photoKey
       try {
+        const rows = photoKey ? [intakeFileEvidence(photoKey, await readPhoto(chat.photos, photoKey))] : []
         const result = await deps.drafts.execute({
           tenant: user.tenant,
           userName: user.userName,
@@ -120,9 +145,11 @@ export function pluginChatAction(definition: ActionDefinition, deps: PluginChatA
           payload,
           sourceRef: meta?.sourceRef ?? `telegram:${user.chatId}:${now.getTime()}`,
           replyChannel: 'telegram',
-          evidence: { rows: [], sha256: evidenceDigest([]) },
+          evidence: { rows, sha256: evidenceDigest(rows) },
         })
         if ('deduped' in result && meta) meta.skipAudit = true
+        // The first draft of this message keeps its own photo; this copy has no draft to hold one.
+        if ('deduped' in result && photoKey) await chat.photos.delete(photoKey).catch(() => undefined)
         return 'deduped' in result ? DRAFT_DEDUPED_VI : DRAFT_SENT_VI
       } catch (err) {
         // The chat shows every reason of the block, not only the first one the error message carries.

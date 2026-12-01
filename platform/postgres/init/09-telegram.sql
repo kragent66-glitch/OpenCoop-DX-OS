@@ -127,6 +127,8 @@ ALTER TABLE platform.assistant_requests DROP CONSTRAINT IF EXISTS assistant_requ
 ALTER TABLE platform.assistant_requests ADD CONSTRAINT assistant_requests_role_check
   CHECK (role IN ('farmer', 'officer', 'manager', 'accountant'));
 ALTER TABLE platform.assistant_requests ADD COLUMN IF NOT EXISTS message_id bigint;
+-- A photo sent with the sentence: its key under intake/<htx>/, kept until the answer starts a flow or the request ends.
+ALTER TABLE platform.assistant_requests ADD COLUMN IF NOT EXISTS photo_key text;
 
 CREATE TABLE IF NOT EXISTS platform.service_heartbeats (
   service      text        PRIMARY KEY,

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -243,4 +244,93 @@ func (s *Server) editFeeding(w http.ResponseWriter, r *http.Request, c Claims) {
 		return
 	}
 	s.redirect(w, r, "/feedings")
+}
+
+const (
+	maxActionFeedChars = 60 // the manifest's feed_type maxLength
+	msgNoRequester     = "Thiếu người ghi nhật ký."
+	// The bound of the manifest (guardrails.bounds.amount_kg): the web enforces it, the app checks it again.
+	maxFeedingBoundKg   = 200
+	msgFeedingOverBound = "Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg."
+)
+
+// pondInactiveText is what both the check and the action say when the pond cannot take a feeding line.
+func pondInactiveText(code string) string {
+	return "Ao " + code + " không có hoặc đã ngừng nuôi."
+}
+
+// pondIsActive reports whether the code names an active pond of the cooperative.
+func (s *Server) pondIsActive(r *http.Request, htx, code string) (bool, error) {
+	if !ValidPondCode(code) {
+		return false, nil
+	}
+	pond, found, err := s.store.GetPond(r.Context(), htx, code)
+	return found && pond.Active, err
+}
+
+// checkPondActive is the guardrail check of record_feeding: a read-only answer the web asks before it lets a draft pass.
+func (s *Server) checkPondActive(w http.ResponseWriter, r *http.Request, c Claims) {
+	code := r.Form.Get("pond_code")
+	active, err := s.pondIsActive(r, c.Htx, code)
+	if err != nil {
+		s.serverError(w, "get pond", err)
+		return
+	}
+	if !active {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "reason_vi": pondInactiveText(code)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reason_vi": ""})
+}
+
+// recordFeeding runs after a person approved a draft of a farmer: it writes the feeding line under the sender's name,
+// on the Vietnam day the sender asked, and checks its own rules again.
+func (s *Server) recordFeeding(w http.ResponseWriter, r *http.Request, c Claims) {
+	if c.RequestedBy == nil {
+		messageVI(w, http.StatusBadRequest, msgNoRequester)
+		return
+	}
+	var body struct {
+		PondCode string `json:"pond_code"`
+		FeedType string `json:"feed_type"`
+		AmountKg any    `json:"amount_kg"` // a json.Number for a number, so a quoted "12" is refused
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
+	feed := ""
+	amount, amountErr := int64(0), error(nil)
+	if err := decoder.Decode(&body); err == nil {
+		feed = strings.TrimSpace(body.FeedType)
+		if number, isNumber := body.AmountKg.(json.Number); isNumber {
+			amount, amountErr = number.Int64()
+		} else {
+			amountErr = errors.New("amount_kg is not a number")
+		}
+	}
+	if feed == "" || utf8.RuneCountInString(feed) > maxActionFeedChars || amountErr != nil || amount < 1 || amount > maxFeedingKg || !ValidPondCode(body.PondCode) {
+		messageVI(w, http.StatusBadRequest, "Thiếu hoặc sai mã ao, loại thức ăn hoặc số kg.")
+		return
+	}
+	if amount > maxFeedingBoundKg {
+		messageVI(w, http.StatusBadRequest, msgFeedingOverBound)
+		return
+	}
+	active, err := s.pondIsActive(r, c.Htx, body.PondCode)
+	if err != nil {
+		s.serverError(w, "get pond", err)
+		return
+	}
+	if !active {
+		messageVI(w, http.StatusBadRequest, pondInactiveText(body.PondCode))
+		return
+	}
+	at, _ := time.Parse(time.RFC3339Nano, c.RequestedBy.At) // requestedBy already parsed it
+	line := Feeding{PondCode: body.PondCode, FedOn: vietnamDay(at), Feed: feed, AmountKg: float64(amount),
+		RecordedBySub: c.RequestedBy.Sub, RecordedByName: c.RequestedBy.Name, CreatedAt: s.cfg.Now()}
+	if err := s.store.AddFeeding(r.Context(), c.Htx, line); err != nil {
+		s.serverError(w, "add feeding", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"recorded": true, "fed_on": line.FedOn.Format(dateLayout)})
 }

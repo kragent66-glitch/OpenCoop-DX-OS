@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "platform" / "tests"
 SHELL_SCRIPTS = [
     "smoke-telegram.sh", "smoke-zalo.sh", "lib-zalo.sh", "smoke-platform.sh", "smoke-agent.sh", "smoke-llm.sh", "smoke-agents.sh", "smoke-assistant.sh",
-    "smoke-campaign.sh", "smoke-improvement.sh", "smoke-mcp.sh", "smoke-staff.sh", "smoke-autopilot.sh", "smoke-app-actions.sh", "smoke-builder.sh", "smoke-strategy.sh", "smoke-voice.sh", "smoke-nolabs.sh", "smoke-agentic.sh", "lib.sh", "lib-telegram.sh", "tokens.sh",
+    "smoke-campaign.sh", "smoke-improvement.sh", "smoke-mcp.sh", "smoke-staff.sh", "smoke-autopilot.sh", "smoke-app-actions.sh", "smoke-builder.sh", "smoke-strategy.sh", "smoke-voice.sh", "smoke-intake.sh", "smoke-nolabs.sh", "smoke-agentic.sh", "lib.sh", "lib-telegram.sh", "tokens.sh",
 ]
 
 
@@ -423,6 +423,43 @@ def test_voice_smoke_uses_the_stt_stub_and_never_the_real_server():
     # The assertions the plan names: three buttons, Đúng starts the journal flow, test 40 (no row before Xác nhận).
     for needle in ('"Đúng" "Sửa" "Huỷ"', "Chọn thửa:", "test 40", "Tin thoại dài quá 60 giây", "Chưa nghe được tin thoại lúc này"):
         assert needle in text, needle
+
+
+def test_intake_smoke_runs_last_and_stays_out_of_the_platform_count():
+    text = (TESTS / "smoke-agentic.sh").read_text(encoding="utf-8")
+    assert text.index("source platform/tests/smoke-app-actions.sh") < text.index("source platform/tests/smoke-voice.sh") < text.index("source platform/tests/smoke-intake.sh")
+    # smoke-apps.sh counts the PASS lines of make platform-smoke, so the intake checks must not run there.
+    for name in ("smoke-platform.sh", "smoke-agent.sh", "smoke-telegram.sh", "smoke-assistant.sh", "smoke-app-actions.sh", "smoke-voice.sh"):
+        assert "smoke-intake.sh" not in (TESTS / name).read_text(encoding="utf-8"), name
+
+
+def test_intake_smoke_chains_every_earlier_cleanup_on_exit():
+    text = (TESTS / "smoke-intake.sh").read_text(encoding="utf-8")
+    assert "trap 'intake_cleanup; voice_cleanup; strategy_cleanup; app_actions_cleanup; autopilot_cleanup; staff_cleanup; mcp_cleanup; improvement_cleanup; campaign_cleanup; assistant_cleanup; m4_cleanup; llm_cleanup' EXIT" in text
+
+
+def test_intake_smoke_defines_every_helper_above_its_first_use():
+    import re
+    text = "\n".join(line for line in (TESTS / "smoke-intake.sh").read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+    for name in re.findall(r"^(intake_[a-z_]+)\(\) \{", text, re.MULTILINE):
+        defined = text.index(f"{name}() {{")
+        calls = [m.start() for m in re.finditer(rf"(?<![\w]){name}(?![\w])", text)]
+        assert min(calls) == defined, name
+
+
+def test_intake_smoke_never_waits_for_a_photo_step():
+    # photo: optional is not a step (only photo: required is), so the sentence goes straight to the card.
+    text = (TESTS / "smoke-intake.sh").read_text(encoding="utf-8")
+    assert "Gửi một ảnh minh chứng" not in text and '"Bỏ qua"' not in text
+
+
+def test_intake_smoke_covers_the_done_when_and_the_refusals():
+    text = (TESTS / "smoke-intake.sh").read_text(encoding="utf-8")
+    for needle in ("ao A1 cho ăn 12 kg thức ăn số 2", "recorded_by_sub", "audit.verify_chain()", "Đã ghi:", "intake_approve",
+                   "ao A1 cho ăn 250 kg thức ăn số 2", "Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg.",
+                   "tg_photo_caption", "intake/ST/", "đã được gửi để duyệt trước đó"):
+        assert needle in text, needle
+    assert "hmac" not in text.lower() and "callback_sign" not in text  # the signed button comes from the keyboard the stub recorded
 
 
 def test_builder_smoke_checks_the_owner_cooperative_through_the_web_proxy():

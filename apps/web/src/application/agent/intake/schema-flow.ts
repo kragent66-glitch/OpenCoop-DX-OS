@@ -3,10 +3,13 @@
 
 import type { ActionDefinition } from '../action-catalog'
 
+/** The field of the photo step: a `__` name, so it is never a payload field and A7 cannot fill it. */
+export const PHOTO_FIELD = '__photo'
+
 /** One question of the chat flow of a plugin action, derived from its payload schema (spec §4.5, step 4). */
 export interface SchemaStep {
   field: string
-  kind: 'choice' | 'boolean' | 'integer' | 'number' | 'text'
+  kind: 'choice' | 'boolean' | 'integer' | 'number' | 'text' | 'photo'
   required: boolean
   choices?: (string | number)[]
   min?: number
@@ -49,9 +52,12 @@ function stepOf(definition: ActionDefinition, name: string, field: Field): Schem
   }
 }
 
-/** The steps of a plugin action in the order of its payload properties. Pure. */
+/** The steps of a plugin action in the order of its payload properties, then the photo when the action requires one. Pure. */
 export function buildSchemaSteps(definition: ActionDefinition): SchemaStep[] {
-  return Object.entries(definition.payloadFields ?? {}).map(([name, field]) => stepOf(definition, name, field))
+  const steps = Object.entries(definition.payloadFields ?? {}).map(([name, field]) => stepOf(definition, name, field))
+  // Only a required photo is asked; an optional one is kept when it came with the sentence and never asked for.
+  if (definition.photo === 'required') steps.push({ field: PHOTO_FIELD, kind: 'photo', required: definition.photo === 'required' })
+  return steps
 }
 
 /**

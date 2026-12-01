@@ -793,6 +793,10 @@ List agent proposals for the caller's HTX (`manager` or `officer` only; `farmer`
 ### `GET /api/agent/proposals/[id]` (1.34.0)
 One proposal in the same item shape: `{ "data": ProposalInboxItem }` (`manager` or `officer`). `400 VALIDATION_ERROR` for an id that is not a UUID; `404 NOT_FOUND` for an id of another cooperative (the read is scoped by `htx_code`); `403` for other roles.
 
+### `GET /api/agent/proposals/[id]/evidence-file?key=<khoá>` (1.36.0)
+
+Ảnh của một bản nháp `origin = user` (dòng bằng chứng bảng `file`). Chỉ trưởng HTX và cán bộ (vai khác `403`, chưa đăng nhập `401`); thiếu `key` hoặc id không phải uuid `400`. `404 NOT_FOUND` khi đề xuất không thuộc HTX của người gọi, khi `key` không phải một dòng `file` của chính đề xuất đó, hoặc khi `key` không mang `intake/<mã HTX của người gọi>/`. Theo kết quả quét của `dxos-scanner` (cùng luật với `scanStatus` của kho tệp app): sạch thì `302` tới đường dẫn ký có hiệu lực 60 giây; chưa quét xong thì `409 FILE_PENDING_SCAN`; đã bị cách ly thì `410 FILE_QUARANTINED`.
+
 ### `POST /api/agent/proposals/batch-decision` (1.34.0)
 Decide several proposals of one kind in a row (`manager` or `officer`; channel `web`).
 

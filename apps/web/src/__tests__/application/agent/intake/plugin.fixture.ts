@@ -49,6 +49,8 @@ export interface FeedingOptions {
   pondMinLength?: number
   /** `amount_kg` has no bound and no schema limit, so the step has no range at all. */
   unbounded?: boolean
+  /** The action takes a photo as evidence. */
+  photo?: 'optional' | 'required'
 }
 
 export async function feedingDefinition(options: FeedingOptions = {}) {
@@ -61,6 +63,7 @@ export async function feedingDefinition(options: FeedingOptions = {}) {
     ...base,
     payload,
     ...(options.money && { money: true }),
+    ...(options.photo && { photo: options.photo }),
     ...(options.unbounded && { guardrails: { checks: [] } }),
   }
   const app = { ...shrimpApp, agent: { ...shrimpApp.agent, actions: [action] } }
