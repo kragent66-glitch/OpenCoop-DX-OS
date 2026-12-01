@@ -98,3 +98,23 @@ func TestManifestDeclaresTheActionsAsFoodSafetyMedium(t *testing.T) {
 		}
 	}
 }
+
+// M-3: the data is the demo of LN (its household ids and the account of farmer_ln); any other code is refused with a clear message.
+func TestSeedDemoRefusesAnyCooperativeButLN(t *testing.T) {
+	if err := checkSeedHtx("LN"); err != nil {
+		t.Errorf("LN refused: %v", err)
+	}
+	for _, htx := range []string{"TC", "ST", "BT", "ln", "", "X Y"} {
+		if err := checkSeedHtx(htx); err == nil || !strings.Contains(err.Error(), "LN") {
+			t.Errorf("%q: err = %v", htx, err)
+		}
+	}
+}
+
+// M-6: the preview shows the day as dd/mm/yyyy, through a label next to the ISO one.
+func TestManifestPreviewUsesTheDayLabelInVietnameseForm(t *testing.T) {
+	data, _ := os.ReadFile("app.yaml")
+	if !strings.Contains(string(data), "ngày {phi_until_vi}") || strings.Contains(string(data), "ngày {phi_until}") {
+		t.Error("preview_vi of notify_phi_ending does not use {phi_until_vi}")
+	}
+}

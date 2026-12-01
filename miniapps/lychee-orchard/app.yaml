@@ -68,7 +68,7 @@ agent:
         additionalProperties: false
         properties:
           block_code: { type: string, minLength: 1, maxLength: 40 }
-      preview_vi: "Báo hộ và cán bộ: khối {block_code} hết thời gian cách ly ngày {phi_until}"
+      preview_vi: "Báo hộ và cán bộ: khối {block_code} hết thời gian cách ly ngày {phi_until_vi}"
   workers:
     - { name: phi-watch, path: /agent/phi-watch, every_minutes: 1440 }
 dashboards:

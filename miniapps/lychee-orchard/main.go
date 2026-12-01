@@ -86,8 +86,8 @@ func serve() error {
 // runSeed is `lychee-orchard seed-demo <HTX>`: it fills the plugin's own tables for the demo, only when the cooperative has no
 // block yet, and prints one summary line.
 func runSeed(htx string) error {
-	if !htxPattern.MatchString(htx) {
-		return errors.New("the cooperative code is 1 to 20 characters: capital letters, digits, - or _")
+	if err := checkSeedHtx(htx); err != nil {
+		return err
 	}
 	ctx := context.Background()
 	store, err := NewPgStore(ctx, os.Getenv("DXOS_APP_DB_URL"), dbSchema)
@@ -100,5 +100,15 @@ func runSeed(htx string) error {
 		return fmt.Errorf("seed-demo: %w", err)
 	}
 	fmt.Println(counts.Line(htx))
+	return nil
+}
+
+// demoHtx is the only cooperative the demo data fits: its households are hh_ln_1..3 and its farmer account is farmer_ln.
+const demoHtx = "LN"
+
+func checkSeedHtx(htx string) error {
+	if htx != demoHtx {
+		return fmt.Errorf("seed-demo supports only the demo cooperative %s, not %q", demoHtx, htx)
+	}
 	return nil
 }

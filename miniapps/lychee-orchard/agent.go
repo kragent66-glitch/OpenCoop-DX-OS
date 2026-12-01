@@ -41,7 +41,7 @@ func (s *Server) phiWatch(w http.ResponseWriter, r *http.Request, c Claims) {
 	}
 	found := make([]suggestion, 0, len(due))
 	for _, d := range due {
-		found = append(found, suggestion{Action: phiWatchAction, Payload: map[string]any{"block_code": d.BlockCode}, Labels: map[string]string{"phi_until": d.Until},
+		found = append(found, suggestion{Action: phiWatchAction, Payload: map[string]any{"block_code": d.BlockCode}, Labels: map[string]string{"phi_until": d.Until, "phi_until_vi": viDay(d.Until)},
 			ReasonVI: fmt.Sprintf("Khối %s hết thời gian cách ly ngày %s và chưa có lô thu cho ngày đó.", d.BlockCode, viDay(d.Until)), Subjects: []string{d.BlockCode}})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"suggestions": found})
@@ -67,21 +67,40 @@ func (s *Server) checkPhiClear(w http.ResponseWriter, r *http.Request, c Claims)
 		no("Chưa có mã khối vườn hợp lệ.")
 		return
 	}
-	verdict, err := s.store.PhiClear(r.Context(), c.Htx, code, s.checkDay(c))
+	day := s.checkDay(c)
+	// The date window of the action: a draft dated outside it would be refused at approval, so the sender hears it now.
+	if c.RequestedBy != nil && !inWindow(day, s.today(), harvestBackDays) {
+		_, msg := failure(&WindowError{"harvested_on", addDays(s.today(), -harvestBackDays), s.today()})
+		no(msg)
+		return
+	}
+	block, found, err := s.store.Block(r.Context(), c.Htx, code)
+	if err != nil {
+		s.serverError(w, "get block", err)
+		return
+	}
+	switch {
+	case !found:
+		no("Không có khối vườn " + code + " trong HTX.")
+		return
+	case !block.Active:
+		no("Khối " + code + " đã ngừng hoạt động.")
+		return
+	// A farmer's draft is held to the rule of the action: the block must belong to the sender's household.
+	case c.RequestedBy != nil && c.RequestedBy.Role == "farmer" && (block.HouseholdUserID == "" || block.HouseholdUserID != c.RequestedBy.Sub):
+		no((&NotYourBlockError{Block: code}).Error())
+		return
+	}
+	verdict, err := s.store.PhiClear(r.Context(), c.Htx, code, day)
 	if err != nil {
 		s.serverError(w, "phi clear", err)
 		return
 	}
-	switch {
-	case !verdict.Known:
-		no("Không có khối vườn " + code + " trong HTX.")
-	case !verdict.Active:
-		no("Khối " + code + " đã ngừng hoạt động.")
-	case !verdict.OK:
+	if !verdict.OK {
 		no((&PhiBlockedError{Block: code, Until: verdict.Until, Product: verdict.Product}).text())
-	default:
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reason_vi": ""})
+		return
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reason_vi": ""})
 }
 
 // decodeAction reads a JSON body with no unknown field; numbers stay json.Number so a quoted "12" is refused.
@@ -126,7 +145,8 @@ func (s *Server) recordHarvestLot(w http.ResponseWriter, r *http.Request, c Clai
 	who := Caller{Htx: c.Htx}
 	lot, err := s.store.RecordLot(r.Context(), c.Htx, in, s.today(), hook(func(ctx context.Context, w TxResult) error {
 		return s.core.RecordAudit(ctx, who, auditHarvestLot, "lot:"+w.Lot.Code,
-			map[string]any{"block_code": w.Lot.BlockCode, "harvested_on": w.Lot.HarvestedOn, "quantity_kg": w.Lot.QuantityKg, "source": w.Lot.Source})
+			map[string]any{"block_code": w.Lot.BlockCode, "harvested_on": w.Lot.HarvestedOn, "quantity_kg": w.Lot.QuantityKg, "source": w.Lot.Source,
+				"recorded_by_sub": w.Lot.RecordedBySub, "approved_by_sub": w.Lot.ApprovedBySub}) // ids, not names
 	}))
 	if err != nil {
 		status, msg := failure(err)
@@ -173,11 +193,13 @@ func (s *Server) notifyPhiEnding(w http.ResponseWriter, r *http.Request, c Claim
 	title := "Khối " + block.Code + " sắp hết thời gian cách ly"
 	text := fmt.Sprintf("Khối %s (%s) hết thời gian cách ly ngày %s (thuốc %s). Từ ngày đó mới được ghi lô thu hoạch.", block.Code, block.Name, viDay(verdict.Until), verdict.Product)
 	who := Caller{Htx: c.Htx}
-	// Two calls, the office first: a household that cannot be told does not take the office's notice back, and the proposal fails visibly.
-	notes := []Notification{{Roles: []string{"officer", "manager"}, Title: title, Body: text}}
+	// Two calls, the household first: the office already knows (an officer or a manager approved this very proposal), the household is
+	// the only party the reminder informs, so a failure must never leave it untold behind a notice that went to the office.
+	var notes []Notification
 	if block.HouseholdUserID != "" {
 		notes = append(notes, Notification{Users: []string{block.HouseholdUserID}, Title: title, Body: text})
 	}
+	notes = append(notes, Notification{Roles: []string{"officer", "manager"}, Title: title, Body: text})
 	for _, note := range notes {
 		if err := s.core.Notify(r.Context(), who, note); err != nil {
 			s.logf("notify: %v", err)

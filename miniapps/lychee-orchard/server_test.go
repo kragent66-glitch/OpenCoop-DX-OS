@@ -36,14 +36,15 @@ type fakeEvent struct {
 
 // fakeCore records what the plugin sends to the core.
 type fakeCore struct {
-	audits         []fakeAudit
-	events         []fakeEvent
-	notified       []Notification
-	households     []Household
-	failHouseholds error
-	failAudit      error
-	failEvents     error
-	slow           bool // RecordAudit waits until its context ends, like a core that does not answer
+	audits          []fakeAudit
+	events          []fakeEvent
+	notified        []Notification
+	households      []Household
+	failHouseholds  error
+	failAudit       error
+	failEvents      error
+	failNotifyUsers bool // Notify fails for a notice to users
+	slow            bool // RecordAudit waits until its context ends, like a core that does not answer
 }
 
 func (c *fakeCore) RecordAudit(ctx context.Context, _ Caller, op, subject string, details map[string]any) error {
@@ -67,6 +68,9 @@ func (c *fakeCore) EmitEvent(_ context.Context, _ Caller, topic, subject string,
 }
 
 func (c *fakeCore) Notify(_ context.Context, _ Caller, n Notification) error {
+	if c.failNotifyUsers && len(n.Users) > 0 {
+		return errNoCore
+	}
 	c.notified = append(c.notified, n)
 	return nil
 }

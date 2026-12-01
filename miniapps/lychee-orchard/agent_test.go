@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 )
 
 var actorToken = "Bearer " + jwt(map[string]any{"sub": "svc", "azp": "dxos-apps-actor"})
@@ -83,20 +84,71 @@ func TestPhiClearCheckUsesTheDayOfTheDraft(t *testing.T) {
 	if ok, _ := checkAt(server, "B4", requested("manager", "", "", "")...); ok {
 		t.Error("B4 clear today")
 	}
+	// The server clock at 17:35 UTC is already 2 December in Vietnam: the draft of 17:30 UTC is judged on 2 December, today is 2 December too.
+	server.cfg.Now = func() time.Time { return time.Date(2026, 12, 1, 17, 35, 0, 0, time.UTC) }
 	if ok, _ := checkAt(server, "B4", requested("manager", "farmer-x", "officer", "2026-12-01T17:30:00Z")...); !ok {
 		t.Error("B4 must be clear on the Vietnam day 2 December")
 	}
-	// B3 cleared on 28 November: a draft sent on 27 November is judged on 27 November.
+	if ok, _ := checkAt(server, "B4", requested("manager", "", "", "")...); !ok {
+		t.Error("without a draft the check must use the Vietnam day 2 December too")
+	}
+	server.cfg.Now = func() time.Time { return testNow }
+	// B3 cleared on 28 November: clear on that day and after.
 	if ok, _ := checkAt(server, "B3", requested("manager", "", "", "")...); !ok {
 		t.Error("B3 blocked today")
 	}
-	if ok, reason := checkAt(server, "B3", requested("manager", "farmer-x", "officer", "2026-11-27T03:00:00Z")...); ok || !contains2(reason, "28/11/2026") {
-		t.Errorf("B3 on the day of the draft = %v %q", ok, reason)
+	if ok, _ := checkAt(server, "B3", requested("manager", "farmer-x", "officer", "2026-11-28T03:00:00Z")...); !ok {
+		t.Error("B3 must be clear on its phi_until day")
 	}
 	// headers that are not all valid fall back to today
 	broken := requested("manager", "farmer-x", "officer", "yesterday")
 	if ok, _ := checkAt(server, "B3", broken...); !ok {
 		t.Error("broken Requested-At did not fall back to today")
+	}
+}
+
+// I-1: for a farmer sender the check applies the same ownership rule as the action, so the draft fails before the approver presses approve.
+func TestPhiClearCheckAppliesTheFarmerScope(t *testing.T) {
+	server, _, _ := seededDemo(t)
+	farmerDraft := func(block, sub string) (bool, string) {
+		return checkAt(server, block, requested("manager", sub, "farmer", draftAt)...)
+	}
+	if ok, reason := farmerDraft("B1", demoFarmerSub); !ok || reason != "" { // the sender's own block
+		t.Errorf("own block = %v %q", ok, reason)
+	}
+	if ok, reason := farmerDraft("B3", demoFarmerSub); ok || !contains2(reason, "hộ mình") { // another household's block
+		t.Errorf("another household's block = %v %q", ok, reason)
+	}
+	if ok, reason := farmerDraft("B4", demoFarmerSub); ok || reason == "" { // a block whose household has no account
+		t.Errorf("block without an account = %v %q", ok, reason)
+	}
+	if ok, _ := farmerDraft("B1", "farmer-other"); ok { // the same block, another farmer
+		t.Error("another farmer passed on B1")
+	}
+	// the office sender and a check without sender are not held to the ownership rule
+	if ok, _ := checkAt(server, "B3", requested("manager", "officer-9", "officer", draftAt)...); !ok {
+		t.Error("an officer sender was refused on B3")
+	}
+	if ok, _ := checkAt(server, "B3", requested("manager", "", "", "")...); !ok {
+		t.Error("a check without sender was refused on B3")
+	}
+	// the block in its period still says so for the owner
+	if ok, reason := farmerDraft("B2", demoFarmerSub); ok || !contains2(reason, "cách ly") {
+		t.Errorf("B2 = %v %q", ok, reason)
+	}
+}
+
+// M-2: a draft dated outside [today - 3, today] is refused by the check with the sentence of the action.
+func TestPhiClearCheckAppliesTheDateWindow(t *testing.T) {
+	server, _, _ := seededDemo(t)
+	for _, at := range []string{"2026-11-27T03:00:00Z", "2026-11-20T03:00:00Z", "2026-12-02T03:00:00Z", "2026-12-04T03:00:00Z"} {
+		ok, reason := checkAt(server, "B1", requested("manager", "officer-9", "officer", at)...)
+		if ok || !contains2(reason, "28/11/2026 đến 01/12/2026") {
+			t.Errorf("Requested-At %s = %v %q", at, ok, reason)
+		}
+	}
+	if ok, _ := checkAt(server, "B1", requested("manager", "officer-9", "officer", "2026-11-28T03:00:00Z")...); !ok {
+		t.Error("today - 3 was refused")
 	}
 }
 
@@ -150,7 +202,8 @@ func TestRecordHarvestLotAction(t *testing.T) {
 	if got.Code != "B1-261201-1" || got.RecordedBySub != demoFarmerSub || got.RecordedByName != "Nguyễn Thị Hoa & Co" || got.ApprovedBySub != "boss-1" || got.QuantityKg != 250 || got.HarvestedOn != "2026-12-01" {
 		t.Errorf("lot = %+v", got)
 	}
-	if ops := core.ops(); len(ops) != 1 || ops[0] != "HARVEST_LOT_RECORDED lot:B1-261201-1" || core.audits[0].Details["source"] != "message" {
+	if ops := core.ops(); len(ops) != 1 || ops[0] != "HARVEST_LOT_RECORDED lot:B1-261201-1" || core.audits[0].Details["source"] != "message" ||
+		core.audits[0].Details["recorded_by_sub"] != demoFarmerSub || core.audits[0].Details["approved_by_sub"] != "boss-1" {
 		t.Errorf("audits = %v", ops)
 	}
 	// an officer sender writes on any block; the day is the Vietnam day of the draft
@@ -196,7 +249,7 @@ func TestPhiWatchSuggestsOnlyTheBlockThatClearsTomorrow(t *testing.T) {
 		t.Fatalf("body = %s, %v", rec.Body.String(), err)
 	}
 	s := body.Suggestions[0]
-	if s.Action != "notify_phi_ending" || s.Payload["block_code"] != "B4" || s.Labels["phi_until"] != "2026-12-02" || s.ReasonVI == "" || len(s.Subjects) != 1 || s.Subjects[0] != "B4" {
+	if s.Action != "notify_phi_ending" || s.Payload["block_code"] != "B4" || s.Labels["phi_until"] != "2026-12-02" || s.Labels["phi_until_vi"] != "02/12/2026" || s.ReasonVI == "" || len(s.Subjects) != 1 || s.Subjects[0] != "B4" {
 		t.Errorf("suggestion = %+v", s)
 	}
 	mustStatus(t, doJSON(server, "GET", "/agent/phi-watch", manager, ""), 403)
@@ -246,7 +299,7 @@ func TestNotifyPhiEndingAction(t *testing.T) {
 	mustStatus(t, call(`{"block_code":"B1"}`), 409) // not in a period any more: nothing to remind
 	rec := call(`{"block_code":"B4"}`)
 	mustStatus(t, rec, 200)
-	// B4 belongs to household 3, which has no account: roles only
+	// B4 belongs to household 3, which has no account: the office only
 	if len(core.notified) != 1 || len(core.notified[0].Roles) != 2 || core.notified[0].Link != "" {
 		t.Fatalf("notified = %+v", core.notified)
 	}
@@ -254,9 +307,18 @@ func TestNotifyPhiEndingAction(t *testing.T) {
 	_ = store.SaveBlock(context.Background(), "LN", Block{Code: "B4", Name: "Vườn 4", HouseholdID: "hh1", HouseholdUserID: "farmer-1"})
 	core.notified = nil
 	mustStatus(t, call(`{"block_code":"B4"}`), 200)
-	if len(core.notified) != 2 || len(core.notified[1].Users) != 1 || core.notified[1].Users[0] != "farmer-1" || !contains2(core.notified[1].Body, "02/12/2026") {
+	// M-1: the household first (it is the only party the reminder informs), the office second
+	if len(core.notified) != 2 || len(core.notified[0].Users) != 1 || core.notified[0].Users[0] != "farmer-1" || !contains2(core.notified[0].Body, "02/12/2026") ||
+		len(core.notified[1].Roles) != 2 {
 		t.Fatalf("notified = %+v", core.notified)
 	}
+	// a household that cannot be told leaves the office untold and the proposal failed
+	core.notified, core.failNotifyUsers = nil, true
+	mustStatus(t, call(`{"block_code":"B4"}`), 424)
+	if len(core.notified) != 0 {
+		t.Errorf("the office was told after the household failed: %+v", core.notified)
+	}
+	core.failNotifyUsers = false
 	mustStatus(t, call(`{"block_code":"NOPE"}`), 404)
 	mustStatus(t, call(`{"block_code":""}`), 400)
 	mustStatus(t, call(`{}`), 400)

@@ -33,7 +33,7 @@ miniapps/lychee-orchard/
 | `GET/POST /batches`, `GET /batches/{code}`, `POST /batches/{code}/lots`, `.../lots/{lot}/remove`, `.../irradiation`, `.../close` | officer, manager; đóng: manager | lô xuất khẩu |
 | `GET /dashboards/overview` | officer, manager | bốn thẻ: khối đang hoạt động; khối còn cách ly hôm nay; kg thu 30 ngày; lô xuất khẩu đang mở |
 | `GET /agent/phi-watch` | agent | worker `phi-watch` (mỗi 1440 phút): khối có ngày hết cách ly lớn nhất là ngày mai và chưa có lô ngày mai, gợi ý `notify_phi_ending` (tối đa 10) |
-| `GET /agent/checks/phi_clear?block_code=` | actor (vai nào của người gửi, cả kế toán) | `{ok, reason_vi}` theo ngày Việt Nam của `Requested-At` nếu đủ bốn header hợp lệ, không thì hôm nay; khối không có, ngừng hoặc còn cách ly thì `ok: false`; chỉ đọc, không khoá |
+| `GET /agent/checks/phi_clear?block_code=` | actor (vai nào của người gửi, cả kế toán) | `{ok, reason_vi}` theo ngày Việt Nam của `Requested-At` nếu đủ bốn header hợp lệ, không thì hôm nay; khối không có, ngừng hoặc còn cách ly thì `ok: false`; ngày của bản nháp ngoài [hôm nay − 3, hôm nay] cũng `ok: false`; với người gửi `farmer`, khối phải thuộc hộ của người gửi; chỉ đọc, không khoá |
 | `POST /agent/actions/record-harvest-lot` | actor | ghi lô `source = message` từ tin nhắn, xem dưới |
 | `POST /agent/actions/notify-phi-ending` | actor | báo cán bộ, trưởng HTX và tài khoản của hộ |
 | `GET /healthz` | không cần token | kiểm tra sống |
@@ -53,11 +53,11 @@ Mọi route khác cần header `X-Dxos-App-Gateway` đúng và token hợp lệ.
 Cả hai hành động khai `food_safety: true`, `risk: medium`: không bao giờ tự chạy và không vào lô duyệt hàng loạt.
 
 - **`record_harvest_lot`** ("khối B1 thu 800 kg vải"): cần người gửi hợp lệ (bốn header `Requested-By`, không thì 400). Ngày thu là ngày Việt Nam của `Requested-At`, ngoài [hôm nay − 3, hôm nay] thì 409. Nếu người gửi là `farmer`, khối phải có `household_user_id` bằng `sub` của người gửi (kiểm dưới khoá dòng khối; sai thì 409). Chạy đúng `RecordLot` của biểu mẫu (khoá, khoá cách ly, kiểm toán trong giao dịch) với `source = message`, `recorded_by_*` của người gửi, `approved_by_sub` của người duyệt. Khối còn cách ly thì 409 kèm `message_vi` và không lưu gì; lõi không nhận thì 502. Chặn trên 10 tấn một lô, kiểm `phi_clear` trước khi duyệt.
-- **`notify_phi_ending`**: đọc lại khối, báo vai `officer`, `manager` và tài khoản của hộ nếu có (hai lần gọi, cán bộ trước). Khối đã hết cách ly thì 409.
+- **`notify_phi_ending`**: đọc lại khối, báo vai `officer`, `manager` và tài khoản của hộ nếu có (hai lần gọi, hộ trước: cán bộ đã biết vì chính họ duyệt, hộ là bên duy nhất chỉ biết nhờ tin này). Khối đã hết cách ly thì 409.
 
 ## Dữ liệu mẫu
 
-`seed-demo LN` (chạy trong container, `./dxos` gọi ở bước demo): hai thuốc, bốn khối B1 đến B4 (hộ 1 có tài khoản `farmer_ln`), bốn lần phun, hai lô thu và một lô xuất khẩu `US` đang mở chứa hai lô đó, chưa có hồ sơ chiếu xạ. Ngày tính từ ngày chạy: B2 đang cách ly, B4 hết cách ly ngày mai (ca nhắc của `phi-watch`). Ghi thẳng qua kho nên không chịu cửa sổ ngày của biểu mẫu. Chạy lần đầu in `seed-demo LN: blocks=4 sprays=4 lots=2 batches=1`; chạy lại, vào ngày nào cũng vậy, in `seed-demo LN: nothing added` (chỉ nạp khi HTX chưa có khối nào).
+`seed-demo LN` (chỉ nhận mã `LN`; chạy trong container, `./dxos` gọi ở bước demo): hai thuốc, bốn khối B1 đến B4 (hộ 1 có tài khoản `farmer_ln`), bốn lần phun, hai lô thu và một lô xuất khẩu `US` đang mở chứa hai lô đó, chưa có hồ sơ chiếu xạ. Ngày tính từ ngày chạy: B2 đang cách ly, B4 hết cách ly ngày mai (ca nhắc của `phi-watch`). Ghi thẳng qua kho nên không chịu cửa sổ ngày của biểu mẫu. Chạy lần đầu in `seed-demo LN: blocks=4 sprays=4 lots=2 batches=1`; chạy lại, vào ngày nào cũng vậy, in `seed-demo LN: nothing added` (chỉ nạp khi HTX chưa có khối nào).
 
 ## Giới hạn đã biết
 
