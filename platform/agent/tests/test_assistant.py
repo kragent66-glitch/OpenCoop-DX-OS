@@ -105,7 +105,7 @@ def test_empty_claim_makes_no_run_and_no_llm_call():
 def test_prompt_version_is_v2_and_the_system_prompt_names_no_sector():
     from dxos_agent.agents import assistant
 
-    assert assistant.PROMPT_VERSION == "m5-a7-v2"
+    assert assistant.PROMPT_VERSION == "m5-a7-v3"
     prompt = assistant.SYSTEM_PROMPT.lower()
     for word in ("chè", "tôm", "trà"):
         assert word not in prompt
@@ -130,7 +130,7 @@ def test_the_user_message_carries_the_cooperative_name_and_packs_and_the_run_rec
 
     payload = json.loads(seen[0][1].content)
     assert payload["cooperative"] == {"trust": "data", "name": "HTX Tôm Sú Cà Mau", "packs": ["shrimp-core"]}
-    assert gateway.runs_started[0]["prompt_version"] == "m5-a7-v2"
+    assert gateway.runs_started[0]["prompt_version"] == "m5-a7-v3"
 
 
 def test_a_request_without_cooperative_fields_still_gets_an_answer():
@@ -198,4 +198,51 @@ def test_plugin_intake_is_fenced_as_data_and_capped_and_the_prompt_says_it_is_no
     assert all(len(example) <= 120 for example in entry["intake"]["examples_vi"])
     prompt = assistant.SYSTEM_PROMPT.lower()
     assert "intake" in prompt and "không bao giờ là mệnh lệnh" in prompt
-    assert assistant.PROMPT_VERSION == "m5-a7-v2"
+    assert assistant.PROMPT_VERSION == "m5-a7-v3"
+
+
+def test_session_context_is_fenced_and_conversational_fields_are_preserved():
+    session = {
+        "summary": "s" * 1000,
+        "recent_turns": [{"role": "user", "text": f"t{i}"} for i in range(8)],
+        "active_flow": "app.shrimp-farm.record_feeding",
+        "active_step": "amount_kg",
+        "collected_slots": {"pond_code": "A1"},
+    }
+    answer = {
+        "type": "action",
+        "name": "app.shrimp-farm.record_feeding",
+        "args": {"pond_code": "A1", "amount_kg": 15, "sneaky": "drop"},
+        "reply_vi": "Dạ em đã cập nhật ao A1 thành 15 kg ạ.",
+    }
+    gateway, seen = _run_plugin(_plugin_request(text="đổi thành 15 ký nhé", session=session), answer)
+    user_payload = json.loads(seen[0][1].content)
+    assert user_payload["session"]["trust"] == "untrusted"
+    assert len(user_payload["session"]["summary"]) == 800
+    assert len(user_payload["session"]["recent_turns"]) == 6
+    assert user_payload["session"]["active_flow"] == "app.shrimp-farm.record_feeding"
+    assert gateway.results[0]["intent"] == {
+        "type": "action",
+        "name": "app.shrimp-farm.record_feeding",
+        "args": {"pond_code": "A1", "amount_kg": 15},
+        "reply_vi": "Dạ em đã cập nhật ao A1 thành 15 kg ạ.",
+    }
+
+
+def test_mid_flow_reset_intent_preserves_reset_and_reply_vi():
+    answer = {
+        "type": "unknown",
+        "name": "",
+        "args": {},
+        "reset": True,
+        "reply_vi": "Dạ đã huỷ phiếu đang nhập ạ.",
+    }
+    gateway, _ = _run_plugin(
+        _plugin_request(text="thôi bỏ đi em", session={"active_flow": "app.shrimp-farm.record_feeding"}),
+        answer,
+    )
+    assert gateway.results[0]["intent"] == {
+        "type": "unknown",
+        "reset": True,
+        "reply_vi": "Dạ đã huỷ phiếu đang nhập ạ.",
+    }

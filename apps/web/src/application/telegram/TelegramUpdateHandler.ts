@@ -89,6 +89,8 @@ export interface ChatServices {
   appActions?: (htxCode: string, name: string) => ChatAction | undefined
   warmApps?: () => Promise<void>
   photoIntake?: (user: ChatUser) => Promise<boolean>
+  /** Optional centralized chat session memory & rolling summary service (v2.5 Wave 1). */
+  sessions?: { recordUserTurnAndBuildContext: NonNullable<ConstructorParameters<typeof AssistantRequests>[4]>['recordUserTurnAndBuildContext'] }
 }
 
 /** The daily campaign's reads, its approve-all and drop, and its message for `/chiendich` (M7, contract C6). */
@@ -188,7 +190,7 @@ export class TelegramUpdateHandler {
       actions: deps.chat.actions,
       photos: deps.chat.photos,
       speech: deps.chat.speech,
-      requests: new AssistantRequests(deps.chat.requests, deps.repo),
+      requests: new AssistantRequests(deps.chat.requests, deps.repo, undefined, undefined, deps.chat.sessions),
       callbackKey: deps.callbackKey,
       appRequests: deps.chat.appRequests,
       proposalMessages: deps.chat.proposalMessages,

@@ -216,6 +216,6 @@ export interface ChatAction<P extends Record<string, unknown> = Record<string, u
 
 /** What A7 returns for a sentence (C7). The web validates names and arguments before acting on it. */
 export type Intent =
-  | { type: 'tool'; name: string; args: Record<string, unknown> }
-  | { type: 'action'; name: string; args: Record<string, unknown> }
-  | { type: 'unknown' }
+  | { type: 'tool'; name: string; args: Record<string, unknown>; replyVi?: string; reset?: boolean }
+  | { type: 'action'; name: string; args: Record<string, unknown>; replyVi?: string; reset?: boolean }
+  | { type: 'unknown'; replyVi?: string; reset?: boolean }

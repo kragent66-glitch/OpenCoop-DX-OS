@@ -191,6 +191,8 @@ services:
       # the release override drops it and refuses it, so a release without its own key cannot store tokens.
       DXOS_ZALO_TOKEN_KEY: ${DXOS_ZALO_TOKEN_KEY:-6465762d7a616c6f2d746f6b656e2d6b65792d6e6f742d666f722d70726f6421}
       HOSTNAME: "0.0.0.0"
+      # Default provider shown when a cooperative has not picked one per agent (only used when reported by dxos-agent).
+      DXOS_AGENT_PROVIDER: ${DXOS_AGENT_PROVIDER:-ollama}
       # Frozen features (ADR 0005): app factory, autopilot, strategy agent, MCP, staff sync. Off unless "1" or "true".
       DXOS_LABS: ${DXOS_LABS:-}
     volumes:
@@ -523,11 +525,14 @@ services:
       DXOS_AGENT_ENV_DIR: /run/dxos-agent
       DXOS_LLM_MODEL: ${DXOS_LLM_MODEL:-qwen2.5:0.5b}
       # External LLM providers (ADR 0004). The keys exist only in this container; empty keys leave every agent on Ollama.
+      DXOS_AGENT_PROVIDER: ${DXOS_AGENT_PROVIDER:-ollama}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
       ANTHROPIC_API_BASE: ${ANTHROPIC_API_BASE:-https://api.anthropic.com}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_API_BASE: ${OPENAI_API_BASE:-https://api.openai.com}
-      DXOS_ANTHROPIC_MODEL: ${DXOS_ANTHROPIC_MODEL:-claude-haiku-5-5}
+      DXOS_ANTHROPIC_MODEL: ${DXOS_ANTHROPIC_MODEL:-}
       DXOS_OPENAI_MODEL: ${DXOS_OPENAI_MODEL:-}
       # Frozen jobs (staff, app-builder, strategy, autopilot tick) are skipped unless "1" or "true" (ADR 0005).
       DXOS_LABS: ${DXOS_LABS:-}
@@ -893,7 +898,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
-      DXOS_BUILDER_ALLOW_HOSTS: ${DXOS_BUILDER_ALLOW_HOSTS-api.anthropic.com,api.openai.com}
+      DXOS_BUILDER_ALLOW_HOSTS: ${DXOS_BUILDER_ALLOW_HOSTS-api.anthropic.com,api.openai.com,auto.ahvchat.com}
     volumes:
       - ../platform/builder/proxy.py:/proxy.py:ro
     command: ["python", "-u", "/proxy.py"]

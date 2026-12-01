@@ -366,3 +366,59 @@ def _ollama_stand_in() -> ReplayProvider:
         fixtures={"default": {"reject_reasons": {"e1": "Thửa TC-T: thiếu tên thuốc, đề nghị bổ sung."}}},
         model="qwen2.5:0.5b",
     )
+
+
+def test_anthropic_strips_v1_base_suffix_and_sends_non_streaming_request(anthropic_api):
+    provider = AnthropicProvider(
+        api_key="sk-test-key",
+        default_model="minimax/MiniMax-M3",
+        base_url=f"{anthropic_api.base_url}/v1/",
+        sleep_fn=lambda _: None,
+    )
+    res = provider.complete_json([LLMMessage(role="user", content="hi")], SAMPLE_SCHEMA)
+    request = anthropic_api.requests[0]
+    body = json.loads(request["body"])
+    assert request["path"] == "/v1/messages"
+    assert body["stream"] is False
+    assert request["headers"]["user-agent"].startswith("dxos-agent/")
+    assert res.data == {"ok": True}
+
+
+def test_config_prefers_anthropic_base_url_and_defaults_ahv_model(monkeypatch):
+    monkeypatch.setenv("DXOS_AGENT_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://auto.ahvchat.com/v1")
+    monkeypatch.setenv("ANTHROPIC_API_BASE", "https://api.anthropic.com")
+    monkeypatch.delenv("DXOS_ANTHROPIC_MODEL", raising=False)
+    cfg = Config.from_env()
+    assert cfg.provider_name == "anthropic"
+    assert cfg.anthropic_api_base == "https://auto.ahvchat.com"
+    assert cfg.anthropic_model == "minimax/MiniMax-M3"
+
+
+def test_choose_providers_uses_default_provider_when_budget_has_no_monthly_limit():
+    internal = _ollama_stand_in()
+    external = AnthropicProvider(api_key="sk", default_model="minimax/MiniMax-M3", base_url="http://127.0.0.1:9")
+    providers = {OLLAMA: internal, "anthropic": external}
+
+    no_limit = AgentSettings.from_payload({"agents": {}, "budget": {"monthly_limit_usd": None, "exhausted": False}})
+    chosen, fallback = choose_providers(no_limit, AGENT_NAME, providers, default_provider="anthropic")
+    assert (chosen, fallback) == (external, internal)
+
+    # Even if an old payload marked exhausted without a monthly limit, unlimited mode allows default external provider.
+    unbounded_flag = AgentSettings.from_payload({"agents": {}, "budget": {"monthly_limit_usd": None, "exhausted": True}})
+    assert choose_providers(unbounded_flag, AGENT_NAME, providers, default_provider="anthropic") == (external, internal)
+
+    # Explicit budget cap still enforces exhaustion.
+    capped_exhausted = AgentSettings.from_payload({"agents": {}, "budget": {"monthly_limit_usd": 5.0, "exhausted": True}})
+    assert choose_providers(capped_exhausted, AGENT_NAME, providers, default_provider="anthropic") == (internal, None)
+
+
+def test_fetch_settings_keeps_default_external_provider_when_gateway_fails():
+    class FailingGateway:
+        def get_settings(self):
+            raise RuntimeError("settings endpoint temporarily down")
+
+    internal = _ollama_stand_in()
+    external = AnthropicProvider(api_key="sk", default_model="minimax/MiniMax-M3", base_url="http://127.0.0.1:9")
+    settings = agent_main.fetch_settings(FailingGateway(), default_provider="anthropic")
+    assert choose_providers(settings, AGENT_NAME, {OLLAMA: internal, "anthropic": external}, default_provider="anthropic") == (external, internal)

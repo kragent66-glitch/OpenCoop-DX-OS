@@ -9,8 +9,17 @@ from .redaction import redact_messages
 
 DEFAULT_BASE_URL = "https://api.anthropic.com"
 API_VERSION = "2026-10-21"
+USER_AGENT = "dxos-agent/1.0"
 # Current models think before answering by default and the thinking counts toward this cap.
 MAX_TOKENS = 8192
+
+
+def normalize_anthropic_base_url(raw: str) -> str:
+    """Strip whitespace, trailing slashes, and a trailing `/v1` so `/v1/messages` never doubles to `/v1/v1/messages`."""
+    base = raw.strip().rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3]
+    return base or DEFAULT_BASE_URL
 
 
 class AnthropicProvider(JsonHttpProvider):
@@ -23,7 +32,7 @@ class AnthropicProvider(JsonHttpProvider):
     def __init__(self, api_key: str, default_model: str, base_url: str = DEFAULT_BASE_URL, **transport: Any) -> None:
         super().__init__(**transport)
         self._api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        self.base_url = normalize_anthropic_base_url(base_url)
         self.default_model = default_model
         self.model = default_model
 
@@ -34,10 +43,15 @@ class AnthropicProvider(JsonHttpProvider):
             {
                 "model": self.model,
                 "max_tokens": MAX_TOKENS,
+                "stream": False,
                 "system": "\n\n".join(msg.content for msg in prompt if msg.role == "system"),
                 "messages": [{"role": msg.role, "content": msg.content} for msg in prompt if msg.role != "system"],
             },
-            headers=lambda: {"x-api-key": self._api_key, "anthropic-version": API_VERSION},
+            headers=lambda: {
+                "x-api-key": self._api_key,
+                "anthropic-version": API_VERSION,
+                "User-Agent": USER_AGENT,
+            },
         )
 
         if data.get("stop_reason") == "refusal":

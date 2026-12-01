@@ -31,6 +31,7 @@ export function zaloIntakeEngine(): ZaloIntakeEngine {
       return definition?.origins.includes('user') && definition.starters ? pluginChatAction(definition, { drafts: zaloDrafts() }) : undefined
     },
     submit: (user, text, now) => assistantRequests().submitZalo(user, text, now),
+    submitFollowUp: (user, text, now, followUp) => assistantRequests().submitZaloFollowUp(user, text, now, followUp),
     photos: new TelegramPhotoStore(),
     examples: async (user) =>
       appActionCatalog

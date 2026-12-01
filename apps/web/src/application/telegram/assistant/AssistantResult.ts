@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 import type { OutboxInsert } from '@/domain/telegram/ports/TelegramRepository'
 import type { AssistantRequestRepository, AssistantRequestRow, ExpiredAssistantRequest } from '@/domain/telegram/ports/AssistantRequestRepository'
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
+import { logger } from '@/lib/logger'
 import type { ChatEngine } from '../chat/ChatEngine'
 import type { ChatUserResolver } from '../chat/ChatUserResolver'
 import { menuKeyboard } from '../chat/menu'
@@ -23,6 +25,7 @@ export interface AssistantResultDeps {
   enqueue(rows: OutboxInsert[]): Promise<void>
   /** Answers a Zalo request (channel `zalo`): starts the numbered chat flow of the plugin action, or the guidance. */
   zalo?: { applyIntent(row: AssistantRequestRow, intent: Intent, now: Date): Promise<void> }
+  sessions?: Pick<ChatSessionService, 'recordAssistantTurn'>
 }
 
 /** Turns an outbox-style reply into the row the lease sends later. */
@@ -74,6 +77,7 @@ export class AssistantResultUseCase {
 
     if (row.channel === 'zalo') {
       await this.deps.zalo?.applyIntent(row, intent, now)
+      await this.recordTurn(htxCode, row, intent, intent.replyVi ?? (intent.type === 'action' ? intent.name : 'unknown'))
       return 'ok'
     }
     // A Telegram request always has both ids (the table's CHECK); the compiler needs the proof.
@@ -88,6 +92,20 @@ export class AssistantResultUseCase {
           : this.deps.engine.applyIntent(user, intent, now, sourceRef))
       : [{ op: 'send', chat_id: Number(row.chatId), text: TELEGRAM_TEXT.noPermission('Trợ lý Telegram') }]
     await this.deps.enqueue(replies.map((reply) => toOutboxInsert(htxCode, reply)))
+    await this.recordTurn(htxCode, row, intent, replies.map((r) => r.text).join('\n'))
     return 'ok'
+  }
+
+  private async recordTurn(htxCode: string, row: AssistantRequestRow, intent: Intent, replyText: string): Promise<void> {
+    if (!row.sessionId || !this.deps.sessions) return
+    try {
+      await this.deps.sessions.recordAssistantTurn(htxCode, row.sessionId, replyText || intent.type, {
+        type: intent.type,
+        ...('name' in intent ? { name: intent.name } : {}),
+        ...(intent.reset ? { reset: true } : {}),
+      })
+    } catch (err) {
+      logger.error('AssistantResult: could not record assistant session turn', { err })
+    }
   }
 }

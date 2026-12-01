@@ -311,3 +311,44 @@ UPDATE platform.autopilot
                               WHERE k NOT IN ('harvest.approve', 'journal.approve') AND k NOT LIKE 'app.%')
  WHERE unlocked_kinds && ARRAY['harvest.approve', 'journal.approve']
     OR EXISTS (SELECT 1 FROM unnest(unlocked_kinds) AS k WHERE k LIKE 'app.%');
+
+-- Centralized chat session memory & rolling summary (v2.5 Wave 1).
+-- Operational chat logs stay without dxos_audit_row so high-frequency turns do not flood the hash chain.
+CREATE TABLE IF NOT EXISTS platform.chat_sessions (
+  id              uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  htx_code        text        NOT NULL,
+  channel         text        NOT NULL CHECK (channel IN ('telegram', 'zalo', 'web')),
+  external_user_id text       NOT NULL,
+  linked_user_id  text        NULL,
+  workflow_kind   text        NOT NULL DEFAULT 'intake' CHECK (workflow_kind IN ('intake', 'sales', 'cs', 'general')),
+  status          text        NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'handed_off', 'closed')),
+  active_flow     text        NULL,
+  active_step     text        NULL,
+  collected_slots jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  summary         text        NOT NULL DEFAULT '',
+  summarized_turn integer     NOT NULL DEFAULT 0 CHECK (summarized_turn >= 0),
+  turn_count      integer     NOT NULL DEFAULT 0 CHECK (turn_count >= 0),
+  last_message_at timestamptz NOT NULL DEFAULT now(),
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS chat_sessions_one_open
+  ON platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind)
+  WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS chat_sessions_unsummarized
+  ON platform.chat_sessions (htx_code, last_message_at)
+  WHERE (turn_count - summarized_turn) >= 8;
+
+CREATE TABLE IF NOT EXISTS platform.chat_messages (
+  id         bigserial   PRIMARY KEY,
+  session_id uuid        NOT NULL REFERENCES platform.chat_sessions(id) ON DELETE CASCADE,
+  htx_code   text        NOT NULL,
+  turn_index integer     NOT NULL CHECK (turn_index >= 1),
+  role       text        NOT NULL CHECK (role IN ('user', 'assistant', 'staff')),
+  content    text        NOT NULL,
+  intent     jsonb       NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (session_id, turn_index)
+);
+CREATE INDEX IF NOT EXISTS chat_messages_session_turn
+  ON platform.chat_messages (session_id, turn_index DESC);

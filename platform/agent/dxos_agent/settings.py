@@ -45,12 +45,16 @@ class AgentChoice:
 class AgentSettings:
     agents: Mapping[str, AgentChoice] = field(default_factory=dict)
     report_time: str = DEFAULT_REPORT_TIME
-    # Unknown budget counts as spent: external providers are only used when the web says the budget allows it.
+    # Unknown budget counts as spent when capped: external providers run freely unless an explicit monthly limit is exhausted.
     budget_exhausted: bool = True
+    budget_has_limit: bool = True
     thresholds: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
-    def choice_for(self, agent: str) -> AgentChoice:
-        return self.agents.get(agent, AgentChoice())
+    def choice_for(self, agent: str, default_provider: str = OLLAMA) -> AgentChoice:
+        if agent in self.agents:
+            return self.agents[agent]
+        fallback_provider = default_provider if default_provider in _KNOWN_PROVIDERS else OLLAMA
+        return AgentChoice(provider=fallback_provider)
 
     def thresholds_for(self, agent: str) -> dict[str, Any]:
         """The agent's defaults, with each key the web set to a value of the same type replacing its default."""
@@ -80,10 +84,12 @@ class AgentSettings:
                 thresholds[str(name)] = item["thresholds"]
         report_time = payload.get("report_time")
         budget = payload.get("budget") or {}
+        budget_has_limit = budget.get("monthly_limit_usd") is not None if "monthly_limit_usd" in budget else True
         return cls(
             agents=agents,
             report_time=report_time if isinstance(report_time, str) and _REPORT_TIME_RE.match(report_time) else DEFAULT_REPORT_TIME,
             budget_exhausted=budget.get("exhausted") is not False,
+            budget_has_limit=budget_has_limit,
             thresholds=thresholds,
         )
 
@@ -96,12 +102,14 @@ def _typed(value: Any, default: Any) -> Any:
     return value if isinstance(value, kinds) and not isinstance(value, bool) else default
 
 
-def fetch_settings(gateway: CoreGatewayClient) -> AgentSettings:
-    """Read the settings; on any failure the cycle runs on Ollama with the default report time."""
+def fetch_settings(gateway: CoreGatewayClient, default_provider: str = OLLAMA) -> AgentSettings:
+    """Read the settings; on failure keep external default active if explicitly configured without a local budget cap."""
     try:
         return AgentSettings.from_payload(gateway.get_settings())
     except Exception:
-        log.warning("Agent settings unavailable; using Ollama defaults for this cycle")
+        log.warning("Agent settings unavailable; using %s defaults for this cycle", default_provider)
+        if default_provider in ("anthropic", "openai"):
+            return AgentSettings(budget_exhausted=False, budget_has_limit=False)
         return AgentSettings()
 
 
@@ -109,12 +117,13 @@ def choose_providers(
     settings: AgentSettings,
     agent: str,
     providers: Mapping[str, LLMProvider],
+    default_provider: str = OLLAMA,
 ) -> tuple[LLMProvider, LLMProvider | None]:
     """Primary provider for one run and the fallback after it. Ollama is the last LLM step; the rules come after that."""
     internal = providers[OLLAMA]
-    choice = settings.choice_for(agent)
+    choice = settings.choice_for(agent, default_provider=default_provider)
     external = providers.get(choice.provider)
-    if choice.provider == OLLAMA or external is None or settings.budget_exhausted:
+    if choice.provider == OLLAMA or external is None or (settings.budget_exhausted and settings.budget_has_limit):
         return internal, None
     # Each run sets the model it uses; the provider object keeps its rate-limit state across runs.
     external.model = choice.model or external.default_model

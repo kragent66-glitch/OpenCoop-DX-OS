@@ -64,10 +64,18 @@ type Meta = Record<string, unknown>
 /** The conversation calls the engine makes; the handler passes the Prisma repository. */
 export type ConversationStore = Pick<TelegramRepository, 'conversationOf' | 'setFlow' | 'deleteConversation' | 'auditEvent'>
 
+/** Context forwarded to A7 when a user replies naturally inside an active action flow. */
+export interface FollowUpFlowContext {
+  activeFlow: string
+  activeStep: string
+  collectedSlots: Record<string, unknown>
+}
+
 /** Starts a request for the assistant; false when the cooperative's agent is offline or the text is too long. */
 export interface AssistantSubmitter {
   /** `messageId` is the Telegram message of the sentence; it names the draft a plugin action may produce. `photoKey` is the photo sent with it. */
   submit(user: ChatUser, text: string, now: Date, messageId?: number, photoKey?: string): Promise<boolean>
+  submitFollowUp?(user: ChatUser, text: string, now: Date, followUp: FollowUpFlowContext, messageId?: number): Promise<boolean>
 }
 
 export interface ProposalMessage {
@@ -402,6 +410,18 @@ export class ChatEngine {
   }
 
   private async runIntent(user: ChatUser, intent: Intent, now: Date, sourceRef?: string, photoKey?: string): Promise<OutboxReply[]> {
+    const open = await this.deps.repo.conversationOf(user.telegramUserId)
+    const openLive = open?.kind === 'flow' && !expired(open, now) ? open : null
+    if (intent.reset) {
+      await this.discard(user.telegramUserId)
+      return [
+        send(
+          user.chatId,
+          intent.replyVi ?? TELEGRAM_TEXT.flowCancelled,
+          menuKeyboard(user.tenant.role, this.deps.callbackKey, user.packs)
+        ),
+      ]
+    }
     if (intent.type === 'tool') {
       const tool = this.toolNamed(intent.name)
       if (!tool) return [this.notUnderstood(user)]
@@ -413,9 +433,65 @@ export class ChatEngine {
       if (!action) return [this.notUnderstood(user)]
       const { slots, extra } = action.prefill ? action.prefill(intent.args) : { slots: sanitizeArgs(action.args, intent.args), extra: {} }
       const takesPhoto = action.photo !== undefined
-      return (await this.startAction(user, action.name, slots, now, { extra: { ...extra, ...(photoKey && takesPhoto && { [PHOTO_KEY]: photoKey }) }, sourceRef })).replies
+      let response: UpdateResponse
+      if (openLive && openLive.flow === action.name) {
+        const prevPrefill =
+          openLive.state[PREFILL_KEY] && typeof openLive.state[PREFILL_KEY] === 'object'
+            ? (openLive.state[PREFILL_KEY] as Meta)
+            : {}
+        const baseSlots: Meta = { ...prevPrefill, ...payloadOf(openLive.state) }
+        for (const key of Object.keys(intent.args)) {
+          if (!(key in slots)) delete baseSlots[key]
+        }
+        const mergedSlots = { ...baseSlots, ...slots }
+        const keptSource = typeof openLive.state[SOURCE_KEY] === 'string' ? (openLive.state[SOURCE_KEY] as string) : sourceRef
+        const keptPhoto =
+          photoKey ?? (typeof openLive.state[PHOTO_KEY] === 'string' ? (openLive.state[PHOTO_KEY] as string) : undefined)
+        const baseMeta: Meta = {
+          ...extra,
+          ...(keptPhoto && takesPhoto && { [PHOTO_KEY]: keptPhoto }),
+          ...(keptSource && action.prefill && { [SOURCE_KEY]: keptSource }),
+        }
+        await this.deps.repo.deleteConversation(user.telegramUserId)
+        response = await this.startAction(user, action.name, mergedSlots, now, { extra: baseMeta, sourceRef: keptSource })
+      } else {
+        response = await this.startAction(user, action.name, slots, now, {
+          extra: { ...extra, ...(photoKey && takesPhoto && { [PHOTO_KEY]: photoKey }) },
+          sourceRef,
+        })
+      }
+      return this.annotateActionReplies(user, action, intent, response.replies, now)
+    }
+    if (intent.replyVi) {
+      if (openLive) return [send(user.chatId, intent.replyVi)]
+      return [send(user.chatId, intent.replyVi, menuKeyboard(user.tenant.role, this.deps.callbackKey, user.packs))]
     }
     return [this.notUnderstood(user)]
+  }
+
+  private async annotateActionReplies(
+    user: ChatUser,
+    action: ChatAction,
+    intent: Extract<Intent, { type: 'action' }>,
+    replies: OutboxReply[],
+    now: Date
+  ): Promise<OutboxReply[]> {
+    if (replies.length === 0) return replies
+    const saved = await this.deps.repo.conversationOf(user.telegramUserId)
+    if (!saved || saved.kind !== 'flow' || expired(saved, now) || saved.step === null || saved.step < 0) return replies
+    const step = action.steps[saved.step]
+    if (!step) return replies
+    let prefix: string | undefined
+    if ((step.kind === 'integer' || step.kind === 'number') && typeof intent.args[step.slot] === 'number') {
+      const value = intent.args[step.slot] as number
+      if (!(value >= step.min && value <= step.max)) {
+        prefix = numberRefusal(step, value, step.kind === 'number')
+      }
+    }
+    if (!prefix && intent.replyVi) prefix = intent.replyVi
+    if (!prefix) return replies
+    const [first, ...rest] = replies
+    return [{ ...first, text: `${prefix}\n${first.text}` }, ...rest]
   }
 
   private async command(user: ChatUser, command: string, text: string, now: Date): Promise<UpdateResponse> {
@@ -440,7 +516,11 @@ export class ChatEngine {
       await this.discard(user.telegramUserId)
       return only([send(chat, TELEGRAM_TEXT.flowExpired)])
     }
-    if (row.step < 0) return only([send(chat, TELEGRAM_TEXT.expectChoice)])
+    if (row.step < 0) {
+      const handled = await this.tryFollowUp(user, row, action.name, '__card__', text, now)
+      if (handled) return handled
+      return only([send(chat, TELEGRAM_TEXT.expectChoice)])
+    }
     if (!action.roles.includes(user.tenant.role)) return only([send(chat, TELEGRAM_TEXT.noPermission(action.titleVi))])
     if (this.lacksPack(user, action)) return only([send(chat, TELEGRAM_TEXT.packMissing(action.titleVi))])
 
@@ -453,35 +533,75 @@ export class ChatEngine {
         state[step.slot] = text
         break
       case 'integer': {
-        const value = /^-?\d+$/.test(text) ? Number(text) : NaN
-        if (!(value >= step.min && value <= step.max)) {
-          return only([send(chat, numberRefusal(step, value, false))])
+        if (/^-?\d+$/.test(text)) {
+          const value = Number(text)
+          if (!(value >= step.min && value <= step.max)) {
+            return only([send(chat, numberRefusal(step, value, false))])
+          }
+          state[step.slot] = value
+          break
         }
-        state[step.slot] = value
-        break
+        const handled = await this.tryFollowUp(user, row, action.name, step.slot, text, now)
+        if (handled) return handled
+        return only([send(chat, numberRefusal(step, NaN, false))])
       }
       case 'number': {
-        const value = /^-?\d+([.,]\d{1,2})?$/.test(text) ? Number(text.replace(',', '.')) : NaN
-        if (!(value >= step.min && value <= step.max)) {
-          return only([send(chat, numberRefusal(step, value, true))])
+        if (/^-?\d+([.,]\d{1,2})?$/.test(text)) {
+          const value = Number(text.replace(',', '.'))
+          if (!(value >= step.min && value <= step.max)) {
+            return only([send(chat, numberRefusal(step, value, true))])
+          }
+          state[step.slot] = value
+          break
         }
-        state[step.slot] = value
-        break
+        const handled = await this.tryFollowUp(user, row, action.name, step.slot, text, now)
+        if (handled) return handled
+        return only([send(chat, numberRefusal(step, NaN, true))])
       }
       case 'choice': {
         const choices = (row.state[CHOICES_KEY] as Choice[] | undefined) ?? []
+        if (choices.length > CHOICE_BUTTON_LIMIT) {
+          const wanted = normalizeText(text)
+          const hit = choices.find((choice) => normalizeText(choice.label) === wanted)
+          if (hit) {
+            state[step.slot] = hit.value
+            break
+          }
+        }
+        const handled = await this.tryFollowUp(user, row, action.name, step.slot, text, now)
+        if (handled) return handled
         // Up to 8 choices are buttons only; a longer list is answered by typing a label.
         if (choices.length <= CHOICE_BUTTON_LIMIT) return only([send(chat, TELEGRAM_TEXT.expectChoice)])
-        const wanted = normalizeText(text)
-        const hit = choices.find((choice) => normalizeText(choice.label) === wanted)
-        if (!hit) return only([send(chat, TELEGRAM_TEXT.noMatch)])
-        state[step.slot] = hit.value
-        break
+        return only([send(chat, TELEGRAM_TEXT.noMatch)])
       }
       case 'photo':
         return only([send(chat, TELEGRAM_TEXT.expectPhoto)])
     }
     return this.advance(user, action, state, row.step + 1, now)
+  }
+
+  private async tryFollowUp(
+    user: ChatUser,
+    row: TelegramConversation,
+    activeFlow: string,
+    activeStep: string,
+    text: string,
+    now: Date
+  ): Promise<UpdateResponse | null> {
+    if (!this.deps.requests.submitFollowUp) return null
+    const prevPrefill =
+      row.state[PREFILL_KEY] && typeof row.state[PREFILL_KEY] === 'object'
+        ? (row.state[PREFILL_KEY] as Meta)
+        : {}
+    const ok = await this.deps.requests.submitFollowUp(user, text, now, {
+      activeFlow,
+      activeStep,
+      collectedSlots: { ...prevPrefill, ...payloadOf(row.state) },
+    })
+    if (!ok) return null
+    const ttl = row.step !== null && row.step < 0 ? CARD_TTL_MS : FLOW_TTL_MS
+    await this.deps.repo.setFlow({ ...flowInputOf(row), expiresAt: new Date(now.getTime() + ttl) })
+    return only([send(user.chatId, TELEGRAM_TEXT.thinking)])
   }
 
   private async stepPress(

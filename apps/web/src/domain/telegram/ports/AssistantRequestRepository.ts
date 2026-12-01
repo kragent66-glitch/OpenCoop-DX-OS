@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import type { SessionPromptContext } from '@/domain/agent/chat-session'
+
 export type AssistantRole = 'farmer' | 'officer' | 'manager'
 
 export type AssistantRequestStatus = 'pending' | 'claimed' | 'done' | 'failed' | 'expired'
@@ -24,6 +26,9 @@ export interface AssistantRequestRow {
   /** Absent means Telegram (a request made before the Zalo chat). A Zalo request has `zaloUserId` and empty Telegram fields. */
   channel?: 'telegram' | 'zalo'
   zaloUserId?: string | null
+  /** Optional chat session id & bounded context passed to A7 (v2.5 Wave 1). */
+  sessionId?: string | null
+  sessionContext?: SessionPromptContext | null
 }
 
 export interface NewAssistantRequest {
@@ -35,6 +40,8 @@ export interface NewAssistantRequest {
   text: string
   messageId?: string | null
   photoKey?: string | null
+  sessionId?: string | null
+  sessionContext?: SessionPromptContext | null
 }
 
 /** A request that timed out: the lease route answers its chat with the timeout reply and the menu. */
@@ -56,6 +63,8 @@ export interface NewZaloAssistantRequest {
   userId: string
   role: AssistantRole
   text: string
+  sessionId?: string | null
+  sessionContext?: SessionPromptContext | null
 }
 
 export interface AssistantRequestRepository {

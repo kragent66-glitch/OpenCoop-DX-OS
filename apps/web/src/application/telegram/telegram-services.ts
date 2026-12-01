@@ -11,6 +11,8 @@ import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxPr
 import { ensureAppActions, getAction, type StarterRole } from '@/application/agent/action-catalog'
 import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
 import { CreateUserDraftUseCase } from '@/application/agent/intake/CreateUserDraftUseCase'
+import { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
 import { PrismaZaloConversationRepository } from '@/infrastructure/db/zalo/PrismaZaloConversationRepository'
 import { ZALO_TEXT } from '@/application/zalo/ZaloIntakeEngine'
 import { zaloCsOutbox, zaloInboundRepository } from '@/application/zalo/zalo-services'
@@ -85,6 +87,7 @@ export function chatServices(): ChatServices {
     photos: new TelegramPhotoStore(),
     speech: piperBulletinSpeech(),
     requests: new PrismaAssistantRequestRepository(),
+    sessions: chatSessionService(),
     householdId: async (userId) =>
       (await new GetFarmerHouseholdUseCase(new PrismaHouseholdRepository()).execute(userId))?.id ?? null,
     appActions: (htxCode, name) => {
@@ -126,6 +129,10 @@ function proposalReplies(): ProposalReplyNotifier {
   })
 }
 
+function chatSessionService(): ChatSessionService {
+  return new ChatSessionService(new PostgresChatSessionRepository())
+}
+
 export function assistantRequests(): AssistantRequests {
   return new AssistantRequests(new PrismaAssistantRequestRepository(), telegramRepository(), new TelegramPhotoStore(), async (rows) => {
     // A Zalo request the assistant did not answer in time: the member hears it and the waiting state is dropped.
@@ -134,7 +141,7 @@ export function assistantRequests(): AssistantRequests {
       await conversations.delete(row.zaloUserId)
       await zaloCsOutbox().enqueue([{ htxCode: row.htxCode, zaloUserId: row.zaloUserId, kind: 'chat', text: ZALO_TEXT.timeout }])
     }
-  })
+  }, chatSessionService())
 }
 
 /** Applies an agent's intent for a claimed request: the same engine and live role reads as the chat updates. */
@@ -170,6 +177,7 @@ export function assistantResultUseCase(): AssistantResultUseCase {
     photos: services.photos,
     // Loaded on use: the Zalo chat services import this file.
     zalo: { applyIntent: async (row, intent, now) => (await import('@/application/zalo/zalo-intake-services')).applyZaloIntent(row, intent, now) },
+    sessions: chatSessionService(),
   })
 }
 
