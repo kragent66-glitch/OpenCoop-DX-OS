@@ -23,7 +23,7 @@ def service(manifest, app_dir="miniapps/tea-tour"):
 def test_compose_has_every_hardening_option(manifest):
     svc = service(manifest)
     assert svc["read_only"] is True
-    assert svc["tmpfs"] == ["/tmp"]
+    assert svc["tmpfs"] == ["/tmp:mode=1777"]  # kept writable for the non-root user after a restart
     assert svc["cap_drop"] == ["ALL"]
     assert svc["security_opt"] == ["no-new-privileges:true"]
     assert svc["mem_limit"] == "256m"

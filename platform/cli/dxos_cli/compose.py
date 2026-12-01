@@ -47,7 +47,7 @@ def render_app_compose(manifest: dict, app_dir: Path) -> dict:
         "restart": "unless-stopped",
         "user": APP_USER,
         "read_only": True,
-        "tmpfs": ["/tmp"],
+        "tmpfs": ["/tmp:mode=1777"],  # explicit: a tmpfs on a path the image lacks comes back 0755 after a restart
         "cap_drop": ["ALL"],
         "security_opt": ["no-new-privileges:true"],
         "mem_limit": "256m",
