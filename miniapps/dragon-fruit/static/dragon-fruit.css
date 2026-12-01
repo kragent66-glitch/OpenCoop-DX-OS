@@ -205,3 +205,30 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .df-meta li { padding: 2px 8px; color: var(--df-seed); background: var(--df-blush); border-radius: 6px; }
 .df-meta li.df-off { color: var(--df-grey); background: transparent; border: 1px dashed var(--df-line); }
 
+/* ---------- 8. Figures: big number, small label, edge by state ---------- */
+.df-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--spacing-3);
+  margin: 0 0 var(--spacing-5);
+  padding: 0;
+  list-style: none;
+}
+.df-stat {
+  padding: var(--spacing-3) var(--spacing-4);
+  background: var(--df-card);
+  border: 1px solid var(--df-line);
+  border-left: 6px solid #D6246E;
+  border-radius: 8px;
+}
+.df-stat-ok { border-left-color: var(--df-stem); }
+.df-stat-alert { border-left-color: var(--df-gate); border-left-width: 10px; background: var(--df-gate-bg); }
+.df-stat form, .df-stat p { margin: var(--spacing-2) 0 0; }
+.df-stat-value { display: block; color: var(--df-seed); font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
+.df-stat-label { display: block; color: var(--df-grey); font-size: 0.82rem; font-weight: 600; }
+.df-stat-alert .df-stat-value, .df-stat-alert .df-stat-label { color: var(--df-gate-ink); }
+
+/* Cold rooms out of range: a strong orange-red band, the text stays dark on light orange. */
+.df-cold-alert td:first-child { box-shadow: inset 8px 0 var(--df-gate); }
+.df-cold-alert td { background: var(--df-gate-bg); }
+
