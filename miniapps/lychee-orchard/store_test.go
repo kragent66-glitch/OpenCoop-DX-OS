@@ -4,6 +4,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -165,5 +167,20 @@ func TestMigrationHasNoCheckForThePhiGate(t *testing.T) {
 	}
 	if !strings.Contains(sql, "no CHECK for the PHI gate") {
 		t.Error("the comment that says where the PHI CHECK would be is missing")
+	}
+}
+
+// M2: the upper bounds sit under the column types (numeric(10,2) and numeric(6,3) round up), so a value just under
+// the limit is a RuleError, not a database error. These checks run before the transaction, so no pool is needed.
+func TestDoseBoundsStayUnderTheColumnTypes(t *testing.T) {
+	var store PgStore
+	ctx := context.Background()
+	in := SprayInput{BlockCode: "B1", SprayedOn: "2026-12-01", ProductID: "6f2c9a10-1b3d-4e5f-8a01-0000000000c1", DoseUnit: "ML_PER_16L", Tanks: 1, DoseAmount: 99999999.5}
+	var rule *RuleError
+	if _, err := store.RecordSpray(ctx, "LN", in, "2026-12-01", nil); !errors.As(err, &rule) || rule.MessageVI == "" {
+		t.Errorf("dose 99999999.5: %v", err)
+	}
+	if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: "2026-12-01", DoseKgy: 999.5, CertNo: "x"}); !errors.As(err, &rule) {
+		t.Errorf("dose 999.5 kGy: %v", err)
 	}
 }
