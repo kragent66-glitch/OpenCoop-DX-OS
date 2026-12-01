@@ -75,18 +75,22 @@ export class PrismaAssistantRequestRepository implements AssistantRequestReposit
   }
 
   async claim(htxCode: string, limit: number, now: Date): Promise<AssistantRequestRow[]> {
+    // Ordered in SQL: created_at has microseconds, a JS Date only milliseconds, so a sort after mapping ties within 1 ms.
     const rows = await prisma.$queryRaw<RequestDbRow[]>`
-      UPDATE platform.assistant_requests SET status = 'claimed', claimed_at = ${now}
-      WHERE id IN (
-        SELECT id FROM platform.assistant_requests
-        WHERE htx_code = ${htxCode} AND status = 'pending'
-        ORDER BY created_at
-        LIMIT ${limit}
-        FOR UPDATE SKIP LOCKED
+      WITH claimed AS (
+        UPDATE platform.assistant_requests SET status = 'claimed', claimed_at = ${now}
+        WHERE id IN (
+          SELECT id FROM platform.assistant_requests
+          WHERE htx_code = ${htxCode} AND status = 'pending'
+          ORDER BY created_at, id
+          LIMIT ${limit}
+          FOR UPDATE SKIP LOCKED
+        )
+        RETURNING *
       )
-      RETURNING ${REQUEST_COLUMNS}
+      SELECT ${REQUEST_COLUMNS} FROM claimed ORDER BY created_at, id
     `
-    return rows.map(mapRequest).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+    return rows.map(mapRequest)
   }
 
   async find(id: string): Promise<AssistantRequestRow | null> {

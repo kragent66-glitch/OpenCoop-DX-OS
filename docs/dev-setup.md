@@ -60,7 +60,7 @@ docker exec -it opentea-n8n n8n import:workflow --input=/tmp/system-error-alert.
 
 ### Công tắc `DXOS_LABS`
 
-`DXOS_LABS` (trong `.env`, mẫu ở `.env.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để mở các tính năng đóng băng theo ADR 0005: xưởng mini-app, tự vận hành, agent chiến lược, MCP và đồng bộ nhân sự. Compose truyền biến cho `web` và `dxos-agent`; web đọc giá trị lúc gọi nên không cần dựng lại ảnh, chỉ cần tạo lại container `web` và `dxos-agent` sau khi đổi `.env`. Khi tắt, các route đó trả 404 và agent không lên lịch job tương ứng. Workflow đã xoá ở GĐ0 (`vietnam_market_sync`, `worldbank_sync`, `faostat_sync`, `nasa_power_sync`, `wto_tariffs`) không còn trong danh sách import.
+`DXOS_LABS` (trong `.env`, mẫu ở `.env.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để mở các tính năng đóng băng theo ADR 0005: xưởng mini-app, agent chiến lược, MCP và đồng bộ nhân sự (A8, A11, A12). Chế độ tự vận hành không cần công tắc này từ 1.34.0: nó chạy cho mọi HTX khi trưởng HTX bật, chỉ với việc rủi ro thấp. Compose truyền biến cho `web` và `dxos-agent`; web đọc giá trị lúc gọi nên không cần dựng lại ảnh, chỉ cần tạo lại container `web` và `dxos-agent` sau khi đổi `.env`. Khi tắt, các route đó trả 404 và agent không lên lịch job tương ứng. Workflow đã xoá ở GĐ0 (`vietnam_market_sync`, `worldbank_sync`, `faostat_sync`, `nasa_power_sync`, `wto_tariffs`) không còn trong danh sách import.
 
 ### Việc còn lại đã biết
 
@@ -92,6 +92,18 @@ KEYCLOAK_ADMIN_PASSWORD=<mật khẩu admin Keycloak>
 ```
 
 Thiếu hai biến thì đề xuất vẫn được duyệt, nhưng bước thực hiện báo "Không thể thực hiện đề xuất". Log của web khi đó ghi `Keycloak admin credentials are not configured`. Đặt xong, chạy `make web-up` để web nhận cấu hình mới.
+
+### Chưa kiểm với API Zalo thật
+
+Phần Zalo hai chiều (1.37.0) đã có test và một stub, nhưng ba điều sau chưa đối chiếu được với tài liệu chính thức của Zalo (các trang của `developers.zalo.me` dựng bằng JavaScript nên không đọc tự động được; công thức của bên thứ ba cố ý không dùng). Mỗi điều nằm sau một chỗ nối và một cờ, nên khi chưa xác nhận thì hệ thống từ chối hoặc không làm gì chứ không đoán:
+
+| Điều chưa kiểm | Chỗ nối | Cờ | Khi cờ còn tắt |
+| --- | --- | --- | --- |
+| Công thức và header chữ ký webhook, dạng JSON của sự kiện, máy chủ ảnh | `verifyAndParseZaloEvent` (`apps/web/src/domain/zalo/webhook-signature.ts`), `ZALO_MEDIA_HOSTS` (relay `platform/zalo/dxos_zalo`) | `ZALO_INBOUND_VERIFIED = false` | `POST /api/public/zalo/webhook` trả 503 `ZALO_INBOUND_NOT_VERIFIED`; thẻ "Kết nối Zalo" ẩn; `POST /api/zalo/link` trả 409 `ZALO_INBOUND_UNAVAILABLE`; không tải ảnh nào |
+| API tin tư vấn (CS): địa chỉ, thân, trường trả về, mã lỗi "ngoài khung tương tác" và các mã lỗi vĩnh viễn | `send_cs_message` (`platform/zalo/dxos_zalo/cs_api.py`) | `CS_API_VERIFIED = False` | Relay không gọi mạng và không thuê hàng đợi; các hàng `zalo_cs_outbox` nằm ở `pending`, không tốn lượt thử, không bị đánh `failed` |
+| Luồng tôm đầu cuối trên Zalo | smoke `smoke-zalo.sh` chưa có bước này | cần một sự kiện có chữ ký | Chỉ có test đơn vị và tích hợp; chưa có smoke trên stack |
+
+Để bật toàn bộ: (1) điền `verifyAndParseZaloEvent` và đặt `ZALO_INBOUND_VERIFIED = true`; (2) điền `ZALO_MEDIA_HOSTS`; (3) xác nhận API CS rồi đặt `CS_ENDPOINT`, thân, `CS_OUT_OF_WINDOW_CODES`, các mã lỗi vĩnh viễn (hiện chưa có mã nào được coi là vĩnh viễn, nên người không theo dõi OA bị thử lại 6 lần) và `CS_API_VERIFIED = True`; (4) viết bước smoke: liên kết `farmer_st`, gửi câu về tôm, trả lời các bước đánh số và "Gửi", duyệt trên Telegram, kiểm dòng `feedings` và tin "Đã ghi: …" ở stub, cùng hướng dẫn liên kết cho người gửi chưa liên kết; (5) quản trị nền tảng đặt `app_id` và khoá webhook bằng `/platform/zalo` rồi chuyển một địa chỉ HTTPS công khai tới cổng APISIX 9080 (`/api/public/zalo/webhook`; dùng chuyển tiếp TCP hoặc bật `real-ip`, vì sau một reverse proxy mọi người gọi dùng chung một xô 120 yêu cầu mỗi 60 giây). Chi tiết từng điểm nằm ở "Upgrade notes" của 1.37.0 trong [CHANGELOG.md](../CHANGELOG.md).
 
 ### Telegram
 
@@ -128,9 +140,9 @@ Một lần chạy đầy đủ (không có mẫu đường dẫn) còn thử đ
 
 **Schema `core` và `DATABASE_URL`.** Tám bảng `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data` nằm ở schema `core`; migration đặt `search_path = "$user", public, core, app_tea` cho role chủ trong cơ sở dữ liệu này nên SQL không ghi schema (n8n, script, smoke, `./dxos`) vẫn chạy. Kết nối đang mở giữ đường dẫn cũ tới khi nối lại, nên sau `migrate` phải khởi động lại các dịch vụ (`make platform-up` khởi động lại `hasura`, `apisix` và `n8n` đang chạy; `make web-stop` dừng web trước khi migrate trên cài đặt đang chạy). `DATABASE_URL` không được có `?schema=`: Prisma ghim `search_path` về một schema và SQL thô không thấy bảng đã dời (web bỏ tham số này và cảnh báo một lần; bộ lọc không bắt khoá mã hoá phần trăm như `sch%65ma=` và `options=-c search_path=...`, hai dạng này vẫn ghim đường dẫn). SQL mới ghi `core.<bảng>` khi cần chắc chắn, không ghi `public.<bảng lõi>`. Từ v1.31.0 hai mươi tám bảng chè (`parcels`, `lots`, `member_ledger_entries`, ...; danh sách trong `scripts/schema-move-rollback-tea.sql`) nằm ở schema `app_tea` theo đúng cách đó: SQL mới ghi `app_tea.<bảng>`, không ghi `public.<bảng chè>`.
 
-### Nâng cấp từ 1.29.0 lên 1.37.0
+### Nâng cấp từ 1.29.0 lên 1.38.0
 
-Một cài đặt đi thẳng từ 1.29.x lên 1.37.0 áp mọi thay đổi dưới đây trong một lần (một lần `migrate` chạy cả hai migration). Lệnh từng bước cho ba loại cài đặt nằm ở README, mục "Nâng cấp một cài đặt đang chạy" (và "Lùi về bản trước"); ghi chú đầy đủ của từng bản nằm ở "Upgrade notes" của [CHANGELOG.md](../CHANGELOG.md). Web cũ không được chạy trong lúc `migrate` (hai migration đổi schema của bảng), và sao lưu cơ sở dữ liệu trước.
+Một cài đặt đi thẳng từ 1.29.x lên 1.38.0 áp mọi thay đổi dưới đây trong một lần (một lần `migrate` chạy cả hai migration). Lệnh từng bước cho ba loại cài đặt nằm ở README, mục "Nâng cấp một cài đặt đang chạy" (và "Lùi về bản trước"); ghi chú đầy đủ của từng bản nằm ở "Upgrade notes" của [CHANGELOG.md](../CHANGELOG.md). Web cũ không được chạy trong lúc `migrate` (hai migration đổi schema của bảng), và sao lưu cơ sở dữ liệu trước.
 
 | Bản | Cơ sở dữ liệu và dịch vụ | Việc làm tay |
 | --- | --- | --- |
@@ -142,8 +154,9 @@ Một cài đặt đi thẳng từ 1.29.x lên 1.37.0 áp mọi thay đổi dư�
 | 1.35.0 | `13-registered-assets.sql` thêm bảng `telemetry.alert_state` (chống dội sự kiện ngưỡng 15 phút; idempotent, không kiểm toán). Không migration, không dịch vụ mới. App `shrimp-farm` 0.2.0 cần lõi từ 1.35.0 | Không có cho lõi: lượt `platform-init` của `make platform-up` / `make demo-up` thêm bảng (bộ nhận MQTT mới ghi vào nó, nên phải chạy lượt init trước khi khởi động bộ nhận mới). App `shrimp-farm` đã cài: `./dxos upgrade miniapps/shrimp-farm` sau khi web đã lên 1.35.0 |
 | 1.36.0 | `09-telegram.sql` thêm cột nullable `platform.assistant_requests.message_id` (từ phần nạp bằng câu nói) và `photo_key` (ảnh gửi kèm câu), và cho vai `accountant` hỏi trợ lý. Ảnh của bản nháp nằm ở `intake/<HTX>/` trong bucket `agrimarket-private`. Không migration, không dịch vụ mới. App `shrimp-farm` 0.3.0 cần lõi từ 1.36.0 | Lượt `platform-init` phải chạy trước khi web mới khởi động (web chọn các cột mới; chưa có cột thì mọi yêu cầu của trợ lý Telegram lỗi). `./dxos apps actor enable` nếu chưa bật (web cần nó để chạy hành động và kiểm của app), rồi `./dxos upgrade miniapps/shrimp-farm` (dựng lại container và ghi route kiểm `pond_active`; nếu cổng đang tắt lúc đó thì `make gateway-sync` rồi `make apps-recreate`) |
 | 1.37.0 | `09-telegram.sql` thêm `platform.assistant_requests.channel` và `zalo_user_id` (`telegram_user_id`, `chat_id` thành nullable dưới một CHECK mà dòng cũ thoả); `10-zalo.sql` thêm bảng `zalo_links` (có kiểm toán), `zalo_link_codes`, `zalo_inbound`, `zalo_conversations`, `zalo_cs_outbox` và hai cột `app_id`, `webhook_secret_enc` của `zalo_credentials`. Route công khai `zalo-webhook` và plugin `client-control` ở cổng. Không migration, không dịch vụ mới | Lượt `platform-init` phải chạy trước khi web mới khởi động (web chọn các cột mới của `zalo_credentials`); rồi `make gateway-sync` và khởi động lại `apisix`. Nhận tin từ Zalo vẫn đóng (503 `ZALO_INBOUND_NOT_VERIFIED`) cho tới khi hàm kiểm chữ ký được điền từ tài liệu chính thức; xem "Upgrade notes" của 1.37.0 trong CHANGELOG |
+| 1.38.0 | Không migration, không bảng hay cột mới của lõi, không dịch vụ mới. Giao diện Trung tâm duyệt v2 (hai làn, duyệt lô, chip luật, ảnh bằng chứng); route mới của lõi cho app `PUT /files/content` (dịch vụ `files`); metadata Hasura: vai `accountant` đọc `households` và `htx_profiles` của HTX mình. Ba app mới hoặc nâng cấp trong repo: `shrimp-farm` 0.7.0 (migration `002` đến `005` của chính app), `coop-finance` 0.1.0, `coop-ledger` 0.1.0 | Khởi động lại Hasura để nạp metadata (`make platform-up` / `make demo-up` làm; gói phát hành thì `restart hasura apisix`). App `shrimp-farm` đã cài: `./dxos upgrade miniapps/shrimp-farm` sau khi web đã lên 1.38.0 (manifest đòi lõi từ 1.38.0 vì tải tệp chứng nhận cần route mới). Không bước nào khác cho Trung tâm duyệt |
 
-Lùi về bản trước: về 1.36.x, 1.35.x, 1.34.x, 1.33.x và 1.32.x không cần SQL (1.37.0 chỉ thêm bảng và cột mà bản cũ bỏ qua; 1.36.0 chỉ thêm hai cột nullable mà bản cũ bỏ qua; 1.35.0 chỉ thêm một bảng mà bản cũ không đọc; 1.34.0 chỉ thêm cột nullable mà web cũ bỏ qua; 1.33.0 không đổi cơ sở dữ liệu); về 1.30.x chạy script lùi của chè; về 1.29.x chạy script chè rồi script lõi. Lệnh nằm ở README, mục "Lùi về bản trước".
+Lùi về bản trước: về 1.37.x, 1.36.x, 1.35.x, 1.34.x, 1.33.x và 1.32.x không cần SQL (1.38.0 không đổi cơ sở dữ liệu của lõi; 1.37.0 chỉ thêm bảng và cột mà bản cũ bỏ qua; 1.36.0 chỉ thêm hai cột nullable mà bản cũ bỏ qua; 1.35.0 chỉ thêm một bảng mà bản cũ không đọc; 1.34.0 chỉ thêm cột nullable mà web cũ bỏ qua; 1.33.0 không đổi cơ sở dữ liệu); về 1.30.x chạy script lùi của chè; về 1.29.x chạy script chè rồi script lõi. Lệnh nằm ở README, mục "Lùi về bản trước".
 
 ## Demo sân khấu 10 phút
 

@@ -80,7 +80,7 @@ Trang ao có thêm: hình thức nuôi (`THAM_CANH` hoặc `QCCT`), tuyến kên
 
 ## Giống và giấy kiểm dịch từ 0.3.0 (spec 2026-11-30, Q2)
 
-- **Cần lõi có `PUT /files/content` và `GET /files/content`** (cùng PR này). App trong `dxos-apps-net` không tới được `upload_url` của `POST /files`, nên gửi nội dung tệp qua cổng; khi mở tệp, app đọc byte qua cổng và trả về dạng tệp tải xuống, vì web không cho trang của app chuyển hướng ra địa chỉ S3. Manifest khai `requires.core: ">=1.36.0"`. Trên lõi chưa có API này, tải giấy kiểm dịch và ảnh báo bệnh báo "Lõi chưa nhận tệp" (502).
+- **Cần lõi có `PUT /files/content` và `GET /files/content`** (cùng PR này). App trong `dxos-apps-net` không tới được `upload_url` của `POST /files`, nên gửi nội dung tệp qua cổng; khi mở tệp, app đọc byte qua cổng và trả về dạng tệp tải xuống, vì web không cho trang của app chuyển hướng ra địa chỉ S3. Manifest khai `requires.core: ">=1.38.0"`, bản đầu có API này, nên CLI từ chối cài trên lõi cũ hơn; nếu lõi vẫn thiếu route (lùi web về 1.37.x), tải giấy kiểm dịch và ảnh báo bệnh báo "Lõi chưa nhận tệp" (502).
 - Kết quả quét không lưu trong app: mỗi lần hiện danh sách giấy và mỗi lần lưu lô giống, app hỏi lõi, vì bộ quét có thể cách ly tệp muộn.
 - Khoá ngoại của `seed_batches` tới giấy kiểm dịch, lịch thả, trại và ao đều mang `htx_code`, nên một lô không thể trỏ sang dữ liệu của HTX khác dù app có lỗi.
 - Hai form nhận tệp: `POST /certificates` được thân tới 10 MB + 64 KB, `POST /incidents` tới 30 MB + 64 KB; mọi route khác vẫn 16 KB.
