@@ -1,0 +1,127 @@
+/* SPDX-License-Identifier: MIT */
+/* SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--rounded-lg);
+  background: var(--card);
+  min-width: 0;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+}
+
+.count {
+  margin: 0;
+  font-size: var(--font-size-label);
+  font-weight: 600;
+  color: var(--color-ink-primary);
+}
+
+.clear {
+  min-height: 44px;
+  padding: 0 var(--spacing-2);
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font-size: var(--font-size-meta);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.clear:focus-visible,
+.textarea:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--font-size-meta);
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+}
+
+.textarea {
+  width: 100%;
+  min-width: 0;
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--rounded-md);
+  background: var(--card);
+  color: var(--color-ink-primary);
+  font: inherit;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+.error {
+  margin: 0;
+  font-size: var(--font-size-meta);
+  color: var(--color-danger);
+  overflow-wrap: anywhere;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-1) var(--spacing-2);
+  font-size: var(--font-size-meta);
+  min-width: 0;
+}
+
+.resultTitle {
+  font-weight: 600;
+  color: var(--color-ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.resultMessage {
+  color: var(--color-ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.retry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+}
+
+.meta {
+  margin: 0;
+  font-size: var(--font-size-meta);
+  color: var(--color-ink-tertiary);
+}

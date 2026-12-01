@@ -17,9 +17,15 @@ import {
 } from '@/application/agent/actions/journal-labels'
 import { DISEASE_LABEL_VI } from '@/application/agent/actions/disease-labels'
 import type { DecisionChannel, Evidence, ProposalStatus, Risk } from '@/domain/agent/proposal'
+import type { PolicyVerdict } from '@/domain/agent/policy'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import { dayMonthYear } from '@/lib/weighing/format'
 import { CAMPAIGN_CHANGED_EVENT } from './CampaignPanel'
+import { BatchBar, type BatchRow } from './BatchBar'
+import { ScheduledRunsContext } from './AutoLane'
+import { EvidencePhoto } from './EvidencePhoto'
+import { PolicyChips } from './PolicyChips'
+import { ProposalLanes, RISK_LABEL } from './ProposalLanes'
 import styles from './ProposalInbox.module.css'
 
 export interface ProposalInboxItem {
@@ -43,18 +49,64 @@ export interface ProposalInboxItem {
   decisionChannel?: DecisionChannel | null
   decisionNote?: string | null
   result?: Record<string, unknown> | null
+  /** The stored policy verdicts (null for a row from before the policy layer). */
+  policy?: { verdicts: PolicyVerdict[]; evaluated_at: string; digest: string } | null
+  batchEligible?: boolean
+  foodSafety?: boolean
+  money?: boolean
+  requestedByName?: string | null
+  requestedByRole?: string | null
+  replyChannel?: 'telegram' | 'zalo' | null
+  /** Set while the autopilot still has this run scheduled. */
+  runAt?: string | null
 }
 
 interface ProposalInboxProps {
   role: 'manager' | 'officer'
   /** The server's DXOS_LABS switch: shows the mini-app workshop tab. */
   labs?: boolean
+  /** The proposal named by `?proposal=` (the deep link); it is shown in the approval lane. */
+  focusId?: string
+  /** The auto lane, shown under the approval lane in the open view. */
+  autoLane?: React.ReactNode
 }
 
-const RISK_LABEL: Record<Risk, string> = {
-  low: 'Rủi ro thấp',
-  medium: 'Rủi ro trung bình',
-  high: 'Rủi ro cao',
+/** A scheduled run: still `proposed` with a run time; the auto lane owns it. */
+function isScheduled(item: ProposalInboxItem): boolean {
+  return item.status === 'proposed' && Boolean(item.runAt)
+}
+
+/** The server's batch limit (`MAX_BATCH_IDS`). */
+const BATCH_LIMIT = 50
+
+const BATCH_OUTCOME_LABEL: Record<string, string> = {
+  executed: 'Đã duyệt và thực hiện',
+  failed: 'Thực thi thất bại',
+  rejected: 'Đã từ chối',
+  stale: 'Dữ liệu đã đổi',
+  expired: 'Đề xuất đã hết hạn',
+  already_decided: 'Đã được xử lý trước đó',
+  not_found: 'Không tìm thấy đề xuất',
+  not_eligible: 'Không đủ điều kiện duyệt theo lô',
+  policy_blocked: 'Chính sách không cho phép',
+  self_approval: 'Bạn không thể tự duyệt việc do chính bạn gửi.',
+  check_unavailable: 'Chưa kiểm tra được với ứng dụng. Vui lòng thử lại sau.',
+  not_processed: 'Chưa xử lý',
+}
+
+interface BatchOutcome {
+  id: string
+  outcome: string
+  message_vi?: string
+}
+
+interface CardError {
+  item: ProposalInboxItem
+  message: string
+  reasons: string[]
+  /** 503 POLICY_CHECK_UNAVAILABLE: the same decision can be sent again, with the same edit. */
+  retry: boolean
+  edited?: Record<string, string>
 }
 
 const STATUS_LABEL: Record<ProposalStatus, { label: string; tone: 'green' | 'amber' | 'blue' | 'neutral' | 'danger' }> = {
@@ -352,7 +404,7 @@ function evidenceView(row: Evidence['rows'][number], subject?: JournalSubject, p
   }
 }
 
-export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
+export function ProposalInbox({ role, labs = false, focusId, autoLane }: ProposalInboxProps) {
   const [view, setView] = useState<'open' | 'history'>('open')
   const [items, setItems] = useState<ProposalInboxItem[]>([])
   const [kindFilter, setKindFilter] = useState('all')
@@ -360,6 +412,14 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
   const [isLoading, setIsLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [cardError, setCardError] = useState<CardError | null>(null)
+  const [focus, setFocus] = useState<{ state: 'loading' | 'ready' | 'missing'; item?: ProposalInboxItem }>({ state: 'loading' })
+  // Batch: the checked ids, the last batch's rows, and the decision to send again for rows not processed in time.
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [batchError, setBatchError] = useState<string | null>(null)
+  const [batchRows, setBatchRows] = useState<BatchRow[]>([])
+  const [batchMode, setBatchMode] = useState<{ decision: 'approve' | 'reject'; note?: string } | null>(null)
   const [rejectTarget, setRejectTarget] = useState<ProposalInboxItem | null>(null)
   const [rejectNote, setRejectNote] = useState('')
   const [rejectError, setRejectError] = useState<string | null>(null)
@@ -371,6 +431,21 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
   // Once items are on screen a refresh keeps them, so the focused control stays in place.
   const hasItems = useRef(false)
 
+  const loadFocus = useCallback(async () => {
+    if (!focusId) return
+    try {
+      const res = await fetch(`/api/agent/proposals/${encodeURIComponent(focusId)}`)
+      if (!res.ok) {
+        setFocus({ state: 'missing' })
+        return
+      }
+      const json = await res.json()
+      setFocus({ state: 'ready', item: json.data })
+    } catch {
+      setFocus({ state: 'missing' })
+    }
+  }, [focusId])
+
   const load = useCallback(async () => {
     if (!hasItems.current) setIsLoading(true)
     try {
@@ -378,14 +453,17 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
       const next = json.data ?? []
       hasItems.current = next.length > 0
       setItems(next)
+      // A checked proposal that was decided elsewhere drops out of the selection.
+      setSelected((prev) => new Set(Array.from(prev).filter((id) => next.some((i) => i.id === id))))
       setKindFilter((current) => (current === 'all' || next.some((i) => i.kind === current) ? current : 'all'))
       setLoadFailed(false)
+      void loadFocus()
     } catch {
       setLoadFailed(true)
     } finally {
       setIsLoading(false)
     }
-  }, [view])
+  }, [view, loadFocus])
 
   const loadCampaignTags = useCallback(async () => {
     try {
@@ -416,6 +494,10 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
     if (next === view) return
     hasItems.current = false
     setItems([])
+    setSelected(new Set())
+    setBatchRows([])
+    setBatchError(null)
+    setCardError(null)
     setView(next)
   }
 
@@ -432,11 +514,19 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
   /** Approves, optionally with edited fields. Returns the error message to show, or null on success. */
   const approve = async (item: ProposalInboxItem, edited?: Record<string, string>): Promise<string | null> => {
     setBusyId(item.id)
+    setCardError(null)
     try {
       const { ok, json } = await postDecision(item, edited ? { decision: 'approve', edited_payload: edited } : { decision: 'approve' })
       if (!ok) {
         const message = json?.error?.message || DECISION_ERROR
         toast.error(message)
+        setCardError({
+          item,
+          message,
+          reasons: ((json?.error?.reasons ?? []) as { reason_vi: string }[]).map((r) => r.reason_vi),
+          retry: json?.error?.code === 'POLICY_CHECK_UNAVAILABLE',
+          edited,
+        })
         await load()
         return message
       }
@@ -528,10 +618,247 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
     }
   }
 
-  const kindOptions = Array.from(new Set(items.map((i) => i.kind)))
-  const visible = items.filter(
-    (i) => (kindFilter === 'all' || i.kind === kindFilter) && (riskFilter === 'all' || i.risk === riskFilter)
+  const focusItem = focus.state === 'ready' ? focus.item : undefined
+  const focusedId = focusItem?.id
+  // The deep-linked proposal joins the list, so its card exists whether or not the list already had it.
+  const shown = focusItem && !items.some((i) => i.id === focusItem.id) ? [focusItem, ...items] : items
+  const kindOptions = Array.from(new Set(shown.map((i) => i.kind)))
+  // In the open view the auto lane owns the scheduled runs; the approval lane shows the rest.
+  const laneItems = view === 'open' ? shown.filter((i) => i.id === focusedId || !isScheduled(i)) : shown
+  // The deep-linked card stays visible whatever the filters say (M2).
+  const visible = laneItems.filter(
+    (i) =>
+      i.id === focusedId || ((kindFilter === 'all' || i.kind === kindFilter) && (riskFilter === 'all' || i.risk === riskFilter))
   )
+  const scheduledRuns = items.filter(isScheduled).sort((a, b) => String(a.runAt).localeCompare(String(b.runAt)))
+
+  const selectedKind = shown.find((i) => selected.has(i.id))?.kind ?? null
+  const canBatch = (item: ProposalInboxItem) => item.batchEligible === true && item.canDecide && item.status === 'proposed'
+  const selectDisabled = (item: ProposalInboxItem) =>
+    batchBusy ||
+    !canBatch(item) ||
+    (selectedKind !== null && selectedKind !== item.kind) ||
+    (!selected.has(item.id) && selected.size >= BATCH_LIMIT)
+
+  const toggleSelected = (item: ProposalInboxItem) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(item.id)) next.delete(item.id)
+      else next.add(item.id)
+      return next
+    })
+  }
+
+  const sendBatch = async (
+    ids: string[],
+    decision: 'approve' | 'reject',
+    note?: string
+  ): Promise<{ rows: BatchOutcome[] } | { error: string }> => {
+    try {
+      const res = await fetch('/api/agent/proposals/batch-decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(note === undefined ? { ids, decision } : { ids, decision, note }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) return { error: json?.error?.message || DECISION_ERROR }
+      return { rows: json.data.results as BatchOutcome[] }
+    } catch {
+      return { error: 'Lỗi kết nối khi duyệt theo lô' }
+    }
+  }
+
+  /** Sends the checked proposals as one batch. Rows the server did not reach in time go once more; what is still unprocessed stays checked for "Gửi lại". */
+  const runBatch = async (decision: 'approve' | 'reject', note?: string, retry = false) => {
+    const ids = Array.from(selected)
+    if (ids.length === 0) return
+    setBatchBusy(true)
+    setBatchError(null)
+    setBatchMode({ decision, note })
+    const first = await sendBatch(ids, decision, note)
+    if ('error' in first) {
+      setBatchError(first.error)
+      setBatchBusy(false)
+      return
+    }
+    let outcomes = first.rows
+    const unprocessed = outcomes.filter((r) => r.outcome === 'not_processed').map((r) => r.id)
+    if (unprocessed.length > 0) {
+      const second = await sendBatch(unprocessed, decision, note)
+      if (!('error' in second)) outcomes = outcomes.map((r) => second.rows.find((s) => s.id === r.id) ?? r)
+    }
+    const rows: BatchRow[] = outcomes.map((r) => ({
+      id: r.id,
+      title: shown.find((i) => i.id === r.id)?.titleVi ?? 'Đề xuất',
+      message: r.message_vi ?? BATCH_OUTCOME_LABEL[r.outcome] ?? r.outcome,
+      retry: r.outcome === 'not_processed',
+    }))
+    setBatchRows((prev) => (retry ? [...prev.filter((p) => !rows.some((r) => r.id === p.id)), ...rows] : rows))
+    setSelected(new Set(outcomes.filter((r) => r.outcome === 'not_processed').map((r) => r.id)))
+    setBatchBusy(false)
+    window.dispatchEvent(new Event(CAMPAIGN_CHANGED_EVENT))
+  }
+
+  const scrolledFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (!focusedId || isLoading || scrolledFor.current === focusedId) return
+    const el = document.getElementById(`proposal-${focusedId}`)
+    if (!el) return
+    scrolledFor.current = focusedId
+    el.scrollIntoView?.({ block: 'center' })
+  }, [focusedId, isLoading, shown.length])
+
+  const renderCard = (item: ProposalInboxItem) => {
+    const statusInfo = STATUS_LABEL[item.status]
+    const notice = item.kind === 'notification.internal' ? noticeLink(role, item.payload) : null
+    const subjectById = new Map((item.subjects ?? []).map((s) => [s.id, s]))
+    const decidable = view === 'open' && item.canDecide && item.status === 'proposed'
+    const error = cardError?.item.id === item.id ? cardError : null
+
+    return (
+      <Card key={item.id} id={`proposal-${item.id}`} className={`${styles.card} ${focusedId === item.id ? styles.focused : ''}`}>
+        <div className={styles.cardHeader}>
+          {view === 'open' && (
+            <label className={styles.selectCell}>
+              <input
+                type="checkbox"
+                className={styles.selectBox}
+                aria-label={`Chọn đề xuất: ${item.titleVi}`}
+                checked={selected.has(item.id)}
+                disabled={selectDisabled(item)}
+                onChange={() => toggleSelected(item)}
+              />
+            </label>
+          )}
+          <div className={styles.cardHeading}>
+            <h2 className={styles.cardTitle}>{item.titleVi}</h2>
+            <div className={styles.metaRow}>
+              <span>Agent: {item.agent}</span>
+              <span>·</span>
+              <span>{formatDateTime(item.createdAt)}</span>
+            </div>
+          </div>
+          <div className={styles.badges}>
+            {campaignIds.has(item.id) && <Pill tone="blue" size="md">Trong chiến dịch hôm nay</Pill>}
+            {item.risk === 'high' ? (
+              <span className={styles.dangerPill}>{RISK_LABEL[item.risk]}</span>
+            ) : (
+              <Pill tone={item.risk === 'low' ? 'green' : 'amber'} size="md">{RISK_LABEL[item.risk]}</Pill>
+            )}
+            {(view === 'history' || item.status !== 'proposed') &&
+              (statusInfo.tone === 'danger' ? (
+                <span className={styles.dangerPill}>{statusInfo.label}</span>
+              ) : (
+                <Pill tone={statusInfo.tone} size="md">{statusInfo.label}</Pill>
+              ))}
+          </div>
+        </div>
+
+        <p className={styles.reason}>{item.reasonVi}</p>
+        <PolicyChips item={item} />
+
+        {item.preview.length > 0 && (
+          <div className={styles.section}>
+            <h3 className={styles.sectionTitle}>Xem trước hành động</h3>
+            <ul className={styles.previewList}>
+              {item.preview.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className={styles.section}>
+          <h3 className={styles.sectionTitle}>Bằng chứng</h3>
+          <ul className={styles.evidenceList}>
+            {(item.evidence?.rows ?? []).map((row, idx) => {
+              if (row.table === 'file') {
+                return (
+                  <li key={`${row.table}-${row.id}-${idx}`} className={styles.evidenceItem}>
+                    <div className={styles.evidenceLabel}>Ảnh đính kèm</div>
+                    <EvidencePhoto proposalId={item.id} fileKey={row.id} />
+                  </li>
+                )
+              }
+              const evidence = evidenceView(row, subjectById.get(row.id), item.payload)
+              const link = evidenceLink(role, row.table)
+              return (
+                <li key={`${row.table}-${row.id}-${idx}`} className={styles.evidenceItem}>
+                  <div className={styles.evidenceLabel}>{evidence.title}</div>
+                  {evidence.lines.length > 0 && (
+                    <div className={styles.evidenceLines}>
+                      {evidence.lines.map((line, i) => (
+                        <p key={i} className={styles.evidenceLine}>
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  {evidence.items && evidence.items.length > 0 && (
+                    <ul className={styles.evidenceItems}>
+                      {evidence.items.map((line, i) => (
+                        <li key={i}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {link && (
+                    <Link href={link.href} className={styles.inlineLink}>
+                      {link.label}
+                    </Link>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+          {notice && (
+            <Link href={notice.href} className={styles.inlineLink}>
+              {notice.label}
+            </Link>
+          )}
+        </div>
+
+        {view === 'history' && (
+          <div className={styles.historyMeta}>
+            <span>
+              Người xử lý: <strong>{item.decidedByName || 'Hệ thống'}</strong>
+              {item.decisionChannel ? ` (${item.decisionChannel})` : ''} · {formatDateTime(item.decidedAt)}
+            </span>
+            {item.decisionNote && <p className={styles.historyNote}>Ghi chú: {item.decisionNote}</p>}
+            {item.result && <p className={styles.historyNote}>Kết quả: {formatValue(item.result)}</p>}
+          </div>
+        )}
+
+        {decidable && (
+          <div className={styles.actions}>
+            <Button variant="primary" isLoading={busyId === item.id} disabled={busyId !== null} onClick={() => approve(item)}>
+              Duyệt
+            </Button>
+            {item.editableFields.length > 0 && (
+              <Button variant="secondary" disabled={busyId !== null} onClick={() => openEditModal(item)}>
+                Sửa rồi duyệt
+              </Button>
+            )}
+            <Button variant="danger" disabled={busyId !== null} onClick={() => openRejectModal(item)}>
+              Từ chối
+            </Button>
+          </div>
+        )}
+
+        {error && (
+          <div className={styles.cardError} role="alert">
+            {(error.reasons.length > 0 ? error.reasons : [error.message]).map((line, i) => (
+              <p key={i}>{line}</p>
+            ))}
+            {error.retry && (
+              <Button variant="secondary" disabled={busyId !== null} onClick={() => approve(item, error.edited)}>
+                Thử lại
+              </Button>
+            )}
+          </div>
+        )}
+      </Card>
+    )
+  }
 
   return (
     <div className={styles.container}>
@@ -578,7 +905,10 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
               id="proposal-kind-filter"
               className={styles.select}
               value={kindFilter}
-              onChange={(e) => setKindFilter(e.target.value)}
+              onChange={(e) => {
+                setKindFilter(e.target.value)
+                setSelected(new Set())
+              }}
             >
               <option value="all">Tất cả loại</option>
               {kindOptions.map((kind) => (
@@ -596,7 +926,10 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
               id="proposal-risk-filter"
               className={styles.select}
               value={riskFilter}
-              onChange={(e) => setRiskFilter(e.target.value as 'all' | Risk)}
+              onChange={(e) => {
+                setRiskFilter(e.target.value as 'all' | Risk)
+                setSelected(new Set())
+              }}
             >
               <option value="all">Tất cả mức</option>
               {(Object.keys(RISK_LABEL) as Risk[]).map((risk) => (
@@ -608,6 +941,27 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
           </div>
         </div>
       </div>
+
+      {focus.state === 'missing' && (
+        <Card className={styles.stateCard}>
+          <p className={styles.emptyText} role="status">
+            Không tìm thấy đề xuất
+          </p>
+        </Card>
+      )}
+
+      {view === 'open' && (
+        <BatchBar
+          selectedCount={selected.size}
+          busy={batchBusy}
+          error={batchError}
+          rows={batchRows}
+          onApprove={() => runBatch('approve')}
+          onReject={(note) => runBatch('reject', note)}
+          onRetry={() => batchMode && runBatch(batchMode.decision, batchMode.note, true)}
+          onClear={() => setSelected(new Set())}
+        />
+      )}
 
       {isLoading && items.length === 0 ? (
         <div className={styles.list} aria-busy="true" aria-label="Đang tải đề xuất">
@@ -626,145 +980,24 @@ export function ProposalInbox({ role, labs = false }: ProposalInboxProps) {
             Thử lại
           </Button>
         </Card>
-      ) : items.length === 0 ? (
+      ) : shown.length === 0 ? (
         <Card className={styles.stateCard}>
           <Sparkles size={28} className={styles.emptyIcon} aria-hidden="true" />
           <p className={styles.emptyText}>Chưa có đề xuất nào</p>
         </Card>
       ) : visible.length === 0 ? (
         <Card className={styles.stateCard}>
-          <p className={styles.emptyText}>Không có đề xuất khớp bộ lọc</p>
+          <p className={styles.emptyText}>
+            {view === 'open' && laneItems.length === 0 ? 'Không có đề xuất nào cần duyệt' : 'Không có đề xuất khớp bộ lọc'}
+          </p>
         </Card>
+      ) : view === 'open' ? (
+        <ProposalLanes items={visible} renderItem={renderCard} />
       ) : (
-        <div className={styles.list}>
-          {visible.map((item) => {
-            const statusInfo = STATUS_LABEL[item.status]
-            const notice = item.kind === 'notification.internal' ? noticeLink(role, item.payload) : null
-            const subjectById = new Map((item.subjects ?? []).map((s) => [s.id, s]))
-
-            return (
-              <Card key={item.id} id={`proposal-${item.id}`} className={styles.card}>
-                <div className={styles.cardHeader}>
-                  <div className={styles.cardHeading}>
-                    <h2 className={styles.cardTitle}>{item.titleVi}</h2>
-                    <div className={styles.metaRow}>
-                      <span>Agent: {item.agent}</span>
-                      <span>·</span>
-                      <span>{formatDateTime(item.createdAt)}</span>
-                    </div>
-                  </div>
-                  <div className={styles.badges}>
-                    {campaignIds.has(item.id) && <Pill tone="blue" size="md">Trong chiến dịch hôm nay</Pill>}
-                    {item.risk === 'high' ? (
-                      <span className={styles.dangerPill}>{RISK_LABEL[item.risk]}</span>
-                    ) : (
-                      <Pill tone={item.risk === 'low' ? 'green' : 'amber'} size="md">{RISK_LABEL[item.risk]}</Pill>
-                    )}
-                    {view === 'history' &&
-                      (statusInfo.tone === 'danger' ? (
-                        <span className={styles.dangerPill}>{statusInfo.label}</span>
-                      ) : (
-                        <Pill tone={statusInfo.tone} size="md">{statusInfo.label}</Pill>
-                      ))}
-                  </div>
-                </div>
-
-                <p className={styles.reason}>{item.reasonVi}</p>
-
-                {item.preview.length > 0 && (
-                  <div className={styles.section}>
-                    <h3 className={styles.sectionTitle}>Xem trước hành động</h3>
-                    <ul className={styles.previewList}>
-                      {item.preview.map((line, i) => (
-                        <li key={i}>{line}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                <div className={styles.section}>
-                  <h3 className={styles.sectionTitle}>Bằng chứng</h3>
-                  <ul className={styles.evidenceList}>
-                    {(item.evidence?.rows ?? []).map((row, idx) => {
-                      const view = evidenceView(row, subjectById.get(row.id), item.payload)
-                      const link = evidenceLink(role, row.table)
-                      return (
-                        <li key={`${row.table}-${row.id}-${idx}`} className={styles.evidenceItem}>
-                          <div className={styles.evidenceLabel}>{view.title}</div>
-                          {view.lines.length > 0 && (
-                            <div className={styles.evidenceLines}>
-                              {view.lines.map((line, i) => (
-                                <p key={i} className={styles.evidenceLine}>
-                                  {line}
-                                </p>
-                              ))}
-                            </div>
-                          )}
-                          {view.items && view.items.length > 0 && (
-                            <ul className={styles.evidenceItems}>
-                              {view.items.map((line, i) => (
-                                <li key={i}>{line}</li>
-                              ))}
-                            </ul>
-                          )}
-                          {link && (
-                            <Link href={link.href} className={styles.inlineLink}>
-                              {link.label}
-                            </Link>
-                          )}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                  {notice && (
-                    <Link href={notice.href} className={styles.inlineLink}>
-                      {notice.label}
-                    </Link>
-                  )}
-                </div>
-
-                {view === 'history' && (
-                  <div className={styles.historyMeta}>
-                    <span>
-                      Người xử lý: <strong>{item.decidedByName || 'Hệ thống'}</strong>
-                      {item.decisionChannel ? ` (${item.decisionChannel})` : ''} · {formatDateTime(item.decidedAt)}
-                    </span>
-                    {item.decisionNote && <p className={styles.historyNote}>Ghi chú: {item.decisionNote}</p>}
-                    {item.result && (
-                      <p className={styles.historyNote}>Kết quả: {formatValue(item.result)}</p>
-                    )}
-                  </div>
-                )}
-
-                {view === 'open' && item.canDecide && (
-                  <div className={styles.actions}>
-                    <Button
-                      variant="primary"
-                      isLoading={busyId === item.id}
-                      disabled={busyId !== null}
-                      onClick={() => approve(item)}
-                    >
-                      Duyệt
-                    </Button>
-                    {item.editableFields.length > 0 && (
-                      <Button variant="secondary" disabled={busyId !== null} onClick={() => openEditModal(item)}>
-                        Sửa rồi duyệt
-                      </Button>
-                    )}
-                    <Button
-                      variant="danger"
-                      disabled={busyId !== null}
-                      onClick={() => openRejectModal(item)}
-                    >
-                      Từ chối
-                    </Button>
-                  </div>
-                )}
-              </Card>
-            )
-          })}
-        </div>
+        <div className={styles.list}>{visible.map((item) => renderCard(item))}</div>
       )}
+
+      {view === 'open' && <ScheduledRunsContext.Provider value={scheduledRuns}>{autoLane}</ScheduledRunsContext.Provider>}
 
       <Modal isOpen={editTarget !== null} onClose={closeEditModal} title="Sửa rồi duyệt" size="sm">
         <form onSubmit={submitEdit} className={styles.modalForm}>
