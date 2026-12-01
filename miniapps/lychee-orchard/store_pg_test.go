@@ -20,8 +20,8 @@ import (
 //
 //	LYCHEE_TEST_DB_URL=postgresql://user:password@127.0.0.1:5432/db go test -run PG ./...
 //
-// Every test creates its own schema, applies migrations/001_init.sql in it and drops it at the end. The CI does not run
-// these tests (known limit): the lock is pinned there only by the SQL text test in store_test.go.
+// Every test creates its own schema, applies migrations/001_init.sql in it and drops it at the end. The db-integration job of
+// the CI runs them (scripts/db-integration.sh); the SQL text test in store_test.go pins the lock order on every run.
 func pgStore(t *testing.T) *PgStore {
 	t.Helper()
 	raw := os.Getenv("LYCHEE_TEST_DB_URL")

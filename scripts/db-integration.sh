@@ -253,14 +253,19 @@ go_store_test() {
 # database has to exist. Same shared-network container as the outbox test; the URL reaches docker by name, not in argv.
 lychee_store_test() {
   cd "$ROOT"
-  local out="$TMP_DIR/lychee-store.txt"
-  LYCHEE_TEST_DB_URL="postgresql://$USER_NAME:$POSTGRES_PASSWORD@127.0.0.1:5432/$DB_NAME" \
-  docker run --rm --name "$NAME-go" --network "container:$NAME" -v "$ROOT/miniapps/lychee-orchard:/src:ro" -w /src -e LYCHEE_TEST_DB_URL \
-    golang:1.27-alpine go test -count=1 -v -run PG ./... 2>&1 | tee "$out"
-  [ "${PIPESTATUS[0]}" = 0 ] || { echo "FAIL: the Go store tests of miniapps/lychee-orchard failed" >&2; exit 1; }
-  if grep -q -e '--- SKIP' "$out" || [ "$(grep -c -e '--- PASS: TestPG' "$out")" -lt 6 ]; then
-    echo "FAIL: a lychee-orchard store test skipped or fewer than 6 ran (is LYCHEE_TEST_DB_URL reaching it?)" >&2; exit 1
+  local out="$TMP_DIR/lychee-store.txt" list="$TMP_DIR/lychee-list.txt" want
+  local -a run=(docker run --rm --name "$NAME-go" --network "container:$NAME" -v "$ROOT/miniapps/lychee-orchard:/src:ro" -w /src -e LYCHEE_TEST_DB_URL golang:1.27-alpine go test -count=1)
+  export LYCHEE_TEST_DB_URL="postgresql://$USER_NAME:$POSTGRES_PASSWORD@127.0.0.1:5432/$DB_NAME"
+  # The number of tests to expect is the number of TestPG functions of the package, not a number written here.
+  "${run[@]}" -list '^TestPG' ./... >"$list" || { echo "FAIL: could not list the TestPG tests of miniapps/lychee-orchard" >&2; exit 1; }
+  want=$(grep -c '^TestPG' "$list" || true)
+  [ "$want" -gt 0 ] || { echo "FAIL: miniapps/lychee-orchard has no TestPG test" >&2; exit 1; }
+  # With pipefail a failing go test makes the pipeline fail, so this message is reached.
+  "${run[@]}" -v -run PG ./... 2>&1 | tee "$out" || { echo "FAIL: the Go store tests of miniapps/lychee-orchard failed" >&2; exit 1; }
+  if grep -q -e '--- SKIP' "$out" || [ "$(grep -c -e '--- PASS: TestPG' "$out")" -ne "$want" ]; then
+    echo "FAIL: a lychee-orchard store test skipped, or not all $want ran (is LYCHEE_TEST_DB_URL reaching it?)" >&2; exit 1
   fi
+  unset LYCHEE_TEST_DB_URL
   cd "$ROOT/apps/web"
 }
 
