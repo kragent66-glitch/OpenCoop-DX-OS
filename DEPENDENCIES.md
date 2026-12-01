@@ -131,6 +131,15 @@ ImageNet weights it downloads are credited in `ai-models/ATTRIBUTION.md`.
 | [psycopg[binary]](https://github.com/psycopg/psycopg) | 3.3.6 | LGPL-3.0 | PostgreSQL driver (dynamically linked, unmodified) |
 | [pytest](https://github.com/pytest-dev/pytest) | 9.1.1 | MIT | Unit tests (dev only) |
 
+The pip package `dxos-cli` (`platform/cli/pyproject.toml`, installed outside the repository) uses compatible ranges so it does not clash with a plugin author's environment; the images still pin the exact versions above (`platform/cli/requirements.txt`).
+
+| Package | Range | License | Purpose |
+|---------|-------|---------|---------|
+| PyYAML | `>=6.0.3,<7` | MIT | Reads `app.yaml` (`dxos validate`, `dxos init`) |
+| jsonschema | `>=4.26,<5` | MIT | Validates manifests |
+| psycopg[binary] | `>=3.3.6,<4` | LGPL-3.0 | Optional extra `operator`, only for the operator commands (`python -m dxos_cli`); the SDK commands never import it |
+| setuptools | `>=69` | MIT | Build backend (build time only) |
+
 ### Data pipeline (`platform/dataops`)
 
 | Package | Version | License | Purpose |
@@ -256,6 +265,22 @@ Same pins as `leaf-purchase` (fastapi, uvicorn, python-multipart, Jinja2, psycop
 |---------|---------|---------|---------|
 | [segno](https://github.com/heuer/segno) | 1.6.6 | BSD-3-Clause | QR code of the public result sheet, drawn on the server as inline SVG (pure Python, no dependencies) |
 | [Pillow](https://github.com/python-pillow/Pillow) | 13.0.0 | MIT-CMU | Reads uploaded sample photos and scans, shrinks them and re-encodes them as JPEG without metadata (drops the phone's GPS position) |
+
+### Mini-app `lychee-orchard` (`miniapps/lychee-orchard`)
+
+Go 1.27, built into a `FROM scratch` image like `shrimp-farm`. One direct dependency (the indirect ones are the ones of `pgx`):
+
+| Package | Version | License | Purpose |
+|---------|---------|---------|---------|
+| [jackc/pgx](https://github.com/jackc/pgx) | v5.13.0 | MIT | PostgreSQL driver and pool for the plugin's own schema; the same pin as `shrimp-farm` and `dragon-fruit` |
+
+### Mini-app `rice-coop` (`miniapps/rice-coop`)
+
+Go 1.27, built into a `FROM scratch` image like `shrimp-farm`. One direct dependency (the indirect ones are the ones of `pgx`):
+
+| Package | Version | License | Purpose |
+|---------|---------|---------|---------|
+| [jackc/pgx](https://github.com/jackc/pgx) | v5.13.0 | MIT | PostgreSQL driver and pool for the plugin's own schema; the same pin as `shrimp-farm` and `dragon-fruit` |
 
 > **\* n8n License Note:** n8n uses the Sustainable Use License (fair-code, source-available,
 > not OSI-approved). DX-AgriMarket does NOT import, link, or bundle n8n source code.

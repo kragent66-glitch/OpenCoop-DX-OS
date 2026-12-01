@@ -1,0 +1,27 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Mực nước AWD</h1>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Ngày đo</th><th>Thửa</th><th>Mực nước (cm)</th><th>Ảnh ống đo</th><th>Người ghi</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Ngày đo">{{viday .Reading.MeasuredOn}}</td>
+<td data-label="Thửa">{{.Reading.PlotCode}}{{if .PlotName}}: {{.PlotName}}{{end}}</td>
+<td data-label="Mực nước (cm)">{{.Reading.LevelCm}}</td>
+<td data-label="Ảnh ống đo">{{if .Reading.PhotoKey}}<a href="{{$.Href (printf "/water/%s/photo" .Reading.ID)}}">Xem ảnh</a>{{else}}Không có{{end}}</td>
+<td data-label="Người ghi">{{.Reading.RecordedByName}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có số đo nào trong 14 ngày qua.</p>
+{{end}}<h2>Ghi số đo</h2>
+{{if .Plots}}<p>Ngày đo từ {{viday .Min}} đến {{viday .Today}}. Mỗi thửa một số đo mỗi ngày. Số đo đã ghi không sửa, không xoá được: đó là bằng chứng.</p>
+<form method="post" enctype="multipart/form-data" action="{{$.Action "/water"}}">
+<label>Thửa <select name="plot_code" required>{{range .Plots}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Ngày đo <input name="measured_on" type="date" min="{{.Min}}" max="{{.Today}}" value="{{.Today}}" required></label>
+<label>Mực nước so với mặt ruộng (cm; dưới mặt ruộng là số âm) <input name="level_cm" type="number" min="-50" max="50" step="1" required></label>
+<label>Ảnh ống đo (không bắt buộc; JPEG, PNG hoặc WebP, tối đa 10 MB) <input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<button type="submit">Ghi số đo</button>
+</form>
+{{else}}<p class="notice">Bạn chưa có thửa theo dõi AWD nào để ghi. Nhờ cán bộ gắn thửa với hộ của bạn.</p>
+{{end}}{{end}}{{end}}

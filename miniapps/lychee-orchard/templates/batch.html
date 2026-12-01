@@ -1,0 +1,39 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<h1>Lô xuất khẩu {{.Batch.Code}}</h1>
+<p>Thị trường {{.Batch.Market}} ({{.MarketVI}}){{if .Batch.PackhouseCode}}, cơ sở đóng gói {{.Batch.PackhouseCode}}{{end}}. <span class="pill">{{if .Open}}Đang mở{{else}}Đã đóng{{end}}</span></p>
+{{if .Lots}}<table>
+<thead><tr><th>Mã lô</th><th>Khối</th><th>Ngày thu</th><th>Số kg</th><th></th></tr></thead>
+<tbody>
+{{range .Lots}}<tr>
+<td data-label="Mã lô">{{.Code}}{{if .PhiBreach}} <strong class="error">(vi phạm cách ly)</strong>{{end}}</td>
+<td data-label="Khối">{{.BlockCode}}</td>
+<td data-label="Ngày thu">{{viday .HarvestedOn}}</td>
+<td data-label="Số kg">{{grouped .QuantityKg}}</td>
+<td data-label="">{{if $.Data.Open}}<form method="post" action="{{$.Action (printf "/batches/%s/lots/%s/remove" $.Data.Batch.Code .Code)}}"><button type="submit">Gỡ ra</button></form>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+<p>Tổng: {{kg .TotalKg}}.</p>
+{{else}}<p class="notice">Lô xuất khẩu chưa có lô thu hoạch nào.</p>
+{{end}}{{if .Open}}{{if .Available}}<h2>Thêm lô thu hoạch</h2>
+<form method="post" action="{{$.Action (printf "/batches/%s/lots" .Batch.Code)}}">
+<label>Lô <select name="lot_code" required>{{range .Available}}<option value="{{.Code}}">{{.Code}} ({{viday .HarvestedOn}}, {{kg .QuantityKg}})</option>{{end}}</select></label>
+<button type="submit">Thêm lô</button>
+</form>
+{{end}}{{end}}<h2>Hồ sơ chiếu xạ</h2>
+{{if .Batch.Irradiation}}<p>Cơ sở {{.Irr.Facility}}, ngày {{viday .Irr.On}}, liều {{.Irr.DoseKgy}} kGy, giấy chứng nhận {{.Irr.CertNo}}.</p>
+{{else}}<p class="notice">Chưa có hồ sơ chiếu xạ.{{if .NeedsIrr}} Thị trường này bắt buộc có hồ sơ mới đóng được lô.{{end}}</p>
+{{end}}{{if .Open}}<form method="post" action="{{$.Action (printf "/batches/%s/irradiation" .Batch.Code)}}">
+<label>Cơ sở chiếu xạ <input name="facility" maxlength="120" value="{{.Irr.Facility}}" required></label>
+<label>Ngày chiếu xạ <input name="irradiated_on" type="date" value="{{.Irr.On}}" required></label>
+<label>Liều (kGy) <input name="dose_kgy" type="number" min="0.001" max="999" step="0.001" required></label>
+<label>Số giấy chứng nhận <input name="cert_no" maxlength="60" value="{{.Irr.CertNo}}" required></label>
+<button type="submit">Lưu hồ sơ chiếu xạ</button>
+</form>
+{{if .CanClose}}<h2>Đóng lô</h2>
+{{if .Problem}}<p class="notice">Chưa đóng được: {{.Problem}}</p>
+{{end}}<form method="post" action="{{$.Action (printf "/batches/%s/close" .Batch.Code)}}"><button type="submit">Đóng lô xuất khẩu</button></form>
+{{else}}<p class="notice">Chỉ trưởng HTX đóng được lô.</p>
+{{end}}{{end}}<p><a href="{{$.Href "/batches"}}">Về danh sách lô xuất khẩu</a></p>
+{{end}}{{end}}

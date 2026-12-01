@@ -1,0 +1,32 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<h1>Vụ {{.Season.Code}}: {{.Season.Name}}</h1>
+<p>Khung xuống giống {{viday .Season.SowFrom}} đến {{viday .Season.SowTo}}. {{if eq .Season.Status "OPEN"}}<span class="pill">Đang mở</span>{{else}}<span class="pill">Đã đóng</span> Vụ đã đóng không nhận thêm gieo sạ, vật tư hay lô thu hoạch; số đo AWD vẫn ghi được.{{end}}</p>
+<p><a href="{{$.Href "/seasons"}}">Về danh sách vụ</a></p>
+{{range .Rows}}<h2>Thửa {{.Planting.PlotCode}}{{if .PlotName}}: {{.PlotName}}{{end}}</h2>
+<p>Giống {{.Planting.Variety}}, {{.Planting.DurationDays}} ngày, sạ ngày {{viday .Planting.SowedOn}}{{if .Outside}} <span class="pill">ngoài khung xuống giống</span>{{end}}{{if .Planting.ShrimpSeasonCode}}; vụ tôm {{.Planting.ShrimpSeasonCode}}{{end}}</p>
+<table>
+<thead><tr><th>Mốc</th><th>Dự kiến</th><th>Đã làm</th>{{if $.Data.CanEdit}}<th></th>{{end}}</tr></thead>
+<tbody>
+{{range .Stages}}<tr>
+<td data-label="Mốc">{{.Label}}</td>
+<td data-label="Dự kiến">{{viday .Stage.PlannedOn}}{{if .Overdue}} <span class="pill">quá hạn</span>{{end}}</td>
+<td data-label="Đã làm">{{if .Stage.DoneOn}}{{viday .Stage.DoneOn}}{{else}}Chưa{{end}}</td>
+{{if $.Data.CanEdit}}<td data-label=""><form method="post" action="{{$.Action (printf "/seasons/%s/stages" $.Data.Season.Code)}}"><input type="hidden" name="plot_code" value="{{.Stage.PlotCode}}"><input type="hidden" name="stage" value="{{.Stage.Stage}}"><input name="planned_on" type="date" min="2000-01-01" value="{{.Stage.PlannedOn}}" required aria-label="Ngày dự kiến"><input name="done_on" type="date" min="2000-01-01" max="{{$.Data.Today}}" value="{{.Stage.DoneOn}}" aria-label="Ngày đã làm"><button type="submit">Lưu mốc</button></form></td>{{end}}
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có thửa nào gieo sạ trong vụ này.</p>
+{{end}}{{if .CanEdit}}<h2>Ghi gieo sạ</h2>
+<p>Ghi gieo sạ tạo sáu mốc thời vụ theo ngày sạ và thời gian sinh trưởng. Các mốc là mặc định theo thực hành, chưa kiểm từ nguồn chính thức; cán bộ sửa được ngày dự kiến.</p>
+{{if .FreePlots}}<form method="post" action="{{$.Action (printf "/seasons/%s/plantings" .Season.Code)}}">
+<label>Thửa <select name="plot_code" required>{{range .FreePlots}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Giống <input name="variety" maxlength="60" placeholder="ST25" required></label>
+<label>Thời gian sinh trưởng (ngày) <input name="duration_days" type="number" min="80" max="150" step="1" value="95" required></label>
+<label>Ngày sạ <input name="sowed_on" type="date" min="2000-01-01" required></label>
+<label>Mã vụ tôm (luân canh, không bắt buộc) <input name="shrimp_season_code" maxlength="40"></label>
+<button type="submit">Ghi gieo sạ</button>
+</form>
+{{else}}<p class="notice">Mọi thửa đang hoạt động đã gieo sạ trong vụ này.</p>
+{{end}}<form method="post" action="{{$.Action (printf "/seasons/%s/close" .Season.Code)}}"><button type="submit">Đóng vụ</button></form>
+{{end}}{{end}}{{end}}

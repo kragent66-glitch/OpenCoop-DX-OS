@@ -1,0 +1,31 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Lô thu hoạch</h1>
+{{with .Data}}{{if .Lots}}<table>
+<thead><tr><th>Mã lô</th><th>Ngày thu</th><th>Vụ</th><th>Thửa</th><th>Khối lượng</th><th>Độ ẩm</th><th>Người ghi</th></tr></thead>
+<tbody>
+{{range .Lots}}<tr>
+<td data-label="Mã lô">{{.Code}}</td>
+<td data-label="Ngày thu">{{viday .HarvestedOn}}</td>
+<td data-label="Vụ">{{.SeasonCode}}</td>
+<td data-label="Thửa">{{.PlotCode}}</td>
+<td data-label="Khối lượng">{{kg .WeightKg}}</td>
+<td data-label="Độ ẩm">{{if .MoisturePct}}{{.MoisturePct}} %{{else}}Chưa đo{{end}}</td>
+<td data-label="Người ghi">{{.RecordedByName}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có lô thu hoạch nào.</p>
+{{end}}<h2>Ghi lô thu hoạch</h2>
+{{if .Seasons}}{{if .Plots}}<p>Ngày thu từ {{viday .Min}} đến {{viday .Today}}. Ghi lô đánh dấu mốc thu hoạch của thửa là đã làm và báo cho lõi. Lô đã ghi không sửa được.</p>
+<form method="post" action="{{$.Action "/lots"}}">
+<label>Vụ <select name="season_code" required>{{range .Seasons}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Thửa <select name="plot_code" required>{{range .Plots}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Ngày thu <input name="harvested_on" type="date" min="{{.Min}}" max="{{.Today}}" value="{{.Today}}" required></label>
+<label>Khối lượng (kg) <input name="weight_kg" type="number" min="1" max="200000" step="1" required></label>
+<label>Độ ẩm (%) <input name="moisture_pct" type="number" min="5" max="40" step="0.1"></label>
+<button type="submit">Ghi lô</button>
+</form>
+{{else}}<p class="notice">Chưa có thửa nào đang hoạt động.</p>
+{{end}}{{else}}<p class="notice">Chưa có vụ nào đang mở.</p>
+{{end}}{{end}}{{end}}

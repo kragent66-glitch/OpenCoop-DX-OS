@@ -4,6 +4,7 @@
 import { HouseholdPort, UpdateHouseholdData, HouseholdSummary } from '@/domain/farm/ports/HouseholdPort'
 import { ForbiddenError } from '@/domain/errors/ForbiddenError'
 import { NotFoundError } from '@/domain/errors/NotFoundError'
+import { ConflictError } from '@/domain/errors/ConflictError'
 
 export class UpdateHouseholdUseCase {
   constructor(private readonly householdRepo: HouseholdPort) {}
@@ -18,6 +19,11 @@ export class UpdateHouseholdUseCase {
       if (existing.id !== userHouseholdId) {
         throw new ForbiddenError('Bạn không có quyền sửa thông tin nông hộ này')
       }
+    }
+
+    // The phone is the key that links a household to its account (findOrphanedByPhone), so a linked one cannot change it.
+    if (existing.keycloak_user_id && data.phone !== undefined && data.phone !== existing.phone) {
+      throw new ConflictError('HOUSEHOLD_PHONE_LOCKED', 'Hộ này đã nối tài khoản; số điện thoại là khoá nối nên không đổi được')
     }
 
     return await this.householdRepo.update(id, data)

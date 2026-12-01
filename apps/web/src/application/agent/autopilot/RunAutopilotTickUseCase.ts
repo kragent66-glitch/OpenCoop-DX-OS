@@ -55,6 +55,8 @@ export interface RunAutopilotTickDeps {
  * The once-a-minute pass for one cooperative: stop when a condition fails, brake on anomalies, then run the proposals
  * whose window has ended through the same decision use case as a person (spec §11). Re-checks everything at run time.
  */
+const CHECK_RETRY_MS = 5 * 60 * 1000
+
 export class RunAutopilotTickUseCase {
   private readonly now: () => Date
   private readonly clock: () => number
@@ -197,7 +199,8 @@ export class RunAutopilotTickUseCase {
     if (outcome.outcome === 'already_decided') return 'skipped'
     // The policy refused it: a block is for a person to see, a check that did not answer is tried again on the next tick.
     if (outcome.outcome === 'check_unavailable') {
-      await this.deps.autopilot.releaseClaim(htxCode, proposalId)
+      // Later, so the proposals behind it are reached first while its app is down.
+      await this.deps.autopilot.releaseClaim(htxCode, proposalId, CHECK_RETRY_MS)
       return 'skipped'
     }
     if (outcome.outcome === 'policy_blocked' || outcome.outcome === 'self_approval') return this.giveBack(htxCode, proposalId)

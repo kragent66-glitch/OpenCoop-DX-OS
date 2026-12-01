@@ -7,7 +7,7 @@ description: Mua chung vật tư có so giá và cho vay nội bộ thành viên
 version: 0.1.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.27.0", services: [audit] }
+requires: { core: ">=1.38.0", services: [audit] }
 runtime:
   build: .
   port: 8080

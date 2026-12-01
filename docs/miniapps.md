@@ -11,6 +11,8 @@ Các app mẫu trong repo:
 - [`miniapps/hello-node`](../miniapps/hello-node/README.md): viết bằng Node.js (chỉ thư viện chuẩn, không có npm), dùng `runtime.healthcheck` và vai `accountant`. Từ 0.2.0 cũng là plugin nghiệm thu của giao thức lõi (§10): đăng ký bể và ghi kiểm toán qua dịch vụ lõi, loại thực thể `sample_tank` nhận số đo MQTT, một workflow n8n. Mẫu cho app không dùng Python.
 - [`miniapps/shrimp-farm`](../miniapps/shrimp-farm/README.md): plugin Go đầu tiên và mẫu cho ngành thứ hai (nuôi tôm): chỉ dùng hợp đồng plugin, ao đăng ký làm thực thể `pond` của lõi, số đo MQTT, nhật ký cho ăn, lô thu hoạch ghi vào chuỗi kiểm toán kèm trang truy xuất công khai và mã QR, worker `pond-watch` đề xuất báo oxy thấp, và (từ 0.3.0) hành động `record_feeding`: xã viên nhắn một câu như "ao A1 cho ăn 12 kg thức ăn số 2" trên Telegram, người duyệt bấm một chạm, dòng nhật ký được ghi dưới tên người nhắn. Không khai `pack`, nên bật theo HTX (`./dxos install miniapps/shrimp-farm --htx ST`).
 - [`miniapps/dragon-fruit`](../miniapps/dragon-fruit/README.md): plugin Go ngành thứ ba (thanh long xuất khẩu), cùng khuôn `shrimp-farm`: vườn và số trụ, nhiều đợt hoa mở cùng lúc, nhật ký chong đèn, danh mục thị trường, mã vùng trồng (PUC) và cơ sở đóng gói (PHC); bản scan chứng nhận đi qua dịch vụ `files` của lõi (`POST /files`, `PUT /files/content`, chỉ tải về qua `GET /files/content` khi đã quét sạch), tên hộ đọc qua Hasura bằng token người dùng. Không khai `pack` (`./dxos install miniapps/dragon-fruit --htx BT`).
+- [`miniapps/lychee-orchard`](../miniapps/lychee-orchard/README.md): plugin Go ngành thứ tư (vải thiều xuất khẩu), cùng khuôn `shrimp-farm`: khối vườn, danh mục thuốc, nhật ký phun, khoá thời gian cách ly dưới khoá dòng khối (ghi lô thu, cờ vi phạm khi phun ghi muộn), lô xuất khẩu có hồ sơ chiếu xạ; kiểm toán trong giao dịch và sự kiện `export_batch.closed`; nông hộ chỉ ghi phun trên khối của hộ mình; hai hành động có người duyệt `record_harvest_lot` và `notify_phi_ending` (`food_safety`, không tự chạy), worker `phi-watch`, kiểm `phi_clear`, bảng số liệu và `seed-demo LN`. HTX mẫu `LN` do `make demo-seed-lychee` dựng (xem docs/dev-setup.md); nghiệm thu bằng `platform/tests/smoke-sectors.sh` và truyện `lychee-orchard.spec.ts` trong job CI `sector-acceptance`.
+- [`miniapps/rice-coop`](../miniapps/rice-coop/README.md): plugin Go ngành thứ năm (lúa gạo), cùng khuôn `shrimp-farm`: thửa ruộng (hình thức luân canh lúa–tôm chỉ là mã chữ nối tới ao của `shrimp-farm`), vụ có khung xuống giống và lịch thời vụ sáu mốc tính từ ngày sạ, nhật ký vật tư, số đo mực nước AWD mỗi thửa một số đo mỗi ngày kèm ảnh ống đo tuỳ chọn qua dịch vụ `files` của lõi (chỉ mở khi đã quét sạch; số đo không sửa, không xoá), lô thu hoạch ghi kiểm toán `RICE_LOT_RECORDED` và phát sự kiện `harvest_lot.recorded` trong giao dịch; vụ đã đóng chặn gieo sạ, vật tư và lô nhưng không chặn số đo AWD; nông hộ chỉ ghi trên thửa của hộ mình. Hai hành động có người duyệt `record_water_level` (nhắn mực nước, người gửi là người ghi) và `notify_stage_due` (`risk: low`, không `food_safety`: lúa chưa có khoá cách ly), worker `season-watch`, kiểm `plot_awd`, bảng số liệu và `seed-demo MX`. HTX mẫu `MX` do `make demo-seed-rice` dựng (`platform/demo/mx-htx.sql`, ba tài khoản `_mx`), nghiệm thu bằng phần `[rice-coop acceptance]` của `platform/tests/smoke-sectors.sh` và truyện `apps/web/tests/e2e/story/rice-coop.spec.ts` trong job `sector-acceptance`. Cần lõi `>=1.38.0` (ảnh ống đo dùng `PUT /files/content`). Không khai `pack` (`./dxos install miniapps/rice-coop --htx MX`).
 - [`miniapps/hub-mobile`](../miniapps/hub-mobile/README.md): trang tải app OpenTea trên điện thoại (APK Android, thêm bản web vào màn hình chính trên iPhone); chỉ hiển thị liên kết, không lưu dữ liệu.
 - [`miniapps/tea-tour`](../miniapps/tea-tour/): FastAPI và Jinja2, có database, route công khai và route theo vai trò.
 - Ba app nghiệp vụ cùng khuôn với `tea-tour` (mỗi app có README riêng): [`miniapps/leaf-purchase`](../miniapps/leaf-purchase/README.md) (thu mua búp tươi, route theo ba vai trò, đọc nông hộ qua Hasura bằng token của người gọi), [`miniapps/tea-shop`](../miniapps/tea-shop/README.md) (cửa hàng, đặt hàng công khai, tồn kho; từ 0.4.0 bán gói chè từ lô thật của HTX và xác nhận đơn qua lõi, xem "Ghi vào lõi" ở mục 3) và [`miniapps/farm-supply`](../miniapps/farm-supply/README.md) (đợt mua chung vật tư).
@@ -61,7 +63,7 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `version` | có | SemVer, ví dụ `0.1.0` |
 | `license` | có | thuộc danh sách OSI của CLI: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` |
 | `publisher` | có | 1–80 ký tự |
-| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (hiện là `1.37.0`; dịch vụ `events` cần `>=1.32.0`) |
+| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (hiện là `1.41.0`; dịch vụ `events` cần `>=1.32.0`) |
 | `requires.services` | không | (từ v1.27.0) tập con không trùng của `audit`, `events`, `files`, `notify`: dịch vụ lõi app được gọi (xem "Dịch vụ lõi cho app" dưới đây). App khai khoá này phải khai `requires.core: ">=1.27.0"` (riêng `events` cần `">=1.32.0"`); app do AI sinh ra (`generated: true`) không được khai |
 | `runtime.build` / `runtime.image` | đúng một trong hai | `build`: thư mục tương đối trong thư mục app (thường là `.`). `image`: phải ghim digest, dạng `<ref>@sha256:<64 ký tự hex>` |
 | `runtime.port` | có | 1–65535, cổng app nghe trong container |
@@ -113,7 +115,7 @@ agent:
       title_vi: Tạo khuyến mãi              # 1-80 ký tự
       risk: medium                         # low | medium | high
       approver_roles: [manager]            # tập con của officer, manager
-      money: true                          # true: động tới tiền, chỉ tự chạy khi chế độ tự vận hành mở khoá riêng, cửa sổ chặn 2 giờ
+      money: true                          # true: động tới tiền, không bao giờ tự chạy, không vào lô hay "Duyệt cả chiến dịch"
       path: /agent/actions/promotion-create   # POST, dưới routes.protected
       payload:                             # tập con của JSON Schema (bên dưới)
         type: object
@@ -597,7 +599,25 @@ Tệp đang được git theo dõi không bao giờ bị sửa lúc chạy. `mak
 
 > **Cảnh báo:** `make apps-smoke` xoá dữ liệu của `tea-tour`, `leaf-purchase`, `tea-shop`, `farm-supply` (`--purge`), gỡ `htx-dashboard` cùng số đo cảm biến mẫu của nó và xoá dữ liệu của các fixture. Không chạy nó trên stack có dữ liệu thật; hãy dùng stack riêng như `COMPOSE_PROJECT_NAME=dxos-clean`. Script tự dừng với mã 1 khi `./dxos list` cho thấy một trong các app đó hoặc `hello` đang được cài, và tự bật `./dxos worker` của riêng nó nên không chạy được khi đã có một worker khác.
 
-## 9. Mười phút với `hello`
+## 9. Năm phút với `dxos`
+
+Cách nhanh nhất để có một plugin chạy được, không cần Docker hay stack. Cài `dxos-cli` một lần (xem `platform/cli/README.md`), rồi:
+
+```bash
+dxos init my-app --template python --publisher "Tên của anh"   # hoặc node, go; dựng, kiểm manifest và header
+cd my-app && python -m unittest -v                              # node --test | go vet ./... && go test ./...
+cd .. && dxos dev my-app                                        # mở http://127.0.0.1:8090/
+```
+
+- `dxos dev` chạy plugin ở `127.0.0.1:18080` và đứng trước nó ở `127.0.0.1:8090` như gateway: đăng nhập giả bằng token không ký (vai `--role`, mặc định `manager`; HTX `--htx`, mặc định `DEV`), thêm khoá gateway ngẫu nhiên mỗi lần chạy, cắt tiền tố `/apps/<id>`, và áp `routes.public`, `routes.protected` như gateway thật. Trang mục lục ở `/` liệt kê menu của vai đó.
+- **Chỉ dùng khi phát triển.** Chỉ nghe ở `127.0.0.1`, từ chối `Host` hay `Origin` lạ. Không giả lập agent, actor, dịch vụ lõi (đường `/api/internal/apps/core/` trả 501 `CORE_NOT_SIMULATED`) hay Hasura; các phần đó thử trên stack ở dưới. Plugin có database cần `DXOS_DEV_DB_URL`; `dxos dev` không tạo schema hay chạy migration.
+- Lệnh chạy plugin mặc định theo tệp: `go.mod` thì `go run .`, `app.js` thì `node app.js`, `app.py` thì `python app.py`; tuỳ ý `dxos dev my-app -- <lệnh>`.
+- Mỗi lần đẩy lên repo, CI chạy đúng chuỗi `init`, `validate`, test, `dev` và kiểm sức khoẻ cho cả ba mẫu (job `sdk-quickstart`, giới hạn 300 giây cho các bước đo).
+- Sau đó cài lên stack thật để thử phần dev không giả lập: `./dxos validate my-app`, `./dxos install my-app` (xem phần đọc `hello` dưới đây).
+
+### Đọc thêm: mười phút với `hello` trên stack
+
+`hello` là ví dụ nhỏ nhất trong repo, dùng khi đã có stack (`make platform-up`).
 
 1. **Khởi động lõi** (một lần): `make platform-up`, rồi bật web như trên. Đăng nhập được tại http://localhost:3000.
 2. **Kiểm tra manifest:**
@@ -710,70 +730,18 @@ Giới hạn: `details` của kiểm toán 8 KB; `attributes` 4 KB; 1.000 thực
 
 **8. Vòng đời và dữ liệu.** `./dxos install` kiểm manifest, tạo schema `app_<id>` (mọi bảng có `htx_code text NOT NULL`), đăng ký loại thực thể, ghi route, chạy container, nạp và bật workflow. `./dxos remove` gỡ container, route và workflow nhưng **không bao giờ** xoá dòng nào của `audit.events`, `telemetry.assets` hay `telemetry.asset_readings` (cả với `--purge`, chỉ xoá schema riêng của plugin): loại thực thể chuyển sang ngừng, nên số đo mới bị từ chối `unknown_kind`; cài lại thì thực thể cũ nhận số đo lại. Khoá gateway của plugin đã gỡ không còn được lõi nhận.
 
-**Khung Go tối thiểu** (cùng một hợp đồng; `-healthcheck` thay cho `wget` mà image không có):
-
-```go
-package main
-
-import (
-	"bytes"
-	"crypto/subtle"
-	"net/http"
-	"os"
-	"time"
-)
-
-var secret = os.Getenv("DXOS_APP_GATEWAY_SECRET")
-
-func fromGateway(r *http.Request) bool {
-	given := r.Header.Get("X-Dxos-App-Gateway")
-	return secret != "" && subtle.ConstantTimeCompare([]byte(given), []byte(secret)) == 1
-}
-
-// callCore: exactly one of authorization (user mode) or htxCode (app mode).
-func callCore(method, path string, body []byte, authorization, htxCode string) (*http.Response, error) {
-	base := os.Getenv("DXOS_CORE_INTERNAL_URL")
-	if base == "" {
-		base = "http://apisix:9081"
-	}
-	req, err := http.NewRequest(method, base+"/api/internal/apps/core"+path, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("X-Dxos-App-Gateway", secret)
-	if authorization != "" {
-		req.Header.Set("Authorization", authorization)
-	} else {
-		req.Header.Set("X-Dxos-Htx", htxCode)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return client.Do(req)
-}
-
-func main() {
-	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" { // runtime.healthcheck: ["CMD", "/app", "-healthcheck"]
-		resp, err := http.Get("http://127.0.0.1:8080/healthz")
-		if err != nil || resp.StatusCode >= 300 {
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if !fromGateway(r) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		// ... the routes of the plugin
-	})
-	_ = http.ListenAndServe(":8080", mux)
-}
-```
+**Khung Go tối thiểu:** chạy `dxos init <id> --template go` (xem mục 9). Mẫu có `main.go` (`serve` và `healthcheck`, thay cho `wget` mà image không có), `server.go` (khoá gateway, đọc claim, vai trò, `/healthz`), `templates/`, test và Dockerfile `FROM scratch`; nguồn của nó là `platform/cli/dxos_cli/sdk_data/templates/go/`.
 
 **Gói ngành (`pack`, từ v1.29.0).** Plugin dành cho một ngành khai `pack: <mã gói>` ở cấp cao nhất của manifest (ví dụ `shrimp-farm` không khai, vì nó giới hạn bằng `./dxos install --htx ST`; các app chè khai `pack: tea-core`). Nền tảng chỉ cho HTX có gói đó thấy và dùng app; app không khai `pack` dùng được cho mọi HTX đã bật nó. Gói là phạm vi sản phẩm chứ không phải lớp bảo mật: kiểm tra `htx_code` của app vẫn giữ nguyên.
 
 **Cài lại để có hiệu lực trên bản đã cài.** Web đọc `pack` từ manifest đã cài (`platform.installed_apps.manifest`), mà chỉ `./dxos install` và `./dxos upgrade` mới ghi lại cột đó; `make platform-up`, `make demo-up`, `make apps-recreate` và `make gateway-sync` không cài lại hay nâng cấp app. Sau khi lên v1.29.0, người vận hành chạy `./dxos upgrade miniapps/<app>` cho `leaf-purchase`, `tea-cupping`, `tea-shop`, `tea-tour`, `workshop-hygiene`, `htx-dashboard`, `ocop-dossier` (và mọi app chè khác đã cài); cho tới lúc đó các app ấy vẫn chạy như app không có gói với mọi HTX đã bật chúng, dù Kho ứng dụng đã ẩn chúng khỏi HTX không có gói. Agent theo cùng quy tắc (từ v1.30.0): `get_enabled_apps()` đọc `htx_profiles.enabled_packs` của HTX mình qua Hasura (vai `agent` chỉ đọc thêm cột này) và bỏ app có `pack` mà HTX chưa bật; thiếu hàng hồ sơ thì chỉ giữ app không có `pack`. Không có mã nào tự ghi lại manifest đã cài. `shrimp-farm` không khai `pack` và không cần bước này.
+
+## 11. SDK ngoài repo (`dxos-cli`)
+
+Người viết plugin ngoài repo cài gói pip `dxos-cli` (từ `platform/cli`, xem `platform/cli/README.md`) để có lệnh `dxos`:
+
+- `dxos init <id> --template {python,node,go}` dựng một plugin chạy được (trang chào theo claim của token, `GET /healthz`, test và Dockerfile) rồi tự chạy `validate` và `reuse`. Ba mẫu là bản rút gọn của `hello`, `hello-node` và khung của `shrimp-farm`.
+- `dxos validate <thư mục>...` kiểm manifest như `./dxos validate` nhưng không cần Docker.
+- `dxos reuse <thư mục>...` kiểm header SPDX gần đúng; không thay `reuse lint` của repo nhận plugin.
+
+Schema, `dxos-app.css` và phiên bản lõi được đóng gói trong `platform/cli/dxos_cli/sdk_data/`; sau mỗi lần đổi một trong ba nguồn hoặc tăng phiên bản lõi, chạy `make sdk-sync` (`make lint` kiểm). Ngoài repo `dxos` dùng bản đóng gói; trong repo nó dùng chính tệp của repo. `dxos dev <thư mục>` chạy thử plugin trên máy với gateway và đăng nhập giả (chỉ đường của người dùng); xem mục 9. Claim của token và chi tiết bảo vệ nằm trong `platform/cli/dxos_cli/devserver.py`.

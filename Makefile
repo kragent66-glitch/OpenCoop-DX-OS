@@ -13,6 +13,8 @@ export DXOS_GATEWAY_FILE := ../$(RUNTIME)/gateway/apisix.yaml
 export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 
 .PHONY: demo-seed demo-base-seed demo-seed-shrimp demo-seed-dragon-fruit demo-up builder-image gateway-sync web-up web-stop gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
+.PHONY: demo-seed-lychee
+.PHONY: demo-seed-rice
 
 # APISIX mounts $(RUNTIME)/gateway/apisix.yaml; create it before any container starts, or Docker makes it a directory.
 gateway-sync:
@@ -88,15 +90,25 @@ demo-seed-shrimp: gateway-sync
 demo-seed-dragon-fruit: gateway-sync
 	bash platform/demo/seed-dragon-fruit.sh
 
+# The lychee cooperative LN: adds LN and its three households when the database has none, installs lychee-orchard for LN only and seeds the
+# blocks, sprays, lots and an open US export batch (platform/demo/seed-lychee.sh). No sensors, so no MQTT. Safe to repeat.
+demo-seed-lychee: gateway-sync
+	bash platform/demo/seed-lychee.sh
+
+# The rice cooperative MX: adds MX and its three households when the database has none, installs rice-coop for MX only and seeds plots,
+# seasons, AWD readings, inputs and a harvest lot (platform/demo/seed-rice.sh). No sensors, so no MQTT. Safe to repeat.
+demo-seed-rice: gateway-sync
+	bash platform/demo/seed-rice.sh
+
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
-# README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story, the ST shrimp demo and the BT dragon fruit demo. Prebuilt images only (the shrimp-farm and dragon-fruit apps are built from
+# README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story, the LN lychee demo, the MX rice demo, the ST shrimp demo and the BT dragon fruit demo. Prebuilt images only (the shrimp-farm and dragon-fruit apps are built from
 # their source on this machine, like every app ./dxos installs).
-#   make demo-up OPENTEA_VERSION=1.37.0 [DEMO_PASSWORD=...]   (this checkout pulls dxos-outbox, so it needs 1.32.0 or later: an older release is started from its own checkout)
+#   make demo-up OPENTEA_VERSION=1.41.0 [DEMO_PASSWORD=...]   (this checkout pulls dxos-outbox, so it needs 1.32.0 or later: an older release is started from its own checkout)
 # docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.
 RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml
 RELEASE_IMAGES := web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo
 demo-up: gateway-sync
-	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.37.0 (bản cũ hơn 1.32.0 phải chạy từ chính bản clone của nó: bản clone này kéo cả image dxos-outbox, không có ở bản cũ)" >&2; exit 1; }
+	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.41.0 (bản cũ hơn 1.32.0 phải chạy từ chính bản clone của nó: bản clone này kéo cả image dxos-outbox, không có ở bản cũ)" >&2; exit 1; }
 	@[ -f docker/.env.local ] || { echo "Thiếu docker/.env.local: cp docker/.env.local.example docker/.env.local rồi điền secret (README, mục Bản phát hành)" >&2; exit 1; }
 	bash download-model.sh
 	$(RELEASE_COMPOSE) pull $(RELEASE_IMAGES)
@@ -111,6 +123,8 @@ demo-up: gateway-sync
 	@if [ "$$($(RELEASE_COMPOSE) exec -T postgres psql -U agrimarket -d agrimarket -tAc "select count(*) from htx_profiles where htx_code='TC'")" = 0 ]; then $(MAKE) demo-base-seed; fi
 	./dxos demo accounts $(if $(DEMO_PASSWORD),--password '$(DEMO_PASSWORD)')
 	$(MAKE) demo-seed
+	$(MAKE) demo-seed-lychee
+	$(MAKE) demo-seed-rice
 	$(MAKE) demo-seed-shrimp
 	$(MAKE) demo-seed-dragon-fruit
 
@@ -234,6 +248,7 @@ lint:
 	cd apps/web && npm run lint
 	actionlint
 	bash scripts/appkit-sync.sh --check
+	bash scripts/sdk-sync.sh --check
 
 # Runs every agent scenario suite with one provider and appends the table to docs/benchmark.md (how to run it is there).
 .PHONY: benchmark
@@ -247,6 +262,11 @@ builder-image:
 # Copy platform/appkit/appkit.py and kit.html into every app that uses the kit.
 appkit-sync:
 	bash scripts/appkit-sync.sh
+
+# Copy the manifest schema, dxos-app.css and the core version into the dxos-cli package data (run after a core version bump).
+.PHONY: sdk-sync
+sdk-sync:
+	bash scripts/sdk-sync.sh
 
 # Adds the public PKCE client of the Android app to a running realm (a new machine gets it from the realm file).
 # Runs kcadm inside the keycloak container with the container's own admin variables; creates the client only when it is missing.

@@ -235,6 +235,14 @@ Rule: Cannot delete parcel with active crop cycle
 - member_count: auto-calculated from count of households (per HTX)
 ```
 
+### 3.6.1 Nông hộ dùng chung (mọi HTX)
+```
+- Trang `/manager/households`, `/officer/households` và API `/api/farm/households`, `/api/farm/households/<id>` là lõi cho mọi HTX, không thuộc gói ngành (`CORE_PATHS` trong `domain/packs/pack-paths.ts`). Chi tiết hộ có thửa vẫn là trang của gói chè.
+- Tạo hộ: `manager`, `officer`. Sửa hộ: `manager`, `officer`, `farmer` (chỉ hộ của mình); `accountant` không sửa được.
+- Hộ đã nối tài khoản (`keycloak_user_id`) không đổi được số điện thoại: `PUT` trả 409 `HOUSEHOLD_PHONE_LOCKED`. Lệnh chat `household.edit` cũng bị chặn bằng cùng luật.
+- Thêm hộ qua chat (`household.add`): `officer`, `manager`.
+```
+
 ### 3.7 Weather Auto-attach Rule
 ```
 When journal entry is created:
@@ -535,7 +543,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 | Chu kỳ agent hỏi gợi ý của app | 30 phút, mỗi HTX và mỗi app đã bật |
 | Không lặp đề xuất của app | 24 giờ, theo loại `app.<id>.<action>` và đối tượng |
 | Hạn của đề xuất app | 72 giờ |
-| Cửa sổ chặn khi tự vận hành | hành động `money: true` là loại phải mở khoá riêng, cửa sổ 2 giờ; hành động khác `risk` trung bình 15 phút |
+| Cửa sổ chặn khi tự vận hành | 0 phút: chỉ việc `risk` thấp, không `money`, không `food_safety` đủ điều kiện và chạy ở lần tick kế tiếp; không loại nào mở khoá được |
 | Quyền duyệt | vai trò trong `approver_roles` của hành động (`officer`, `manager`) |
 | Quyền duyệt thông báo nội bộ (`notification.internal`, của A2, A9 và A13) | `officer` và `manager`, vì thông báo này chỉ gửi tới cán bộ và trưởng HTX; thông báo tới hộ (`notification.households`) và các loại khác vẫn chỉ `manager` |
 | Thứ tự trong chiến dịch ngày (A9) | sau bản tin, trước các loại chưa biết |
@@ -561,7 +569,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
   - mục tiêu giảm: làm tròn một chữ số thập phân (số × 0,9);
   - mục tiêu không có số cùng kỳ năm trước thì bỏ, không bao giờ tự bịa.
 - **Ưu tiên và sáng kiến:** LLM chỉ nhận số liệu và mục tiêu, trả tối đa 5 ưu tiên (mỗi cái tối đa 160 ký tự) và tối đa 5 sáng kiến thuộc loại `miniapp`, `training`, `partner`, `expand`, `outside`; loại khác bị bỏ. Khi LLM lỗi, mỗi mục tiêu có một ưu tiên (`Tăng <nhãn>` hoặc `Giảm <nhãn>`) và không có sáng kiến. Việc ngoài hệ thống (vay vốn, hợp đồng, quyết định của đại hội xã viên) chỉ là sáng kiến loại `outside` dạng chữ; không có gì chạy chúng.
-- **Một bản nháp mỗi quý:** bản nháp thứ hai cho cùng quý trả `existing`. Duyệt kế hoạch (`strategy.adopt`, mức `medium`, người duyệt `manager`, tự chủ `unlockable`) thay kế hoạch đã áp dụng trước đó của quý bằng kế hoạch mới.
+- **Một bản nháp mỗi quý:** bản nháp thứ hai cho cùng quý trả `existing`. Duyệt kế hoạch (`strategy.adopt`, mức `medium`, người duyệt `manager`, không bao giờ tự chạy) thay kế hoạch đã áp dụng trước đó của quý bằng kế hoạch mới.
 - **Cảnh báo:** kế hoạch có mục tiêu kém hơn cùng kỳ năm trước (ví dụ do người duyệt sửa tay) mang cảnh báo `Mục tiêu <nhãn> thấp hơn cùng kỳ năm trước` và không bao giờ đủ điều kiện tự chạy (kiểm thử 37).
 - **Áp dụng:** từ chu kỳ sau khi duyệt, chiến dịch ngày (A9) xếp việc thuộc mục tiêu của kế hoạch trước (mục 3.12) và cải tiến hằng tuần (A10) báo mục tiêu đang chậm (mục 3.13). Báo cáo thứ Hai so số thực tế với cùng kỳ năm trước, không so với mục tiêu do A11 đặt.
 
@@ -826,6 +834,26 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
 - Vai: truy vết cho `manager`, `officer`, `accountant`; gói bằng chứng cho `manager`, `officer`. Tên khách lẻ bị che trừ `manager` và `accountant`.
 - Truy hồi nguồn gốc của một lô (`direction=backward`): lô → mẻ → phiếu cân hợp lệ → lứa → nhật ký, tối đa 4 bước, mỗi tầng một truy vết gộp theo HTX (không truy vấn từng dòng), mục tiêu dưới 1 giây (`elapsed_ms` trong kết quả). Mỗi nút kèm dấu SHA-256 của bản ghi `audit.events` mới nhất của nó; dòng "Chuỗi kiểm toán: N/M" đếm nút khác nhau, mỗi nút một lần. Một lứa chỉ liệt kê nhật ký một lần, mỗi lứa hiện tối đa 50 nhật ký gần nhất (`truncated: true` khi bị cắt). Không có schema `audit` (CSDL dev trần) thì các nút không có dấu, cây vẫn trả. Gói bằng chứng ký chưa gồm cây này.
 - Khoá ký bằng chứng: `DXOS_EVIDENCE_SIGNING_KEY` là PEM PKCS#8 Ed25519 (`openssl genpkey -algorithm ed25519`). Khoá tạm trong bộ nhớ chỉ có khi `NODE_ENV` khác `production`; production thiếu khoá thì gói trả 503 và `verify-key` trả 404 (khoá mất theo tiến trình thì gói không kiểm chứng được).
+
+### 3.38 Vải thiều xuất khẩu (`lychee-orchard`, phần 1: lược đồ, kho dữ liệu, luật thuần)
+
+- **Cửa sổ ngày (ngày Việt Nam, giờ máy chủ hoặc `Requested-At`):** `harvested_on` trong [hôm nay − 3, hôm nay]; `sprayed_on` trong [hôm nay − 7, hôm nay]. Ngoài cửa sổ, kể cả ngày tương lai, kho dữ liệu trả `*WindowError`. Lúc 17:30 UTC ngày 1/12 đã là ngày 2/12 ở Việt Nam, và cửa sổ tính theo ngày 2/12.
+- **Khoá cách ly (PHI gate):** lô thu khối K ngày D chỉ được ghi khi D ≥ max(`phi_until`) của mọi lần phun chưa huỷ của K, bất kể ngày phun (một lần phun ghi muộn mà ngày phun sau D vẫn chặn). Đúng ngày `phi_until` thì thu được. Khác `dragon-fruit`: ở đây không có thị trường, không có danh sách thuốc cấm, không có cửa sổ 365 ngày, mỗi thuốc một số ngày cách ly (`phi_days`), và thiếu dữ liệu không phải là lý do chặn.
+- **Cờ vi phạm:** ghi một lần phun thì mọi lô của khối có `phi_until` sau ngày thu được đánh dấu `phi_breach` trong cùng giao dịch (kể cả lô thu trước ngày phun mới, hệ quả đã chấp nhận); huỷ một lần phun thì cờ của mọi lô của khối được tính lại và lô hết vi phạm được gỡ cờ. Lô trong lô xuất khẩu đã đóng vẫn bị đánh dấu hoặc gỡ cờ, nhưng không bị gỡ khỏi lô xuất.
+- **Khoá dòng khối:** ghi lô, ghi phun và huỷ phun đều `SELECT … FOR UPDATE` dòng `orchard_blocks` trước khi đọc `spray_logs` hoặc `harvest_lots`. Không có CHECK ở CSDL cho luật này (CHECK không đọc được bảng khác); luật chạy trong mã Go dưới khoá và được ghim bằng test (thứ tự câu lệnh, kiểm trong CI; hai luồng thật trên PostgreSQL, chỉ chạy ở máy dev với `LYCHEE_TEST_DB_URL`).
+- **Giới hạn:** `phi_days` 0–90; `tanks` 1–500; `quantity_kg` 1–100000; tối đa 40 lô thu trong một lô xuất khẩu; thị trường `CN JP US AU EU KR OTHER`; `US` và `AU` cần đủ hồ sơ chiếu xạ (cơ sở, ngày, liều kGy, số giấy chứng nhận) mới đóng được lô. Lô vi phạm không vào được lô xuất khẩu. Lô xuất khẩu đã đóng không đổi.
+- **Mã:** lô thu `<MÃ KHỐI>-<YYMMDD>-<n>`; lô xuất `<HTX>-XK-YYYYMMDD-<n>`; `n` = số lớn nhất hiện có + 1, thử lại tối đa 10 lần khi đụng khoá duy nhất.
+- **Sự kiện `export_batch.closed`:** `{batch_code, market, total_kg, lines: [{household_id | null, quantity_kg}]}` gộp theo hộ, không tên, không tiền, dưới 4096 byte với 40 lô.
+
+### 3.39 Lúa gạo (`rice-coop`, phần 1: lược đồ, kho dữ liệu, luật thuần)
+
+- **Cửa sổ ngày (ngày Việt Nam, giờ máy chủ hoặc `Requested-At`):** `measured_on` trong [hôm nay − 3, hôm nay]; `applied_on` và `harvested_on` trong [hôm nay − 7, hôm nay]. Ngoài cửa sổ, kể cả ngày tương lai, kho dữ liệu trả `*WindowError`. Lúc 17:30 UTC ngày 1/12 đã là ngày 2/12 ở Việt Nam, và cửa sổ tính theo ngày 2/12.
+- **Vụ đóng (`CLOSED`):** từ chối gieo sạ, nhật ký vật tư và lô thu hoạch mới của vụ đó (`*SeasonClosedError`); số đo AWD gắn với thửa, không với vụ, nên vẫn ghi được. Khung xuống giống của vụ chỉ sửa được khi vụ chưa có gieo sạ; tên vụ sửa được luôn. Ghi gieo sạ, vật tư, lô khoá dòng vụ (dùng chung) trước, rồi dòng thửa; đóng vụ cập nhật dòng vụ nên chờ các lần ghi đang chạy, và lần ghi sau thấy vụ đã đóng.
+- **Gieo sạ:** thời gian sinh trưởng 80–150 ngày; ngày sạ lệch khung của vụ vẫn được lưu (trang hiện cảnh báo, không chặn). Lưu gieo sạ tạo sáu mốc trong cùng giao dịch: `SOWING` S, `TILLERING` S+20, `PANICLE` S+N−50, `FLOWERING` S+N−30, `RIPENING` S+N−15, `HARVEST` S+N. Các hệ số là quy ước thực hành chưa xác minh từ nguồn chính thức; cán bộ sửa được ngày dự kiến và đánh dấu đã làm.
+- **Số đo AWD:** mỗi thửa một số đo mỗi ngày (khoá `UNIQUE (htx_code, plot_code, measured_on)`; lần thứ hai: `*DuplicateReadingError`, "Thửa {mã} đã có số đo ngày {ngày}"); thửa phải còn hoạt động và đang theo AWD; `level_cm` −50..50. Số đo không sửa, không xoá (giới hạn đã biết của 0.1.0). Nông dân chỉ ghi trên thửa có `household_user_id` là của mình, xét trên dòng thửa đã khoá.
+- **Lô thu hoạch:** mã `<MÃ THỬA>-<YYMMDD>-<n>`, `n` = số lớn nhất hiện có + 1, thử lại tối đa 10 lần khi đụng khoá chính; ghi lô đánh dấu mốc `HARVEST` đã làm (giữ ngày đầu nếu đã có) trong cùng giao dịch. `weight_kg` 1–200000; `moisture_pct` 5–40, có thể bỏ trống. Vật tư: lượng từ 0,001 đến dưới 999999999, đơn vị `kg g l ml`.
+- **Sự kiện `harvest_lot.recorded`:** `subject = harvest_lot:<mã lô>`, payload `{lot_code, season_code, plot_code, household_id | null, weight_kg}`, không tên, không tiền, dưới 4096 byte. Ghi kiểm toán và phát sự kiện nằm trong giao dịch (hook): lõi không nhận thì huỷ cả giao dịch (`*CoreNotAccepted`).
+- **Kiểm thử:** luật và SQL (văn bản câu lệnh, thứ tự khoá, `READ COMMITTED`) chạy ở CI; các test PostgreSQL thật (`RICE_TEST_DB_URL`) chạy ở `scripts/db-integration.sh`.
 
 ## 4. Security Rules
 

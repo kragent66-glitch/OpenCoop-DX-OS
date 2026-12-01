@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: __YEAR__ __PUBLISHER__
+// Run from this directory: node --test. Standard library only, like the app.
+'use strict'
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { server } = require('./app.js')
+
+const SECRET = 'test-gateway-secret'
+const bearer = (claims) => `Bearer h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`
+
+let port
+test.before(async () => {
+  process.env.DXOS_APP_GATEWAY_SECRET = SECRET
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = server.address().port
+})
+test.after(() => server.close())
+
+async function get(path, headers = {}) {
+  const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'X-Dxos-App-Gateway': SECRET, ...headers } })
+  return { status: res.status, body: await res.text() }
+}
+
+test('healthz is open, even without the gateway key', async () => {
+  const res = await fetch(`http://127.0.0.1:${port}/healthz`)
+  assert.equal(res.status, 200)
+})
+
+test('refuses a request without the gateway key', async () => {
+  const auth = { Authorization: bearer({ sub: 'x' }) }
+  for (const gateway of ['wrong', '', SECRET + 'x', SECRET.slice(1)]) assert.equal((await get('/', { ...auth, 'X-Dxos-App-Gateway': gateway })).status, 403, gateway)
+  assert.equal((await fetch(`http://127.0.0.1:${port}/`, { headers: auth })).status, 403)
+})
+
+test('without a token it is 401', async () => {
+  assert.equal((await get('/')).status, 401)
+})
+
+test('greets name, HTX and role, escaping the name', async () => {
+  const auth = bearer({ name: 'An & <b>', htx_code: 'TC', realm_access: { roles: ['accountant', 'x'] } })
+  const { status, body } = await get('/', { Authorization: auth })
+  assert.equal(status, 200)
+  assert.match(body, /Xin chào An &amp; &lt;b&gt;, HTX TC, vai trò accountant/)
+})
+
+test('an odd realm_access means no roles', async () => {
+  for (const realm_access of [['manager'], 'manager', { roles: 'manager' }]) {
+    const { status, body } = await get('/', { Authorization: bearer({ realm_access }) })
+    assert.equal(status, 200)
+    assert.match(body, /vai trò <\/h1>/)
+  }
+})
+
+test('an unknown theme is ignored', async () => {
+  const { status, body } = await get('/?theme=%22%3E%3Cb%3E', { Authorization: bearer({ sub: 'x' }) })
+  assert.equal(status, 200)
+  assert.doesNotMatch(body, /data-theme/)
+})

@@ -1,0 +1,33 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Nhật ký vật tư</h1>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Ngày</th><th>Vụ</th><th>Thửa</th><th>Loại</th><th>Vật tư</th><th>Lượng</th><th>Người ghi</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Ngày">{{viday .Input.AppliedOn}}</td>
+<td data-label="Vụ">{{.Input.SeasonCode}}</td>
+<td data-label="Thửa">{{.Input.PlotCode}}</td>
+<td data-label="Loại">{{.Kind}}</td>
+<td data-label="Vật tư">{{.Input.Product}}</td>
+<td data-label="Lượng">{{.Input.Amount}} {{.Input.Unit}}</td>
+<td data-label="Người ghi">{{.Input.RecordedByName}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có dòng vật tư nào.</p>
+{{end}}<h2>Ghi vật tư</h2>
+{{if .Plots}}{{if .Seasons}}<p>Ngày dùng từ {{viday .Min}} đến {{viday .Today}}. Dòng đã ghi không sửa được.</p>
+<form method="post" action="{{$.Action "/inputs"}}">
+<label>Vụ <select name="season_code" required>{{range .Seasons}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Thửa <select name="plot_code" required>{{range .Plots}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Ngày dùng <input name="applied_on" type="date" min="{{.Min}}" max="{{.Today}}" value="{{.Today}}" required></label>
+<label>Loại <select name="kind">{{range .Kinds}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<label>Tên vật tư <input name="product" maxlength="120" required></label>
+<label>Lượng <input name="amount" type="number" min="0.001" max="999999998" step="0.001" required></label>
+<label>Đơn vị <select name="unit">{{range .Units}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<button type="submit">Ghi vật tư</button>
+</form>
+{{else}}<p class="notice">Chưa có vụ nào đang mở.</p>
+{{end}}{{else}}<p class="notice">Bạn chưa có thửa ruộng nào để ghi. Nhờ cán bộ gắn thửa với hộ của bạn.</p>
+{{end}}{{end}}{{end}}

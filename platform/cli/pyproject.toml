@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dxos-cli"
+dynamic = ["version"]
+description = "DX-OS plugin tools: init, validate and reuse outside the repository"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+# Compatible ranges so a developer's own environment does not clash; requirements.txt still pins the exact versions the images use.
+dependencies = ["PyYAML>=6.0.3,<7", "jsonschema>=4.26,<5"]
+
+[project.optional-dependencies]
+operator = ["psycopg[binary]>=3.3.6,<4"] # only the operator commands: python -m dxos_cli
+
+[project.scripts]
+dxos = "dxos_cli.sdk:main"
+
+[tool.setuptools.dynamic]
+version = { file = "dxos_cli/sdk_data/core-version.txt" }
+
+[tool.setuptools.packages.find]
+include = ["dxos_cli*"]
+
+[tool.setuptools.package-data]
+dxos_cli = ["sdk_data/**/*"]

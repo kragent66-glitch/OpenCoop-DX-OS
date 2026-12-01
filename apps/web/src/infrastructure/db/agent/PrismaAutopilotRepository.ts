@@ -160,12 +160,13 @@ export class PrismaAutopilotRepository implements AutopilotRepository {
     })
   }
 
-  async releaseClaim(htxCode: string, proposalId: string): Promise<void> {
+  async releaseClaim(htxCode: string, proposalId: string, retryAfterMs = 0): Promise<void> {
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:autopilot', true)`
       await tx.$executeRaw`
         UPDATE platform.agent_proposals
-        SET run_claimed_at = NULL
+        SET run_claimed_at = NULL,
+            run_at = CASE WHEN ${retryAfterMs}::int > 0 AND run_at IS NOT NULL THEN now() + ${retryAfterMs}::int * interval '1 millisecond' ELSE run_at END
         WHERE id = ${proposalId}::uuid AND htx_code = ${htxCode} AND status = 'proposed'
       `
     })

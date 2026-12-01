@@ -176,3 +176,38 @@ describe('decide with the policy layer', () => {
     expect(campaigns.setStatus).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('the autopilot channel (defence in depth)', () => {
+  const lowShrimp = (action: object): AgentAppRecord => ({
+    ...shrimp,
+    agent: { ...shrimp.agent, actions: [{ ...shrimp.agent.actions[0], risk: 'low', ...action }] },
+  })
+  const requireHuman = { evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', verdicts: [{ rule: 'food_safety' as const, outcome: 'require_human' as const, reason_vi: 'x' }] }
+
+  it.each([
+    ['medium risk', shrimp, {}],
+    ['money', lowShrimp({ money: true }), {}],
+    ['food_safety', lowShrimp({ food_safety: true, risk: 'medium' }), {}],
+    ['a stored require_human verdict', lowShrimp({}), { policy: requireHuman }],
+  ])('refuses %s: policy_blocked, nothing claimed or executed', async (_name, app, over) => {
+    mockApps = [app]
+    const { repo, execute, approve } = setup(proposal({ risk: 'low', ...over }))
+    const outcome = await approve({ channel: 'autopilot' })
+    expect(outcome.outcome).toBe('policy_blocked')
+    expect(repo.claim).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+  })
+
+  it('still runs a low, auto kind', async () => {
+    mockApps = [lowShrimp({})]
+    const { repo, approve } = setup(proposal({ risk: 'low' }))
+    expect((await approve({ channel: 'autopilot' })).outcome).not.toBe('policy_blocked')
+    expect(repo.claim).toHaveBeenCalled()
+  })
+
+  it('does not apply to a person on the web', async () => {
+    const { repo, approve } = setup(proposal())
+    await approve()
+    expect(repo.claim).toHaveBeenCalled()
+  })
+})
