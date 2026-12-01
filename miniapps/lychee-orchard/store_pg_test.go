@@ -255,7 +255,7 @@ func TestPGHookFailureRollsEverythingBack(t *testing.T) {
 	store, ctx, htx := pgStore(t), context.Background(), "PGA"
 	product, today := pgFixture(t, store, htx, 4)
 	boom := errors.New("core down")
-	fail := func(context.Context) error { return boom }
+	fail := func(context.Context, TxResult) error { return boom }
 	var notAccepted *CoreNotAccepted
 	if _, err := store.RecordLot(ctx, htx, lotOn("B1", today, 10), today, fail); !errors.As(err, &notAccepted) || !errors.Is(err, boom) {
 		t.Fatalf("lot: %v", err)
@@ -325,7 +325,7 @@ func TestPGExportBatchRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	hooked := false
-	closed, lots, err := store.CloseBatch(ctx, htx, batch.Code, "m1", func(context.Context) error { hooked = true; return nil })
+	closed, lots, err := store.CloseBatch(ctx, htx, batch.Code, "m1", func(context.Context, TxResult) error { hooked = true; return nil })
 	if err != nil || !hooked || closed.Status != "CLOSED" || closed.ClosedBySub != "m1" || closed.Irradiation == nil || closed.Irradiation.DoseKgy != 0.4 || len(lots) != 1 {
 		t.Fatalf("close = %+v, %+v, %v", closed, lots, err)
 	}

@@ -67,11 +67,11 @@ func (f *fakeStore) restore(s fakeSnapshot) {
 }
 
 // hooked runs the hook after the writes of fn and undoes them when it fails, like the transaction does.
-func (f *fakeStore) hooked(ctx context.Context, hook TxHook, fn func() error) error {
+func (f *fakeStore) hooked(ctx context.Context, hook TxHook, fn func() (TxResult, error)) error {
 	snap := f.snapshot()
-	err := fn()
+	written, err := fn()
 	if err == nil {
-		err = runHook(ctx, hook)
+		err = runHook(ctx, hook, written)
 	}
 	if err != nil {
 		f.restore(snap)
@@ -237,9 +237,9 @@ func (f *fakeStore) RecordSpray(ctx context.Context, htx string, in SprayInput, 
 		return SprayResult{}, &RuleError{"Liều pha phải lớn hơn 0, đơn vị ml hoặc g trên bình 16 lít, số bình từ 1 đến 500."}
 	}
 	var result SprayResult
-	err := f.hooked(ctx, hook, func() error {
+	err := f.hooked(ctx, hook, func() (TxResult, error) {
 		if _, err := f.lockedBlock(htx, in.BlockCode); err != nil {
-			return err
+			return TxResult{}, err
 		}
 		var product *Product
 		for i := range f.products[htx] {
@@ -248,10 +248,10 @@ func (f *fakeStore) RecordSpray(ctx context.Context, htx string, in SprayInput, 
 			}
 		}
 		if product == nil {
-			return &RuleError{"Không tìm thấy thuốc."}
+			return TxResult{}, &RuleError{"Không tìm thấy thuốc."}
 		}
 		if !product.Approved {
-			return &RuleError{"Thuốc " + product.Name + " chưa được duyệt, không chọn được."}
+			return TxResult{}, &RuleError{"Thuốc " + product.Name + " chưa được duyệt, không chọn được."}
 		}
 		f.nextID++
 		x := Spray{ID: fmt.Sprintf("00000000-0000-4000-9000-%012d", f.nextID), BlockCode: in.BlockCode, SprayedOn: in.SprayedOn, ProductID: product.ID,
@@ -260,7 +260,7 @@ func (f *fakeStore) RecordSpray(ctx context.Context, htx string, in SprayInput, 
 		f.sprays[htx] = append(f.sprays[htx], x)
 		newly, _ := f.recompute(htx, x.BlockCode)
 		result = SprayResult{Spray: x, Breached: newly}
-		return nil
+		return TxResult{Spray: &x, SprayID: x.ID, Breached: newly}, nil
 	})
 	if err != nil {
 		return SprayResult{}, err
@@ -278,20 +278,20 @@ func (f *fakeStore) VoidSpray(ctx context.Context, htx, id, reason, bySub string
 		return VoidResult{}, &RuleError{"Lý do huỷ từ 1 đến 200 ký tự."}
 	}
 	var result VoidResult
-	err := f.hooked(ctx, hook, func() error {
+	err := f.hooked(ctx, hook, func() (TxResult, error) {
 		for i, s := range f.sprays[htx] {
 			if s.ID != id {
 				continue
 			}
 			if s.Voided {
-				return &RuleError{"Dòng phun này đã huỷ."}
+				return TxResult{}, &RuleError{"Dòng phun này đã huỷ."}
 			}
 			f.sprays[htx][i].Voided = true
 			newly, cleared := f.recompute(htx, s.BlockCode)
 			result = VoidResult{Breached: newly, Cleared: cleared}
-			return nil
+			return TxResult{SprayID: id, Breached: newly, Cleared: cleared}, nil
 		}
-		return &RuleError{"Không tìm thấy dòng phun."}
+		return TxResult{}, &RuleError{"Không tìm thấy dòng phun."}
 	})
 	if err != nil {
 		return VoidResult{}, err
@@ -331,14 +331,14 @@ func (f *fakeStore) RecordLot(ctx context.Context, htx string, in LotInput, toda
 		return HarvestLot{}, &RuleError{"Nguồn lô thu không hợp lệ: lô từ tin nhắn phải có người duyệt."}
 	}
 	var lot HarvestLot
-	err := f.hooked(ctx, hook, func() error {
+	err := f.hooked(ctx, hook, func() (TxResult, error) {
 		b, err := f.lockedBlock(htx, in.BlockCode)
 		if err != nil {
-			return err
+			return TxResult{}, err
 		}
 		ok, until, product := phiClearOn(f.blockSprays(htx, in.BlockCode), in.HarvestedOn)
 		if !ok {
-			return &PhiBlockedError{Block: in.BlockCode, Until: until, Product: product}
+			return TxResult{}, &PhiBlockedError{Block: in.BlockCode, Until: until, Product: product}
 		}
 		max := 0
 		for _, l := range f.lots[htx] {
@@ -352,7 +352,7 @@ func (f *fakeStore) RecordLot(ctx context.Context, htx string, in LotInput, toda
 			PUC: b.PUC, GlobalGAP: b.GlobalGAP, PhiClearFrom: until, Source: in.Source, RecordedBySub: in.RecordedBySub, RecordedByName: in.RecordedByName,
 			ApprovedBySub: in.ApprovedBySub}
 		f.lots[htx] = append(f.lots[htx], lot)
-		return nil
+		return TxResult{Lot: &lot}, nil
 	})
 	if err != nil {
 		return HarvestLot{}, err
@@ -499,18 +499,18 @@ func (f *fakeStore) CloseBatch(ctx context.Context, htx, batch, bySub string, ho
 	}
 	var closed ExportBatch
 	var lots []HarvestLot
-	err := f.hooked(ctx, hook, func() error {
+	err := f.hooked(ctx, hook, func() (TxResult, error) {
 		i, err := f.openBatch(htx, batch)
 		if err != nil {
-			return err
+			return TxResult{}, err
 		}
 		lots = f.batchLots(htx, batch)
 		if problem := closeProblem(f.batches[htx][i], lots); problem != "" {
-			return &RuleError{problem}
+			return TxResult{}, &RuleError{problem}
 		}
 		f.batches[htx][i].Status, f.batches[htx][i].ClosedBySub = "CLOSED", bySub
 		closed = f.batches[htx][i]
-		return nil
+		return TxResult{Batch: &closed, Lots: lots}, nil
 	})
 	if err != nil {
 		return ExportBatch{}, nil, err
@@ -553,10 +553,36 @@ func TestFakeStoreAppliesTheSameRules(t *testing.T) {
 	boom := errors.New("core down")
 	lotIn.HarvestedOn = "2026-11-30"
 	var notAccepted *CoreNotAccepted
-	if _, err := f.RecordLot(ctx, htx, lotIn, today, func(context.Context) error { return boom }); !errors.As(err, &notAccepted) || !errors.Is(err, boom) {
+	if _, err := f.RecordLot(ctx, htx, lotIn, today, func(context.Context, TxResult) error { return boom }); !errors.As(err, &notAccepted) || !errors.Is(err, boom) {
 		t.Fatalf("failing hook: %v", err)
 	}
 	if lots, _ := f.Lots(ctx, htx, 10); len(lots) != 1 {
 		t.Errorf("%d lots after a failed hook, want 1", len(lots))
+	}
+}
+
+// The hook gets what the transaction wrote, so the audit entry can name it: ids, codes, the lots flagged or cleared.
+func TestHooksReceiveWhatWasWritten(t *testing.T) {
+	ctx, htx, today := context.Background(), "LN", "2026-12-01"
+	f := newFakeStore()
+	_ = f.SaveBlock(ctx, htx, Block{Code: "B1", Name: "Vườn 1"})
+	product, _ := f.SaveProduct(ctx, htx, Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: 7})
+	var got TxResult
+	take := func(_ context.Context, w TxResult) error { got = w; return nil }
+	lot, err := f.RecordLot(ctx, htx, LotInput{BlockCode: "B1", HarvestedOn: "2026-11-30", QuantityKg: 10, Source: "form"}, today, take)
+	if err != nil || got.Lot == nil || got.Lot.Code != lot.Code {
+		t.Fatalf("lot hook = %+v, %v", got, err)
+	}
+	res, err := f.RecordSpray(ctx, htx, SprayInput{BlockCode: "B1", SprayedOn: today, ProductID: product.ID, DoseAmount: 1, DoseUnit: "G_PER_16L", Tanks: 1}, today, take)
+	if err != nil || got.Spray == nil || got.Spray.ID != res.Spray.ID || got.SprayID != res.Spray.ID || len(got.Breached) != 1 || got.Breached[0] != lot.Code {
+		t.Fatalf("spray hook = %+v, %v", got, err)
+	}
+	if _, err := f.VoidSpray(ctx, htx, res.Spray.ID, "nhầm", "m1", take); err != nil || got.SprayID != res.Spray.ID || len(got.Cleared) != 1 || got.Cleared[0] != lot.Code {
+		t.Fatalf("void hook = %+v, %v", got, err)
+	}
+	batch, _ := f.CreateBatch(ctx, htx, BatchInput{Market: "JP"}, today)
+	_ = f.AddLot(ctx, htx, batch.Code, lot.Code)
+	if _, _, err := f.CloseBatch(ctx, htx, batch.Code, "m1", take); err != nil || got.Batch == nil || got.Batch.Status != "CLOSED" || len(got.Lots) != 1 {
+		t.Fatalf("close hook = %+v, %v", got, err)
 	}
 }

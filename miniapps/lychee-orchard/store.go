@@ -129,9 +129,21 @@ type PhiVerdict struct {
 	Until, Product    string
 }
 
+// TxResult is what a transaction wrote, handed to its TxHook: the audit entries are built from it. Only the fields of
+// the method that ran are set.
+type TxResult struct {
+	Spray    *Spray       // RecordSpray: the line written
+	SprayID  string       // RecordSpray and VoidSpray: the spray the flags below come from
+	Lot      *HarvestLot  // RecordLot: the lot written
+	Breached []string     // RecordSpray and VoidSpray: codes of the lots newly flagged
+	Cleared  []string     // VoidSpray: codes of the lots whose flag was lifted
+	Batch    *ExportBatch // CloseBatch: the batch as closed
+	Lots     []HarvestLot // CloseBatch: its lots
+}
+
 // TxHook runs inside the transaction of a mutating method, after the data writes and before the commit (the audit
-// entry, the event). An error rolls everything back and comes out as *CoreNotAccepted.
-type TxHook func(ctx context.Context) error
+// entries, the event). An error rolls everything back and comes out as *CoreNotAccepted.
+type TxHook func(ctx context.Context, written TxResult) error
 
 // Typed errors. The handlers of tasks 4b and 4c map them to a status and a Vietnamese message.
 type WindowError struct{ Field, Min, Max string }
@@ -313,11 +325,11 @@ func (s *PgStore) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 	return tx.Commit(ctx)
 }
 
-func runHook(ctx context.Context, hook TxHook) error {
+func runHook(ctx context.Context, hook TxHook, written TxResult) error {
 	if hook == nil {
 		return nil
 	}
-	if err := hook(ctx); err != nil {
+	if err := hook(ctx, written); err != nil {
 		return &CoreNotAccepted{Err: err}
 	}
 	return nil
@@ -531,7 +543,7 @@ func (s *PgStore) RecordSpray(ctx context.Context, htx string, in SprayInput, to
 		if err != nil {
 			return err
 		}
-		if err := runHook(ctx, hook); err != nil {
+		if err := runHook(ctx, hook, TxResult{Spray: &x, SprayID: x.ID, Breached: newly}); err != nil {
 			return err
 		}
 		result = SprayResult{Spray: x, Breached: newly}
@@ -569,7 +581,7 @@ func (s *PgStore) VoidSpray(ctx context.Context, htx, id, reason, bySub string, 
 		if err != nil {
 			return err
 		}
-		if err := runHook(ctx, hook); err != nil {
+		if err := runHook(ctx, hook, TxResult{SprayID: id, Breached: newly, Cleared: cleared}); err != nil {
 			return err
 		}
 		result = VoidResult{Breached: newly, Cleared: cleared}
@@ -628,7 +640,7 @@ func (s *PgStore) tryLot(ctx context.Context, htx string, in LotInput, hook TxHo
 			lot.Source, lot.RecordedBySub, lot.RecordedByName, lot.ApprovedBySub); err != nil {
 			return err
 		}
-		return runHook(ctx, hook)
+		return runHook(ctx, hook, TxResult{Lot: &lot})
 	})
 	if err != nil {
 		return HarvestLot{}, err
@@ -811,7 +823,7 @@ func (s *PgStore) CloseBatch(ctx context.Context, htx, batch, bySub string, hook
 		if closed, err = scanBatch(tx.QueryRow(ctx, sqlGetBatch, htx, batch)); err != nil {
 			return err
 		}
-		return runHook(ctx, hook)
+		return runHook(ctx, hook, TxResult{Batch: &closed, Lots: lots})
 	})
 	if err != nil {
 		return ExportBatch{}, nil, err
