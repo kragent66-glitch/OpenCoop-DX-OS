@@ -12,12 +12,14 @@ import signal
 import sys
 import threading
 import time as time_module
+from typing import Callable
 
 from . import __version__
 from .agents import app_builder, app_suggestions, app_workers, bulletin, cross_check, daily_campaign, disease_watch, field_watch, harvest_ready, improvement, staff_tasks, strategy
 from .agents.assistant import run_assistant_once
+from .agents.customer_care import run_care_once
 from .agents.digest import DigestSchedule, run_digest
-from .agents.session_summarizer import run_session_retention, run_session_summaries_once
+from .agents.session_summarizer import run_care_idle_scan, run_session_retention, run_session_summaries_once
 from .agents.journal_review import (
     AGENT_NAME as JOURNAL_REVIEW_AGENT,
     fetch_pending_entries,
@@ -44,6 +46,7 @@ APP_SUGGESTIONS_INTERVAL = timedelta(minutes=30)  # the web repeats no app propo
 HARVEST_READY_AT = time(5, 30)  # Vietnam time; early, so A9 at 06:00 reads its warnings
 DISEASE_WATCH_AT = time(5, 40)  # Vietnam time
 CROSS_CHECK_AT = time(5, 45)  # Vietnam time, after A3 and before A8 and A9
+CARE_IDLE_SCAN_INTERVAL = timedelta(minutes=15)
 SESSION_RETENTION_AT = time(3, 30)  # Vietnam time, a quiet hour
 STAFF_TASKS_AT = time(5, 50)  # Vietnam time, after A4 and A3 and before A9, which reads the tasks
 CAMPAIGN_AT = time(6, 0)  # Vietnam time, after A2, A4 and A3 (contract C5)
@@ -80,6 +83,9 @@ _bulletin_on_local_model = threading.Event()
 
 class _LocalModelBusy(LLMProvider):
     """Stands in for the local model while a bulletin is written on it; fails at once so A1 falls back to its rules."""
+
+    # A13 reads this to put its requests back instead of handing customers to staff.
+    busy = True
 
     def __init__(self, model: str) -> None:
         self.name = OLLAMA
@@ -124,6 +130,7 @@ class _CooperativeRuntime:
     app_builder_backoff: app_builder.RequestBackoff = field(default_factory=app_builder.RequestBackoff)
     # Session id -> (failures, retry after): a session whose summary fails is paused, the others go on.
     session_retention: DailySchedule = field(default_factory=lambda: DailySchedule(SESSION_RETENTION_AT))
+    care_idle_scan: IntervalSchedule = field(default_factory=lambda: IntervalSchedule(CARE_IDLE_SCAN_INTERVAL))
     summary_backoff: dict[str, tuple[int, datetime]] = field(default_factory=dict)
     strategy: SeasonSchedule = field(default_factory=lambda: SeasonSchedule(STRATEGY_AT))
     # The bulletin's LLM call can take minutes on a CPU server, so it runs on its own thread (one at a time).
@@ -209,12 +216,14 @@ def _assistant_runtime_for(
     return runtime
 
 
-def run_assistant_cycle(
+def _poll_cooperatives(
     cfg: Config,
     runtimes: dict[str, _CooperativeRuntime],
     now: datetime,
+    runner: Callable[[], Callable[..., int]],
+    label: str,
 ) -> None:
-    """Answer the pending assistant requests of every cooperative with credentials; one failure never stops the rest."""
+    """Run one chat agent for every cooperative with credentials; one failure never stops the rest. `runner` is read at call time."""
     credentials_list = load_all_agent_credentials(cfg.env_dir)
     active = {creds.htx_code for creds in credentials_list}
     for htx_code in [code for code in runtimes if code not in active]:
@@ -225,9 +234,9 @@ def run_assistant_cycle(
             runtime = _assistant_runtime_for(cfg, runtimes, creds)
             providers = {name: _local_unless_busy(provider) for name, provider in runtime.providers.items()}
             if cfg.provider_name == OLLAMA:
-                run_assistant_once(runtime.gateway, providers, lambda: fetch_settings(runtime.gateway), now)
+                runner()(runtime.gateway, providers, lambda: fetch_settings(runtime.gateway), now)
             else:
-                run_assistant_once(
+                runner()(
                     runtime.gateway,
                     providers,
                     lambda: fetch_settings(runtime.gateway, default_provider=cfg.provider_name),
@@ -235,7 +244,25 @@ def run_assistant_cycle(
                     default_provider=cfg.provider_name,
                 )
         except Exception:
-            log.exception("A7 assistant failed for htx=%s", creds.htx_code)
+            log.exception("%s failed for htx=%s", label, creds.htx_code)
+
+
+def run_assistant_cycle(
+    cfg: Config,
+    runtimes: dict[str, _CooperativeRuntime],
+    now: datetime,
+) -> None:
+    """Answer the pending assistant requests of every cooperative with credentials; one failure never stops the rest."""
+    _poll_cooperatives(cfg, runtimes, now, lambda: run_assistant_once, "A7 assistant")
+
+
+def run_care_cycle(
+    cfg: Config,
+    runtimes: dict[str, _CooperativeRuntime],
+    now: datetime,
+) -> None:
+    """Answer the pending customer care requests (A13) of every cooperative; on a thread of its own, so a slow reply never delays A7."""
+    _poll_cooperatives(cfg, runtimes, now, lambda: run_care_once, "A13 customer care")
 
 
 def _assistant_loop(cfg: Config, runtimes: dict[str, _CooperativeRuntime], stop: threading.Event) -> None:
@@ -245,6 +272,16 @@ def _assistant_loop(cfg: Config, runtimes: dict[str, _CooperativeRuntime], stop:
             run_assistant_cycle(cfg, runtimes, datetime.now(timezone.utc))
         except Exception:
             log.exception("A7 assistant poll failed")
+        time_module.sleep(ASSISTANT_POLL_SECONDS)
+
+
+def _care_loop(cfg: Config, runtimes: dict[str, _CooperativeRuntime], stop: threading.Event) -> None:
+    """The same cadence as A7, on its own thread and runtimes: neither agent waits for the other's model call."""
+    while not stop.is_set():
+        try:
+            run_care_cycle(cfg, runtimes, datetime.now(timezone.utc))
+        except Exception:
+            log.exception("A13 customer care poll failed")
         time_module.sleep(ASSISTANT_POLL_SECONDS)
 
 
@@ -523,6 +560,12 @@ def run_once(
                 creds.htx_code,
                 lambda: run_session_retention(runtime.gateway, runtime.session_retention, now),
             )
+        if hasattr(runtime.gateway, "scan_idle_care_sessions"):
+            _guarded(
+                "care idle scan",
+                creds.htx_code,
+                lambda: run_care_idle_scan(runtime.gateway, runtime.care_idle_scan, now),
+            )
         # Cheap when the mode is off; the web re-checks every condition, so a failed tick only delays the run.
         _guarded("autopilot tick", creds.htx_code, runtime.gateway.post_autopilot_tick)
 
@@ -591,6 +634,7 @@ def main(stop: threading.Event | None = None, argv: list[str] | None = None) -> 
         name="assistant",
         daemon=True,
     ).start()
+    threading.Thread(target=_care_loop, args=(cfg, {}, stop), name="customer-care", daemon=True).start()
     while not stop.is_set():
         heartbeat.touch()
         run_once(cfg, runtimes)

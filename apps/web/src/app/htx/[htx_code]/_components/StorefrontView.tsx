@@ -7,6 +7,7 @@ import React from 'react'
 import { MapPin, Users, Leaf, Box, Calendar, Phone, Mail } from 'lucide-react'
 import { Pill } from '@/components/ui/Pill'
 import { Button } from '@/components/ui/Button'
+import { CareEntryButton } from '@/components/features/care/CareEntryButton'
 import styles from '../storefront.module.css'
 import { Lot, HtxProfile } from '@prisma/client'
 
@@ -18,9 +19,11 @@ type StorefrontData = HtxProfile & {
 
 interface StorefrontViewProps {
   htx: StorefrontData
+  /** Telegram deep link of the cooperative's care chat; null or absent when care is off. */
+  careLink?: string | null
 }
 
-export function StorefrontView({ htx }: StorefrontViewProps) {
+export function StorefrontView({ htx, careLink }: StorefrontViewProps) {
   const activeYears = new Date().getFullYear() - htx.created_at.getFullYear()
 
   return (
@@ -37,6 +40,7 @@ export function StorefrontView({ htx }: StorefrontViewProps) {
             <span>{htx.address}</span>
           </div>
           <Pill tone="green">Đang hoạt động</Pill>
+          {careLink && <CareEntryButton href={careLink} />}
         </div>
       </section>
 

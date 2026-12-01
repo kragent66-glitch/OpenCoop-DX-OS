@@ -39,6 +39,11 @@ export const TELEGRAM_TEXT = {
   invalidCode: 'Mã kết nối không đúng hoặc đã hết hạn. Vui lòng tạo mã mới trong trang Hồ sơ.',
   unlinked: 'Đã gỡ liên kết Telegram với tài khoản này.',
   notLinked: 'Tài khoản Telegram này chưa được liên kết.',
+  careNotOpen: 'HTX này chưa mở tư vấn qua Telegram.',
+  careMemberLinked:
+    'Tài khoản Telegram này đang liên kết với tài khoản làm việc của bạn tại HTX. Để trò chuyện với HTX với tư cách khách hàng, bạn hãy dùng một tài khoản Telegram khác.',
+  careHowToEnter:
+    'Nếu bạn là khách muốn hỏi HTX, hãy mở trang cửa hàng hoặc trang truy xuất (QR) của HTX rồi bấm "Hỏi HTX qua Telegram".',
   groupLinked: 'Đã kết nối nhóm này với HTX. Nhóm sẽ nhận báo cáo tự động.',
   rejectPrompt: 'Nhập lý do từ chối đề xuất (tối đa 500 ký tự). Gửi /huy để hủy.',
   rejectCancelled: 'Đã hủy từ chối đề xuất.',

@@ -33,6 +33,7 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Thông báo', '/manager/notifications', 'Quản trị', 'Bell'),
     e('Thông báo Zalo', '/manager/zalo', 'Quản trị', 'MessageSquare'),
     e('Chatbot', '/manager/chat', 'Ứng dụng', 'MessageCircle'),
+    e('Hội thoại khách', '/manager/conversations', 'Ứng dụng', 'MessageSquare'),
     e('Đề xuất AI', '/manager/ai', 'Ứng dụng', 'Sparkles'),
     e('Kho ứng dụng', '/manager/app-store', 'Ứng dụng', 'Store'),
   ],
@@ -50,6 +51,7 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Tài liệu', '/officer/documents', 'Tài nguyên', 'FolderOpen'),
     e('Chatbot', '/officer/chat', 'Tài nguyên', 'MessageCircle'),
     e('Đề xuất AI', '/officer/ai', 'Tài nguyên', 'Sparkles'),
+    e('Hội thoại khách', '/officer/conversations', 'Ứng dụng', 'MessageSquare'),
     e('Thông báo', '/officer/notifications', 'Cá nhân', 'Bell'),
     e('Tài khoản', '/officer/profile', 'Cá nhân', 'User'),
   ],
@@ -91,10 +93,10 @@ const labels = (role: Role, packs: string[]) => menuFor(role, packs).map((entry)
 
 describe('menuFor without a pack', () => {
   test('manager keeps the core entries only', () => {
-    expect(labels('manager', [])).toEqual(['Tổng quan', 'Quản lý thành viên', 'Nông hộ', 'Hồ sơ HTX', 'Bản tin', 'Thông báo', 'Chatbot', 'Đề xuất AI', 'Kho ứng dụng'])
+    expect(labels('manager', [])).toEqual(['Tổng quan', 'Quản lý thành viên', 'Nông hộ', 'Hồ sơ HTX', 'Bản tin', 'Thông báo', 'Chatbot', 'Hội thoại khách', 'Đề xuất AI', 'Kho ứng dụng'])
   })
   test('officer keeps the core entries only', () => {
-    expect(labels('officer', [])).toEqual(['Tổng quan', 'Nông hộ', 'Tài liệu', 'Chatbot', 'Đề xuất AI', 'Thông báo', 'Tài khoản'])
+    expect(labels('officer', [])).toEqual(['Tổng quan', 'Nông hộ', 'Tài liệu', 'Chatbot', 'Đề xuất AI', 'Hội thoại khách', 'Thông báo', 'Tài khoản'])
   })
   test('farmer keeps the core entries only', () => {
     expect(labels('farmer', [])).toEqual(['Tổng quan', 'Bản tin', 'Thông báo', 'Tài khoản'])

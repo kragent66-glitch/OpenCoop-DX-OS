@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger'
 import { PrismaLotTraceRepository } from '@/infrastructure/db/repositories/prisma-lot-trace-repository'
 import { PrismaLotVerificationRepository } from '@/infrastructure/db/repositories/prisma-lot-verification-repository'
 import { publicView } from '@/domain/lot/public-view'
+import { careEntryLink } from '@/application/care/entry-link'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { loadBatchRoasting } from '@/infrastructure/db/processing/batch-roasting'
 import type { RoastingCurveSummary } from '@/domain/processing/roasting-curve'
@@ -22,6 +23,8 @@ export interface PublicPageData {
   verification: string[]
   /** Roasting summary per batch code; only batches with readings. */
   roasting: Record<string, RoastingCurveSummary>
+  /** Telegram deep link to ask the cooperative; null when care is off or the lot has no cooperative. */
+  careLink: string | null
 }
 
 /** The lot's cooperative: whether it shows names on the public page (unknown means hidden) and its code. */
@@ -59,5 +62,6 @@ export async function loadPublicPageData(code: string): Promise<PublicPageData |
     today: localDay(new Date()),
     verification: await verificationLines(code),
     roasting: htxCode ? await loadBatchRoasting(htxCode, (trace.batches ?? []).map(b => b.batch_code)) : {},
+    careLink: htxCode ? await careEntryLink(htxCode) : null,
   }
 }

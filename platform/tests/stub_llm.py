@@ -20,6 +20,8 @@ MAX_RECORDED_CALLS = 200
 BULLETIN_KEY = "bulletin_vi"
 INTENT_KEYS = ('"type"', '"name"', '"args"')  # the A7 intent prompt asks for these keys (contract C7)
 INTENT_WEATHER = {"type": "tool", "name": "weather", "args": {}}
+CARE_MARKER = "customer_message"  # the A13 prompt names this field of its user message (platform/agent/dxos_agent/agents/customer_care.py)
+CARE_BAD_WORD = "smokebad"  # a customer sentence containing it gets a reply with a digit, which the web's guard refuses
 BULLETIN_TEXT = "Giá chè trên thị trường tuần này đi ngang, nhu cầu ổn định. Bà con tiếp tục theo dõi thị trường trước khi bán."
 
 _lock = threading.Lock()
@@ -100,11 +102,29 @@ def _intent_text(messages):
     return json.dumps({"type": "unknown"})
 
 
+def _care_text(messages):
+    """The A13 answer (schema of spec 2.2): placeholders only, as the web renders them. A product in the grounding is named with its
+    price, else the cooperative's page; the bad word gives a reply with a digit."""
+    payload = _user_payload(messages)
+    text = (payload.get("customer_message") or {}).get("text", "")
+    products = (payload.get("grounding") or {}).get("products") or []
+    if CARE_BAD_WORD in text:
+        part, intent = "Dạ giá 50000 đồng ạ.", "price"
+    elif products:
+        code = products[0]["code"]
+        part, intent = f"Dạ, {{product:{code}}} giá {{price:{code}}} ạ.", "price"
+    else:
+        part, intent = "Dạ, anh chị xem thêm thông tin của HTX tại {htx_page} ạ.", "other"
+    return json.dumps({"reply_parts": [part], "intent": intent, "needs_human": False, "quick_replies": []}, ensure_ascii=False)
+
+
 def _answer_text(body):
     # The bulletin agent (A5) asks for the bulletin_vi key in its system message; every other request keeps the review answer.
     system = _system_text(body)
     if BULLETIN_KEY in system:
         return json.dumps({BULLETIN_KEY: BULLETIN_TEXT}, ensure_ascii=False)
+    if CARE_MARKER in system:
+        return _care_text(body.get("messages") or [])
     if all(key in system for key in INTENT_KEYS):
         return _intent_text(body.get("messages") or [])
     return _reply_text(body.get("messages") or [])

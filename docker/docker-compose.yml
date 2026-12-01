@@ -233,10 +233,13 @@ services:
       - DB_POSTGRESDB_PASSWORD=${POSTGRES_PASSWORD:-your_password_here}
       - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:-your_n8n_encryption_key_here}
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      # Schedules (the care digest at 18:00) fire in the cooperative's time, not in UTC.
+      - GENERIC_TIMEZONE=Asia/Ho_Chi_Minh
+      - TZ=Asia/Ho_Chi_Minh
     volumes:
       - n8n_data:/home/node/.n8n
     ports:
-      - "5678:5678"
+      - "127.0.0.1:5678:5678"
     depends_on:
       postgres:
         condition: service_healthy

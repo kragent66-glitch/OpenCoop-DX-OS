@@ -9,6 +9,7 @@ import yaml
 
 from dxos_cli.appenv import ensure_gateway_secret
 from dxos_cli.compose import PUBLIC_BASE_URL_ENV, env_file_ref
+from dxos_cli.workflows import CORE_OPS
 
 END = "#END\n"
 # Same audience rule as &oidc_aud in platform/gateway/apisix.yaml (test_gateway checks they match).
@@ -55,6 +56,21 @@ def _core_route(app_id: str, secret: str) -> dict:
             "vars": INTERNAL_ONLY + [["http_" + GATEWAY_HEADER.lower().replace("-", "_"), "==", secret]],
             "plugins": {"proxy-rewrite": rewrite,
                         "limit-count": {"count": 300, "time_window": 60, "key_type": "constant", "rejected_code": 429}}}
+
+
+def workflow_ops(manifest: dict) -> list[str]:
+    """The core operations the manifest's workflows declared, each once, in the order first declared."""
+    items = manifest.get("workflows")
+    return list(dict.fromkeys(op for w in (items if isinstance(items, list) else []) for op in w.get("ops", [])))
+
+
+def _workflow_route(app_id: str, op: str, n: int) -> dict:
+    # No app secret here: n8n holds none. The gateway sets the core secret and the app id is fixed in the rewrite (spec 2.5).
+    return {"id": f"app-{app_id}-wfcore-{n}", "uri": f"/workflow-core/{app_id}/{op}", "methods": ["POST"], "priority": 50,
+            "upstream_id": "web", "vars": INTERNAL_ONLY,
+            "plugins": {"proxy-rewrite": {"regex_uri": [f"^/workflow-core/{app_id}/{op.replace('.', chr(92) + '.')}$", f"/api/internal/workflow-core/{app_id}/{op}"],
+                                          "headers": {"set": {"X-Dxos-Gateway": CORE_SECRET_HEADER}, "remove": [GATEWAY_HEADER]}},
+                        "limit-count": {"count": 120, "time_window": 60, "key_type": "constant", "rejected_code": 429}}}
 
 
 def app_routes(manifest: dict, secret: str) -> list[dict]:
@@ -104,6 +120,7 @@ def app_routes(manifest: dict, secret: str) -> list[dict]:
                                     "proxy-rewrite": {"regex_uri": regex_uri, "headers": {"set": gateway}}}})
     if uses_core(manifest):
         out.append(_core_route(app_id, secret))
+    out += [_workflow_route(app_id, op, n) for n, op in enumerate(workflow_ops(manifest), 1)]
     return out
 
 
@@ -149,6 +166,21 @@ def _check_core_route(path: Path, route: dict, app_id: str) -> None:
         raise GatewayError(f"{path}: route {route['id']} phải có uri '{CORE_URI}' và viết lại về '/api/internal/app-core/{app_id}/'")
 
 
+def _workflow_op_of(route: dict, app_id: str) -> str | None:
+    uri = str(route.get("uri", ""))
+    op = uri.removeprefix(f"/workflow-core/{app_id}/")
+    return op if uri != op and op in CORE_OPS else None
+
+
+def _check_workflow_route(path: Path, route: dict, app_id: str) -> None:
+    """Rebuilt on every sync like the core route; a fragment naming another uri, op or app is refused outright."""
+    op = _workflow_op_of(route, app_id)
+    expected = _workflow_route(app_id, op, 0)["plugins"]["proxy-rewrite"]["regex_uri"] if op else None
+    if expected is None or route.get("plugins", {}).get("proxy-rewrite", {}).get("regex_uri") != expected:
+        raise GatewayError(f"{path}: route {route['id']} phải có uri '/workflow-core/{app_id}/<thao tác cố định>' và viết lại về "
+                           f"'/api/internal/workflow-core/{app_id}/<thao tác>'")
+
+
 def sync_gateway(repo_root: Path) -> None:
     base_text = (repo_root / "platform" / "gateway" / "apisix.yaml").read_text(encoding="utf-8")
     runtime = repo_root / "docker" / "runtime" / "gateway"
@@ -162,6 +194,9 @@ def sync_gateway(repo_root: Path) -> None:
         for route in routes:
             if isinstance(route, dict) and route.get("id") == f"app-{app_id}-core-1":
                 _check_core_route(path, route, app_id)
+                continue
+            if isinstance(route, dict) and re.fullmatch(rf"app-{re.escape(app_id)}-wfcore-\d+", str(route.get("id", ""))):
+                _check_workflow_route(path, route, app_id)
                 continue
             if not (isinstance(route, dict)
                     and re.fullmatch(rf"app-{re.escape(app_id)}-(public|protected|agent|actor|check)-\d+", str(route.get("id", "")))
@@ -177,6 +212,9 @@ def sync_gateway(repo_root: Path) -> None:
         for n, route in enumerate(routes):
             if route["id"].endswith("-core-1"):
                 routes[n] = _core_route(app_id, secret)  # rebuilt whole: id, uri and the app id in the rewrite are the CLI's
+                continue
+            if "-wfcore-" in route["id"]:
+                routes[n] = _workflow_route(app_id, _workflow_op_of(route, app_id), int(route["id"].rsplit("-", 1)[1]))
                 continue
             rewrite = route.setdefault("plugins", {}).setdefault("proxy-rewrite", {})
             headers = rewrite.setdefault("headers", {})

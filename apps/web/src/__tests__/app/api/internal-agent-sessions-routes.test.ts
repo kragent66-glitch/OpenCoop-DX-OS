@@ -4,6 +4,7 @@
 
 import { GET as getSummaries, POST as postSummary } from '@/app/api/internal/agent/sessions/summaries/route'
 import { POST as postRetention } from '@/app/api/internal/agent/sessions/retention/route'
+import { POST as postIdleScan } from '@/app/api/internal/agent/sessions/idle-scan/route'
 import { ForbiddenError } from '@/domain/errors'
 import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
 
@@ -11,6 +12,9 @@ const listUnsummarized = jest.fn()
 const saveSummary = jest.fn()
 const deleteMessagesOlderThan = jest.fn()
 const existsForHtx = jest.fn()
+const notifyIdleSessions = jest.fn()
+const closeStaleHandedOff = jest.fn()
+const deleteFinishedBefore = jest.fn()
 
 jest.mock('@/lib/api/internal-agent-auth', () => ({ requireAgentCaller: jest.fn() }))
 jest.mock('@/infrastructure/db/agent/PostgresChatSessionRepository', () => ({
@@ -18,7 +22,12 @@ jest.mock('@/infrastructure/db/agent/PostgresChatSessionRepository', () => ({
     listUnsummarized: (...a: unknown[]) => listUnsummarized(...a),
     saveSummary: (...a: unknown[]) => saveSummary(...a),
     deleteMessagesOlderThan: (...a: unknown[]) => deleteMessagesOlderThan(...a),
+    notifyIdleSessions: (...a: unknown[]) => notifyIdleSessions(...a),
+    closeStaleHandedOff: (...a: unknown[]) => closeStaleHandedOff(...a),
   })),
+}))
+jest.mock('@/infrastructure/db/agent/PostgresCareRequestRepository', () => ({
+  PostgresCareRequestRepository: jest.fn().mockImplementation(() => ({ deleteFinishedBefore: (...a: unknown[]) => deleteFinishedBefore(...a) })),
 }))
 jest.mock('@/infrastructure/db/agent/PrismaAgentRunRepository', () => ({
   PrismaAgentRunRepository: jest.fn().mockImplementation(() => ({ existsForHtx: (...a: unknown[]) => existsForHtx(...a) })),
@@ -92,14 +101,53 @@ describe('Internal agent chat session routes', () => {
     expect((await post({ session_id: SESSION, summary: 's', summarized_turn: 2 })).status).toBe(404)
   })
 
+  test('POST stores the four-part summary of a customer session next to the text, and refuses a part that is too long, missing or extra', async () => {
+    const parts = { chu_de: 'Giá chè Shan', yeu_cau: 'Mua 2 hộp', trang_thai: 'Chờ báo giá', viec_can_lam: 'Gọi lại khách' }
+    saveSummary.mockResolvedValue(true)
+    expect((await post({ session_id: SESSION, summary: 'Giá chè Shan', summarized_turn: 8, summary_parts: { ...parts, chu_de: 'a'.repeat(300) } })).status).toBe(200)
+    expect(saveSummary).toHaveBeenLastCalledWith('ST', SESSION, 'Giá chè Shan', 8, { ...parts, chu_de: 'a'.repeat(300) })
+    saveSummary.mockClear()
+    for (const bad of [
+      { ...parts, chu_de: 'a'.repeat(301) },
+      { ...parts, viec_can_lam: '   ' },
+      { chu_de: 'a', yeu_cau: 'b', trang_thai: 'c' },
+      { ...parts, extra: 'x' },
+      'not an object',
+    ]) {
+      expect((await post({ session_id: SESSION, summary: 's', summarized_turn: 8, summary_parts: bad })).status).toBe(400)
+    }
+    expect(saveSummary).not.toHaveBeenCalled()
+  })
+
   test('retention deletes the messages older than 90 days of the cooperative of the token and returns the count', async () => {
     deleteMessagesOlderThan.mockResolvedValue(7)
+    deleteFinishedBefore.mockResolvedValue(3)
     const res = await retention()
-    expect(await res.json()).toEqual({ data: { deleted: 7 } })
+    expect(await res.json()).toEqual({ data: { deleted: 7, care_requests_deleted: 3 } })
+    // Finished care requests (they still hold the grounding) go after 7 days.
+    const [careHtx, careCutoff] = deleteFinishedBefore.mock.calls[0] as [string, Date]
+    expect(careHtx).toBe('ST')
+    expect((Date.now() - careCutoff.getTime()) / 86_400_000).toBeCloseTo(7, 1)
     const [htx, cutoff] = deleteMessagesOlderThan.mock.calls[0] as [string, Date]
     expect(htx).toBe('ST')
     const days = (Date.now() - cutoff.getTime()) / 86_400_000
     expect(days).toBeGreaterThan(89.99)
     expect(days).toBeLessThan(90.01)
+  })
+
+  test('idle scan refuses an unauthenticated caller, and asks for sessions waiting 4 hours in the cooperative of the token', async () => {
+    ;(requireAgentCaller as jest.Mock).mockRejectedValueOnce(new ForbiddenError('INTERNAL_GATEWAY_REQUIRED'))
+    expect((await postIdleScan(new Request('http://web/api/internal/agent/sessions/idle-scan', { method: 'POST' }), undefined)).status).toBe(403)
+    expect(notifyIdleSessions).not.toHaveBeenCalled()
+    notifyIdleSessions.mockResolvedValue(2)
+    closeStaleHandedOff.mockResolvedValue(1)
+    const res = await postIdleScan(new Request('http://web/api/internal/agent/sessions/idle-scan', { method: 'POST' }), undefined)
+    expect(await res.json()).toEqual({ data: { notified: 2, closed: 1 } })
+    const [closeHtx, cutoff] = closeStaleHandedOff.mock.calls[0] as [string, Date]
+    expect(closeHtx).toBe('ST')
+    expect((Date.now() - cutoff.getTime()) / 86_400_000).toBeCloseTo(7, 2)
+    const [htx, before] = notifyIdleSessions.mock.calls[0] as [string, Date]
+    expect(htx).toBe('ST')
+    expect((Date.now() - before.getTime()) / 3_600_000).toBeCloseTo(4, 2)
   })
 })

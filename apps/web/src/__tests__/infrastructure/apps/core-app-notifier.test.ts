@@ -105,6 +105,16 @@ describe('CoreAppNotifier.send', () => {
     expect(mockTxExec).toHaveBeenCalledTimes(1) // the advisory lock only
   })
 
+  it('the care budget is its own key and its own limit: 120 an hour per cooperative, not the plugin 30', async () => {
+    const budget = { scope: 'workflow-core', perHour: 120 }
+    mockTxQuery.mockResolvedValue([{ n: 30 }])
+    expect(await notifier().send(ctx, { ...base, audience: { roles: ['manager'] } }, budget)).toMatchObject({ limited: false })
+    expect(mockTxExec.mock.calls[0].slice(1)[0]).toBe('app-notify:workflow-core:TC')
+    expect(mockTxExec.mock.calls[1].slice(1)[0]).toBe('workflow-core')
+    mockTxQuery.mockResolvedValue([{ n: 120 }])
+    expect(await notifier().send(ctx, { ...base, audience: { roles: ['manager'] } }, budget)).toEqual({ limited: true })
+  })
+
   it('takes the advisory lock, then counts, then inserts, inside one transaction', async () => {
     await notifier().send(ctx, { ...base, audience: { roles: ['manager'] } })
     expect(mockTxExec).toHaveBeenCalledTimes(2) // lock, insert

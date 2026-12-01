@@ -5,6 +5,9 @@
 import { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 import type { ChatSessionRepository } from '@/domain/agent/ports/ChatSessionRepository'
 
+// The customer care methods are covered in care-session-service.test.ts.
+const careStubs = { listCareSessions: jest.fn(), getCareSession: jest.fn(), handOff: jest.fn(), release: jest.fn(), closeCareSession: jest.fn(), notifyIdleSessions: jest.fn(), findLiveCareSession: jest.fn(), closeStaleHandedOff: jest.fn(), optOutCustomer: jest.fn(), markEntered: jest.fn(), findLastCareSession: jest.fn() }
+
 describe('ChatSessionService', () => {
   it('caps recent_turns to 6 messages, truncates text & summary, and appends the incoming user turn', async () => {
     const prior = Array.from({ length: 6 }, (_, i) => ({
@@ -19,6 +22,7 @@ describe('ChatSessionService', () => {
     }))
 
     const repo: ChatSessionRepository = {
+      ...careStubs,
       getOrCreateOpen: jest.fn().mockResolvedValue({
         id: 'sess-1',
         htxCode: 'ST',
@@ -88,6 +92,7 @@ describe('ChatSessionService', () => {
 
   it('delegates summary listing and trims applied summaries', async () => {
     const repo: ChatSessionRepository = {
+      ...careStubs,
       getOrCreateOpen: jest.fn(),
       appendMessage: jest.fn(),
       recentMessages: jest.fn(),
@@ -106,6 +111,10 @@ describe('ChatSessionService', () => {
     const ok = await service.applySummary('ST', 'sess-1', '  tóm tắt  ', 10)
     expect(ok).toBe(true)
     expect(repo.saveSummary).toHaveBeenCalledWith('ST', 'sess-1', 'tóm tắt', 10)
+
+    const parts = { chu_de: 'a', yeu_cau: 'b', trang_thai: 'c', viec_can_lam: 'd' }
+    await service.applySummary('ST', 'sess-1', 'tóm tắt', 12, parts)
+    expect(repo.saveSummary).toHaveBeenLastCalledWith('ST', 'sess-1', 'tóm tắt', 12, parts)
   })
 
   describe('lifecycle', () => {
@@ -128,6 +137,7 @@ describe('ChatSessionService', () => {
       updatedAt: new Date('2026-12-01T08:00:00Z'),
     }
     const makeRepo = (over: Partial<ChatSessionRepository> = {}): ChatSessionRepository => ({
+      ...careStubs,
       getOrCreateOpen: jest.fn().mockResolvedValue(SESSION),
       appendMessage: jest.fn().mockResolvedValue({}),
       recentMessages: jest.fn().mockResolvedValue([]),

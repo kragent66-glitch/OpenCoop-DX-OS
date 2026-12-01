@@ -198,6 +198,11 @@ export function telegramUpdateHandler(): TelegramUpdateHandler {
     chat: chatServices(),
     campaigns: campaignServices(),
     autopilot: autopilotHandlerServices(),
+    // The care entry builds on these services: loaded on first use.
+    care: {
+      start: async (...args) => (await import('@/application/care/care-services')).careEntry().start(...args),
+      route: async (...args) => (await import('@/application/care/care-services')).careEntry().route(...args),
+    },
   })
 }
 

@@ -3,6 +3,8 @@
 
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
+import { careService } from '@/application/care/care-services'
+import { logger } from '@/lib/logger'
 import { assistantRequests, telegramNotifier, telegramRepository } from '@/application/telegram/telegram-services'
 import { assistantTimeoutInserts } from '@/application/telegram/assistant/AssistantResult'
 import { telegramCallbackKey } from '@/application/telegram/telegram-config'
@@ -29,6 +31,8 @@ async function getTelegramOutbox(request: Request) {
   }
   const timeouts = assistantTimeoutInserts(expired, telegramCallbackKey(), packsByHtx)
   if (timeouts.length) await telegramRepository().enqueue(timeouts)
+  // Care requests older than 60 s expire too and their chats go to a person; this system path covers every cooperative.
+  await careService().expire(new Date()).catch((err) => logger.error('Care: expiring requests failed', { err }))
   const rows = await telegramRepository().lease(limit, new Date(), LEASE_SECONDS)
   return NextResponse.json({
     data: rows.map((row) => ({

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { CARE_ZALO_RE, type CareEntry } from '@/application/care/CareEntry'
 import { hashLinkCode } from '@/domain/telegram/link-code'
 import type { ZaloInboundEvent } from '@/domain/zalo/webhook-signature'
 import type { ZaloInboundRepository, ZaloLink } from '@/domain/zalo/ports/ZaloInboundRepository'
@@ -10,12 +11,15 @@ export const MSG_ID_MAX = 128
 export const TIMESTAMP_WINDOW_MS = 5 * 60 * 1000
 export const LINK_INSTRUCTIONS =
   'Bạn chưa liên kết tài khoản. Mở trang Hồ sơ trong ứng dụng, bấm "Kết nối Zalo" để lấy mã, rồi gửi mã đó cho OA này. Mã chỉ dùng một lần và hết hạn sau 10 phút.'
+/** Added to the instructions of a sender who is not linked when the care entry is offered. */
+export const ZALO_CARE_HINT =
+  'Nếu bạn là khách muốn hỏi HTX, hãy mở trang cửa hàng hoặc trang truy xuất (QR) của HTX, hoặc nhắn "mua <mã HTX>" để trò chuyện với HTX.'
 export const LINKED_REPLY = 'Đã liên kết tài khoản. Bạn có thể nhắn cho OA này.'
 // 96-bit codes are 12 random bytes in base64url: exactly 16 characters, so other chatter never costs a database read.
 const CODE_SHAPE = /^[A-Za-z0-9_-]{16}$/
 
 export type ZaloWebhookResult =
-  | { outcome: 'duplicate' | 'stale_timestamp' | 'ignored' | 'intake' | 'image_pending' }
+  | { outcome: 'duplicate' | 'stale_timestamp' | 'ignored' | 'intake' | 'image_pending' | 'care' }
   | { outcome: 'link_instructions'; reply: string }
   | { outcome: 'linked'; reply: string; htxCode: string }
 
@@ -28,6 +32,8 @@ export interface ZaloIntake {
 export interface ZaloReplySink {
   linkHelp(zaloUserId: string, text: string): Promise<unknown>
   linkDone(htxCode: string, zaloUserId: string, text: string): Promise<unknown>
+  /** The greeting of a customer who entered a cooperative's care chat with `mua <HTX>`. */
+  care?(htxCode: string, zaloUserId: string, text: string): Promise<unknown>
 }
 
 export const noZaloIntake: ZaloIntake = { onText: async () => undefined }
@@ -42,7 +48,9 @@ export class ZaloWebhookService {
     private readonly repo: ZaloInboundRepository,
     private readonly intake: ZaloIntake = noZaloIntake,
     private readonly now: () => Date = () => new Date(),
-    private readonly replies?: ZaloReplySink
+    private readonly replies?: ZaloReplySink,
+    /** Customer care entry: only for a sender who is not linked. Absent means `mua <HTX>` is not offered. */
+    private readonly care?: Pick<CareEntry, 'start' | 'route'>
   ) {}
 
   /** One verified event; a reply it calls for is queued here, and a queue failure never fails the event. */
@@ -79,6 +87,22 @@ export class ZaloWebhookService {
     }
   }
 
+  /** An unlinked sender: `mua <HTX>` opens their care session, a later message goes into the live one; null leaves the instructions. */
+  private async intoCare(zaloUserId: string, body: string): Promise<ZaloWebhookResult | null> {
+    if (!this.care) return null
+    const code = CARE_ZALO_RE.exec(body)?.[1]
+    if (code) {
+      const entered = await this.care.start('zalo', code, zaloUserId)
+      if (!entered) return null
+      await this.replies?.care?.(entered.htxCode, zaloUserId, entered.text).catch(() => undefined)
+      return { outcome: 'care' }
+    }
+    const routed = await this.care.route('zalo', zaloUserId, body)
+    if (!routed.handled) return null
+    if (routed.reply && routed.htxCode) await this.replies?.care?.(routed.htxCode, zaloUserId, routed.reply).catch(() => undefined)
+    return { outcome: 'care' }
+  }
+
   async handleText(zaloUserId: string, msgId: string, text: string): Promise<ZaloWebhookResult> {
     const body = text.trim()
     if (!body) return { outcome: 'ignored' }
@@ -91,7 +115,7 @@ export class ZaloWebhookService {
       }
     }
     const link = await this.repo.activeLinkByZaloUser(zaloUserId)
-    if (!link) return { outcome: 'link_instructions', reply: LINK_INSTRUCTIONS }
+    if (!link) return (await this.intoCare(zaloUserId, body)) ?? { outcome: 'link_instructions', reply: this.care ? `${LINK_INSTRUCTIONS} ${ZALO_CARE_HINT}` : LINK_INSTRUCTIONS }
     await this.intoIntake(link, msgId, body)
     return { outcome: 'intake' }
   }

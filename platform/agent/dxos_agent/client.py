@@ -255,6 +255,35 @@ class CoreGatewayClient:
             raise
         return True
 
+    def claim_care_requests(self, limit: int) -> list[dict[str, Any]]:
+        """Claim up to `limit` pending customer care requests of this cooperative (A13)."""
+        res = self._request_json("POST", "/api/internal/agent/care/claim", {"limit": limit})
+        return list(res.get("requests") or [])
+
+    def release_care_request(self, request_id: str) -> bool:
+        """Put a claimed care request back to pending (the model could not answer now). False when the web no longer has it claimed."""
+        try:
+            self._request_json("POST", f"/api/internal/agent/care/requests/{request_id}/release", {})
+        except GatewayHTTPError as exc:
+            if exc.status_code == 404:
+                return False
+            raise
+        return True
+
+    def post_care_result(self, request_id: str, result: Mapping[str, Any], run_id: str | None) -> bool:
+        """Send the reply of one claimed care request. False when the web no longer holds it claimed (409)."""
+        try:
+            self._request_json(
+                "POST",
+                f"/api/internal/agent/care/requests/{request_id}/result",
+                {"result": dict(result), "run_id": run_id},
+            )
+        except GatewayHTTPError as exc:
+            if exc.status_code == 409:
+                return False
+            raise
+        return True
+
     def get_campaign_candidates(self, day: str) -> dict[str, Any]:
         """The open proposals and the facts the campaign rules need, for one Vietnam day (contract C3)."""
         return self._request_json("GET", "/api/internal/agent/campaigns/candidates?" + urllib.parse.urlencode({"day": day}))
@@ -376,8 +405,9 @@ class CoreGatewayClient:
         summary: str,
         summarized_turn: int,
         run_id: str | None = None,
+        summary_parts: Mapping[str, str] | None = None,
     ) -> bool:
-        """Store an updated rolling summary for one chat session. False when 404."""
+        """Store an updated rolling summary for one chat session, with the four parts of a customer session. False when 404."""
         body: dict[str, Any] = {
             "session_id": session_id,
             "summary": summary,
@@ -385,6 +415,8 @@ class CoreGatewayClient:
         }
         if run_id is not None:
             body["run_id"] = run_id
+        if summary_parts is not None:
+            body["summary_parts"] = dict(summary_parts)
         try:
             self._request_json("POST", "/api/internal/agent/sessions/summaries", body)
         except GatewayHTTPError as exc:
@@ -397,6 +429,11 @@ class CoreGatewayClient:
         """Ask the web to delete this cooperative's raw chat messages past the retention; returns how many it deleted."""
         res = self._request_json("POST", "/api/internal/agent/sessions/retention", {})
         return int((res.get("data") or {}).get("deleted", 0))
+
+    def scan_idle_care_sessions(self) -> int:
+        """Ask the web to emit `chat.session.idle` for this cooperative's customer sessions that wait 4 hours or more; returns how many."""
+        res = self._request_json("POST", "/api/internal/agent/sessions/idle-scan", {})
+        return int((res.get("data") or {}).get("notified", 0))
 
     def heartbeat(self, version: str, providers: Sequence[str]) -> None:
         """Tell the web this agent is alive and which LLM providers its keys allow (contract C3)."""

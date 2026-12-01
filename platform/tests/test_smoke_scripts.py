@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "platform" / "tests"
 SHELL_SCRIPTS = [
     "smoke-telegram.sh", "smoke-zalo.sh", "lib-zalo.sh", "smoke-platform.sh", "smoke-agent.sh", "smoke-llm.sh", "smoke-agents.sh", "smoke-assistant.sh",
-    "smoke-campaign.sh", "smoke-improvement.sh", "smoke-mcp.sh", "smoke-staff.sh", "smoke-autopilot.sh", "smoke-app-actions.sh", "smoke-builder.sh", "smoke-strategy.sh", "smoke-voice.sh", "smoke-intake.sh", "smoke-nolabs.sh", "smoke-agentic.sh", "lib.sh", "lib-telegram.sh", "tokens.sh",
+    "smoke-campaign.sh", "smoke-improvement.sh", "smoke-mcp.sh", "smoke-staff.sh", "smoke-autopilot.sh", "smoke-app-actions.sh", "smoke-builder.sh", "smoke-strategy.sh", "smoke-voice.sh", "smoke-intake.sh", "smoke-care.sh", "smoke-nolabs.sh", "smoke-agentic.sh", "lib.sh", "lib-telegram.sh", "tokens.sh",
 ]
 
 
@@ -873,3 +873,19 @@ def test_outbox_smoke_runs_in_the_platform_smoke_job_after_the_web_starts_and_is
     assert "smoke-outbox.sh" not in (ROOT / "platform" / "tests" / "smoke-agentic.sh").read_text(encoding="utf-8")
     units = ci.split("\n  platform-units:", 1)[1].split("\n  platform-smoke:", 1)[0]
     assert "cd platform/outbox && go vet ./... && go test ./..." in units and "platform/outbox/go.sum" in units
+
+
+def test_care_smoke_runs_last_in_the_agentic_smoke_and_stays_out_of_the_platform_count():
+    text = (TESTS / "smoke-agentic.sh").read_text(encoding="utf-8")
+    assert text.index("source platform/tests/smoke-intake.sh") < text.index("source platform/tests/smoke-care.sh") < text.index('echo "agentic smoke passed"')
+    # smoke-apps.sh counts the PASS lines of make platform-smoke, so the care checks must not run there.
+    assert "smoke-care.sh" not in (TESTS / "smoke-platform.sh").read_text(encoding="utf-8")
+
+
+def test_care_smoke_defines_each_helper_before_its_first_use():
+    import re
+    text = "\n".join(line for line in (TESTS / "smoke-care.sh").read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+    names = re.findall(r"^(care_\w+)\(\) \{", text, re.M)
+    assert "care_web" in names and "care_cleanup" in names
+    for name in names:
+        assert text.index(name) == text.index(f"{name}() {{"), name

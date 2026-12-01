@@ -28,6 +28,7 @@ class FakeCore:
     def __call__(self, request, timeout=None):
         self.calls.append({"url": request.full_url, "method": request.get_method(), "timeout": timeout,
                            "auth": request.get_header("Authorization"),
+                           "headers": {k.lower(): v for k, v in request.header_items()},
                            "body": json.loads(request.data) if request.data else None})
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
