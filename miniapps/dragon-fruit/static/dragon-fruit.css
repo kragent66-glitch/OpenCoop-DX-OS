@@ -174,3 +174,34 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .variety-yellow { box-shadow: inset 6px 0 #F2C230; }
 .ready { box-shadow: inset 6px 0 var(--df-stem); }
 
+/* ---------- 7. Orchard cards ---------- */
+.df-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--spacing-4);
+  margin: 0 0 var(--spacing-6);
+  padding: 0;
+  list-style: none;
+}
+.df-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  padding: var(--spacing-4);
+  background: var(--df-card);
+  border: 1px solid var(--df-line);
+  border-top: 5px solid #D6246E;
+  border-radius: 10px;
+}
+.df-card.variety-red { border-top-color: #8E1446; box-shadow: none; }
+.df-card.variety-yellow { border-top-color: #F2C230; box-shadow: none; }
+.df-card.variety-white { box-shadow: none; }
+.df-card-head { display: flex; align-items: center; gap: var(--spacing-3); }
+.df-card-head a { font-size: 1.15rem; font-weight: 700; text-decoration: none; }
+.df-card-name { margin: 0; color: var(--df-grey); font-size: 0.9rem; }
+.df-big { margin: 0; color: var(--df-seed); font-size: 1.9rem; font-weight: 700; line-height: 1.1; }
+.df-big small { color: var(--df-grey); font-size: 0.85rem; font-weight: 600; }
+.df-meta { display: flex; flex-wrap: wrap; gap: var(--spacing-2); margin: 0; padding: 0; list-style: none; font-size: 0.85rem; }
+.df-meta li { padding: 2px 8px; color: var(--df-seed); background: var(--df-blush); border-radius: 6px; }
+.df-meta li.df-off { color: var(--df-grey); background: transparent; border: 1px dashed var(--df-line); }
+
