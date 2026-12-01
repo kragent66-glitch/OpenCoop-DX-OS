@@ -21,11 +21,11 @@ const BASE = '/manager/apps/shrimp-farm'
 const NO_TEA = /chè/i
 const SIDEBAR_LINKS = 'nav[aria-label="Điều hướng chính"] a'
 
-// The labels of the tea manager's menu (the first 23 entries of the sidebar; the entries of installed apps follow them). They are the
+// The labels of the tea manager's menu (the first 24 entries of the sidebar; the entries of installed apps follow them). They are the
 // pinned list of src/__tests__/lib/navigation/role-menus.test.ts, copied here because that list is local to the unit test.
 const TEA_MANAGER_MENU = [
   'Tổng quan', 'Lịch thu hái', 'Duyệt nhật ký', 'Vùng trồng', 'Danh mục thuốc', 'Giá thu mua', 'Phiếu cân', 'Vật tư', 'Quyết toán',
-  'Bán hàng', 'Báo cáo vụ/năm', 'Xưởng sao sấy', 'Chứng nhận', 'Lô hàng', 'Quản lý thành viên', 'Bản đồ đối tác', 'Hồ sơ HTX', 'Bản tin',
+  'Bán hàng', 'Báo cáo vụ/năm', 'Xưởng sao sấy', 'Chứng nhận', 'Lô hàng', 'Quản lý thành viên', 'Nông hộ', 'Bản đồ đối tác', 'Hồ sơ HTX', 'Bản tin',
   'Thông báo', 'Thông báo Zalo', 'Chatbot', 'Đề xuất AI', 'Kho ứng dụng',
 ]
 
