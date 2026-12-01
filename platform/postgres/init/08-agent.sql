@@ -383,7 +383,10 @@ CREATE TABLE IF NOT EXISTS platform.care_requests (
               CHECK (status IN ('pending', 'claimed', 'done', 'failed', 'expired')),
   created_at  timestamptz NOT NULL DEFAULT now(),
   claimed_at  timestamptz NULL,
-  finished_at timestamptz NULL
+  finished_at timestamptz NULL,
+  attempts    int         NOT NULL DEFAULT 0
 );
+-- A request is claimed at most 3 times (a claim that finds the local model busy counts), so it can never cycle more often.
+ALTER TABLE platform.care_requests ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS care_requests_htx_status
   ON platform.care_requests (htx_code, status, created_at);

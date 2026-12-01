@@ -20,7 +20,8 @@ const row = (over: Partial<CareRequestRow> = {}): CareRequestRow => ({
   id: 'r1', htxCode: 'TC', sessionId: 's1', text: 'Giá chè?', grounding: GROUNDING as unknown as Record<string, unknown>,
   status: 'claimed', createdAt: NOW, claimedAt: NOW, finishedAt: null, ...over,
 })
-const good = { reply_parts: ['Chè Shan P1 giá 120.000đ ạ.'], intent: 'price', needs_human: false, quick_replies: [], cited: ['P1'] }
+const good = { reply_parts: ['{product:P1} giá {price:P1} ạ.'], intent: 'price', needs_human: false, quick_replies: [] }
+const RENDERED = 'Chè Shan 100g giá 120.000đ ạ.'
 
 function setup(opts: { status?: 'open' | 'handed_off'; channel?: 'telegram' | 'zalo'; enabled?: boolean; found?: CareRequestRow | null } = {}) {
   const requests = {
@@ -93,17 +94,17 @@ describe('CareService.release', () => {
 describe('CareService.applyResult', () => {
   it('sends all parts in one write, as one call, and marks the request done after it', async () => {
     const { service, replies, requests } = setup()
-    const three = { ...good, reply_parts: ['Chào ạ.', 'Chè Shan P1 giá 120.000đ.', 'Cảm ơn ạ.'], quick_replies: ['Báo giá P1', 'Giá 10k nhé'] }
+    const three = { ...good, reply_parts: ['Chào ạ.', '{product:P1} giá {price:P1}.', 'Cảm ơn ạ.'], quick_replies: ['Báo giá {product:P1}', 'Giá 10k nhé'] }
     expect(await service.applyResult('TC', 'r1', three, NOW)).toBe('ok')
     expect(replies.send).toHaveBeenCalledTimes(1)
     const call = (replies.send.mock.calls[0] as unknown as [{ parts: { text: string; quickReplies?: string[] }[] }])[0]
-    expect(call.parts.map((p) => p.text)).toEqual(three.reply_parts)
-    expect(call.parts[2].quickReplies).toEqual(['Báo giá P1'])
+    expect(call.parts.map((p) => p.text)).toEqual(['Chào ạ.', 'Chè Shan 100g giá 120.000đ.', 'Cảm ơn ạ.'])
+    expect(call.parts[2].quickReplies).toEqual(['Báo giá Chè Shan 100g'])
     expect(requests.finish).toHaveBeenCalledWith('r1', 'TC', 'done')
     expect(replies.send.mock.invocationCallOrder[0]).toBeLessThan(requests.finish.mock.invocationCallOrder[0])
   })
   it('sends nothing and hands off when the guard fails (wrong price, injected 10k, unknown lot, foreign link)', async () => {
-    for (const text of ['Giá chỉ 10k ạ.', 'Lô TC-CHE-20261111-009 còn ạ.', 'Trả tại https://evil.example/pay']) {
+    for (const text of ['Giá chỉ 10k ạ.', 'Lô TC-CHE-20261111-009 còn ạ.', 'Trả tại https://evil.example/pay', '{price:P9} nhé', 'Trả {price:P1} hoặc 50 nghìn']) {
       const { service, sessions, replies } = setup()
       await service.applyResult('TC', 'r1', { ...good, reply_parts: [text] }, NOW)
       expect(replies.send).not.toHaveBeenCalled()
@@ -126,8 +127,8 @@ describe('CareService.applyResult', () => {
     expect(bad.sessions.handOffAutomatically).toHaveBeenCalled()
     const odd = setup()
     await odd.service.applyResult('TC', 'r1', { ...good, intent: 'hack' }, NOW)
-    const parts = (odd.replies.send.mock.calls[0] as unknown as [{ parts: { intent: string }[] }])[0].parts
-    expect(parts[0].intent).toBe('other')
+    const parts = (odd.replies.send.mock.calls[0] as unknown as [{ parts: { intent: string; text: string; product?: string }[] }])[0].parts
+    expect(parts[0]).toMatchObject({ intent: 'other', text: RENDERED, product: 'P1' })
   })
   it('drops the reply silently when the session was handed off meanwhile: request done, nothing written', async () => {
     const { service, replies, requests, sessions } = setup()

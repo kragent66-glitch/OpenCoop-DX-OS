@@ -25,6 +25,29 @@ export async function readTeaShopCatalog(htxCode: string): Promise<TeaShopCatalo
   return value
 }
 
+/** The body as text, or null when it is over `max` bytes: refused by `content-length`, and the stream is cancelled the moment it passes the cap. */
+export async function readCapped(res: Response, max: number): Promise<string | null> {
+  if (Number(res.headers.get('content-length') ?? 0) > max) {
+    await res.body?.cancel()
+    return null
+  }
+  if (!res.body) return null
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > max) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
 async function fetchCatalog(htxCode: string): Promise<TeaShopCatalog | null> {
   try {
     if (!(await new PrismaInstalledAppRepository().isEnabledFor(APP_ID, htxCode))) return null
@@ -34,8 +57,8 @@ async function fetchCatalog(htxCode: string): Promise<TeaShopCatalog | null> {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     if (!res.ok) return null
-    const body = await res.text()
-    if (body.length > MAX_BYTES) return null
+    const body = await readCapped(res, MAX_BYTES)
+    if (body === null) return null
     const parsed = teaShopCatalogSchema.safeParse(JSON.parse(body))
     return parsed.success ? parsed.data : null
   } catch (err) {

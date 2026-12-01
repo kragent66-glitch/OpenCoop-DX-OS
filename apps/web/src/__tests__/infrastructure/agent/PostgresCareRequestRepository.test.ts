@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { PostgresCareRequestRepository } from '@/infrastructure/db/agent/PostgresCareRequestRepository'
+import { CARE_MAX_ATTEMPTS, PostgresCareRequestRepository } from '@/infrastructure/db/agent/PostgresCareRequestRepository'
 
 const queryRaw = jest.fn()
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { $queryRaw: (...args: unknown[]) => queryRaw(...args) } }))
@@ -50,7 +50,10 @@ describe('PostgresCareRequestRepository', () => {
     expect(text).toContain("status = 'pending'")
     expect(text).toContain('FOR UPDATE SKIP LOCKED')
     expect(text).toContain('ORDER BY created_at, id')
+    expect(text).toContain('attempts = attempts + 1')
+    expect(text).toContain('attempts < ?')
     expect(values).toEqual(expect.arrayContaining(['TC', 3, now]))
+    expect(values).toContain(CARE_MAX_ATTEMPTS)
     expect(out[0]).toMatchObject({ id: 'r-1', sessionId: 's-1', grounding: { products: [] }, status: 'claimed' })
   })
 

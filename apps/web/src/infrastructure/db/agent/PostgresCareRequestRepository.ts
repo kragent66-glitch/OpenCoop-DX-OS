@@ -5,6 +5,9 @@ import type { CareRequestRepository, CareRequestRow, CareRequestStatus, ExpiredC
 import { CUSTOMER_CARE_AGENT } from '@/domain/agent/settings'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
+/** A request is claimed at most this many times, so it can never cycle more often. */
+export const CARE_MAX_ATTEMPTS = 3
+
 type CareRequestDbRow = {
   id: string
   htx_code: string
@@ -54,10 +57,10 @@ export class PostgresCareRequestRepository implements CareRequestRepository {
     // Ordered in SQL: created_at has microseconds, a JS Date only milliseconds.
     const rows = await prisma.$queryRaw<CareRequestDbRow[]>`
       WITH claimed AS (
-        UPDATE platform.care_requests SET status = 'claimed', claimed_at = ${now}
+        UPDATE platform.care_requests SET status = 'claimed', claimed_at = ${now}, attempts = attempts + 1
         WHERE id IN (
           SELECT id FROM platform.care_requests
-          WHERE htx_code = ${htxCode} AND status = 'pending'
+          WHERE htx_code = ${htxCode} AND status = 'pending' AND attempts < ${CARE_MAX_ATTEMPTS}
           ORDER BY created_at, id
           LIMIT ${limit}
           FOR UPDATE SKIP LOCKED

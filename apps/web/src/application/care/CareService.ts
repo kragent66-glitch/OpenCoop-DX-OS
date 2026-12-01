@@ -6,7 +6,7 @@ import type { CareRequestRepository } from '@/domain/agent/ports/CareRequestRepo
 import type { CareGrounding } from '@/domain/care/grounding'
 import { ConflictError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
-import { checkReplyAgainstGrounding, filterQuickReplies } from './guard'
+import { renderCareReply, renderQuickReplies } from './guard'
 import { parseCareResult } from './result'
 
 /** A care request not answered within this time expires (the same 60 s as the assistant requests). */
@@ -20,7 +20,9 @@ export const CARE_HANDOFF_NOTE = 'Dạ, em đã chuyển tin nhắn của anh/ch
 export interface CareReplyPart {
   text: string
   intent: string
-  /** Guarded suggestions for staff, stored with the last part. */
+  /** The first product the reply names (from its placeholders); stored so demand can be counted. */
+  product?: string
+  /** Rendered suggestions for staff, stored with the last part. */
   quickReplies?: string[]
 }
 
@@ -99,12 +101,21 @@ export class CareService {
     if (result !== null && (result.needs_human || result.intent === 'complaint')) {
       // A person takes over; the customer gets only a fixed note, never the model's text.
       parts = [{ text: CARE_HANDOFF_NOTE, intent: 'other' }]
-    } else if (result !== null && checkReplyAgainstGrounding(result, grounding).ok) {
-      handOff = false
-      const quickReplies = filterQuickReplies(result.quick_replies, grounding)
-      parts = result.reply_parts.map((text, i) => ({ text, intent: result.intent, ...(i === result.reply_parts.length - 1 && quickReplies.length ? { quickReplies } : {}) }))
+    } else if (result !== null) {
+      const rendered = renderCareReply(result.reply_parts, grounding, row.sessionId)
+      if (rendered.ok) {
+        handOff = false
+        const quickReplies = renderQuickReplies(result.quick_replies, grounding, row.sessionId)
+        const last = rendered.parts.length - 1
+        parts = rendered.parts.map((text, i) => ({
+          text,
+          intent: result.intent,
+          ...(rendered.products[0] && { product: rendered.products[0] }),
+          ...(i === last && quickReplies.length ? { quickReplies } : {}),
+        }))
+      }
     }
-    // A failed check or an unreadable result sends nothing at all; the handoff tells the staff.
+    // A reply the renderer refuses or an unreadable result sends nothing at all; the handoff tells the staff.
 
     let failed = false
     if (parts.length > 0) {
