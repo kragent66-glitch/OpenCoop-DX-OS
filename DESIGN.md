@@ -426,6 +426,17 @@ Sáu trang Lô hàng, Quản lý thành viên, Bản đồ đối tác, Hồ sơ
 - Chỉ tự cuộn khi người đọc ở gần đáy (96px), nếu không hiện nút đến tin mới nhất. Typing indicator/cursor tuân thủ reduced motion. Disclaimer luôn nhắc AI chỉ tham khảo, không quyết định thay HTX.
 - Không thêm đính kèm, microphone, chọn model, đổi tên/xóa hay tạo lại câu trả lời khi chưa có backend hỗ trợ. Không thêm dependency hay token màu mới.
 
+## Conversations
+
+- `/manager/conversations` và `/officer/conversations` (menu "Hội thoại khách", nhóm "Ứng dụng"): danh sách có bộ lọc Loại và Trạng thái, 20 dòng mỗi trang; chi tiết ở `…/conversations/[id]`.
+- Dòng danh sách: tên khách "Khách #xxxx", huy hiệu kênh (viền `border`), dòng tin cuối có tiền tố "Khách:", "AI:" hoặc "Cán bộ:", huy hiệu trạng thái (`info-subtle`, `warning-subtle` hoặc `muted`) và nhãn "Bạn đang tiếp nhận" màu `primary`. Mỗi dòng là một liên kết cao tối thiểu 44px.
+- Chi tiết: thẻ đầu gồm tên khách, trạng thái và các nút hành động. Khung tin nhắn cuộn trong khung, cao tối đa 60vh; khách căn trái trên `muted`, AI trên `secondary`, cán bộ căn phải trên `primary`, mỗi bên có nhãn chữ. Tóm tắt bốn mục nằm cột phụ 320px, xếp xuống dưới khi dưới 900px.
+- Ô trả lời chỉ hiện khi bạn đang tiếp nhận phiên đang mở. Gợi ý trả lời nhanh là viên thuốc viền `border-input`; bấm chỉ điền vào ô, không gửi. Bộ đếm dạng `n/1000` nằm dưới ô. Kênh Zalo có dòng ghi chú chờ kiểm API.
+- Trạng thái: đang tải là một dòng chữ; lỗi dùng `danger` trên `danger-subtle` kèm nút "Thử lại"; danh sách trống "Chưa có hội thoại nào"; thiếu tóm tắt "Chưa có tóm tắt — sẽ có sau vài tin nhắn".
+- Làm mới chi tiết mỗi 10 giây khi tab đang hiện. Khi 409 (phiên vừa đổi người) hiện thông báo "Phiên vừa được người khác tiếp nhận" và tải lại.
+- Token dùng: `card`, `border`, `border-row`, `border-input`, `muted`, `secondary`, `primary`, `primary-foreground`, `info`, `warning`, `danger` và các biến `-subtle`, `ink-secondary`, `ink-heading`, `border-focus`. Không thêm token hay thư viện. Không dùng `components/ui/chat-interface` vì khung đó gắn với trợ lý hỏi đáp và không có vai khách hay cán bộ.
+- Công tắc "Tư vấn khách hàng bằng AI" nằm đầu trang cài đặt AI: trưởng HTX bật hoặc tắt, cán bộ chỉ xem trạng thái.
+
 ## Do's and Don'ts
 
 - Dùng token, không dùng mã màu; cần màu mới thì thêm token vào `globals.css` và tệp này cùng lúc, có giá trị tối.

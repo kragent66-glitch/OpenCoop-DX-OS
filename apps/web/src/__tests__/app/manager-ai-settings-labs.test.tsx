@@ -11,6 +11,7 @@ jest.mock('next/navigation', () => ({ redirect: jest.fn() }))
 jest.mock('@/components/features/agent/AgentSettingsPanel', () => ({ AgentSettingsPanel: () => <div>settings-panel</div> }))
 jest.mock('@/components/features/agent/AutopilotSection', () => ({ AutopilotSection: () => <div>autopilot-section</div> }))
 jest.mock('@/components/features/agent/CrossCheckThresholds', () => ({ CrossCheckThresholdsSection: () => <div>cross-check-section</div> }))
+jest.mock('@/components/features/care/CareSwitch', () => ({ CareSwitch: () => <div>care-switch</div> }))
 
 const previous = process.env.DXOS_LABS
 afterEach(() => {
@@ -28,6 +29,7 @@ describe('AI settings pages', () => {
     if (labs === undefined) delete process.env.DXOS_LABS
     else process.env.DXOS_LABS = labs
     render(await ManagerAiSettingsPage())
+    expect(screen.getByText('care-switch')).toBeInTheDocument()
     expect(screen.getByText('settings-panel')).toBeInTheDocument()
     expect(screen.getByText('cross-check-section')).toBeInTheDocument()
     expect(screen.getByText('autopilot-section')).toBeInTheDocument()
