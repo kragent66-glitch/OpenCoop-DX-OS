@@ -539,6 +539,13 @@ jobs:
           E2E_CORE: "1"
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/tea-a3.spec.ts --project=chromium --no-deps --reporter=list
+      # Command center v2 on the stack: the real Keycloak login, and a deep link to a decided proposal outside the open list.
+      - name: Command Center v2 Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/agent/command-center-v2.spec.ts --project=chromium --no-deps --reporter=list
       - name: Install Tea Tour App
         run: ./dxos install miniapps/tea-tour
       - name: Tea Tour Story Browser Test

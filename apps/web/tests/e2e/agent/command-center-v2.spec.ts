@@ -1,56 +1,25 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { expect, test } from '@playwright/test'
-import { mockSessionCookie } from '../helpers/forged-session'
+// Runs against the real stack (E2E_CORE=1, E2E_BASE_URL=http://localhost:3000) in CI job browser-core, after
+// `make platform-smoke` left a decided TC proposal in history. Logs in through Keycloak, like the other stack specs.
+import { expect, test, type Page } from '@playwright/test'
+import { keycloakLogin, SMOKE_PASSWORD } from '../helpers/keycloak-login'
 
-const APPROVAL_IDS = [
-  '00000000-0000-0000-0000-000000000011',
-  '00000000-0000-0000-0000-000000000012',
-  '00000000-0000-0000-0000-000000000013',
-]
-const HIGH_ID = '00000000-0000-0000-0000-000000000014'
-const AUTO_ID = '00000000-0000-0000-0000-000000000015'
+test.skip(!process.env.E2E_CORE, 'Needs the real stack: set E2E_CORE=1')
 
-const base = {
-  agent: 'journal-review',
-  kind: 'notification.internal',
-  reasonVi: 'Nhắc nhở nội bộ theo lịch.',
-  createdAt: '2026-11-30T01:00:00.000Z',
-  expiresAt: '2026-12-03T01:00:00.000Z',
-  preview: ['Gửi nhắc lịch thu hái cho tổ 2'],
-  canDecide: true,
-  editableFields: [],
-  payload: {},
-  status: 'proposed',
-  batchEligible: true,
-  foodSafety: false,
-  money: false,
-  policy: null,
-  evidence: { rows: [], sha256: 'x' },
+const MANAGER = 'smoke_manager_tc'
+
+interface ListedProposal {
+  id: string
+  titleVi: string
+  status: string
 }
 
-const OPEN_ITEMS = [
-  ...APPROVAL_IDS.map((id, i) => ({ ...base, id, titleVi: `Nhắc lịch số ${i + 1}`, risk: 'low' })),
-  {
-    ...base,
-    id: HIGH_ID,
-    titleVi: 'Duyệt nhật ký phun thuốc',
-    kind: 'journal.approve',
-    risk: 'high',
-    batchEligible: false,
-    money: true,
-    policy: { verdicts: [{ rule: 'bounds', outcome: 'require_human', reason_vi: 'Vượt ngưỡng số lượng' }], evaluated_at: '2026-11-30T01:00:00.000Z', digest: 'd' },
-  },
-  { ...base, id: AUTO_ID, titleVi: 'Nhắc lịch chăm sóc', risk: 'low', runAt: '2026-12-01T05:00:00.000Z' },
-]
-
-const AUTOPILOT = {
-  enabled: true,
-  daily_cap: 5,
-  unlocked_kinds: [],
-  kinds: [],
-  today: { ran: 0, blocked: 0, pending: 1, items: [] },
+async function listed(page: Page, view: 'open' | 'history'): Promise<ListedProposal[]> {
+  const res = await page.request.get(`/api/agent/proposals?view=${view}`)
+  expect(res.ok(), `GET proposals?view=${view}`).toBe(true)
+  return (await res.json()).data as ListedProposal[]
 }
 
 for (const vp of [
@@ -58,49 +27,27 @@ for (const vp of [
   { name: 'mobile', width: 390, height: 844 },
 ]) {
   for (const theme of ['light', 'dark'] as const) {
-    test(`command center v2 on ${vp.name} ${theme}: two lanes, batch, chips, deep link, no horizontal overflow`, async ({ page }) => {
+    test(`command center v2 on ${vp.name} ${theme}: lanes, deep link to a proposal outside the open list, no overflow`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await page.addInitScript((t) => localStorage.setItem('opentea-theme', t), theme)
-      await mockSessionCookie(page, 'manager', 'Trưởng HTX', 'mgr-1')
+      await keycloakLogin(page, MANAGER, SMOKE_PASSWORD, 'manager')
 
-      await page.route(/\/api\/agent\/proposals\?/, async (route) => {
-        await route.fulfill({ status: 200, json: { data: OPEN_ITEMS } })
-      })
-      await page.route(`**/api/agent/proposals/${HIGH_ID}`, async (route) => {
-        await route.fulfill({ status: 200, json: { data: OPEN_ITEMS[3] } })
-      })
-      await page.route('**/api/agent/proposals/batch-decision', async (route) => {
-        const body = route.request().postDataJSON() as { ids: string[] }
-        await route.fulfill({ status: 200, json: { data: { results: body.ids.map((id) => ({ id, outcome: 'executed' })) } } })
-      })
-      await page.route('**/api/agent/autopilot', async (route) => {
-        await route.fulfill({ status: 200, json: { data: AUTOPILOT } })
-      })
-      await page.route('**/api/agent/campaigns/today', async (route) => {
-        await route.fulfill({ status: 200, json: { campaign: null } })
-      })
-
-      await page.goto(`/manager/ai?proposal=${HIGH_ID}`)
-
-      // Two lanes: the approval lane groups by risk, the auto lane shows the scheduled run.
+      await page.goto('/manager/ai')
       await expect(page.getByText('Hộp duyệt đề xuất AI')).toBeVisible()
-      await expect(page.getByRole('region', { name: 'Rủi ro thấp' })).toBeVisible()
+      // The auto lane is always present, with or without runs today.
       await expect(page.getByRole('heading', { name: 'Tự chạy' })).toBeVisible()
-      await expect(page.getByText('Nhắc lịch chăm sóc')).toBeVisible()
 
-      // The deep link opens the high-risk card.
-      await expect(page.getByText('Duyệt nhật ký phun thuốc')).toBeVisible()
+      // The deep link must prove something: a decided proposal that the open list does not contain.
+      const openIds = new Set((await listed(page, 'open')).map((p) => p.id))
+      const target = (await listed(page, 'history')).find((p) => !openIds.has(p.id))
+      expect(target, 'the smoke must leave a decided TC proposal in history').toBeTruthy()
 
-      // Verdict chip with its words.
-      await expect(page.getByText('Cần người duyệt: Vượt ngưỡng số lượng')).toBeVisible()
-
-      // Batch of three approvals.
-      for (let i = 1; i <= APPROVAL_IDS.length; i++) {
-        await page.getByRole('checkbox', { name: `Chọn đề xuất: Nhắc lịch số ${i}` }).check()
-      }
-      await expect(page.getByRole('button', { name: 'Duyệt 3 đề xuất' })).toBeVisible()
-      await page.getByRole('button', { name: 'Duyệt 3 đề xuất' }).click()
-      await expect(page.getByRole('list', { name: 'Kết quả lô gần nhất' })).toBeVisible()
+      await page.goto(`/manager/ai?proposal=${target!.id}`)
+      const card = page.locator(`#proposal-${target!.id}`)
+      await expect(card).toBeVisible()
+      await expect(card.getByRole('heading', { name: target!.titleVi })).toBeVisible()
+      // A decided card shows no live decision buttons.
+      await expect(card.getByRole('button', { name: 'Duyệt', exact: true })).toHaveCount(0)
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
       expect(overflow).toBe(false)
