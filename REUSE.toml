@@ -34,7 +34,7 @@ SPDX-License-Identifier = "CC-BY-4.0"
 
 # Be Vietnam Pro font (DEPENDENCIES.md).
 [[annotations]]
-path = ["site/assets/fonts/**", "apps/hub-mobile/assets/fonts/**", "apps/web/src/app/fonts/**", "docker/keycloak/themes/agrimarket/login/resources/fonts/**"]
+path = ["site/assets/fonts/**", "apps/hub-mobile/assets/fonts/**", "apps/web/src/app/fonts/**", "docker/keycloak/themes/agrimarket/login/resources/fonts/**", "miniapps/dragon-fruit/static/fonts/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "2019 The Be Vietnam Pro Project Authors"
 SPDX-License-Identifier = "OFL-1.1"
