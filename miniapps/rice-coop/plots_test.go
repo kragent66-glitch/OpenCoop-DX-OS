@@ -96,3 +96,45 @@ func TestPlotFormsAndRotationLink(t *testing.T) {
 		t.Error("a farmer is offered the plot form")
 	}
 }
+
+// Saving an existing plot without touching the household never unlinks it: an empty choice keeps it, and unlinking is the explicit "-".
+func TestSavingAPlotKeepsItsHouseholdUnlessUnlinkIsChosen(t *testing.T) {
+	server, store, core := seeded(t)
+	ctx := context.Background()
+	mustStatus(t, do(server, "POST", "/plots", officer, plotForm("R1", url.Values{"household_id": {""}, "awd_enrolled": {"on"}, "name": {"Tên mới"}})), 303)
+	if p, _, _ := store.Plot(ctx, "MX", "R1"); p.HouseholdID != "hh1" || p.HouseholdUserID != "farmer-1" || p.Name != "Tên mới" {
+		t.Errorf("an untouched household was dropped: %+v", p)
+	}
+	if len(core.audits) != 0 {
+		t.Errorf("audits = %v", core.ops())
+	}
+	mustStatus(t, do(server, "POST", "/plots", officer, plotForm("R1", url.Values{"household_id": {"-"}})), 303)
+	p, _, _ := store.Plot(ctx, "MX", "R1")
+	if p.HouseholdID != "" || p.HouseholdUserID != "" {
+		t.Errorf("the explicit unlink did not unlink: %+v", p)
+	}
+	if len(core.audits) != 1 || core.audits[0].Op != "PLOT_HOUSEHOLD_CHANGED" || core.audits[0].Details["to_household_id"] != "" {
+		t.Errorf("audits = %+v", core.audits)
+	}
+	// a new plot with an empty choice has no household
+	mustStatus(t, do(server, "POST", "/plots", officer, plotForm("R7", url.Values{"household_id": {""}})), 303)
+	if p, _, _ := store.Plot(ctx, "MX", "R7"); p.HouseholdID != "" {
+		t.Errorf("new plot = %+v", p)
+	}
+}
+
+// The edit form of a plot has its values and its current household selected.
+func TestEditFormPreselectsTheCurrentHousehold(t *testing.T) {
+	server, _, _ := seeded(t)
+	rec := do(server, "GET", "/plots?edit=R1", officer, nil)
+	mustStatus(t, rec, 200)
+	contains(t, rec, `<option value="hh1" selected>`, `value="Ruộng 1"`, ` required value="R1"`, `type="checkbox" checked`)
+	if strings.Contains(rec.Body.String(), `<option value="hh2" selected>`) {
+		t.Error("another household is selected")
+	}
+	// no edit parameter, or an unknown code: an empty form
+	contains(t, do(server, "GET", "/plots?edit=NOPE", officer, nil), `name="code"`)
+	if strings.Contains(do(server, "GET", "/plots", officer, nil).Body.String(), " selected>") {
+		t.Error("the add form has a selected household")
+	}
+}

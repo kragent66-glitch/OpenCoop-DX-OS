@@ -66,6 +66,7 @@ type PlotsPage struct {
 	Households      []Household
 	HouseholdsKnown bool // false when the core did not answer: the household can then not be changed
 	Rotations       []Option
+	Edit            *Plot // the plot whose values the form starts with (?edit=<code>), nil for a new one
 }
 
 func (s *Server) plotsPage(w http.ResponseWriter, r *http.Request, c Claims, status int, errMsg string) {
@@ -77,6 +78,10 @@ func (s *Server) plotsPage(w http.ResponseWriter, r *http.Request, c Claims, sta
 	households, known := s.households(r, c)
 	page := PlotsPage{CanEdit: isOffice(c), Households: households, HouseholdsKnown: known, Rotations: rotationOptions}
 	for _, p := range plots {
+		if code := r.Form.Get("edit"); code != "" && p.Code == code && isOffice(c) {
+			edit := p
+			page.Edit = &edit
+		}
 		row := PlotRow{Plot: p, Rotation: optionLabel(rotationOptions, p.Rotation)}
 		if h, ok := findHousehold(households, p.HouseholdID); ok {
 			row.Household = h.Name
@@ -116,10 +121,19 @@ func (s *Server) savePlot(w http.ResponseWriter, r *http.Request, c Claims) {
 		plot.HouseholdID, plot.HouseholdUserID = before.HouseholdID, before.HouseholdUserID
 	}
 	if _, sent := r.Form["household_id"]; sent {
+		// An empty choice keeps the household the plot has (a new plot has none); "-" is the explicit unlink.
 		plot.HouseholdID = r.Form.Get("household_id")
-		if plot.HouseholdID == "" {
-			plot.HouseholdUserID = ""
-		} else {
+		switch plot.HouseholdID {
+		case "":
+			plot.HouseholdID = before.HouseholdID
+			plot.HouseholdUserID = before.HouseholdUserID
+			if !existed {
+				plot.HouseholdID, plot.HouseholdUserID = "", ""
+			}
+		case "-":
+			plot.HouseholdID, plot.HouseholdUserID = "", ""
+		}
+		if plot.HouseholdID != "" {
 			// While the core answers, the account is copied at every save (the household may have got or changed its account); the old
 			// value stays only when the core does not answer and the household is the same one.
 			list, known := s.households(r, c)
