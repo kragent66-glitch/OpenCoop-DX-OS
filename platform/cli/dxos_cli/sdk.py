@@ -102,6 +102,12 @@ def cmd_dev(args) -> int:
     return devserver.run(app_dir, manifest, args.port, args.app_port, args.role, args.htx, args.wait, command)
 
 
+def _port(text: str) -> int:
+    if not text.isascii() or not text.isdigit() or not 1 <= int(text) <= 65535:
+        raise argparse.ArgumentTypeError("cổng phải là số từ 1 đến 65535")
+    return int(text)
+
+
 def _htx_code(text: str) -> str:
     if not re.fullmatch(r"[A-Z0-9_-]{1,20}", text):
         raise argparse.ArgumentTypeError("mã HTX phải khớp ^[A-Z0-9_-]{1,20}$")
@@ -122,8 +128,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("reuse", help="Kiểm header SPDX gần đúng, không thay `reuse lint` của repo đích").add_argument("dirs", nargs="+")
     dev = sub.add_parser("dev", help="Chạy thử plugin trên máy (giả lập gateway và đăng nhập, chỉ dùng khi phát triển)")
     dev.add_argument("dir")
-    dev.add_argument("--port", type=int, default=8090)
-    dev.add_argument("--app-port", type=int, default=18080)
+    dev.add_argument("--port", type=_port, default=8090)
+    dev.add_argument("--app-port", type=_port, default=18080)
     dev.add_argument("--role", choices=("farmer", "officer", "accountant", "manager"), default="manager")
     dev.add_argument("--htx", type=_htx_code, default="DEV")
     dev.add_argument("--wait", type=int, default=90, help="số giây chờ plugin lên")
@@ -141,6 +147,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "init":
         return cmd_init(args)
     if args.command == "dev":
+        if args.port == args.app_port:
+            print("--port và --app-port phải khác nhau", file=sys.stderr)
+            return 2
         return cmd_dev(args)
     return cmd_validate(args.dirs) if args.command == "validate" else cmd_reuse(args.dirs)
 

@@ -24,6 +24,7 @@ from dxos_cli.manifest import SDK_DATA, covers
 
 LOOPBACK = "127.0.0.1"
 MAX_BODY = 11 * 1024 * 1024
+DRAIN_CAP = 64 * 1024  # a refused request's body is read up to this, so the client sees the answer and not a reset
 HTX_RE = re.compile(r"^[A-Z0-9_-]{1,20}$")
 ROLES = ("farmer", "officer", "accountant", "manager")
 CORE_PREFIX = "/api/internal/apps/core/"
@@ -80,6 +81,10 @@ def _make_handler(cfg: DevConfig):
             return self.server.server_address[1]
 
         def send(self, code: int, body: bytes = b"", headers: list[tuple[str, str]] | None = None, content_type: str = "text/plain; charset=utf-8") -> None:
+            if code in (403, 404):
+                self.drain()
+                self.close_connection = True
+                headers = [*(headers or []), ("Connection", "close")]
             self.send_response(code)
             names = {k.lower() for k, _ in headers or []}
             if "content-type" not in names:
@@ -90,6 +95,14 @@ def _make_handler(cfg: DevConfig):
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
+
+        def drain(self) -> None:
+            length = self.headers.get("Content-Length") or "0"
+            if length.isascii() and length.isdigit() and 0 < int(length) <= DRAIN_CAP and not self.body_read:
+                self.rfile.read(int(length))
+            self.body_read = True
+
+        body_read = False
 
         def refused(self) -> bool:
             port = self.own_port
@@ -156,6 +169,7 @@ def _make_handler(cfg: DevConfig):
                 self.close_connection = True
                 return self.send(413, "Dữ liệu quá lớn".encode())
             body = self.rfile.read(int(length)) if int(length) else None
+            self.body_read = True
             headers = {name: self.headers[name] for name in FORWARDED_HEADERS if self.headers.get(name)}
             headers["X-Dxos-App-Gateway"] = cfg.secret
             if not public:
@@ -250,6 +264,10 @@ def default_command(app_dir: Path) -> list[str] | None:
 
 
 def _port_busy(port: int) -> bool:
+    with socket.socket() as probe:  # a listener on 0.0.0.0 does not stop a bind to 127.0.0.1 with SO_REUSEADDR, but it answers
+        probe.settimeout(0.5)
+        if probe.connect_ex((LOOPBACK, port)) == 0:
+            return True
     with socket.socket() as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # a port in TIME_WAIT after the last run is not busy
         try:
@@ -288,6 +306,9 @@ def run(app_dir: Path, manifest: dict, port: int, app_port: int, role: str, htx:
     cfg = DevConfig(app_dir, manifest, app_port, role, htx, secret)
     server = create_server(LOOPBACK, port, cfg)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    stop = threading.Event()
+    for name in (signal.SIGTERM, signal.SIGHUP):  # before the child exists: a signal in between must still stop the group
+        signal.signal(name, lambda *_: stop.set())
     try:
         proc = start_process(command, app_dir, env)
     except OSError as exc:
@@ -295,8 +316,6 @@ def run(app_dir: Path, manifest: dict, port: int, app_port: int, role: str, htx:
         server.shutdown()
         server.server_close()
         return 1
-    stop = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *_: stop.set())
     code = 0
     try:
         deadline = time.time() + wait

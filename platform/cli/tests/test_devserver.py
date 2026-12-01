@@ -404,3 +404,61 @@ def test_no_marker_file_needs_a_command(tmp_path):
 def test_a_bad_htx_or_role_is_a_syntax_error(tmp_path):
     assert sdk.main(["dev", str(tmp_path), "--htx", "bad code"]) == 2
     assert sdk.main(["dev", str(tmp_path), "--role", "admin"]) == 2
+
+
+# ---- review round: SIGHUP, drained refusals, port rules ----
+def test_sighup_stops_the_whole_group_like_sigterm(tmp_path):
+    dest = tmp_path / "hup"
+    scaffold.init("hup", "python", dest, "H", "P", 2026)
+    port, app_port = free_port(), free_port()
+    proc = run_command(["dev", str(dest), "--port", str(port), "--app-port", str(app_port)], tmp_path)
+    try:
+        proc.stdout.readline()
+        wait_http(port, "/_dxos/health", 60)
+        proc.send_signal(signal.SIGHUP)
+        assert proc.wait(timeout=20) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.stdout.close()
+    end = time.time() + 10
+    while not (port_is_free(port) and port_is_free(app_port)) and time.time() < end:
+        time.sleep(0.1)
+    assert port_is_free(port) and port_is_free(app_port)
+
+
+@pytest.mark.parametrize("method,path,extra", [("POST", "/apps/rec/office", {}), ("POST", "/apps/other/x", {}), ("POST", "/nope", {}),
+                                               ("POST", "/", {"Host": "evil.example"})])
+def test_a_refusal_drains_the_body_and_closes_the_connection(dev, method, path, extra):
+    body = b"x" * 5000
+    with socket.create_connection(("127.0.0.1", dev.server_port), timeout=5) as sock:
+        head = {"Host": f"127.0.0.1:{dev.server_port}", "Content-Length": str(len(body)), **extra}
+        sock.sendall((f"{method} {path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in head.items()) + "\r\n").encode() + body)
+        data = b""
+        while chunk := sock.recv(4096):  # EOF, not a reset: the body was read and the server closed
+            data += chunk
+    text = data.decode(errors="replace").lower()
+    assert text.startswith("http/1.1 40") and "connection: close" in text
+
+
+@pytest.mark.parametrize("flags", [["--port", "0"], ["--port", "70000"], ["--app-port", "0"], ["--app-port", "65536"], ["--port", "x"]])
+def test_ports_must_be_in_range(tmp_path, flags):
+    assert sdk.main(["dev", str(tmp_path), *flags]) == 2
+
+
+def test_the_two_ports_must_differ(tmp_path, capsys):
+    assert sdk.main(["dev", str(tmp_path), "--port", "9100", "--app-port", "9100"]) == 2
+    assert "--port và --app-port phải khác nhau" in capsys.readouterr().err
+
+
+def test_a_wildcard_listener_counts_as_busy(tmp_path):
+    dest = tmp_path / "wild"
+    scaffold.init("wild", "python", dest, "W", "P", 2026)
+    with socket.socket() as sock:
+        sock.bind(("0.0.0.0", 0))
+        sock.listen()
+        taken = sock.getsockname()[1]
+        assert devserver._port_busy(taken)
+        proc = run_command(["dev", str(dest), "--port", str(taken), "--app-port", str(free_port())], tmp_path)
+        out, _ = proc.communicate(timeout=30)
+    assert proc.returncode == 1 and f"Cổng {taken} đang bận" in out
