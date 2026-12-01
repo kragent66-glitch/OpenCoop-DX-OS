@@ -24,6 +24,7 @@ const payloadSchema = z
 /** Routes: `PUT /api/journal/[id]`. The route stores only the note and the date of an entry, so only those are offered. */
 export const journalEditAction: ChatAction<JournalEditPayload> = {
   name: 'journal.edit',
+  pack: 'tea-core',
   titleVi: 'Sửa nhật ký',
   risk: 'medium',
   roles: ['farmer'],

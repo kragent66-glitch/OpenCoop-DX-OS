@@ -85,12 +85,12 @@ demo-seed-shrimp: gateway-sync
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
 # README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story and the ST shrimp demo. Prebuilt images only (the shrimp-farm app is built from
 # its source on this machine, like every app ./dxos installs).
-#   make demo-up OPENTEA_VERSION=1.32.0 [DEMO_PASSWORD=...]   (this checkout pulls dxos-outbox, so it needs 1.32.0 or later: an older release is started from its own checkout)
+#   make demo-up OPENTEA_VERSION=1.37.0 [DEMO_PASSWORD=...]   (this checkout pulls dxos-outbox, so it needs 1.32.0 or later: an older release is started from its own checkout)
 # docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.
 RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml
 RELEASE_IMAGES := web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo
 demo-up: gateway-sync
-	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.32.0 (bản cũ hơn 1.32.0 phải chạy từ chính bản clone của nó: bản clone này kéo cả image dxos-outbox, không có ở bản cũ)" >&2; exit 1; }
+	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.37.0 (bản cũ hơn 1.32.0 phải chạy từ chính bản clone của nó: bản clone này kéo cả image dxos-outbox, không có ở bản cũ)" >&2; exit 1; }
 	@[ -f docker/.env.local ] || { echo "Thiếu docker/.env.local: cp docker/.env.local.example docker/.env.local rồi điền secret (README, mục Bản phát hành)" >&2; exit 1; }
 	bash download-model.sh
 	$(RELEASE_COMPOSE) pull $(RELEASE_IMAGES)

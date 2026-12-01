@@ -24,6 +24,15 @@ interface KindView {
   probation_passed?: boolean
 }
 
+interface RunItem {
+  proposal_id: string
+  kind: string
+  title_vi: string
+  preview: string
+  ran_at: string
+  status: 'executed' | 'failed'
+}
+
 interface AutopilotResponse {
   enabled: boolean
   enabled_by_name: string | null
@@ -31,7 +40,7 @@ interface AutopilotResponse {
   daily_cap: number
   unlocked_kinds: string[]
   kinds: KindView[]
-  today: { ran: number; blocked: number; pending: number }
+  today: { ran: number; blocked: number; pending: number; items: RunItem[] }
   can_enable: boolean
 }
 
@@ -75,7 +84,6 @@ function RateLine({ kind }: { kind: KindView }) {
 export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectionProps) {
   const [data, setData] = useState<AutopilotResponse | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [opened, setOpened] = useState<string[]>([])
   const [capText, setCapText] = useState('50')
   const [acknowledged, setAcknowledged] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -121,7 +129,7 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
     setBusy(true)
     setError(null)
     try {
-      const result = await post('/enable', { unlocked_kinds: opened, daily_cap: cap, acknowledged })
+      const result = await post('/enable', { daily_cap: cap, acknowledged })
       if (result.status === 401 && result.json?.error?.code === 'REAUTH_REQUIRED') {
         setNeedsLogin(true)
         setError('Cần đăng nhập lại để xác nhận đây là bạn.')
@@ -174,10 +182,7 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
     )
   }
 
-  const group = (autonomy: Autonomy) => data.kinds.filter((k) => k.autonomy === autonomy)
-  const toggle = (kind: string) =>
-    setOpened((current) => (current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind]))
-  const unlockedTitles = data.kinds.filter((k) => data.unlocked_kinds.includes(k.kind)).map((k) => k.title_vi)
+  const items = data.today.items ?? []
 
   return (
     <div className={styles.container}>
@@ -190,14 +195,31 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
         {data.enabled ? (
           <>
             <p className={styles.note}>
-              Bật bởi {data.enabled_by_name ?? 'trưởng HTX'}. Đề xuất đủ điều kiện tự chạy sau thời gian chờ; ai cũng có thể chặn trước giờ chạy.
+              Bật bởi {data.enabled_by_name ?? 'trưởng HTX'}. Đề xuất rủi ro thấp đủ điều kiện tự chạy ở lượt kế tiếp; ai cũng có thể từ chối hoặc chặn trước đó.
             </p>
             <dl className={styles.stats}>
               <div className={styles.stat}><dt>Đã tự chạy hôm nay</dt><dd>{data.today.ran}/{data.daily_cap}</dd></div>
               <div className={styles.stat}><dt>Bị chặn hôm nay</dt><dd>{data.today.blocked}</dd></div>
               <div className={styles.stat}><dt>Đang chờ giờ chạy</dt><dd>{data.today.pending}</dd></div>
             </dl>
-            {unlockedTitles.length > 0 && <p className={styles.note}>Đã mở thêm: {unlockedTitles.join(', ')}.</p>}
+            {items.length > 0 && (
+              <ul className={styles.list} aria-label="Việc đã tự chạy hôm nay">
+                {items.map((item) => (
+                  <li key={item.proposal_id} className={styles.row}>
+                    {role === 'manager' ? (
+                      <a className={styles.kindTitle} href={`/manager/ai?proposal=${item.proposal_id}`}>{item.preview}</a>
+                    ) : (
+                      <span className={styles.kindTitle}>{item.preview}</span>
+                    )}
+                    <span className={styles.meta}>{item.title_vi}</span>
+                    <span className={item.status === 'failed' ? styles.rateWarning : styles.meta}>
+                      {new Date(item.ran_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}
+                      {item.status === 'failed' ? ' · Bị lỗi' : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className={styles.actions}>
               <Button variant="danger" onClick={stop} isLoading={busy}>Dừng ngay</Button>
             </div>
@@ -210,32 +232,10 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
             ) : (
               <>
                 <p className={styles.note}>
-                  Khi bật, các việc dưới đây tự chạy sau thời gian chờ. Bạn và cán bộ nhận tin Telegram trước mỗi việc và có thể chặn.
+                  Khi bật, các việc dưới đây tự chạy ở lượt kế tiếp. Bạn và cán bộ có thể từ chối hoặc chặn việc trước lần chạy đó.
                 </p>
 
-                <KindGroup title="Tự chạy" hint="Chạy sau thời gian chờ khi tự vận hành bật." kinds={group('auto')} />
-
-                <div className={styles.group}>
-                  <h3 className={styles.groupTitle}>Có thể mở thêm</h3>
-                  <p className={styles.hint}>Mặc định luôn cần người duyệt. Chỉ tick những việc bạn muốn cho tự chạy.</p>
-                  <ul className={styles.list}>
-                    {group('unlockable').map((k) => {
-                      const id = `unlock-${k.kind}`
-                      return (
-                        <li key={k.kind} className={styles.row}>
-                          <label htmlFor={id} className={styles.check}>
-                            <input id={id} type="checkbox" checked={opened.includes(k.kind)} disabled={k.probation_passed === false} onChange={() => toggle(k.kind)} />
-                            <span className={styles.kindTitle}>{k.title_vi}</span>
-                          </label>
-                          <span className={styles.meta}>{windowLabel(k.window_minutes)}</span>
-                          <RateLine kind={k} />
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </div>
-
-                <KindGroup title="Luôn cần người" hint="Không bao giờ tự chạy, dù cài đặt thế nào." kinds={group('never')} plain />
+                <KindGroup title="Tự chạy" hint="Chỉ việc rủi ro thấp, chạy ở lượt kế tiếp khi tự vận hành bật. Tiền, an toàn thực phẩm và việc rủi ro vừa hoặc cao luôn cần người duyệt." kinds={data.kinds} />
 
                 <label htmlFor="autopilot-cap" className={styles.field}>
                   <span className={styles.fieldLabel}>Tối đa việc tự chạy mỗi ngày (1 đến 50)</span>
@@ -273,7 +273,7 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
   )
 }
 
-function KindGroup({ title, hint, kinds, plain = false }: { title: string; hint: string; kinds: KindView[]; plain?: boolean }) {
+function KindGroup({ title, hint, kinds }: { title: string; hint: string; kinds: KindView[] }) {
   return (
     <div className={styles.group}>
       <h3 className={styles.groupTitle}>{title}</h3>
@@ -282,8 +282,8 @@ function KindGroup({ title, hint, kinds, plain = false }: { title: string; hint:
         {kinds.map((k) => (
           <li key={k.kind} className={styles.row}>
             <span className={styles.kindTitle}>{k.title_vi}</span>
-            {!plain && <span className={styles.meta}>{windowLabel(k.window_minutes)}</span>}
-            {!plain && <RateLine kind={k} />}
+            <span className={styles.meta}>{windowLabel(k.window_minutes)}</span>
+            <RateLine kind={k} />
           </li>
         ))}
       </ul>

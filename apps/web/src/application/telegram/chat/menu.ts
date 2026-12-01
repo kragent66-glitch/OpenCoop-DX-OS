@@ -26,8 +26,13 @@ export const MENU_BY_ROLE: Record<ChatRole, readonly MenuKey[]> = {
 }
 
 /** Menu buttons carry the fixed token `menu`, so they stay valid until the user taps another step. */
-export function menuKeyboard(role: ChatRole, callbackKey: string): ReplyButton[][] {
-  const buttons = MENU_BY_ROLE[role].map((key) => ({
+/** Buttons of tea work: shown, and run, only for a cooperative with the `tea-core` pack. */
+export const TEA_MENU_KEYS: readonly MenuKey[] = ['today', 'journal', 'disease']
+
+/** `packs` is the cooperative's enabled packs; absent means no limit. */
+export function menuKeyboard(role: ChatRole, callbackKey: string, packs?: readonly string[]): ReplyButton[][] {
+  const keys = MENU_BY_ROLE[role].filter((key) => !packs || packs.includes('tea-core') || !TEA_MENU_KEYS.includes(key))
+  const buttons = keys.map((key) => ({
     text: MENU_LABEL[key],
     callback_data: signCallbackDataV2(callbackKey, 'menu', key),
   }))

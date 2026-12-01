@@ -20,6 +20,7 @@ const payloadSchema = z.object({ parcel_id: z.string().min(1) })
  */
 export const harvestApproveAction: ChatAction<HarvestApprovePayload> = {
   name: 'harvest.approve',
+  pack: 'tea-core',
   titleVi: 'Duyệt thu hoạch',
   risk: 'high',
   roles: ['officer', 'manager'],

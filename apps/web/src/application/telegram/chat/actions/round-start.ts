@@ -15,6 +15,7 @@ type RoundStartPayload = { parcel_id: string }
 /** Routes: `POST /api/parcels/[id]/start-round`, which admits officers only. */
 export const roundStartAction: ChatAction<RoundStartPayload> = {
   name: 'round.start',
+  pack: 'tea-core',
   titleVi: 'Bắt đầu lứa mới',
   risk: 'medium',
   roles: ['officer'],

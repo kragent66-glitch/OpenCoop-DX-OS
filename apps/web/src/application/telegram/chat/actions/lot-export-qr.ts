@@ -25,6 +25,7 @@ async function readyLots(user: ChatUser) {
  */
 export const lotExportQrAction: ChatAction<LotExportPayload> = {
   name: 'lot.export_qr',
+  pack: 'tea-core',
   titleVi: 'Xuất mã QR lô hàng',
   risk: 'high',
   roles: ['officer', 'manager'],

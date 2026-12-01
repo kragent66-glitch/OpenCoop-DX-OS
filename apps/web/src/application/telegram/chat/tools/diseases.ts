@@ -9,6 +9,7 @@ import { reply } from './common'
 /** Routes: `GET /api/officer/diseases`, which admits officers only: reports waiting for a person, newest first, with no photo link. */
 export const diseasesTool: ChatTool = {
   name: 'diseases',
+  pack: 'tea-core',
   titleVi: 'Báo cáo bệnh',
   roles: ['officer'],
   routes: ['GET /api/officer/diseases'],

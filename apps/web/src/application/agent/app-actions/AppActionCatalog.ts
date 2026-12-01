@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { Risk } from '@/domain/agent/proposal'
-import type { ActionDefinition, ApproverRole } from '../action-catalog'
+import type { Origin, Risk } from '@/domain/agent/proposal'
+import type { ActionDefinition, ApproverRole, Bound, IntakeHints, PhotoMode, StarterRole } from '../action-catalog'
 import type { AppActionCall } from './apps-actor-client'
-import { buildPayloadSchema, fillPreview } from './app-action-schema'
+import { buildPayloadSchema, fillPreview, payloadFields } from './app-action-schema'
+import { PolicyCheckUnavailableError } from '@/domain/errors'
+import { isEvidenceStale } from '../actions/journal-evidence'
+
+const PHOTO_READ_TIMEOUT_MS = 3_000
+const PHOTO_STALE_VI = 'Ảnh đính kèm đã bị xoá, bị cách ly hoặc đã thay đổi.'
 
 export interface AgentActionManifest {
   name: string
@@ -15,17 +20,26 @@ export interface AgentActionManifest {
   path: string
   payload: unknown
   preview_vi?: string
+  editable?: string[]
+  food_safety?: boolean
+  guardrails?: { bounds?: Record<string, { min?: number; max?: number; reason_vi: string }>; checks?: string[] }
+  origins?: Origin[]
+  starters?: StarterRole[]
+  intake?: { examples_vi?: string[]; fields?: Record<string, { description_vi: string }> }
+  photo?: PhotoMode
 }
 
 export interface AgentActionWorker {
   name: string
   path: string
-  every_minutes: number
+  every_minutes?: number
+  on?: string[]
 }
 
 /** The agent calls `suggestions` and each worker; either may be absent, so nothing here may assume `suggestions`. */
 export interface AgentBlock {
   suggestions?: string
+  checks_path?: string
   workers?: AgentActionWorker[]
   actions: AgentActionManifest[]
 }
@@ -52,7 +66,19 @@ interface Entry {
 
 export const APP_KIND_PREFIX = 'app.'
 
-function toDefinition(appId: string, action: AgentActionManifest, run: AppActionRunner): ActionDefinition<any> {
+function toGuardrails(appId: string, checksPath: string | null, guardrails: NonNullable<AgentActionManifest['guardrails']>) {
+  const bounds: Record<string, Bound> = {}
+  for (const [field, { reason_vi, ...limits }] of Object.entries(guardrails.bounds ?? {})) bounds[field] = { ...limits, reasonVi: reason_vi }
+  return { appId, checksPath, bounds, checks: guardrails.checks ?? [] }
+}
+
+function toIntake(intake: NonNullable<AgentActionManifest['intake']>): IntakeHints {
+  const fields: IntakeHints['fields'] = {}
+  for (const [field, { description_vi }] of Object.entries(intake.fields ?? {})) fields[field] = { descriptionVi: description_vi }
+  return { examplesVi: intake.examples_vi ?? [], fields }
+}
+
+function toDefinition(appId: string, checksPath: string | null, action: AgentActionManifest, run: AppActionRunner): ActionDefinition<any> {
   const kind = `${APP_KIND_PREFIX}${appId}.${action.name}`
   const table = `app:${appId}`
   return {
@@ -60,12 +86,18 @@ function toDefinition(appId: string, action: AgentActionManifest, run: AppAction
     titleVi: action.title_vi,
     risk: action.risk,
     approverRoles: action.approver_roles,
-    origins: ['agent'],
-    autonomy: action.money === true ? 'never' : 'auto',
+    origins: action.origins ?? ['agent'],
+    autonomy: action.money === true || action.food_safety === true ? 'never' : 'auto',
     money: action.money === true,
+    foodSafety: action.food_safety === true,
+    ...(action.starters && { starters: action.starters }),
+    ...(action.guardrails && { guardrails: toGuardrails(appId, checksPath, action.guardrails) }),
+    ...(action.photo && { photo: action.photo }),
+    ...(action.intake && { intake: toIntake(action.intake) }),
     channels: ['web', 'telegram'],
     payloadSchema: buildPayloadSchema(action.payload),
-    editableFields: [],
+    payloadFields: payloadFields(action.payload),
+    editableFields: action.editable ?? [],
     humanOnlyFields: [],
     subjectTable: null,
     repeatAfterHours: 24,
@@ -78,13 +110,25 @@ function toDefinition(appId: string, action: AgentActionManifest, run: AppAction
     subjects(_payload, evidence) {
       return (evidence?.rows ?? []).filter((row) => row.table === table).map((row) => row.id)
     },
-    // The app re-checks its own rules when the action runs.
-    async isStale() {
-      return false
+    // The app re-checks its own rules when the action runs. The core re-reads the photo it holds as evidence: a photo
+    // that is gone (deleted, quarantined) or changed makes the draft stale; a storage failure is not "stale".
+    async isStale(_payload, evidence, ctx) {
+      const files = (evidence?.rows ?? []).filter((row) => row.table === 'file')
+      if (files.length === 0) return false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        // The same 3 s as a plugin check: a stalled storage read is "could not check", not a hung decision.
+        const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('photo read timed out')), PHOTO_READ_TIMEOUT_MS) })
+        return (await Promise.race([isEvidenceStale({ ...evidence, rows: files }, ctx.htxCode, ctx.loaders), timeout])) ? PHOTO_STALE_VI : false
+      } catch {
+        throw new PolicyCheckUnavailableError('Chưa kiểm tra được ảnh đính kèm. Vui lòng thử lại sau.')
+      } finally {
+        clearTimeout(timer)
+      }
     },
-    async execute(payload, approver) {
+    async execute(payload, approver, ctx) {
       const { _labels, ...body } = payload as Record<string, unknown>
-      return { result: await run({ appId, path: action.path, body, approver }) }
+      return { result: await run({ appId, path: action.path, body, approver, ...(ctx?.requestedBy && { requestedBy: ctx.requestedBy }) }) }
     },
   }
 }
@@ -124,7 +168,7 @@ export class AppActionCatalog {
       for (const app of await this.source.listAgentApps()) {
         for (const action of app.agent.actions ?? []) {
           try {
-            const definition = toDefinition(app.appId, action, this.run)
+            const definition = toDefinition(app.appId, app.agent.checks_path ?? null, action, this.run)
             next.set(definition.kind, { definition, htxCodes: new Set(app.htxCodes) })
           } catch (err) {
             console.error(`[AppActionCatalog] skipped ${app.appId} action ${action?.name}:`, err instanceof Error ? err.message : err)
@@ -136,6 +180,11 @@ export class AppActionCatalog {
     } catch (err) {
       console.error('[AppActionCatalog] could not load the app actions; keeping the previous ones', err)
     }
+  }
+
+  /** Every definition of the apps enabled for the cooperative (`*` apps included). */
+  listFor(htxCode: string): ActionDefinition<any>[] {
+    return Array.from(this.entries.values()).filter((e) => e.htxCodes.has('*') || e.htxCodes.has(htxCode)).map((e) => e.definition)
   }
 
   /** With a cooperative, only an app enabled for it resolves; without one (display only), any installed app does. */

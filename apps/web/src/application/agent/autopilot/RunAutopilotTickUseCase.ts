@@ -15,6 +15,8 @@ import { autoEligibility } from './eligibility'
 const DAY_MS = 24 * 60 * 60_000
 export const INACTIVITY_LIMIT_MS = 7 * DAY_MS
 export const MAX_RUNS_PER_TICK = 20
+/** The tick's total time (spec §4.3): items not reached when it is spent are released for the next tick. */
+export const TICK_BUDGET_MS = 8_000
 /** Ends every message to households that an auto-run sends (contract C5). */
 export const AUTO_MESSAGE_SUFFIX = '(Tin do AI của HTX gửi)'
 const FAILURE_BRAKE = 3
@@ -44,6 +46,9 @@ export interface RunAutopilotTickDeps {
   liveSettings(htxCode: string, agent: string): Promise<{ thresholds?: Record<string, unknown> } | null>
   notifier: AutopilotTickNotifier
   now?: () => Date
+  budgetMs?: number
+  /** Milliseconds, for the budget only; `now` stays the proposal clock. */
+  clock?: () => number
 }
 
 /**
@@ -52,12 +57,17 @@ export interface RunAutopilotTickDeps {
  */
 export class RunAutopilotTickUseCase {
   private readonly now: () => Date
+  private readonly clock: () => number
+  private readonly budgetMs: number
 
   constructor(private readonly deps: RunAutopilotTickDeps) {
     this.now = deps.now ?? (() => new Date())
+    this.clock = deps.clock ?? Date.now
+    this.budgetMs = deps.budgetMs ?? TICK_BUDGET_MS
   }
 
   async execute(htxCode: string): Promise<TickResult> {
+    const startedAt = this.clock()
     const result: TickResult = { ran: 0, failed: 0, returned: 0, stopped: null }
     const config = await this.deps.autopilot.get(htxCode)
     if (!config.enabled || !config.enabledBy) return result
@@ -78,7 +88,13 @@ export class RunAutopilotTickUseCase {
 
     // A kind that has not passed the probation never runs on its own, whatever was opened or scheduled.
     const rates = due.length ? await this.deps.autopilot.matchRates(htxCode, new Date(this.now().getTime() - MATCH_WINDOW_MS)) : []
-    for (const item of due) {
+    for (let index = 0; index < due.length; index++) {
+      const item = due[index]
+      // Out of time: the rest keep their window and are free to claim on the next tick, so none runs twice.
+      if (this.clock() - startedAt >= this.budgetMs) {
+        await this.deps.autopilot.releaseClaims(htxCode, due.slice(index).map((d) => d.id))
+        break
+      }
       // A stop or a block that landed after the claim wins: the live config is read before every run.
       const live = await this.deps.autopilot.get(htxCode)
       if (!live.enabled || !live.enabledBy) {
@@ -179,6 +195,12 @@ export class RunAutopilotTickUseCase {
     }
 
     if (outcome.outcome === 'already_decided') return 'skipped'
+    // The policy refused it: a block is for a person to see, a check that did not answer is tried again on the next tick.
+    if (outcome.outcome === 'check_unavailable') {
+      await this.deps.autopilot.releaseClaim(htxCode, proposalId)
+      return 'skipped'
+    }
+    if (outcome.outcome === 'policy_blocked' || outcome.outcome === 'self_approval') return this.giveBack(htxCode, proposalId)
     await this.deps.notifier.decided(htxCode, proposalId).catch((err) =>
       console.error('[AutopilotTick] could not sync the proposal message', proposalId, err)
     )

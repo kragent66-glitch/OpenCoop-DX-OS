@@ -62,6 +62,8 @@ EVENT_PAGES_PER_CYCLE = 10
 IMPROVEMENT_AT = _time_env(os.environ, "DXOS_AGENT_IMPROVEMENT_AT", time(6, 30))
 STRATEGY_AT = time(6, 15)  # Vietnam time, on a quarter's first day: after A9's campaign at 06:00 (contract C5 of M11)
 ASSISTANT_POLL_SECONDS = 1.5
+# The tea agents (A1 to A5 and A13) run only for a cooperative with this pack; A6, A7, A9 and A10 run for every one.
+TEA_AGENTS_PACK = "tea-core"
 # The web expires an assistant request after 60 s; a result must land before that.
 ASSISTANT_EXTERNAL_TIMEOUT_SECONDS = 45.0
 
@@ -121,6 +123,8 @@ class _CooperativeRuntime:
     strategy: SeasonSchedule = field(default_factory=lambda: SeasonSchedule(STRATEGY_AT))
     # The bulletin's LLM call can take minutes on a CPU server, so it runs on its own thread (one at a time).
     bulletin_thread: threading.Thread | None = None
+    # A13 runs at most once per cycle, whether an event or the daily time asked for it: the event dispatch sets this, the daily run reads it.
+    cross_check_ran: bool = False
 
 
 def _reported(cfg: Config, providers: dict[str, LLMProvider]) -> list[str]:
@@ -255,8 +259,19 @@ def _guarded(label: str, htx_code: str, run) -> None:
         log.exception("%s failed for htx=%s", label, htx_code)
 
 
-def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentSettings) -> None:
-    """A2 to A5 and A8 (rules, plus the bulletin's LLM). They run for every cooperative with credentials, as A1 does."""
+def _tea_enabled(runtime: _CooperativeRuntime) -> bool | None:
+    """Whether the cooperative has the `tea-core` pack; None when the list could not be read (nothing is handled or acked)."""
+    try:
+        return TEA_AGENTS_PACK in runtime.gateway.get_enabled_packs()
+    except Exception:
+        log.exception("Could not read the enabled packs for htx=%s; the tea agents and the events wait for the next cycle", runtime.creds.htx_code)
+        return None
+
+
+def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentSettings, tea: bool | None = True) -> None:
+    """A2 to A5, A8 to A13 (rules, plus LLM steps). `tea` is false (or None, pack list unreadable) without `tea-core`: A2, A3, A4, A5 and A13 skip.
+
+    The outbox events are not handled here: `run_event_dispatch` does that first in the cycle and sets `runtime.cross_check_ran`."""
     htx = runtime.creds.htx_code
     gateway = runtime.gateway
 
@@ -285,28 +300,9 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
 
     def cross_check_cycle() -> None:
         # Still due after an event-driven run this cycle: it waits for the next cycle (the run just done saw today's data).
-        if not cross_check_ran and runtime.cross_check.is_due(now):
+        if not runtime.cross_check_ran and runtime.cross_check.is_due(now):
             _run_cross_check(gateway, now, settings)
             runtime.cross_check.record(now)  # only after a run that did not fail, so a failed run is retried
-
-    cross_check_ran = False  # A13 runs at most once per cycle, whether an event or the daily time asked for it
-
-    def events_cycle() -> None:
-        # Events of this cooperative (the outbox): a new leaf ticket runs A13 at once, the daily schedule stays as the safety net.
-        # A page is acknowledged only after what it triggered succeeded, so a failure is retried; a backlog is read page by page.
-        # The events come in commit-safe order, which is not id order: the position to acknowledge is the LAST event of the page.
-        nonlocal cross_check_ran
-        for _ in range(EVENT_PAGES_PER_CYCLE):
-            page = gateway.get_events(EVENT_PAGE_SIZE)
-            events = page.get("events") or []
-            if not events:
-                return
-            if not cross_check_ran and any(e.get("topic") == CROSS_CHECK_EVENT_TOPIC for e in events):
-                _run_cross_check(gateway, now, settings)
-                cross_check_ran = True
-            gateway.ack_events(int(events[-1]["id"]))
-            if len(events) < EVENT_PAGE_SIZE:
-                return
 
     def staff_tasks_cycle() -> None:
         if runtime.staff_tasks.is_due(now):
@@ -377,26 +373,28 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
         strategy.run_strategy(gateway, now, chain)
         runtime.strategy.record(now)  # a drafted, skipped or refused quarter is done; a raised failure is retried next cycle
 
-    _guarded("A2 field-watch", htx, field_watch_cycle)
-    _guarded("A4 harvest-ready", htx, harvest_cycle)
-    _guarded("A3 disease-watch", htx, disease_cycle)
-    _guarded("events", htx, events_cycle)  # before the daily A13: when it ran A13, the daily run waits for the next cycle
-    _guarded("A13 cross-check", htx, cross_check_cycle)
+    if tea:
+        _guarded("A2 field-watch", htx, field_watch_cycle)
+        _guarded("A4 harvest-ready", htx, harvest_cycle)
+        _guarded("A3 disease-watch", htx, disease_cycle)
+    if tea:
+        _guarded("A13 cross-check", htx, cross_check_cycle)
     labs = labs_enabled()  # frozen agents are not scheduled at all, so no call reaches a 404 route
     if labs:
         _guarded("A8 staff-tasks", htx, staff_tasks_cycle)
     _guarded("app suggestions", htx, app_suggestions_cycle)  # before A9, so the campaign sees them
     _guarded("A9 daily-campaign", htx, campaign_cycle)
-    _guarded("A5 bulletin", htx, bulletin_cycle)
+    if tea:
+        _guarded("A5 bulletin", htx, bulletin_cycle)
     _guarded("A10 improvement", htx, improvement_cycle)
     if labs:
         _guarded("A12 app-builder", htx, app_builder_cycle)
         _guarded("A11 strategy", htx, strategy_cycle)
 
 
-def _run_cross_check(gateway: CoreGatewayClient, now: datetime, settings: AgentSettings) -> None:
-    """The one call of A13: the daily schedule and `--once cross-check` both go through here."""
-    cross_check.run_cross_check(gateway, now, settings.thresholds_for(cross_check.AGENT_NAME))
+def _run_cross_check(gateway: CoreGatewayClient, now: datetime, settings: AgentSettings, **kwargs) -> None:
+    """The one call of A13: the daily schedule, `--once cross-check` and a leaf-ticket event (`trigger="event"`) all go through here."""
+    cross_check.run_cross_check(gateway, now, settings.thresholds_for(cross_check.AGENT_NAME), **kwargs)
 
 
 def run_cross_check_once(cfg: Config, htx_code: str, now: datetime | None = None) -> None:
@@ -408,19 +406,66 @@ def run_cross_check_once(cfg: Config, htx_code: str, now: datetime | None = None
     _run_cross_check(runtime.gateway, now or datetime.now(timezone.utc), fetch_settings(runtime.gateway))
 
 
+def _active_credentials(cfg: Config, runtimes: dict[str, _CooperativeRuntime]) -> list[AgentCredentials]:
+    """The cooperatives with credentials now; a runtime of one that lost them is dropped."""
+    credentials_list = load_all_agent_credentials(cfg.env_dir)
+    active = {creds.htx_code for creds in credentials_list}
+    for htx_code in [code for code in runtimes if code not in active]:
+        del runtimes[htx_code]
+    return credentials_list
+
+
+def _events_cycle(runtime: _CooperativeRuntime, now: datetime, tea: bool) -> None:
+    """The outbox events of one cooperative, a few pages per cycle.
+
+    A new leaf ticket runs A13 at once (tea cooperatives only; the daily schedule stays as the safety net), and the workers
+    that listen to a page's events are called. A page is acknowledged only after what it triggered succeeded, so a failure
+    is retried; a failing worker does not count, it leaves a failed run. The events come in commit-safe order, which is not
+    id order: the position to acknowledge is the LAST event of the page.
+    """
+    gateway = runtime.gateway
+    apps = None
+    for _ in range(EVENT_PAGES_PER_CYCLE):
+        events = gateway.get_events(EVENT_PAGE_SIZE).get("events") or []
+        if not events:
+            return
+        if tea and not runtime.cross_check_ran and any(e.get("topic") == CROSS_CHECK_EVENT_TOPIC for e in events):
+            _run_cross_check(gateway, now, fetch_settings(gateway), trigger="event")
+            runtime.cross_check_ran = True
+        if any(app_workers.is_dispatchable(e) for e in events):
+            apps = gateway.get_enabled_apps() if apps is None else apps
+            app_workers.dispatch_event_workers(gateway, events, apps)
+        gateway.ack_events(int(events[-1]["id"]))
+        if len(events) < EVENT_PAGE_SIZE:
+            return
+
+
+def run_event_dispatch(cfg: Config, runtimes: dict[str, _CooperativeRuntime], now: datetime) -> None:
+    """The first step of every cycle, for every cooperative and before any agent that uses a model (a slow A1 or bulletin never delays it).
+
+    With the pack list unreadable nothing is known about what to do with the events, so none is read or acknowledged.
+    """
+    for creds in _active_credentials(cfg, runtimes):
+        try:
+            runtime = _runtime_for(cfg, runtimes, creds)
+            runtime.cross_check_ran = False
+            tea = _tea_enabled(runtime)
+            if tea is not None:
+                _events_cycle(runtime, now, tea)
+        except Exception:
+            log.exception("events failed for htx=%s", creds.htx_code)
+
+
 def run_once(
     cfg: Config,
     runtimes: dict[str, _CooperativeRuntime],
     now: datetime | None = None,
 ) -> None:
-    """Read each cooperative's pending queue and run A1 only when the schedule says so."""
+    """Dispatch each cooperative's events, then read its pending queue and run A1 only when the schedule says so."""
     now = now or datetime.now(timezone.utc)
-    credentials_list = load_all_agent_credentials(cfg.env_dir)
-    active = {creds.htx_code for creds in credentials_list}
-    for htx_code in [code for code in runtimes if code not in active]:
-        del runtimes[htx_code]
+    run_event_dispatch(cfg, runtimes, now)
 
-    for creds in credentials_list:
+    for creds in _active_credentials(cfg, runtimes):
         try:
             runtime = _runtime_for(cfg, runtimes, creds)
             settings = fetch_settings(runtime.gateway)
@@ -428,12 +473,13 @@ def run_once(
         except Exception:
             log.exception("A1 journal-review failed for htx=%s", creds.htx_code)
             continue
-        _guarded("A1 journal-review", creds.htx_code, lambda: _journal_review_cycle(runtime, now, settings))
+        tea = _tea_enabled(runtime)
+        if tea:
+            _guarded("A1 journal-review", creds.htx_code, lambda: _journal_review_cycle(runtime, now, settings))
         # The M4 agents come after A1: the bulletin's LLM call can take minutes and must not delay the journal review.
-        _run_m4_agents(runtime, now, settings)
+        _run_m4_agents(runtime, now, settings, tea)
         # Cheap when the mode is off; the web re-checks every condition, so a failed tick only delays the run.
-        if labs_enabled():
-            _guarded("autopilot tick", creds.htx_code, runtime.gateway.post_autopilot_tick)
+        _guarded("autopilot tick", creds.htx_code, runtime.gateway.post_autopilot_tick)
 
 
 def _journal_review_cycle(runtime: _CooperativeRuntime, now: datetime, settings: AgentSettings) -> None:

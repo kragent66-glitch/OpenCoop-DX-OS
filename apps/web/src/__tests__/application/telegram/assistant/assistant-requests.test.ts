@@ -122,6 +122,20 @@ describe('AssistantRequests: submit and expiry', () => {
     expect(requests.create).not.toHaveBeenCalled()
   })
 
+  test('the timeout menu hides the tea buttons for a cooperative without tea-core, like the main menu', () => {
+    const expired = [
+      { htxCode: 'ST', chatId: '1', role: 'farmer' as const },
+      { htxCode: 'TC', chatId: '2', role: 'farmer' as const },
+    ]
+    const packs = new Map([['ST', ['shrimp-core']], ['TC', ['tea-core']]])
+    const labels = (row: { buttons?: unknown }) => (row.buttons as { text: string }[][]).flat().map((b) => b.text)
+    const [st, tc] = assistantTimeoutInserts(expired, KEY, packs)
+    expect(labels(st)).toEqual(['Hỏi'])
+    expect(labels(tc)).toEqual(['Hôm nay', 'Ghi nhật ký', 'Báo bệnh', 'Hỏi'])
+    // A cooperative whose packs were not read keeps the full menu: the press itself is refused by the engine.
+    expect(labels(assistantTimeoutInserts([expired[0]], KEY)[0])).toContain('Ghi nhật ký')
+  })
+
   test('expiry uses the 60 second window and returns the chats to answer', async () => {
     const requests = requestRepo()
     requests.expireOlderThan.mockResolvedValueOnce([{ htxCode: 'TC', chatId: '42', role: 'farmer' }])
@@ -139,10 +153,26 @@ describe('claim payload (contract C7)', () => {
     const rows: AssistantRequestRow[] = [
       { id: 'r1', htxCode: 'TC', telegramUserId: '42', chatId: '42', userId: 'u-farmer', role: 'farmer', text: 'mai', status: 'claimed', createdAt: NOW, runId: null },
     ]
-    const payload = claimPayload(rows, [weather], [spraying, manager], '2026-11-26')
-    expect(payload.requests[0]).toMatchObject({ id: 'r1', text: 'mai', role: 'farmer', today: '2026-11-26' })
+    const payload = claimPayload(rows, [weather], [spraying, manager], '2026-11-26', { name: 'HTX Chè', packs: ['tea-core'] })
+    expect(payload.requests[0]).toMatchObject({ id: 'r1', text: 'mai', role: 'farmer', today: '2026-11-26', htx_name: 'HTX Chè', packs: ['tea-core'] })
     expect(payload.requests[0].tools).toEqual([{ name: 'weather', title_vi: 'Thời tiết', args: weather.args }])
     expect(payload.requests[0].actions.map((a) => a.name)).toEqual(['journal.create', 'journal.batch_approve'])
+  })
+
+  test('tools and actions of the tea-core pack are listed only for a cooperative that has the pack', () => {
+    const rows: AssistantRequestRow[] = [
+      { id: 'r1', htxCode: 'ST', telegramUserId: '42', chatId: '42', userId: 'u', role: 'manager', text: 'x', status: 'claimed', createdAt: NOW, runId: null },
+    ]
+    const teaTool = { ...weather, name: 'journal', pack: 'tea-core' } as unknown as ChatTool
+    const teaAction = { ...spraying, pack: 'tea-core' } as unknown as ChatAction
+    const lists = (packs: string[]) => {
+      const [request] = claimPayload(rows, [weather, teaTool], [teaAction, manager], '2026-11-26', { name: 'HTX Tôm', packs }).requests
+      return { tools: request.tools.map((t) => t.name), actions: request.actions.map((a) => a.name) }
+    }
+    expect(lists([])).toEqual({ tools: ['weather'], actions: ['journal.batch_approve'] })
+    expect(lists(['shrimp-core'])).toEqual({ tools: ['weather'], actions: ['journal.batch_approve'] })
+    expect(lists(['tea-core'])).toEqual({ tools: ['weather', 'journal'], actions: ['journal.create', 'journal.batch_approve'] })
+    expect(lists(['shrimp-core', 'tea-core']).tools).toEqual(['weather', 'journal'])
   })
 })
 

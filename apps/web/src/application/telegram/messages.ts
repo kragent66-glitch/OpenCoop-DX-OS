@@ -20,6 +20,14 @@ export function formatIsoDate(iso: string): string {
   return `${day}/${month}/${year}`
 }
 
+/** Telegram refuses an alert text over 200 characters: cut at a word boundary and end with an ellipsis. */
+export function capAlert(text: string, max = 200): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max - 1)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`
+}
+
 function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`
 }
@@ -46,7 +54,11 @@ export const TELEGRAM_TEXT = {
   failedExecution: 'Đã duyệt nhưng thực hiện lỗi. Xem chi tiết trên web.',
   rejected: 'Đã từ chối đề xuất.',
   stale: 'Dữ liệu nguồn đã thay đổi, đề xuất không còn hiệu lực.',
+  staleWith: (reasonVi: string) => capAlert(`Đề xuất không còn hiệu lực: ${reasonVi}`),
   expired: 'Đề xuất đã hết hạn.',
+  policyBlocked: (reasons: string[]) => capAlert(`Chưa duyệt được: ${reasons.join(' ')}`),
+  selfApproval: 'Bạn không thể tự duyệt việc do chính bạn gửi.',
+  checkUnavailable: 'Chưa kiểm tra được với ứng dụng. Vui lòng thử lại sau.',
   alreadyDecided: (by: string | null) => `Đề xuất đã được ${by ?? 'người khác'} xử lý.`,
   // Chat assistant (M5, contract C10).
   menuPrompt: 'Bạn cần gì? Chọn một mục bên dưới, hoặc nhắn câu hỏi bằng tiếng Việt.',
@@ -56,10 +68,12 @@ export const TELEGRAM_TEXT = {
   notUnderstood: 'Chưa hiểu câu này. Bạn chọn một mục trong menu, hoặc nhắn lại ngắn hơn.',
   noPermission: (title: string) => `Tài khoản của bạn không có quyền: ${title}.`,
   notYet: 'Việc này chưa làm được qua Telegram. Bạn dùng trang web nhé.',
+  packMissing: (title: string) => `HTX của bạn chưa dùng gói có tính năng: ${title}.`,
   flowCancelled: 'Đã huỷ. Không có gì được ghi.',
   nothingToCancel: 'Không có việc nào đang làm dở.',
   flowExpired: 'Phiên nhập đã hết hạn. Gửi /menu để bắt đầu lại.',
   staleButton: 'Nút này đã cũ. Gửi /menu để bắt đầu lại.',
+  cardBlocked: 'Không gửi được việc này. Bấm Huỷ rồi nói lại với số khác nhé.',
   cardFooter: 'Thẻ hết hạn sau 10 phút. Không bấm Xác nhận thì không có gì được ghi.',
   secondCardTitle: 'Xác nhận lần cuối',
   secondCardFooter: 'Nút hết hạn sau 10 phút.',
@@ -68,6 +82,11 @@ export const TELEGRAM_TEXT = {
   expectText: 'Bước này cần nhắn chữ.',
   expectPhoto: 'Bước này cần một ảnh.',
   invalidNumber: (min: number, max: number) => `Nhập một số nguyên từ ${min} đến ${max}.`,
+  invalidAnyNumber: 'Nhập một số.',
+  atMost: (max: number) => `Nhập một số không lớn hơn ${max}.`,
+  atLeast: (min: number) => `Nhập một số không nhỏ hơn ${min}.`,
+  tooShort: (min: number) => `Nhập ít nhất ${min} ký tự.`,
+  invalidDecimal: (min: number, max: number) => `Nhập một số từ ${min} đến ${max}, tối đa hai chữ số thập phân.`,
   tooLong: (max: number) => `Tối đa ${max} ký tự.`,
   noMatch: 'Không có trong danh sách. Bạn nhập lại nhé.',
   photoTooLarge: 'Ảnh lớn hơn 5 MB. Bạn gửi ảnh nhỏ hơn nhé.',
@@ -101,8 +120,9 @@ export const TELEGRAM_TEXT = {
   autopilotOff: 'Tự vận hành đang tắt.',
   featureNotOpen: 'Tính năng này chưa mở.',
   autopilotNotAllowed: 'Chỉ trưởng HTX hoặc cán bộ kỹ thuật được dùng lệnh này.',
-  campaignApproved: (r: { executed: number; waitingHigh: number; forwarded: number; failed: number }) =>
+  campaignApproved: (r: { executed: number; waitingHigh: number; waitingSingle?: number; forwarded: number; failed: number }) =>
     `Đã duyệt chiến dịch: ${r.executed} việc đã chạy, ${r.waitingHigh} việc chờ xác nhận riêng, ${r.forwarded} việc chuyển người đủ quyền.` +
+    (r.waitingSingle ? ` ${r.waitingSingle} việc cần duyệt từng cái (tiền hoặc an toàn thực phẩm).` : '') +
     (r.failed > 0 ? ` ${r.failed} việc lỗi.` : ''),
 }
 
@@ -125,6 +145,10 @@ export function proposalText(proposal: Proposal, titleVi: string, preview: strin
   preview.slice(0, MAX_PREVIEW_LINES).forEach((line) => lines.push(line))
   if (preview.length > MAX_PREVIEW_LINES) lines.push(`… và ${preview.length - MAX_PREVIEW_LINES} mục khác`)
   lines.push(`Lý do: ${truncate(proposal.reasonVi, MAX_REASON_CHARS)}`)
+  // Chips of the stored verdicts; the card is not re-evaluated.
+  for (const verdict of proposal.policy?.verdicts ?? []) {
+    if (verdict.outcome === 'require_human') lines.push(`Cần người duyệt: ${verdict.reason_vi}`)
+  }
   lines.push(`Hết hạn: ${formatVnDate(proposal.expiresAt)?.slice(0, 5)} ${formatVnClock(proposal.expiresAt)}`)
   return lines.join('\n')
 }
@@ -176,7 +200,7 @@ export function autopilotStoppedText(reason: StopReason, returned: number, daily
 }
 
 export function autopilotEnabledText(byName: string, openedTitles: string[], dailyCap: number): string {
-  const lines = [`Tự vận hành đã được bật bởi ${byName}. Các đề xuất đủ điều kiện sẽ tự chạy sau thời gian chờ để mọi người chặn.`]
+  const lines = [`Tự vận hành đã được bật bởi ${byName}. Các đề xuất rủi ro thấp đủ điều kiện sẽ tự chạy ở lượt kế tiếp; ai cũng có thể từ chối hoặc chặn trước đó.`]
   if (openedTitles.length > 0) lines.push(`Đã mở thêm: ${openedTitles.join(', ')}.`)
   lines.push(`Tối đa ${dailyCap} việc tự chạy mỗi ngày. Gửi /dung để dừng ngay.`)
   return lines.join('\n')

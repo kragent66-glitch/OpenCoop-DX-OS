@@ -53,7 +53,7 @@ describe('CampaignPanelView', () => {
   })
 
   test('after approve all the result line shows the counts', () => {
-    const result = { executed: 1, waitingHigh: 1, forwarded: 0, failed: 0, alreadyDecided: 0 }
+    const result = { executed: 1, waitingHigh: 1, waitingSingle: 0, forwarded: 0, failed: 0, alreadyDecided: 0 }
     render(<CampaignPanelView {...viewProps({ campaign: { ...draft, status: 'partial' }, result })} />)
     expect(screen.getByRole('status')).toHaveTextContent(
       'Đã duyệt chiến dịch: 1 việc đã chạy, 1 việc chờ xác nhận riêng, 0 việc chuyển người đủ quyền.'

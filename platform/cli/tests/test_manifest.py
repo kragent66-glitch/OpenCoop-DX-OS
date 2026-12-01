@@ -659,3 +659,257 @@ def test_a_generated_app_may_declare_dashboards(valid):
 def test_a_sensor_may_not_overwrite_an_entity_key(valid, name):
     errs = errors(with_types(valid, [tank(sensors=[sensor(name=name)])]), core="1.27.0")
     assert any("sensors.0.name" in e and name in e for e in errs)
+
+
+# ---- Manifest v2 keys (1.34.0 guardrails, 1.35.0 event keys, 1.36.0 intake) ----
+
+GUARD_FLOOR, EVENT_FLOOR, INTAKE_FLOOR = "1.34.0", "1.35.0", "1.36.0"
+FEED_ACTION = {
+    "name": "record_feeding", "title_vi": "Ghi cho ăn", "risk": "medium", "approver_roles": ["manager", "officer"],
+    "money": False, "path": "/agent/actions/record-feeding", "preview_vi": "Cho ăn {amount_kg} kg",
+    "payload": {"type": "object", "required": ["pond_code", "amount_kg"], "additionalProperties": False,
+                "properties": {"pond_code": {"type": "string", "maxLength": 40}, "amount_kg": {"type": "number", "minimum": 0},
+                               "note": {"type": "string", "maxLength": 200}}},
+}
+
+
+def v2(valid, floor=INTAKE_FLOOR, action=None, agent=None, **changes):
+    """A manifest with one action (FEED_ACTION plus `action`) and an `agent` block (plus `agent`) requiring core `floor`."""
+    data = with_agent(valid, {**copy.deepcopy(FEED_ACTION), **(action or {})}, **(agent or {}))
+    data["requires"] = {"core": f">={floor}"}
+    data.update(changes)
+    return data
+
+
+FULL_ACTION = {
+    "editable": ["amount_kg", "note"], "food_safety": True,
+    "guardrails": {"bounds": {"amount_kg": {"max": 200, "reason_vi": "Quá 200 kg một lần."}}, "checks": ["pond_active"]},
+    "origins": ["agent", "user"], "starters": ["farmer", "officer"], "photo": "optional",
+    "intake": {"examples_vi": ["cho ao 3 ăn 20kg"], "fields": {"amount_kg": {"description_vi": "Khối lượng thức ăn, kg"}}},
+}
+
+
+def v2_full(valid, **action):
+    return v2(valid, action={**FULL_ACTION, **action}, agent={"checks_path": "/agent/checks"})
+
+
+def test_every_new_action_key_is_accepted_together(valid):
+    assert errors(v2_full(valid), core=INTAKE_FLOOR) == []
+
+
+def test_an_action_without_new_keys_is_valid_below_the_floors(valid):
+    assert errors(v2(valid, floor="1.0.0"), core="1.33.0") == []
+
+
+@pytest.mark.parametrize("key,value,floor", [
+    ("editable", ["amount_kg"], GUARD_FLOOR),
+    ("food_safety", True, GUARD_FLOOR),
+    ("guardrails", {"bounds": {"amount_kg": {"max": 5, "reason_vi": "x"}}}, GUARD_FLOOR),
+    ("origins", ["agent"], INTAKE_FLOOR),
+    ("photo", "none", INTAKE_FLOOR),
+    ("intake", {"examples_vi": ["a"]}, INTAKE_FLOOR),
+])
+def test_each_action_key_needs_its_floor(valid, key, value, floor):
+    extra = {"starters": ["farmer"]} if key == "origins" else {}
+    low = tuple(int(p) for p in floor.split("."))
+    below = ".".join(map(str, (low[0], low[1] - 1, 0)))
+    assert any("requires.core" in e and key in e for e in errors(v2(valid, below, {key: value, **extra}), core=floor))
+    assert not any("requires.core" in e for e in errors(v2(valid, floor, {key: value, **extra}), core=floor))
+
+
+def test_starters_has_the_intake_floor(valid):
+    data = v2(valid, "1.35.0", {"origins": ["agent", "user"], "starters": ["farmer"]})
+    assert any("requires.core" in e and "starters" in e and INTAKE_FLOOR in e for e in errors(data, core=INTAKE_FLOOR))
+
+
+def test_checks_path_and_checks_have_the_guard_floor(valid):
+    action = {"guardrails": {"checks": ["pond_active"]}}
+    low = v2(valid, "1.33.0", action, {"checks_path": "/agent/checks"})
+    errs = errors(low, core=GUARD_FLOOR)
+    assert any("requires.core" in e and "agent.checks_path" in e and GUARD_FLOOR in e for e in errs)
+    assert not any("requires.core" in e for e in errors(v2(valid, GUARD_FLOOR, action, {"checks_path": "/agent/checks"}), core=GUARD_FLOOR))
+
+
+def test_the_exact_floor_is_accepted_and_one_below_refused_for_worker_on_and_alert(valid):
+    on = v2(valid, EVENT_FLOOR, agent={"workers": [{"name": "watch", "path": "/agent/w", "on": ["telemetry.reading.threshold_crossed"]}]})
+    assert errors(on, core=EVENT_FLOOR) == []
+    on["requires"] = {"core": ">=1.34.0"}
+    assert any("requires.core" in e and "agent.workers.on" in e and EVENT_FLOOR in e for e in errors(on, core=EVENT_FLOOR))
+    below = with_tank_alert(valid, ">=1.34.0")
+    assert any("requires.core" in e and "alert" in e and EVENT_FLOOR in e for e in errors(below, core=EVENT_FLOOR))
+    assert errors(with_tank_alert(valid, f">={EVENT_FLOOR}"), core=EVENT_FLOOR) == []
+
+
+def with_tank_alert(valid, core, alert=None):
+    sensor = {"name": "temp", "unit": "C", "min": 0, "max": 40, "alert": {"above": 35} if alert is None else alert}
+    return mutated(valid, requires={"core": core}, telemetry={"asset_types": [{"kind": "tank", "label_vi": "Bể", "sensors": [sensor]}]})
+
+
+def test_editable_intake_and_bounds_fields_must_exist_in_the_payload(valid):
+    assert any("editable" in e and "ghost" in e for e in errors(v2(valid, action={"editable": ["ghost"]}), core=INTAKE_FLOOR))
+    intake = {"fields": {"ghost": {"description_vi": "x"}}}
+    assert any("intake.fields" in e and "ghost" in e for e in errors(v2(valid, action={"intake": intake}), core=INTAKE_FLOOR))
+    bounds = {"bounds": {"ghost": {"max": 1, "reason_vi": "x"}}}
+    assert any("bounds" in e and "ghost" in e for e in errors(v2(valid, action={"guardrails": bounds}), core=INTAKE_FLOOR))
+
+
+def test_bounds_must_name_a_numeric_field(valid):
+    bounds = {"bounds": {"note": {"max": 1, "reason_vi": "x"}}}
+    assert any("bounds" in e and "note" in e and "số" in e for e in errors(v2(valid, action={"guardrails": bounds}), core=INTAKE_FLOOR))
+    integer = {"payload": {**FEED_ACTION["payload"], "properties": {**FEED_ACTION["payload"]["properties"], "days": {"type": "integer"}}},
+               "guardrails": {"bounds": {"days": {"max": 3, "reason_vi": "x"}}}}
+    assert errors(v2(valid, action=integer), core=INTAKE_FLOOR) == []
+
+
+def test_starters_are_required_exactly_when_origins_has_user(valid):
+    assert any("starters" in e for e in errors(v2(valid, action={"origins": ["user"]}), core=INTAKE_FLOOR))
+    assert any("starters" in e for e in errors(v2(valid, action={"origins": ["agent"], "starters": ["farmer"]}), core=INTAKE_FLOOR))
+    assert any("starters" in e for e in errors(v2(valid, action={"starters": ["farmer"]}), core=INTAKE_FLOOR))
+    assert errors(v2(valid, action={"origins": ["user"], "starters": ["accountant"]}), core=INTAKE_FLOOR) == []
+
+
+def test_food_safety_needs_a_risk_above_low(valid):
+    assert any("food_safety" in e for e in errors(v2(valid, action={"food_safety": True, "risk": "low"}), core=INTAKE_FLOOR))
+    for risk in ("medium", "high"):
+        assert errors(v2(valid, action={"food_safety": True, "risk": risk}), core=INTAKE_FLOOR) == []
+    assert errors(v2(valid, action={"food_safety": False, "risk": "low"}), core=INTAKE_FLOOR) == []
+
+
+def checks_manifest(valid, checks_path="/agent/checks", routes=None, **agent):
+    data = v2(valid, GUARD_FLOOR, {"guardrails": {"checks": ["pond_active"]}}, {**({"checks_path": checks_path} if checks_path else {}), **agent})
+    if routes:
+        data["routes"] = routes
+    return data
+
+
+def test_checks_need_a_checks_path(valid):
+    assert errors(checks_manifest(valid), core=GUARD_FLOOR) == []
+    assert any("checks_path" in e for e in errors(checks_manifest(valid, checks_path=None), core=GUARD_FLOOR))
+
+
+def test_checks_path_must_sit_under_a_protected_prefix_and_not_a_public_one(valid):
+    outside = checks_manifest(valid, routes={"protected": {"/agent/actions/": ["manager"]}})
+    assert any("agent.checks_path" in e and "routes.protected" in e for e in errors(outside, core=GUARD_FLOOR))
+    public = checks_manifest(valid, routes={"public": ["/agent/checks/"], "protected": {"/": ["manager"]}})
+    assert any("agent.checks_path" in e and "công khai" in e for e in errors(public, core=GUARD_FLOOR))
+
+
+def test_checks_path_may_not_equal_another_agent_path(valid):
+    for taken in ("/agent/suggestions", "/agent/actions/record-feeding"):
+        assert any("agent.checks_path" in e and taken in e for e in errors(checks_manifest(valid, checks_path=taken), core=GUARD_FLOOR))
+    worker = {"workers": [{"name": "w", "path": "/agent/checks", "every_minutes": 30}]}
+    assert any("agent.checks_path" in e for e in errors(checks_manifest(valid, **worker), core=GUARD_FLOOR))
+
+
+def test_at_most_three_distinct_well_named_checks(valid):
+    four = {"guardrails": {"checks": ["aa", "bb", "cc", "dd"]}}
+    assert errors(v2(valid, action=four, agent={"checks_path": "/agent/checks"}), core=INTAKE_FLOOR)
+    assert errors(v2(valid, action={"guardrails": {"checks": ["Bad-Name"]}}, agent={"checks_path": "/agent/checks"}), core=INTAKE_FLOOR)
+
+
+def test_bound_reason_is_required_and_at_most_200_chars(valid):
+    long = {"bounds": {"amount_kg": {"max": 1, "reason_vi": "x" * 201}}}
+    assert errors(v2(valid, action={"guardrails": long}), core=INTAKE_FLOOR)
+    assert errors(v2(valid, action={"guardrails": {"bounds": {"amount_kg": {"max": 1}}}}), core=INTAKE_FLOOR)
+    fits = {"bounds": {"amount_kg": {"max": 1, "reason_vi": "x" * 200}}}
+    assert errors(v2(valid, action={"guardrails": fits}), core=INTAKE_FLOOR) == []
+
+
+def test_intake_limits(valid):
+    for intake in ({"examples_vi": ["a"] * 6}, {"examples_vi": ["a" * 121]},
+                   {"fields": {"amount_kg": {"description_vi": "d" * 121}}}, {"fields": {"amount_kg": {}}}):
+        assert errors(v2(valid, action={"intake": intake}), core=INTAKE_FLOOR), intake
+    ok = {"examples_vi": ["a" * 120] * 5, "fields": {"amount_kg": {"description_vi": "d" * 120}}}
+    assert errors(v2(valid, action={"intake": ok}), core=INTAKE_FLOOR) == []
+
+
+@pytest.mark.parametrize("key,bad", [("origins", ["user", "agent"]), ("origins", []), ("photo", "maybe"),
+                                     ("starters", ["agent"]), ("editable", "amount_kg")])
+def test_bad_values_of_the_new_keys_are_refused(valid, key, bad):
+    extra = {"origins": ["agent", "user"], "starters": ["farmer"]} if key == "starters" else {}
+    assert errors(v2(valid, action={**extra, key: bad}), core=INTAKE_FLOOR)
+
+
+def event_manifest(valid, workers, floor=EVENT_FLOOR):
+    return v2(valid, floor, agent={"workers": workers})
+
+
+@pytest.mark.parametrize("on", [
+    ["telemetry.reading.threshold_crossed"], ["app.tea-tour.*"], ["app.tea-tour.feeding"], ["app.tea-tour.feeding.recorded"],
+    ["telemetry.reading.threshold_crossed", "app.tea-tour.*"],
+])
+def test_worker_on_accepts_the_two_forms(valid, on):
+    assert errors(event_manifest(valid, [{"name": "watch", "path": "/agent/w", "on": on}]), core=EVENT_FLOOR) == []
+
+
+@pytest.mark.parametrize("on", [
+    ["app.other-app.*"], ["app.tea-tour"], ["app.tea-tour.a.b.c"], ["telemetry.reading.other"], ["core.anything"], ["*"],
+    ["app.tea-tourx.*"],
+])
+def test_worker_on_refuses_other_topics(valid, on):
+    assert errors(event_manifest(valid, [{"name": "watch", "path": "/agent/w", "on": on}]), core=EVENT_FLOOR)
+
+
+def test_worker_on_has_one_to_five_items_and_every_minutes_becomes_optional(valid):
+    topics = ["app.tea-tour.a", "app.tea-tour.b", "app.tea-tour.c", "app.tea-tour.d", "app.tea-tour.e"]
+    assert errors(event_manifest(valid, [{"name": "watch", "path": "/agent/w", "on": topics}]), core=EVENT_FLOOR) == []
+    assert errors(event_manifest(valid, [{"name": "watch", "path": "/agent/w", "on": topics + ["app.tea-tour.f"]}]), core=EVENT_FLOOR)
+    assert errors(event_manifest(valid, [{"name": "watch", "path": "/agent/w", "on": []}]), core=EVENT_FLOOR)
+    both = {"name": "watch", "path": "/agent/w", "on": ["app.tea-tour.*"], "every_minutes": 60}
+    assert errors(event_manifest(valid, [both]), core=EVENT_FLOOR) == []
+    assert errors(event_manifest(valid, [{"name": "watch", "path": "/agent/w"}]), core=EVENT_FLOOR)  # neither on nor every_minutes
+
+
+def test_sensor_alert_must_lie_inside_min_and_max(valid):
+    assert errors(with_tank_alert(valid, f">={EVENT_FLOOR}", {"below": 5, "above": 35}), core=EVENT_FLOOR) == []
+    assert errors(with_tank_alert(valid, f">={EVENT_FLOOR}", {"below": 0}), core=EVENT_FLOOR) == []  # the bounds themselves
+    for alert in ({"above": 41}, {"below": -1}, {"below": 5, "above": 99}):
+        assert any("alert" in e for e in errors(with_tank_alert(valid, f">={EVENT_FLOOR}", alert), core=EVENT_FLOOR)), alert
+    assert errors(with_tank_alert(valid, f">={EVENT_FLOOR}", {}), core=EVENT_FLOOR)  # at least one of below, above
+    assert errors(with_tank_alert(valid, f">={EVENT_FLOOR}", {"inside": 3}), core=EVENT_FLOOR)
+
+
+def test_a_generated_app_may_use_none_of_the_new_keys(valid):
+    data = event_manifest(valid, [{"name": "watch", "path": "/agent/w", "on": ["app.gen-abc.*"]}])
+    data.update(id="gen-abc", generated=True)
+    assert any("generated" in e for e in errors(data, core=INTAKE_FLOOR))
+    alert = with_tank_alert(valid, f">={EVENT_FLOOR}")
+    alert.update(id="gen-abc", generated=True)
+    assert any("generated" in e and "alert" in e for e in errors(alert, core=EVENT_FLOOR))
+
+
+def test_shrimp_farm_stays_valid():
+    # 0.3.0 needs core 1.36.0 (its `origins`, `starters`, `intake` and `photo` keys; 0.2.0 added `on` and `alert`); the manifest is read
+    # from the file, so a YAML 1.1 `on:` key counts too. The older core is refused, not silently accepted.
+    root = Path(__file__).resolve().parents[3]
+    assert errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.36.0") == []
+    assert any("1.36.0" in message for message in errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.35.0"))
+
+
+def test_an_unquoted_on_key_of_a_worker_is_read_as_on_not_as_true(tmp_path):
+    # YAML 1.1 reads a bare `on:` as the boolean True; the loader gives the worker its `on` back.
+    (tmp_path / "app.yaml").write_text("agent:\n  workers:\n    - { name: w, path: /agent/w, on: [telemetry.reading.threshold_crossed] }\n", encoding="utf-8")
+    [worker] = load_manifest(tmp_path)["agent"]["workers"]
+    assert worker == {"name": "w", "path": "/agent/w", "on": ["telemetry.reading.threshold_crossed"]}
+
+
+def test_checks_path_may_not_end_with_a_slash(valid):
+    errs = errors(checks_manifest(valid, checks_path="/agent/checks/"), core=GUARD_FLOOR)
+    assert any("agent.checks_path" in e for e in errs)
+
+
+def test_a_generated_check_uri_may_not_equal_another_agent_path(valid):
+    # /agent + pond_active = /agent/pond_active, which the suggestions route already owns
+    data = checks_manifest(valid, checks_path="/agent")
+    data["agent"]["suggestions"] = "/agent/pond_active"
+    assert any("pond_active" in e and "/agent/pond_active" in e for e in errors(data, core=GUARD_FLOOR))
+    data = checks_manifest(valid, checks_path="/agent")
+    data["agent"]["actions"][0]["path"] = "/agent/pond_active"
+    assert any("/agent/pond_active" in e for e in errors(data, core=GUARD_FLOOR))
+    data = checks_manifest(valid, checks_path="/agent", workers=[{"name": "watch", "path": "/agent/pond_active", "every_minutes": 30}])
+    assert any("/agent/pond_active" in e for e in errors(data, core=GUARD_FLOOR))
+
+
+def test_an_empty_guardrails_block_still_needs_its_floor(valid):
+    assert any("requires.core" in e and "guardrails" in e for e in errors(v2(valid, "1.33.0", {"guardrails": {}}), core=GUARD_FLOOR))
+    assert not any("requires.core" in e for e in errors(v2(valid, GUARD_FLOOR, {"guardrails": {}}), core=GUARD_FLOOR))

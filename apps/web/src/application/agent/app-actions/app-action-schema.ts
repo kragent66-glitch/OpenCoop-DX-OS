@@ -41,6 +41,39 @@ function propertySchema(name: string, spec: Json): z.ZodTypeAny {
   }
 }
 
+export type PayloadFieldType = 'string' | 'integer' | 'number' | 'boolean'
+/** One payload property as the intake flow needs it: the C1 keywords it keeps, and the zod schema that judges one value. */
+export interface PayloadField {
+  type: PayloadFieldType
+  required: boolean
+  enum?: readonly (string | number | boolean)[]
+  minimum?: number
+  maximum?: number
+  maxLength?: number
+  minLength?: number
+  schema: z.ZodTypeAny
+}
+
+/** The properties of an action payload in declaration order, for the chat flow and for checking what A7 extracted. */
+export function payloadFields(jsonSchema: unknown): Record<string, PayloadField> {
+  const root = jsonSchema as Json
+  const required = new Set((root.required ?? []) as string[])
+  const fields: Record<string, PayloadField> = {}
+  for (const [name, spec] of Object.entries((root.properties ?? {}) as Record<string, Json>)) {
+    fields[name] = {
+      type: spec.type as PayloadFieldType,
+      required: required.has(name),
+      ...(Array.isArray(spec.enum) && { enum: spec.enum as PayloadField['enum'] }),
+      ...(typeof spec.minimum === 'number' && { minimum: spec.minimum }),
+      ...(typeof spec.maximum === 'number' && { maximum: spec.maximum }),
+      ...(typeof spec.maxLength === 'number' && { maxLength: spec.maxLength }),
+      ...(typeof spec.minLength === 'number' && { minLength: spec.minLength }),
+      schema: propertySchema(name, spec),
+    }
+  }
+  return fields
+}
+
 /** Builds the zod schema of an action payload from the C1 JSON Schema subset, plus the optional `_labels` the agent adds. */
 export function buildPayloadSchema(jsonSchema: unknown): z.ZodType<Record<string, unknown>, z.ZodTypeDef, unknown> {
   const root = jsonSchema as Json

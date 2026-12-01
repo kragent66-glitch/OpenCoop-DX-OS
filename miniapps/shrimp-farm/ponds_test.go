@@ -4,6 +4,9 @@
 package main
 
 import (
+	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -95,5 +98,20 @@ func TestDescribeMarksMissingAndOldReadings(t *testing.T) {
 		if got := describe(c.sample, testNow); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// The alert the core uses to emit an event and the threshold the worker judges by are one number, written twice.
+func TestLowOxygenMatchesManifest(t *testing.T) {
+	manifest, err := os.ReadFile("app.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := regexp.MustCompile(`name: dissolved_oxygen,[^}]*alert: \{ below: ([0-9.]+) \}`).FindSubmatch(manifest)
+	if found == nil {
+		t.Fatal("app.yaml: dissolved_oxygen has no alert.below")
+	}
+	if below, err := strconv.ParseFloat(string(found[1]), 64); err != nil || below != lowOxygenMgL {
+		t.Errorf("alert.below = %s, lowOxygenMgL = %v", found[1], lowOxygenMgL)
 	}
 }

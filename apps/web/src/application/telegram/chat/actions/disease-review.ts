@@ -70,6 +70,7 @@ async function pendingChoices(user: ChatUser): Promise<Choice[]> {
  */
 export const diseaseReviewAction: ChatAction<DiseaseReviewPayload> = {
   name: 'disease.review',
+  pack: 'tea-core',
   titleVi: 'Duyệt báo cáo bệnh',
   risk: 'medium',
   roles: ['officer'],

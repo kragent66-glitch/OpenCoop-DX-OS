@@ -24,6 +24,7 @@ export const harvestApproveAction: ActionDefinition<HarvestApprovePayload> = {
   approverRoles: ['manager'],
   origins: ['agent', 'user'],
   autonomy: 'never',
+  foodSafety: true,
   channels: ['web', 'telegram'],
   payloadSchema: harvestApprovePayloadSchema,
   editableFields: [],

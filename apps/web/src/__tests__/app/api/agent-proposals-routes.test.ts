@@ -137,4 +137,30 @@ describe('Agent proposals HTTP routes', () => {
     decideExecute.mockRejectedValueOnce(new ValidationError('Thiếu lý do'))
     expect((await callDecision(VALID_ID, { decision: 'reject' })).status).toBe(400)
   })
+
+  test('POST /api/agent/proposals/[id]/decision maps the policy outcomes and a stale reason', async () => {
+    const callDecision = () =>
+      decideProposal(new Request('http://web/x', { method: 'POST', body: JSON.stringify({ decision: 'approve' }) }), { params: { id: VALID_ID } })
+
+    const reasons = [{ rule: 'bounds', reason_vi: 'Lượng cho ăn tối đa 200 kg một lần.' }]
+    decideExecute.mockResolvedValueOnce({ outcome: 'policy_blocked', reasons })
+    let res = await callDecision()
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: { code: 'POLICY_BLOCKED', message: reasons[0].reason_vi, reasons } })
+
+    decideExecute.mockResolvedValueOnce({ outcome: 'self_approval' })
+    res = await callDecision()
+    expect(res.status).toBe(409)
+    expect((await res.json()).error.code).toBe('SELF_APPROVAL')
+
+    decideExecute.mockResolvedValueOnce({ outcome: 'check_unavailable' })
+    res = await callDecision()
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('POLICY_CHECK_UNAVAILABLE')
+
+    decideExecute.mockResolvedValueOnce({ outcome: 'stale', reasonVi: 'Ao A1 đã ngừng nuôi.' })
+    res = await callDecision()
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: { code: 'PROPOSAL_STALE', message: 'Ao A1 đã ngừng nuôi.' } })
+  })
 })

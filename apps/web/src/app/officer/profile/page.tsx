@@ -8,6 +8,7 @@ import { redirect } from 'next/navigation'
 import { auth } from '@/auth'
 import { AccountSection } from '@/components/ui'
 import { TelegramLinkCard } from '@/components/features/telegram/TelegramLinkCard'
+import { ZaloLinkCard } from '@/components/features/zalo/ZaloLinkCard'
 import styles from './page.module.css'
 
 export default async function OfficerProfilePage() {
@@ -25,6 +26,7 @@ export default async function OfficerProfilePage() {
       <div className={styles.columns}>
         <AccountSection name={session.user.name || 'Cán bộ Kỹ thuật'} role="officer" />
         <TelegramLinkCard role="officer" />
+        <ZaloLinkCard />
       </div>
     </div>
   )

@@ -6,6 +6,7 @@ import { UserRound } from 'lucide-react'
 import { auth } from '@/auth'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { AccountSection } from '@/components/ui'
+import { ZaloLinkCard } from '@/components/features/zalo/ZaloLinkCard'
 import styles from '../../officer/profile/page.module.css'
 
 export default async function AccountantProfilePage() {
@@ -16,6 +17,7 @@ export default async function AccountantProfilePage() {
     <div className={styles.container}>
       <PageHeader icon={<UserRound size={28} />} title="Tài khoản của tôi" description="Quản lý thông tin cá nhân và cài đặt bảo mật." />
       <AccountSection name={session.user.name || 'Kế toán'} role="accountant" />
+      <ZaloLinkCard />
     </div>
   )
 }

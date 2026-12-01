@@ -90,10 +90,10 @@ function say(text: string, from = TG_MANAGER): TelegramUpdateInput {
   return { update_id: ++updateId, message: { chat: { id: from, type: 'private' }, from: { id: from }, text } }
 }
 
-// The frozen feature under test runs only with the labs switch on (ADR 0005).
+// Phase 3: the autopilot is out of labs, so it must answer with the switch off.
 const previousLabs = process.env.DXOS_LABS
 beforeEach(() => {
-  process.env.DXOS_LABS = '1'
+  delete process.env.DXOS_LABS
 })
 afterEach(() => {
   if (previousLabs === undefined) delete process.env.DXOS_LABS
@@ -172,11 +172,10 @@ describe('/dung and /tuvanhanh (C5)', () => {
     expect(autopilot.touchManagerActivity).toHaveBeenCalled()
   })
 
-  test('/tuvanhanh says the feature is not open when labs is off, while /dung still stops the mode', async () => {
-    delete process.env.DXOS_LABS
+  test('/tuvanhanh answers with the status when labs is off, and /dung stops the mode', async () => {
     const { handler, autopilot } = build()
-    expect((await handler.handle(say('/tuvanhanh'))).replies[0]).toMatchObject({ text: 'Tính năng này chưa mở.' })
-    expect(autopilot.status).not.toHaveBeenCalled()
+    expect((await handler.handle(say('/tuvanhanh'))).replies[0].text).not.toBe('Tính năng này chưa mở.')
+    expect(autopilot.status).toHaveBeenCalledWith('TC')
     expect((await handler.handle(say('/dung'))).replies[0]).toMatchObject({ text: TELEGRAM_TEXT.autopilotStopped })
     expect(autopilot.stop).toHaveBeenCalledTimes(1)
   })
@@ -217,11 +216,11 @@ describe('messages of the mode (C5)', () => {
   beforeEach(() => { process.env = { ...env, DXOS_TELEGRAM_CALLBACK_KEY: KEY } })
   afterEach(() => { process.env = env })
 
-  function notifierWith(extra: Record<string, unknown> = {}, links: { chatId: string }[] = [{ chatId: '42' }]) {
+  function notifierWith(extra: Record<string, unknown> = {}, links: { chatId: string; role?: string }[] = [{ chatId: '42' }], groups: { chatId: string }[] = []) {
     const enqueue = jest.fn(async (_rows: any[]) => undefined)
     const repo = {
       userLinkRecipients: jest.fn(async () => links),
-      groupLinkRecipients: jest.fn(async () => []),
+      groupLinkRecipients: jest.fn(async () => groups),
       insertReportIfNew: jest.fn(async () => true),
       proposalCounts: jest.fn(async () => ({ open: 1, decided: 2 })),
       enqueue,
@@ -287,7 +286,7 @@ describe('messages of the mode (C5)', () => {
     const campaigns = { findById: jest.fn(async () => campaign), items: jest.fn(async () => items) }
 
     test('starts with Chiến dịch hôm nay sẽ tự chạy and lists the time of each windowed item when the mode is on', async () => {
-      const { notifier } = notifierWith({ campaigns, autopilot: { get: async () => ({ ...disabledConfig('TC'), enabled: true }), daySummary: jest.fn() } })
+      const { notifier } = notifierWith({ campaigns, autopilot: { get: async () => ({ ...disabledConfig('TC'), enabled: true }), daySummary: jest.fn(), dayItems: jest.fn(async () => []) } })
       const message = await notifier.campaignMessage('TC', campaign.id)
       const lines = message!.text.split('\n')
       expect(lines[0]).toBe('Chiến dịch hôm nay sẽ tự chạy')
@@ -297,7 +296,7 @@ describe('messages of the mode (C5)', () => {
     })
 
     test('is unchanged when the mode is off', async () => {
-      const { notifier } = notifierWith({ campaigns, autopilot: { get: async () => disabledConfig('TC'), daySummary: jest.fn() } })
+      const { notifier } = notifierWith({ campaigns, autopilot: { get: async () => disabledConfig('TC'), daySummary: jest.fn(), dayItems: jest.fn(async () => []) } })
       const text = (await notifier.campaignMessage('TC', campaign.id))!.text
       expect(text.split('\n')[0]).toBe('Chiến dịch ngày 27/11: 2 việc')
       expect(text).not.toContain('tự chạy')
@@ -310,18 +309,122 @@ describe('messages of the mode (C5)', () => {
 
     test('adds the Tự vận hành section when the mode was on during the day', async () => {
       const daySummary = jest.fn(async () => summary())
-      const { notifier, enqueue } = notifierWith({ autopilot: { get: jest.fn(), daySummary } })
+      const { notifier, enqueue } = notifierWith({ autopilot: { get: jest.fn(), daySummary, dayItems: jest.fn(async () => []) } })
       await notifier.enqueueReport('TC', 'daily', '2026-11-27', '2026-11-27', { journals_new: 1 })
       const text: string = enqueue.mock.calls[0][0][0].text
       expect(text.split('\n')).toContain('Tự vận hành: 7 việc đã tự chạy, 2 bị chặn, 1 lần phanh, chi phí 0.46 USD')
       expect(daySummary).toHaveBeenCalledWith('TC', new Date('2026-11-27T00:00:00+07:00'), new Date('2026-11-28T00:00:00+07:00'))
     })
 
+    describe('the auto-run block after the report', () => {
+      const payload = { template: 'sensor_silent', slots: { parcel_code: 'P-01', sensor: 'soil_moisture', hours: 12 }, subjects: ['x'] }
+      const item = (n: number, over: Record<string, unknown> = {}) => ({
+        id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+        kind: 'notification.internal',
+        payload,
+        decidedAt: new Date('2026-11-27T04:30:00.000Z'), // 11:30 in Vietnam
+        status: 'executed' as const,
+        ...over,
+      })
+      const manager = { chatId: '1', role: 'manager' }
+      const report = async (items: unknown[], links: unknown[] = [manager], groups: unknown[] = [], extra: Record<string, unknown> = {}) => {
+        const dayItems = jest.fn(async () => items)
+        const { notifier, enqueue, repo } = notifierWith(
+          { autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary()), dayItems }, ...extra },
+          links as never,
+          groups as never
+        )
+        await notifier.enqueueReport('TC', 'daily', '2026-11-27', '2026-11-27', { journals_new: 3, journals_approved: 2, disease_reports: 1 })
+        expect(dayItems).toHaveBeenCalledWith('TC', new Date('2026-11-27T00:00:00+07:00'))
+        const rows = enqueue.mock.calls[0][0] as { chatId: string; text: string }[]
+        return { rows, lines: rows[0].text.split('\n'), repo }
+      }
+      const previousUrl = process.env.DXOS_WEB_PUBLIC_URL
+      afterEach(() => {
+        if (previousUrl === undefined) delete process.env.DXOS_WEB_PUBLIC_URL
+        else process.env.DXOS_WEB_PUBLIC_URL = previousUrl
+      })
+      const itemLines = (lines: string[]) => lines.filter((l) => /^\d\d:\d\d /.test(l))
+
+      test('lists time, title, preview and the link built from DXOS_WEB_PUBLIC_URL for a manager', async () => {
+        process.env.DXOS_WEB_PUBLIC_URL = 'https://opentea.example/'
+        const { lines } = await report([item(1), item(2, { status: 'failed' })])
+        const first = lines.find((l) => l.startsWith('11:30'))!
+        expect(first).toContain('Thông báo nội bộ')
+        expect(first).toContain('Cảm biến')
+        expect(first.endsWith('https://opentea.example/manager/ai?proposal=00000000-0000-4000-8000-000000000001')).toBe(true)
+        expect(itemLines(lines)).toHaveLength(2)
+        expect(lines.find((l) => l.includes('000000000002'))).toContain('(lỗi)')
+      })
+
+      test('leaves the link out when the base URL is not set', async () => {
+        delete process.env.DXOS_WEB_PUBLIC_URL
+        const { lines } = await report([item(1)])
+        expect(itemLines(lines)[0]).not.toContain('http')
+      })
+
+      test('the link goes only to a manager in a direct chat: officers and groups get the line without it', async () => {
+        process.env.DXOS_WEB_PUBLIC_URL = 'https://opentea.example'
+        const { rows } = await report([item(1)], [manager, { chatId: '2', role: 'officer' }], [{ chatId: '-9', role: null }])
+        const byChat = Object.fromEntries(rows.map((r) => [r.chatId, r.text]))
+        expect(byChat['1']).toContain('https://opentea.example/manager/ai?proposal=')
+        expect(byChat['2']).toContain('Thông báo nội bộ')
+        expect(byChat['2']).not.toContain('http')
+        expect(byChat['-9']).not.toContain('http')
+      })
+
+      test('12 runs: every figure line stays, 5 item lines and "và 7 việc khác" follow, under 4096 characters, previews cut at 80', async () => {
+        process.env.DXOS_WEB_PUBLIC_URL = 'https://opentea.example'
+        const { rows, lines } = await report(Array.from({ length: 12 }, (_, i) => item(i + 1)))
+        expect(lines.some((l) => l.startsWith('Nhật ký mới'))).toBe(true)
+        expect(lines.some((l) => l.startsWith('Đề xuất đang mở'))).toBe(true)
+        expect(lines.some((l) => l.startsWith('Báo cáo bệnh hại'))).toBe(true)
+        expect(lines.some((l) => l.startsWith('Tự vận hành:'))).toBe(true)
+        expect(itemLines(lines)).toHaveLength(5)
+        expect(lines).toContain('và 7 việc khác')
+        expect(rows[0].text.length).toBeLessThan(4096)
+        for (const line of itemLines(lines)) {
+          const preview = line.split(' — ')[1].replace(/ https?:\/\/\S+$/, '')
+          expect(preview.length).toBeLessThanOrEqual(80)
+          expect(preview.endsWith('…')).toBe(true)
+        }
+      })
+
+      test('a failing item read still sends the report, with the totals and no item block, and logs the error', async () => {
+        const error = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+        const dayItems = jest.fn(async () => {
+          throw new Error('db down')
+        })
+        const { notifier, enqueue } = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary()), dayItems } })
+        await notifier.enqueueReport('TC', 'daily', '2026-11-27', '2026-11-27', { journals_new: 1 })
+        const text: string = enqueue.mock.calls[0][0][0].text
+        expect(text).toContain('Tự vận hành: 7 việc đã tự chạy')
+        expect(itemLines(text.split('\n'))).toHaveLength(0)
+        expect(error).toHaveBeenCalled()
+        error.mockRestore()
+      })
+
+      test('the report is marked sent only after it was built: a failing build leaves it unmarked for a retry', async () => {
+        const { notifier, repo, enqueue } = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(), dayItems: jest.fn() } })
+        ;(repo.proposalCounts as jest.Mock).mockRejectedValueOnce(new Error('db down'))
+        await expect(notifier.enqueueReport('TC', 'daily', '2026-11-27', '2026-11-27', {})).rejects.toThrow('db down')
+        expect(repo.insertReportIfNew).not.toHaveBeenCalled()
+        expect(enqueue).not.toHaveBeenCalled()
+      })
+
+      test('a report already recorded sends nothing', async () => {
+        const { notifier, repo, enqueue } = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary()), dayItems: jest.fn(async () => []) } })
+        ;(repo.insertReportIfNew as jest.Mock).mockResolvedValueOnce(false)
+        expect(await notifier.enqueueReport('TC', 'daily', '2026-11-27', '2026-11-27', {})).toBe(false)
+        expect(enqueue).not.toHaveBeenCalled()
+      })
+    })
+
     test('adds nothing when the mode was off all day, or on the weekly report', async () => {
-      const off = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary({ wasOn: false })) } })
+      const off = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary({ wasOn: false })), dayItems: jest.fn(async () => []) } })
       await off.notifier.enqueueReport('TC', 'daily', '2026-11-27', '2026-11-27', {})
       expect(off.enqueue.mock.calls[0][0][0].text).not.toContain('Tự vận hành')
-      const weekly = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary()) } })
+      const weekly = notifierWith({ autopilot: { get: jest.fn(), daySummary: jest.fn(async () => summary()), dayItems: jest.fn(async () => []) } })
       await weekly.notifier.enqueueReport('TC', 'weekly', '2026-11-23', '2026-11-27', {})
       expect(weekly.enqueue.mock.calls[0][0][0].text).not.toContain('Tự vận hành')
     })

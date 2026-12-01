@@ -123,7 +123,9 @@ KHÔNG trust client-side role claims — luôn verify từ Keycloak token server
 
 ### 2.x Hộp sự kiện (`dxos-outbox`, từ v1.32.0)
 - Lỗi tạm thời (lỗi mạng, hết giờ, `5xx`, `408`, `429`): thử lại sau 5 giây gấp đôi tới 5 phút, tối đa 12 lần. Lỗi vĩnh viễn (mọi `4xx` khác, kể cả 3xx vì không theo chuyển hướng): hai lần thử lại cách nhau 2 giây. Hết lượt: ghi `core.outbox_failures`, `platform.system_alerts` và đẩy con trỏ, trong một giao dịch.
+- Giới hạn của một sự kiện: chủ đề 2 đến 4 đoạn `^[a-z][a-z0-9_-]*$` (plugin phát 1 hoặc 2 đoạn, lõi thêm `app.<id>.`), `subject` 1 đến 200 ký tự, `payload` một đối tượng JSON tối đa 4096 byte (quá thì `core.emit_event` từ chối, mã `22023`); một plugin tối đa 300 sự kiện trong 60 phút cho mỗi HTX (vượt: 429 `RATE_LIMITED`).
 - Đích chỉ là `http://n8n/...` hoặc `http://web/...` trong mạng nội bộ (danh sách cho phép `DXOS_OUTBOX_ALLOWED_HOSTS`, chỉ người vận hành đổi); kiểm khi ghi đăng ký (CLI) và trước mỗi lần gửi. Thời hạn 10 giây mỗi yêu cầu. Giao ít nhất một lần, theo thứ tự `(txid, id)` cho mỗi đăng ký (chỉ đọc dòng của giao dịch đã kết thúc: `txid` nhỏ hơn giao dịch cũ nhất còn chạy).
+- **Sự kiện ngưỡng và worker theo sự kiện (từ v1.35.0).** `dxos-ingest` phát `telemetry.reading.threshold_crossed` khi số đo của sensor có `alert` ra ngoài ngưỡng; chống dội 15 phút cho mỗi (tài sản, sensor, hướng) `below`/`above` tính riêng (`telemetry.alert_state`, một sự kiện qua khi dòng cũ đã từ 15 phút trở lên); phát lỗi (savepoint) thì số đo vẫn ghi và `telemetry.ingest_rejects` có lý do `event_failed`; số đo trùng không phát. Agent chuyển sự kiện cho worker ở đầu mỗi vòng: tối đa 20 lời gọi mỗi trang 100 sự kiện, hạn 10 giây mỗi lời gọi, phần thừa bỏ qua không thử lại. Chỉ tiêu nghiệm thu: từ lúc ingest ghi số đo tới lúc đề xuất mở ra ≤ 90 giây (smoke `smoke-app-actions.sh`).
 - `core.outbox` chưa có đường xoá hay giữ hạn (giới hạn đã biết); `NOTIFY` tuần tự hoá việc commit của các giao dịch có phát thông báo, không đáng kể ở khối lượng của một HTX.
 
 ---
@@ -311,8 +313,8 @@ Trợ lý chỉ hoạt động trong chat riêng giữa bot và một tài kho�
   - yêu cầu gửi cho trợ lý quá 60 giây chưa có trả lời thì nhận `assistantTimeout` kèm menu.
 - **Ghi dữ liệu:** chỉ khi chính tài khoản đó bấm Xác nhận trên thẻ của mình. Vai trò, HTX và trạng thái bật của tài khoản được đọc lại khi xử lý tin và khi bấm Xác nhận; bị hạ quyền hay đổi HTX thì không ghi gì (`noPermission`).
 - **Ảnh và vị trí:** ảnh lớn hơn 5 MB hoặc tải lỗi không được ghi; vị trí chỉ dùng để tìm thửa gần nhất (công cụ `nearby`).
-- **LLM (agent A7) chỉ thấy:** câu người dùng nhắn (đã che số điện thoại, e-mail và số giấy tờ khi dùng nhà cung cấp bên ngoài), ngày hôm nay theo giờ Việt Nam, và danh sách tên công cụ và hành động. Không gửi ảnh, vị trí, kết quả công cụ hay dữ liệu trả lời.
-- **Lệnh chưa có:** `/tuvanhanh`, `/dung` trả lời `notYet`. `/chiendich` gửi chiến dịch hôm nay của HTX (mục 3.12), hoặc `Hôm nay chưa có chiến dịch.`.
+- **LLM (agent A7) chỉ thấy:** câu người dùng nhắn (đã che số điện thoại, e-mail và số giấy tờ khi dùng nhà cung cấp bên ngoài), ngày hôm nay theo giờ Việt Nam, tên HTX và các gói đang bật (prompt `m5-a7-v2` không nêu ngành nào), và danh sách tên công cụ và hành động; công cụ và hành động việc chè chỉ có trong danh sách khi HTX bật `tea-core`. Không gửi ảnh, vị trí, kết quả công cụ hay dữ liệu trả lời.
+- **Lệnh tự vận hành:** `/tuvanhanh` (trạng thái) và `/dung` (dừng) trả lời cho quản lý và cán bộ, không cần `DXOS_LABS` (mục 3.17). `/chiendich` gửi chiến dịch hôm nay của HTX (mục 3.12), hoặc `Hôm nay chưa có chiến dịch.`.
 
 ### 3.12 Chiến dịch ngày (A9, M7)
 
@@ -332,6 +334,7 @@ Trợ lý chỉ hoạt động trong chat riêng giữa bot và một tài kho�
 - **Duyệt cả chiến dịch (C7):**
   - chạy mọi việc mà người duyệt được quyết định, qua cùng luồng `DecideProposalUseCase` của đề xuất;
   - việc mức `high` (duyệt thu hoạch) không bao giờ chạy từ "duyệt cả": nó chờ xác nhận riêng và chiến dịch chuyển sang `partial`;
+  - từ 1.34.0 cùng quy tắc áp cho việc `money`, `food_safety` (gồm `journal.approve` và `harvest.approve`) và việc có verdict `require_human` đã lưu: chúng ở lại `proposed`, được đếm vào `waitingSingle` và chiến dịch chuyển sang `partial`;
   - việc mà vai trò của người duyệt không được quyết định được gửi lại cho cán bộ có quyền qua Telegram;
   - một việc lỗi hoặc đã được quyết định không dừng các việc còn lại; kết quả ghi số việc đã chạy, chờ xác nhận riêng, chuyển người đủ quyền và lỗi;
   - bỏ chiến dịch chỉ khi còn nháp hoặc một phần; sau khi bỏ, các việc trở lại là đề xuất thông thường.
@@ -407,30 +410,22 @@ Trợ lý chỉ hoạt động trong chat riêng giữa bot và một tài kho�
 
 ### 3.17 Chế độ tự vận hành (M12)
 
-> Đóng băng (ADR 0005): chỉ chạy khi `DXOS_LABS=1`.
+> Chỉ low, ngoài labs (Giai đoạn 3 của v2): chế độ chạy khi `DXOS_LABS` tắt. Chỉ việc rủi ro thấp tự chạy; tiền, an toàn thực phẩm và rủi ro vừa/cao luôn chờ người. A8, A11, A12, MCP và tab xưởng app vẫn đóng băng sau `DXOS_LABS=1`.
 
-Chế độ tắt mặc định. Khi trưởng HTX bật, đề xuất của agent thuộc các loại được phép tự chạy sau một cửa sổ chặn, dưới tên người đã bật, qua đúng `DecideProposalUseCase` như khi người duyệt. Đặc tả: §11 của [docs/specs/2026-11-23-agentic-layer-design.md](./specs/2026-11-23-agentic-layer-design.md).
+Chế độ tắt mặc định cho mỗi HTX. Khi trưởng HTX bật, đề xuất của agent thuộc các loại low được phép tự chạy ở lần tick kế tiếp, dưới tên người đã bật, qua đúng `DecideProposalUseCase` như khi người duyệt. Đặc tả: §11 của [docs/specs/2026-11-23-agentic-layer-design.md](./specs/2026-11-23-agentic-layer-design.md), thu hẹp bởi §4.3 của [docs/specs/2026-12-01-v2-phase3-agentic-workshop-design.md](./specs/2026-12-01-v2-phase3-agentic-workshop-design.md).
 
 **Năm giới hạn cứng (H1–H5), đúng với mọi cài đặt:**
-1. Mọi lần tự chạy đi qua `DecideProposalUseCase`, nên qua cùng các kiểm tra nghiệp vụ như quyết định của người.
+1. Mọi lần tự chạy đi qua `DecideProposalUseCase`, nên qua cùng các kiểm tra nghiệp vụ và chính sách như quyết định của người.
 2. Không loại hành động nào đổi được chế độ này, giới hạn cứng, danh mục loại, vai trò, khoá, ngân sách, chính sách dữ liệu hay sổ audit.
 3. Duyệt báo cáo bệnh không bao giờ tự chạy.
 4. Không có loại hành động xoá nào.
 5. Mỗi lần tự chạy ghi sự kiện audit và gửi một tin Telegram.
 
-**Việc nào tự chạy.** Chỉ đề xuất `origin: 'agent'` mà loại của nó cho phép vai trò `manager` duyệt, và là loại `auto`, hoặc `unlockable` đã được mở lúc bật. Đề xuất từ chat hoặc MCP (`origin: 'user'`) không bao giờ tự chạy. `agent.settings.update` chỉ tự chạy khi mọi thay đổi đều siết; một thay đổi nới, khoá lạ hoặc tắt agent thì luôn chờ người. `journal.approve`, `harvest.approve` và hành động có `money` ở mức `never` từ GĐ0 nên không bao giờ tự chạy (xem §4.2).
+**Việc nào tự chạy** (`eligibility.ts` là nơi duy nhất). Cần đủ: `origin: 'agent'`, `risk` thấp, loại `auto`, không `money`, không `food_safety`, không verdict `require_human` đã lưu, người duyệt của loại gồm `manager`, và đã qua thử việc. Loại `unlockable` và `never` không bao giờ tự chạy; bản nháp `origin: 'user'` (từ chat hoặc MCP) cũng không. Hiện chỉ `notification.internal` và hành động low của app đã bật cho HTX đủ điều kiện; `agent.settings.update`, `notification.households`, `strategy.adopt`, `miniapp.install` và mọi loại vừa hoặc cao đều chờ người. `journal.approve`, `harvest.approve` và hành động có `money` luôn cần người (xem §4.2). Màn hình bật chỉ liệt kê các loại đủ điều kiện, và API bật bỏ qua `unlocked_kinds` gửi lên.
 
-**Cửa sổ chặn theo rủi ro:**
+**Không còn cửa sổ chặn theo rủi ro:** việc đủ điều kiện chạy ở lần tick kế tiếp (cửa sổ 0). Cửa sổ 15 phút, 2 giờ và 48 giờ của medium, high, `money` và `strategy.adopt` đã bỏ. Việc low không còn tin `Sẽ tự chạy lúc` với nút `Chặn` (tin đó chỉ gửi cho đề xuất còn mang cửa sổ cũ); đề xuất mới nhận tin duyệt thường. Trước lần tick, người duyệt bấm `Từ chối` trên Telegram hoặc gọi `POST /api/agent/proposals/{id}/block` trên web để chặn; đề xuất bị chặn quay về chờ duyệt như thường. Chặn sau khi đã chạy trả lời `Đã chạy, không chặn được nữa.`
 
-| Rủi ro | Cửa sổ |
-|---|---|
-| thấp | 0 (lần tick kế tiếp) |
-| trung bình | 15 phút |
-| cao | 2 giờ |
-| việc liên quan tiền (chưa có loại nào) | 2 giờ |
-| `strategy.adopt` (M11) | 48 giờ |
-
-Trong cửa sổ, bất kỳ người duyệt nào cũng chặn được bằng nút `Chặn` trên Telegram; đề xuất bị chặn quay về chờ duyệt như thường. Chặn sau khi đã chạy trả lời `Đã chạy, không chặn được nữa.`
+**Tick:** mỗi lần tối đa 20 việc và tổng ngân sách 8 giây (mốc không bắt đầu thêm việc mới, không phải giới hạn thời gian thực: việc đang chạy được làm xong; agent chờ tick tối đa 30 giây). Việc chưa tới được trả lại (`run_claimed_at = NULL`, giữ `run_at`) để tick sau chạy, không việc nào chạy hai lần. Một chính sách chặn trả việc về cho người; một kiểm tra của app không trả lời thì giữ `run_at` và tick sau thử lại.
 
 **Giới hạn ngày:** tối đa 50 lần tự chạy mỗi ngày (HTX đặt thấp hơn được), và tối đa 2 tin tự động tới mỗi nông hộ mỗi ngày; tin gửi nông hộ do tự chạy kết thúc bằng `(Tin do AI của HTX gửi)`.
 
@@ -444,9 +439,9 @@ Trong cửa sổ, bất kỳ người duyệt nào cũng chặn được bằng 
 
 **Dừng:** nút `Dừng ngay` trên web, lệnh `/dung` trên Telegram (quản lý hoặc cán bộ), hoặc một phanh. Mọi cửa sổ đang chờ được xoá, đề xuất ở lại `proposed` cho người duyệt, và mọi quản lý, cán bộ đã liên kết nhận tin. Bật lại chỉ làm được trên web.
 
-**Bật:** chỉ quản lý, và phải đăng nhập lại trong 5 phút gần nhất. Màn hình bật hiện tỉ lệ khớp 30 ngày của từng loại. **Thử việc (chặn cứng):** một loại chỉ được mở và chỉ tự chạy khi có ít nhất 10 quyết định của người trong 30 ngày (không tính đề xuất hết hạn, không tính lần tự chạy) và khớp từ 90%; chưa đủ thì bật báo `VALIDATION_ERROR`, còn đề xuất đã hẹn giờ của loại đó quay về cho người duyệt. Loại `never` vẫn không bao giờ tự chạy. Chế độ này vẫn chỉ có trong labs; nội dung màn hình được lưu trong sự kiện audit `autopilot.enabled`. Ở chế độ thường, mỗi đề xuất vẫn ghi `shadow_auto` (nó có tự chạy nếu chế độ bật hay không) mà không đổi đường đi của đề xuất.
+**Bật:** chỉ quản lý, và phải đăng nhập lại trong 5 phút gần nhất. Màn hình bật hiện tỉ lệ khớp 30 ngày của từng loại low. **Thử việc (chặn cứng):** một loại chỉ tự chạy khi có ít nhất 10 quyết định của người trong 30 ngày (không tính đề xuất hết hạn, không tính lần tự chạy) và khớp từ 90%; chưa đủ thì đề xuất của loại đó quay về cho người duyệt ở lần tick. Nội dung màn hình được lưu trong sự kiện audit `autopilot.enabled`. Ở chế độ thường, mỗi đề xuất vẫn ghi `shadow_auto` (nó có tự chạy nếu chế độ bật hay không) mà không đổi đường đi của đề xuất.
 
-**Giám sát:** tin `Sẽ tự chạy lúc <HH:mm>` kèm nút `Chặn` và `Xem`; `/tuvanhanh` cho trạng thái và số liệu hôm nay; tin chiến dịch 06:00 bắt đầu bằng `Chiến dịch hôm nay sẽ tự chạy`; báo cáo 18:00 có mục `Tự vận hành`.
+**Giám sát:** tin `Sẽ tự chạy lúc <HH:mm>` kèm nút `Chặn` và `Xem` chỉ còn cho đề xuất mang cửa sổ cũ; trang cài đặt AI của quản lý và báo cáo 18:00 trên Telegram có thêm một khối cuối `Việc đã tự chạy:` (không tính vào giới hạn 8 dòng của báo cáo; tối đa 5 việc: giờ, loại, tóm tắt cắt ở 80 ký tự, rồi `và N việc khác`; liên kết `/manager/ai?proposal=<id>` chỉ gửi cho quản lý trong chat riêng và chỉ khi có `DXOS_WEB_PUBLIC_URL`); `/tuvanhanh` cho trạng thái và số liệu hôm nay; tin chiến dịch 06:00 bắt đầu bằng `Chiến dịch hôm nay sẽ tự chạy`; báo cáo 18:00 có mục `Tự vận hành`.
 
 ### 3.18 Tin thoại Telegram (M15)
 
@@ -546,7 +541,11 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 | `payload` | chỉ các từ khoá `type`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `required`, `additionalProperties: false`; tối đa 20 thuộc tính |
 
 - Hành động của app chỉ chạy sau một quyết định, như mọi loại đề xuất khác; không đường nào bỏ qua quyết định ngoài chế độ tự vận hành (mục 3.15).
-- Web chạy hành động bằng token của client `dxos-apps-actor` (không có vai trò nào) kèm ba header `X-DXOS-Acting-*` về người duyệt. Gateway xoá ba header này ở mọi route app, trừ route hành động chỉ nhận client đó; app chỉ tin header khi `azp` của token là `dxos-apps-actor`.
+- Web chạy hành động bằng token của client `dxos-apps-actor` (không có vai trò nào) kèm ba header `X-DXOS-Acting-*` về người duyệt. Với bản nháp của người dùng, web thêm bốn header `X-DXOS-Requested-By-Sub/-Name/-Role` và `X-DXOS-Requested-At` (người gửi; tên mã hoá phần trăm, ≤ 200 ký tự). Gateway xoá cả bảy header này ở mọi route app, trừ route hành động và route kiểm chỉ nhận client đó; app chỉ tin header khi `azp` của token là `dxos-apps-actor`.
+- Khoá manifest v2 (từ 1.34.0): tối đa 3 tên kiểm mỗi hành động (`^[a-z][a-z0-9_]{1,30}$`), `guardrails.bounds.<trường>.reason_vi` ≤ 200 ký tự, `intake` tối đa 5 câu ví dụ ≤ 120 ký tự và mô tả trường ≤ 120 ký tự, `checks_path` không kết thúc bằng `/`. Route kiểm trả `{ok: boolean}` trong 3 giây; câu trả lời khác hoặc quá hạn là "chưa kiểm được", không bao giờ cho qua.
+- Ảnh của bản nháp (từ 1.36.0): tối đa 5 MB, JPEG hoặc PNG, một ảnh mỗi bản nháp, khoá `intake/<mã HTX>/<uuid>.jpg|png` trong `agrimarket-private`; đường dẫn xem của người duyệt sống 60 giây và chỉ cấp cho ảnh đã quét sạch (`409` khi chưa quét, `410` khi đã cách ly). Lúc quyết, lõi đọc lại ảnh: ảnh mất khỏi bucket (bị cách ly hoặc xoá) hoặc đổi nội dung làm đề xuất `stale` ("Ảnh đính kèm đã bị xoá, bị cách ly hoặc đã thay đổi."); kho ảnh lỗi thì `503 POLICY_CHECK_UNAVAILABLE`, đề xuất giữ nguyên (lúc tạo cũng vậy). Chỉ `photo: required` được hỏi như một bước; `optional` chỉ giữ ảnh gửi kèm câu. Ảnh gửi kèm một câu mà A7 không đổi thành hành động nhận ảnh, hoặc của yêu cầu hết hạn, bị xoá; ảnh của đề xuất đã gửi ở lại cùng đề xuất.
+- Bản nháp của người dùng (từ 1.36.0): một tin nhắn (`source_ref`) là một đề xuất, kể cả khi bản đầu đã được quyết; hai tin nhắn là hai đề xuất, không có cửa sổ lặp. Luật `self_approval` chặn người gửi tự duyệt trừ khi `risk = low` và không `money`, không `food_safety`. Lời báo kết quả cho người gửi chỉ có với `origin = user`, không bao giờ cho lần tự chạy. Văn bản `intake` của plugin vào A7 có giới hạn (5 ví dụ, mỗi chuỗi 120 ký tự) và được coi là dữ liệu.
+- Lớp chính sách (từ 1.34.0): `rbac`, `food_safety`, `money`, `bounds`, `plugin_checks` và `self_approval` chạy lúc tạo và lúc quyết, không dùng LLM. Kiểm của plugin chờ tối đa 3 giây; không có câu trả lời `{ok: boolean}` sạch thì tạo hoặc quyết trả 503 `POLICY_CHECK_UNAVAILABLE`, đề xuất giữ nguyên và không bao giờ thành `stale` vì lỗi. Duyệt lô: tối đa 50 mã, cùng một loại, tuần tự, ngân sách 25 giây (mục chưa kịp xử lý trả `not_processed`); `high`, `money`, `food_safety` và verdict `require_human` luôn duyệt từng cái. Đề xuất tạo trước 1.34.0 (`policy` NULL) được xử lý như không có verdict.
 - Lỗi 4xx của app ghi `failed` kèm câu tiếng Việt của app và không tự thử lại. Gỡ app, hoặc tắt app cho HTX, làm các đề xuất đang mở của app chuyển `expired`.
 - App do AI sinh ra (`generated: true`) không được khai hành động; `./dxos validate` từ chối.
 
@@ -767,7 +766,9 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
 - **Giờ im lặng** mặc định 21:00–06:00 giờ Việt Nam: tin rơi vào khoảng này dời tới 06:00; giá ngày và hết cách ly được gửi từ 05:00.
 - **Thử lại:** tối đa 10 lần, chờ `min(5 × 2^(n−1), 900)` giây (hoặc theo `retry_after_seconds` của relay), vẫn tôn trọng giờ im lặng. Lỗi vĩnh viễn (sai mẫu, số không dùng Zalo, hết hạn mức của Zalo) dừng ngay và hiện lý do tiếng Việt ở `/manager/zalo`. Bảng mã lỗi ZNS trong `platform/zalo/dxos_zalo/zns_api.py` theo bảng tham chiếu ZNS của chủ dự án (2026-11-28); mã -124 và -216 (token hết hạn) làm mới token rồi gửi lại một lần, không đánh dấu thất bại ngay.
 - **Đồng ý nhận tin** (`zalo_consents`, chỉ thêm dòng, dòng mới nhất là trạng thái hiện hành, có trigger kiểm toán): cán bộ và Trưởng HTX ghi `OPTED_IN` hoặc `OPTED_OUT` cho mọi hộ của HTX; nông dân chỉ được ghi `OPTED_OUT` (nguồn `MEMBER`) cho hộ gắn với chính tài khoản của mình; mọi trường hợp khác 403. Mỗi dòng ghi người ghi và thời điểm.
+- **Nhận tin Zalo (v2.0 giai đoạn 3, việc 6a):** webhook công khai, thân tối đa 64 KB (413), `limit-count` 120 yêu cầu mỗi 60 giây mỗi IP (429), timestamp lệch quá 5 phút bị 401, chống lặp theo `msg_id` giữ 7 ngày. Mã liên kết 96 bit hạn 10 phút dùng một lần, không đếm lần thử sai. Ảnh ≤ 5 MB, JPEG hoặc PNG theo magic bytes, chỉ tải từ danh sách host cố định và chỉ cho người đã liên kết. Công thức chữ ký chưa xác nhận từ tài liệu chính thức nên webhook trả 503 `ZALO_INBOUND_NOT_VERIFIED` cho đến khi xác nhận.
 - **Token OA** chỉ `platform_admin` nhập ở `/platform/zalo`; web lưu mã hoá AES-256-GCM bằng khoá `DXOS_ZALO_TOKEN_KEY` và chỉ hiện lại 4 ký tự cuối. Bản dev và CI dùng một khoá dev công khai; bản release bỏ khoá đó và từ chối khởi động nếu gặp lại nó, còn thiếu khoá thì web chỉ từ chối lưu token (422 `ZALO_TOKEN_KEY_MISSING`). Relay đọc token qua route nội bộ và tự làm mới bằng `ZALO_APP_ID`/`ZALO_APP_SECRET`. Không ghi log token; số điện thoại chỉ hiện 3 số cuối. Chưa có token thì relay chỉ cập nhật nhịp tim và vẫn khoẻ.
+- **Trả lời và chat chữ trên Zalo (v2.0 giai đoạn 3, việc 6b, 1.37.0):** `zalo_cs_outbox` thử tối đa 6 lần, chờ `retry_after_seconds` hoặc `min(5 × 2^(n−1), 900)` giây, không có giờ im lặng; văn bản 1–2000 ký tự; chỉ gửi trong khung tương tác của Zalo (ngoài khung: `skipped`, và kết quả đề xuất thì báo trong app). Chat chữ chỉ cho hành động plugin `origins ∋ user` với vai trong `starters`; luồng giữ 15 phút, câu chờ trợ lý 3 phút; không có đường duyệt đề xuất trên Zalo. Hướng dẫn liên kết cho người chưa liên kết: tối đa một tin cho mỗi người dùng Zalo trong 10 phút. Kênh thông báo plugin `zalo` chỉ tới người đã liên kết và nằm trong 30 lời gọi mỗi giờ của cặp (app, HTX). Gửi tin CS và nhận tin còn đóng sau hai cờ (`CS_API_VERIFIED`, `ZALO_INBOUND_VERIFIED`) cho tới khi tài liệu chính thức được đọc.
 
 ### 3.36 Nhãn sâu bệnh, ảnh huấn luyện và sổ mô hình chè (GĐ4-B)
 
@@ -842,7 +843,7 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
 - **Vai đang dùng chỉ là ngữ cảnh giao diện, không phải ranh giới bảo mật.** Quyền thật đến từ token Keycloak: middleware, `requireTenant()` và từng route đều xét lại vai đang dùng, và cookie phiên không thêm được vai mà token không có. Đổi vai bằng `POST /api/session/role`: route kiểm vai đó có nằm trong vai người này giữ (403 nếu không), rồi callback `jwt` kiểm lần nữa trước khi đổi `role`. Vai không giữ không bao giờ đặt được, kể cả khi client tự gọi cập nhật phiên. Đổi vai ghi một dòng log `role.switch` (chưa có bản ghi kiểm toán trong web).
 - **Vai của mini-app (v1.26.0).** Manifest cho `farmer`, `officer`, `accountant` và `manager` ở `routes.protected` và `menu`. Kế toán có nhóm "Ứng dụng" và trang `/accountant/apps/<id>/...` đi qua cùng proxy và kiểm tra như vai khác: app phải bật cho HTX và có mục menu cho vai `accountant`, không thì 404. Lệnh health check của Docker lấy từ `runtime.healthcheck` khi có, mặc định vẫn là lệnh Python.
 - **Giới hạn đã chấp nhận.** Mini-app, Hasura, Telegram và app di động xét theo mọi vai trong token, không theo vai đang dùng; chỉ các route web xét vai đang dùng, nên chặt hơn. Vì vậy một người giữ nhiều vai có quyền của tất cả các vai đó ở các kênh này, bất kể đang chọn vai nào.
-- **Dữ liệu lõi đọc qua cổng Hasura (từ v1.33.0).** Thông báo, bản tin, hồ sơ HTX và thành viên được web đọc bằng token của người dùng qua `CoreGatewayClient`, nên quyền Hasura quyết định mỗi vai thấy gì: `farmer` chỉ thấy dòng thành viên của chính mình, thông báo gửi cho mình hoặc thông báo chung của HTX mình; bản tin chỉ gồm dòng đã đăng của HTX hoặc dùng chung. Khi cổng lỗi, trang báo lỗi như các trang đã chuyển trước đó và không quay về Prisma. Một test kiến trúc (`core-model-access.test.ts`) đếm các chỗ gọi `prisma.<bảng lõi>` ngoài `src/infrastructure` và danh sách cho phép, và không cho số đó tăng.
+- **Dữ liệu lõi đọc qua cổng Hasura (từ v1.33.0).** Thông báo, bản tin và hồ sơ HTX được web đọc bằng token của người dùng qua `CoreGatewayClient`, nên quyền Hasura quyết định mỗi vai thấy gì: `farmer` chỉ thấy dòng thành viên của chính mình, thông báo gửi cho mình hoặc thông báo chung của HTX mình; bản tin chỉ gồm dòng đã đăng của HTX hoặc dùng chung. Khi cổng lỗi, trang báo lỗi như các trang đã chuyển trước đó và không quay về Prisma. Danh sách thông báo của `accountant` và luồng SSE của chuông vẫn đọc bằng Prisma. Một test kiến trúc (`core-model-access.test.ts`) đếm các chỗ gọi `prisma.<bảng lõi>` ngoài `src/infrastructure` và danh sách cho phép, và không cho số đó tăng.
 - **Truy cập khu vực.** Middleware chỉ cho `/manager`, `/officer`, `/farmer`, `/accountant` và `/platform` khi vai đang dùng khớp. Người giữ vai đó nhưng chưa chọn thì được dẫn tới `/unauthorized?switch=<vai>` có nút đổi vai; vai không giữ thì `/unauthorized`. `platform_admin` không qua được `requireTenant()` (không có HTX); các route của vai này dùng `requirePlatformAdmin()`.
 - **`htx_memberships`.** Bảng `(keycloak_user_id, htx_profile_id, roles[])` ghi lại các vai của một người trong một HTX. Keycloak vẫn là nguồn sự thật: `requireTenant()` đồng bộ dòng này từ token ở mỗi lần gọi (bộ vai đã ghi trong tiến trình thì bỏ qua; thêm và bớt, bỏ qua `platform_admin`, không bao giờ chặn request khi ghi lỗi); mời thành viên, sửa vai và tạo HTX cũng đồng bộ.
 - **TOTP là tuỳ chọn** cho mọi vai, kể cả `manager` và `officer`: tài khoản mới không bị ép `CONFIGURE_TOTP`. Người dùng đang chạy thật còn treo yêu cầu này không tự bị sửa (xem [dev-setup.md](./dev-setup.md)).

@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { assistantRequests, telegramNotifier, telegramRepository } from '@/application/telegram/telegram-services'
 import { assistantTimeoutInserts } from '@/application/telegram/assistant/AssistantResult'
 import { telegramCallbackKey } from '@/application/telegram/telegram-config'
+import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
 import { requireTelegramCaller } from '@/lib/api/internal-telegram-auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
@@ -21,7 +22,12 @@ async function getTelegramOutbox(request: Request) {
   await telegramNotifier().runHealthChecks()
   // Assistant requests older than 60 s expire here, and their chats get the timeout reply with the menu (contract C7).
   const expired = await assistantRequests().expire(new Date())
-  const timeouts = assistantTimeoutInserts(expired, telegramCallbackKey())
+  const profiles = new PrismaHtxProfileRepository()
+  const packsByHtx = new Map<string, string[]>()
+  for (const htxCode of Array.from(new Set(expired.map((row) => row.htxCode)))) {
+    packsByHtx.set(htxCode, (await profiles.findByCode(htxCode))?.enabledPacks ?? [])
+  }
+  const timeouts = assistantTimeoutInserts(expired, telegramCallbackKey(), packsByHtx)
   if (timeouts.length) await telegramRepository().enqueue(timeouts)
   const rows = await telegramRepository().lease(limit, new Date(), LEASE_SECONDS)
   return NextResponse.json({

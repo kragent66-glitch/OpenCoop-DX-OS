@@ -11,6 +11,8 @@ export interface ChatUserSource {
   htxProfileId(htxCode: string): Promise<string | null>
   /** The farmer's household; officers and managers have none. */
   householdId(userId: string): Promise<string | null>
+  /** The packs enabled for the cooperative; absent means the user is not limited by packs. */
+  enabledPacks?(htxCode: string): Promise<string[]>
 }
 
 /**
@@ -38,6 +40,7 @@ export class ChatUserResolver {
       householdId: role === 'farmer' ? await this.source.householdId(link.userId) : null,
       telegramUserId: link.telegramUserId,
       chatId: Number(link.chatId),
+      ...(this.source.enabledPacks && { packs: await this.source.enabledPacks(link.htxCode) }),
     }
   }
 }

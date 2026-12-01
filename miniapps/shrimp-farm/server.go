@@ -13,11 +13,13 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const agentClientPrefix = "dxos-agent-" // the azp of a cooperative's agent token is dxos-agent-<htx>
@@ -33,6 +35,7 @@ var templateFiles embed.FS
 var (
 	htxPattern  = regexp.MustCompile(`^[A-Z0-9_-]{1,20}$`) // the core's rule for X-Dxos-Htx
 	knownRoles  = []string{"farmer", "officer", "accountant", "manager", "agent"}
+	requestedAt = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$`)
 	pageNames   = []string{"ponds", "pond", "feedings", "feeding", "harvests", "trace", "canals", "plans", "hatcheries", "certificates", "batches", "drugs", "pondlog", "incidents", "schedules", "lots", "lot", "buyer_ticket", "ticket_qr"}
 	actorClient = "dxos-apps-actor" // the web's executor of an approved proposal
 )
@@ -134,6 +137,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /agent/pond-watch", s.protected(agentRoute, []string{"agent"}, s.pondWatch))
 	mux.HandleFunc("POST /agent/actions/notify-low-oxygen", s.protected(actorRoute, office, s.notifyLowOxygen))
 	mux.HandleFunc("POST /agent/actions/notify-pond-reminder", s.protected(actorRoute, office, s.notifyPondReminder))
+	mux.HandleFunc("POST /agent/actions/record-feeding", s.protected(actorRoute, office, s.recordFeeding))
+	mux.HandleFunc("GET /agent/checks/pond_active", s.protected(checkRoute, append(farm, "accountant"), s.checkPondActive))
 	mux.HandleFunc("GET /public/{htx}/lot/{code}", s.traceLot) // a visitor: no token, no cooperative but the path's
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -184,6 +189,36 @@ type Claims struct {
 	Roles []string
 	Actor bool // the call is the web's executor running an approved proposal
 	Agent bool // the cooperative's agent: realm role "agent" and azp "dxos-agent-<htx>", as the gateway checks
+	// RequestedBy is who asked for the draft an actor call carries out; nil unless all four Requested-By headers are valid.
+	RequestedBy *RequestedBy
+}
+
+// RequestedBy is the sender of a draft (actor v2), not the approver.
+type RequestedBy struct {
+	Sub  string
+	Name string
+	Role string
+	At   string
+}
+
+// requestedBy reads the four X-Dxos-Requested-* headers; the name is percent-encoded (encodeURIComponent). Any bad one gives nil.
+func requestedBy(header http.Header) *RequestedBy {
+	sub, role, at := header.Get("X-Dxos-Requested-By-Sub"), header.Get("X-Dxos-Requested-By-Role"), header.Get("X-Dxos-Requested-At")
+	name, err := url.PathUnescape(header.Get("X-Dxos-Requested-By-Name"))
+	if err != nil || !utf8.ValidString(name) || name == "" || utf8.RuneCountInString(name) > 200 || sub == "" || len(sub) > 128 {
+		return nil
+	}
+	if !knownStarter(role) || !requestedAt.MatchString(at) {
+		return nil
+	}
+	if _, err := time.Parse(time.RFC3339Nano, at); err != nil {
+		return nil
+	}
+	return &RequestedBy{Sub: sub, Name: name, Role: role, At: at}
+}
+
+func knownStarter(role string) bool {
+	return role == "farmer" || role == "officer" || role == "manager" || role == "accountant"
 }
 
 // Has reports whether the caller has the role.
@@ -197,9 +232,10 @@ func (c Claims) Has(role string) bool {
 }
 
 // readClaims decodes the bearer token (APISIX already verified it; the signature is not checked here). A token of the
-// actor client carries no person: the approver comes from the three X-Dxos-Acting-* headers, which are ignored next to
-// every other token. A token with odd claims, or a cooperative that is not a cooperative code, gives no claims.
-func readClaims(authorization string, header http.Header) (Claims, bool) {
+// actor client carries no person: the approver comes from the three X-Dxos-Acting-* headers (role manager or officer;
+// any starter role on a check route), which are ignored next to every other token, and the sender of the draft from the
+// four X-Dxos-Requested-* headers. A token with odd claims, or a cooperative that is not a cooperative code, gives no claims.
+func readClaims(authorization string, header http.Header, kind routeKind) (Claims, bool) {
 	token, found := strings.CutPrefix(authorization, "Bearer ")
 	parts := strings.Split(token, ".")
 	if !found || len(parts) < 2 {
@@ -224,10 +260,10 @@ func readClaims(authorization string, header http.Header) (Claims, bool) {
 	}
 	if payload.Azp == actorClient {
 		sub, role, htx := header.Get("X-Dxos-Acting-Sub"), header.Get("X-Dxos-Acting-Role"), header.Get("X-Dxos-Acting-Htx")
-		if sub == "" || len(sub) > 128 || (role != "manager" && role != "officer") || !htxPattern.MatchString(htx) {
+		if sub == "" || len(sub) > 128 || !htxPattern.MatchString(htx) || !(role == "manager" || role == "officer" || (kind == checkRoute && knownStarter(role))) {
 			return Claims{}, false
 		}
-		return Claims{Sub: sub, Htx: htx, Roles: []string{role}, Actor: true}, true
+		return Claims{Sub: sub, Htx: htx, Roles: []string{role}, Actor: true, RequestedBy: requestedBy(header)}, true
 	}
 	if !htxPattern.MatchString(payload.HtxCode) {
 		return Claims{}, false
@@ -255,20 +291,21 @@ const (
 	userRoute  routeKind = iota // a signed-in person: neither the agent's nor the actor's token
 	agentRoute                  // the cooperative's agent (the worker)
 	actorRoute                  // the web's executor of an approved proposal
+	checkRoute                  // the web's executor asking a read-only check: the actor's token, any starter role
 )
 
 // protected checks the token and the role before the handler runs; the gateway checked them too, this is the second lock.
 func (s *Server) protected(kind routeKind, roles []string, handler func(http.ResponseWriter, *http.Request, Claims)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		claims, ok := readClaims(r.Header.Get("Authorization"), r.Header)
+		claims, ok := readClaims(r.Header.Get("Authorization"), r.Header, kind)
 		if !ok {
 			http.Error(w, "Cần đăng nhập", http.StatusUnauthorized)
 			return
 		}
 		if (kind == userRoute && (claims.Actor || claims.Has("agent"))) ||
 			(kind == agentRoute && (claims.Actor || !claims.Agent)) ||
-			(kind == actorRoute && !claims.Actor) {
-			if kind == actorRoute {
+			((kind == actorRoute || kind == checkRoute) && !claims.Actor) {
+			if kind == actorRoute || kind == checkRoute {
 				messageVI(w, http.StatusForbidden, "Hành động này chỉ chạy sau khi có người duyệt đề xuất.") // the web shows this text on the proposal
 				return
 			}

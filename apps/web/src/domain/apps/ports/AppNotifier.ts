@@ -11,7 +11,7 @@ export interface AppNotifyContext {
 
 export const APP_NOTIFY_ROLES = ['farmer', 'officer', 'accountant', 'manager'] as const
 export type AppNotifyRole = (typeof APP_NOTIFY_ROLES)[number]
-export type AppNotifyChannel = 'in_app' | 'telegram'
+export type AppNotifyChannel = 'in_app' | 'telegram' | 'zalo'
 
 export interface AppNotification {
   audience: { roles: AppNotifyRole[] } | { users: string[] }
@@ -23,7 +23,7 @@ export interface AppNotification {
 
 export type AppNotifyResult =
   | { limited: true }
-  | { limited: false; queued: { in_app: number; telegram: number } }
+  | { limited: false; queued: { in_app: number; telegram: number; zalo?: number } }
 
 /** Notifies members of the context's cooperative only; at most 30 calls an hour for one app and one cooperative. */
 export interface AppNotifier {

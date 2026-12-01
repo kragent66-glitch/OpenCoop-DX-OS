@@ -60,6 +60,7 @@ type DiseaseReportPayload = { parcel_id: string; photo_key: string }
  */
 export const diseaseReportAction: ChatAction<DiseaseReportPayload> = {
   name: 'disease.report',
+  pack: 'tea-core',
   titleVi: 'Chẩn đoán bệnh',
   risk: 'medium',
   roles: ['farmer'],

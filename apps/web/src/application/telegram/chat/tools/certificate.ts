@@ -11,6 +11,7 @@ import { notFoundReply, textArg } from './scoped'
 /** Routes: `GET /api/lot/[lot_code]/certificate`; chat shows the lot's facts and the public trace link, never the file. */
 export const certificateTool: ChatTool = {
   name: 'certificate',
+  pack: 'tea-core',
   titleVi: 'Chứng nhận lô hàng',
   roles: ['farmer', 'officer', 'manager'],
   routes: ['GET /api/lot/[lot_code]/certificate'],

@@ -18,11 +18,25 @@ export interface TokenCipher {
 export class ZaloCredentialService {
   constructor(private readonly repo: ZaloRepository, private readonly cipher: TokenCipher) {}
 
-  async save(tokens: ZaloTokens, actor: string): Promise<void> {
+  /** `webhook` is optional: leaving it out keeps what is stored (the relay's token refresh sends tokens only). */
+  async save(tokens: ZaloTokens, actor: string, webhook?: { appId?: string; webhookSecret?: string }): Promise<void> {
     await this.repo.saveCredentials(
-      { accessTokenEnc: this.cipher.encrypt(tokens.access_token), refreshTokenEnc: this.cipher.encrypt(tokens.refresh_token), expiresAt: new Date(tokens.expires_at) },
+      {
+        accessTokenEnc: this.cipher.encrypt(tokens.access_token),
+        refreshTokenEnc: this.cipher.encrypt(tokens.refresh_token),
+        expiresAt: new Date(tokens.expires_at),
+        appId: webhook?.appId ?? null,
+        webhookSecretEnc: webhook?.webhookSecret ? this.cipher.encrypt(webhook.webhookSecret) : null,
+      },
       actor,
     )
+  }
+
+  /** The inbound webhook's app id and signing key in the clear, or null until both are set. */
+  async webhookConfig(): Promise<{ appId: string; secret: string } | null> {
+    const stored = await this.repo.credentials()
+    if (!stored?.appId || !stored.webhookSecretEnc) return null
+    return { appId: stored.appId, secret: this.cipher.decrypt(stored.webhookSecretEnc) }
   }
 
   /** The relay's view: the clear tokens, or null before an admin entered them. */
@@ -37,7 +51,7 @@ export class ZaloCredentialService {
   }
 
   /** The admin's view after saving: whether tokens exist and the last 4 characters of the access token, never more. */
-  async summary(): Promise<{ configured: boolean; access_token_last4: string | null; expires_at: string | null; updated_at: string | null }> {
+  async summary(): Promise<{ configured: boolean; access_token_last4: string | null; expires_at: string | null; updated_at: string | null; app_id: string | null; webhook_secret_configured: boolean }> {
     const tokens = await this.forRelay()
     const stored = tokens ? await this.repo.credentials() : null
     return {
@@ -45,6 +59,8 @@ export class ZaloCredentialService {
       access_token_last4: tokens ? tokens.access_token.slice(-4) : null,
       expires_at: tokens?.expires_at ?? null,
       updated_at: stored?.updatedAt.toISOString() ?? null,
+      app_id: stored?.appId ?? null,
+      webhook_secret_configured: Boolean(stored?.webhookSecretEnc),
     }
   }
 }

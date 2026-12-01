@@ -243,6 +243,27 @@ describe('TelegramUpdateHandler', () => {
     expect(notifier.syncDecision).toHaveBeenCalledWith('TC', PROPOSAL_ID)
   })
 
+  test('a stale outcome with a plugin reason shows that reason in the alert', async () => {
+    const { handler, repo } = build({ outcome: { outcome: 'stale', reasonVi: 'Ao A1 đã ngừng nuôi.' } as never })
+    await linkManager(handler, repo)
+    const res = await handler.handle(callback(approveData))
+    expect(res.answer_callback).toEqual({ text: TELEGRAM_TEXT.staleWith('Ao A1 đã ngừng nuôi.'), show_alert: true })
+  })
+
+  test.each([
+    [{ outcome: 'policy_blocked', reasons: [{ rule: 'bounds', reason_vi: 'Quá ngưỡng.' }] }, TELEGRAM_TEXT.policyBlocked(['Quá ngưỡng.'])],
+    [{ outcome: 'self_approval' }, TELEGRAM_TEXT.selfApproval],
+    [{ outcome: 'check_unavailable' }, TELEGRAM_TEXT.checkUnavailable],
+  ])('the policy outcome %j is answered with an alert and the card stays open', async (outcome, text) => {
+    const { handler, repo, notifier } = build({ outcome: outcome as never })
+    await linkManager(handler, repo)
+
+    const res = await handler.handle(callback(approveData))
+
+    expect(res.answer_callback).toEqual({ text, show_alert: true })
+    expect(notifier.syncDecision).not.toHaveBeenCalled()
+  })
+
   test('the pressed card becomes the result line without buttons once the approval runs', async () => {
     const { handler, repo, decide, current } = build()
     await linkManager(handler, repo)

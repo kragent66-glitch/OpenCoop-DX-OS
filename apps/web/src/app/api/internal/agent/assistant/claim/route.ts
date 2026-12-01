@@ -5,8 +5,11 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { CHAT_ACTIONS } from '@/application/telegram/chat/actions'
 import { CHAT_TOOLS } from '@/application/telegram/chat/tools'
+import { ensureAppActions } from '@/application/agent/action-catalog'
+import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
 import { assistantRequests } from '@/application/telegram/telegram-services'
 import { claimPayload, vietnamDate } from '@/application/telegram/assistant/AssistantRequests'
+import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
 import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
@@ -19,7 +22,13 @@ async function postAssistantClaim(request: Request) {
   const { limit } = claimSchema.parse(raw ?? {})
   const now = new Date()
   const rows = await assistantRequests().claim(caller.htxCode, limit, now)
-  return NextResponse.json(claimPayload(rows, CHAT_TOOLS, CHAT_ACTIONS, vietnamDate(now)))
+  // The agent polls every 1.5 s and most polls claim nothing: read the profile only when there is something to answer.
+  const profile = rows.length > 0 ? await new PrismaHtxProfileRepository().findByCode(caller.htxCode) : null
+  const cooperative = { name: profile?.name ?? '', packs: profile?.enabledPacks ?? [] }
+  // The plugin actions this cooperative has enabled; claimPayload keeps those that take drafts from each sender's role.
+  if (rows.length > 0) await ensureAppActions()
+  const plugins = rows.length > 0 ? appActionCatalog.listFor(caller.htxCode) : []
+  return NextResponse.json(claimPayload(rows, CHAT_TOOLS, CHAT_ACTIONS, vietnamDate(now), cooperative, plugins))
 }
 
 export const POST = withErrorHandler(postAssistantClaim)

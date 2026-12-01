@@ -452,6 +452,9 @@ jobs:
       # Needs the web: tickets are written through it. Its own script, so the PASS count of the agentic smoke does not change.
       - name: Outbox Smoke
         run: bash platform/tests/smoke-outbox.sh
+      # Last: it restarts the web with DXOS_LABS empty, tries the way a cooperative really runs, and restarts it as it was.
+      - name: No-Labs Smoke
+        run: bash platform/tests/smoke-nolabs.sh
       - name: Docker Logs on Failure
         if: failure()
         run: |

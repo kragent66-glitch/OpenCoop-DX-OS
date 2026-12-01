@@ -60,7 +60,7 @@ describe('strategy.adopt', () => {
       autonomy: 'unlockable',
       subjectTable: 'strategy_plans',
     })
-    expect(windowFor(strategyAdoptAction)).toBe(48 * 3_600_000)
+    expect(windowFor(strategyAdoptAction)).toBe(0) // the 48 hour window is gone: the kind never auto-runs
   })
 
   it('payload is exactly the plan id', () => {
@@ -113,10 +113,19 @@ describe('strategy.adopt', () => {
 
 describe('strategy.adopt eligibility (test 37)', () => {
   const open = { unlockedKinds: ['strategy.adopt'] }
+  // The kind is medium and unlockable, so it never auto-runs (Phase 3); the warning rule stays as defence in depth and is
+  // exercised on a copy lifted to low and auto.
+  const lifted = { ...strategyAdoptAction, risk: 'low', autonomy: 'auto' } as never
   const check = (p: StrategyPlan) =>
-    autoEligibility({ origin: 'agent', payload: { plan_id: p.id }, evidence: evidenceOf(p) }, strategyAdoptAction as never, open)
+    autoEligibility({ origin: 'agent', payload: { plan_id: p.id }, evidence: evidenceOf(p) }, lifted, open)
 
-  it('a clean plan runs on its own once the kind is opened', () => {
+  it('the real kind never runs on its own, even with a clean plan and the kind listed as opened', () => {
+    expect(
+      autoEligibility({ origin: 'agent', payload: { plan_id: PLAN_ID }, evidence: evidenceOf(plan()) }, strategyAdoptAction as never, open)
+    ).toEqual({ eligible: false, reason: 'not_low' })
+  })
+
+  it('a clean plan passes the warning rule', () => {
     expect(check(plan())).toEqual({ eligible: true, reason: 'ok' })
   })
 
@@ -124,11 +133,11 @@ describe('strategy.adopt eligibility (test 37)', () => {
     const { rows } = evidenceOf(plan({ warnings: ['Mục tiêu Sản lượng thấp hơn cùng kỳ năm trước'] }))
     const bare = { ...rows[0], values: undefined }
     const evidence = { rows: [bare], sha256: evidenceDigest([bare]) }
-    expect(autoEligibility({ origin: 'agent', payload: { plan_id: PLAN_ID }, evidence }, strategyAdoptAction as never, open)).toEqual({
+    expect(autoEligibility({ origin: 'agent', payload: { plan_id: PLAN_ID }, evidence }, lifted, open)).toEqual({
       eligible: false,
       reason: 'rule_warning',
     })
-    expect(autoEligibility({ origin: 'agent', payload: { plan_id: PLAN_ID }, evidence: { rows: [], sha256: evidenceDigest([]) } }, strategyAdoptAction as never, open).eligible).toBe(false)
+    expect(autoEligibility({ origin: 'agent', payload: { plan_id: PLAN_ID }, evidence: { rows: [], sha256: evidenceDigest([]) } }, lifted, open).eligible).toBe(false)
   })
 
   it('a plan with warnings never does', () => {

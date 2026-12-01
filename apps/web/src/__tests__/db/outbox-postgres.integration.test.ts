@@ -125,6 +125,55 @@ maybe('core.outbox and core.emit_event on a real Postgres', () => {
     expect(await rowsOf(topic('edge'))).toHaveLength(1)
   })
 
+  describe('threshold events of the ingest (telemetry.alert_state)', () => {
+    // The statements of platform/dataops/dxos_dataops/ingest.py, run the way the ingest runs them: one transaction, the event in a savepoint.
+    const thresholdTopic = 'telemetry.reading.threshold_crossed'
+    const code = `E${Date.now()}`
+    const subject = `pond:${code}`
+    const eventRows = () => prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM core.outbox WHERE topic = ${thresholdTopic} AND subject = ${subject}`
+    const alertRows = () => prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM telemetry.alert_state WHERE asset_code = ${code}`
+    const upsertAlert = (tx: Pick<import('@prisma/client').PrismaClient, '$queryRaw'>, now: Date) => tx.$queryRaw<{ one: number }[]>`
+      INSERT INTO telemetry.alert_state (htx_code, asset_type, asset_code, sensor, direction, last_emitted_at)
+      VALUES ('ST', 'pond', ${code}, 'dissolved_oxygen', 'below', ${now})
+      ON CONFLICT (htx_code, asset_type, asset_code, sensor, direction) DO UPDATE SET last_emitted_at = EXCLUDED.last_emitted_at
+      WHERE telemetry.alert_state.last_emitted_at <= ${now}::timestamptz - interval '15 minutes'
+      RETURNING 1 AS one`
+    const emit = (tx: Pick<import('@prisma/client').PrismaClient, '$queryRaw'>, payload: object) =>
+      tx.$queryRaw`SELECT core.emit_event(${thresholdTopic}, 'ST', ${subject}, ${JSON.stringify(payload)}::jsonb)`
+    afterAll(async () => { await prisma.$executeRaw`DELETE FROM telemetry.alert_state WHERE asset_code = ${code}` })
+
+    it('an event emitted by an ingest transaction that rolls back does not exist, and neither does its debounce row', async () => {
+      await expect(prisma.$transaction(async (tx) => {
+        expect(await upsertAlert(tx, new Date())).toHaveLength(1)
+        await emit(tx, { asset_type: 'pond', asset_code: code, sensor: 'dissolved_oxygen', value: 3.2, bound: 4, direction: 'below' })
+        throw new Error('the reading could not be stored')
+      })).rejects.toThrow('the reading could not be stored')
+      expect(await eventRows()).toHaveLength(0)
+      expect((await alertRows())[0].n).toBe(0)
+    })
+
+    it('a failing emit inside a savepoint leaves the transaction, its debounce row rolled back, and a later emit works', async () => {
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe('SAVEPOINT threshold_event')
+        await upsertAlert(tx, new Date())
+        await expect(emit(tx, { too_big: 'x'.repeat(5000) })).rejects.toThrow()
+        await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT threshold_event')
+        expect(await upsertAlert(tx, new Date())).toHaveLength(1) // the first upsert went with the savepoint
+        await emit(tx, { asset_type: 'pond', asset_code: code, sensor: 'dissolved_oxygen', value: 3.1, bound: 4, direction: 'below' })
+      })
+      expect(await eventRows()).toHaveLength(1)
+    })
+
+    it('the upsert lets one event through per 15 minutes and direction, and refuses a direction other than below or above', async () => {
+      const t0 = new Date('2026-12-01T10:00:00Z')
+      await prisma.$executeRaw`DELETE FROM telemetry.alert_state WHERE asset_code = ${code}`
+      expect(await upsertAlert(prisma, t0)).toHaveLength(1)
+      expect(await upsertAlert(prisma, new Date(t0.getTime() + 5 * 60_000))).toHaveLength(0)
+      expect(await upsertAlert(prisma, new Date(t0.getTime() + 15 * 60_000))).toHaveLength(1) // exactly 15 minutes: allowed
+      await expect(prisma.$executeRaw`INSERT INTO telemetry.alert_state VALUES ('ST', 'pond', ${code}, 'ph', 'sideways', now())`).rejects.toThrow(/direction/)
+    })
+  })
+
   describe('events of a plugin', () => {
     const appId = `app${Date.now()}`
     let emitter: import('@/infrastructure/apps/CoreAppEventEmitter').CoreAppEventEmitter

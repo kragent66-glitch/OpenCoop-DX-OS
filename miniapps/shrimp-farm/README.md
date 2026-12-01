@@ -49,8 +49,11 @@ miniapps/shrimp-farm/
 | `/feedings` | cả ba vai | Nhật ký cho ăn. Sửa tại chỗ chỉ trong ngày ghi (giờ Việt Nam); sau đó chỉ thêm dòng đính chính. Nông hộ chỉ sửa hoặc đính chính dòng của mình |
 | `/harvests` | trưởng HTX, cán bộ | Tạo lô `<HTX>-<YYYYMMDD>-<n>` (n đếm từ 1 theo HTX và ngày thu). Mỗi lô ghi `HARVEST_RECORDED` vào chuỗi kiểm toán, chủ thể `lot:<mã lô>`. Lưu xong quay về danh sách, nơi lô mới có đường dẫn "Trang công khai" |
 | `/public/<HTX>/lot/<mã lô>` | công khai | Trang truy xuất: ao, ngày thu, khối lượng, cho ăn 30 ngày trước, mã băm sự kiện, "Chuỗi kiểm toán còn nguyên" hoặc "có vấn đề", mã QR. Không hiện tên người, không hiện tên ao |
-| `/agent/pond-watch` | token `agent` | Worker mỗi 30 phút: trung bình DO 60 phút gần nhất dưới 4 mg/L thì gợi ý `notify_low_oxygen`. Chỉ gợi ý |
+| `/agent/pond-watch` | token `agent` | Worker mỗi 30 phút: trung bình DO 60 phút gần nhất dưới 4 mg/L thì gợi ý `notify_low_oxygen`, rồi gợi ý `notify_pond_reminder` cho mốc giám sát và lịch thu vướng ngưng thuốc. Còn được agent gọi ngay khi lõi báo số đo oxy dưới 4 mg/L (`?subject=pond:<mã>`): xét số đo mới nhất của ao đó trong 60 phút, không lấy trung bình. Cần lõi từ 1.35.0. Chỉ gợi ý |
 | `/agent/actions/notify-low-oxygen` | token của `dxos-apps-actor` | Sau khi người duyệt: báo quản lý và cán bộ qua API thông báo của lõi |
+| `/agent/actions/notify-pond-reminder` | token của `dxos-apps-actor` | Sau khi người duyệt: kiểm lại lý do nhắc việc, báo quản lý, cán bộ và hộ nuôi của ao |
+| `/agent/actions/record-feeding` | token của `dxos-apps-actor` (người duyệt là trưởng HTX hoặc cán bộ) | Từ 0.3.0, sau khi người duyệt một bản nháp của xã viên: ghi một dòng `feedings` với người ghi là người gửi (`X-Dxos-Requested-By-*`, không phải người duyệt) và ngày cho ăn là ngày Việt Nam của `X-Dxos-Requested-At`. Thiếu người gửi thì 400 "Thiếu người ghi nhật ký."; ao không có hoặc đã ngừng nuôi thì 400; `amount_kg` trên 200 cũng 400 kèm lý do của chặn ("Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg."), vì app tự kiểm lại luật của mình. Cần lõi từ 1.36.0 |
+| `/agent/checks/pond_active` | token của `dxos-apps-actor` (mọi vai) | Từ 0.3.0, kiểm của `record_feeding`: `?pond_code=` trả `{ok: true}` hoặc `{ok: false, reason_vi: "Ao <mã> không có hoặc đã ngừng nuôi."}`; chỉ đọc |
 | `/dashboards/overview` | trưởng HTX, cán bộ | Thẻ: ao đang nuôi, ao cần chú ý, thu hoạch tháng này (kg), lô tháng này |
 
 Địa chỉ công khai có HTX ngay sau `/public/` vì web proxy chỉ phục vụ trang công khai của HTX đã bật app (`docs/miniapps.md`, mục 2).
@@ -60,6 +63,8 @@ miniapps/shrimp-farm/
 **Giới hạn và độ bền.** Mỗi request có một hạn chót cho cả lời gọi lõi và truy vấn (8 giây cho trang, 12 giây cho worker). Trang ao đọc bốn cảm biến cùng lúc; worker đọc tối đa 4 ao cùng lúc và trả 502 khi không đọc được ao nào (lỗi một phần thì bỏ qua ao đó và ghi log). Số đo chỉ được đánh giá khi mới hơn 60 phút; cũ hơn thì hiện "Số đo cũ", chưa có thì "Chưa có số đo". Kết quả kiểm chuỗi của một lô được nhớ 60 giây (tối đa 500 lô) để lượt xem công khai không tốn lời gọi lõi nào. Lô và sự kiện kiểm toán của nó được lưu trong một giao dịch: ghi kiểm toán lỗi thì không có lô nào được lưu. Token của agent và token của `dxos-apps-actor` (nhận ra qua vai `agent` và `azp`) chỉ được nhận ở route của chúng, không ở trang của người dùng.
 
 **Trang công khai lộ gì.** Mã lô `<HTX>-<YYYYMMDD>-<n>` đánh số tuần tự nên đoán được. Với mỗi HTX đã bật app, ai biết mã đều đọc được mã ao, ngày thu, khối lượng, cỡ tôm, các dòng cho ăn chưa bị đính chính, mã băm sự kiện và kết quả kiểm chuỗi; không có tên người hay tên ao.
+
+**Nhắn một câu là ghi nhật ký (từ 0.3.0).** Hành động `record_feeding` khai `origins: [user]`, nên trên Telegram trưởng HTX, cán bộ và nông hộ ST chỉ cần nhắn "ao A1 cho ăn 12 kg thức ăn số 2" (hoặc gửi ảnh kèm chú thích đó). Trợ lý tách ao, loại thức ăn và số kg; trường nào thiếu được hỏi lại, ảnh là tuỳ chọn. Số kg là số nguyên từ 1, và trên 200 kg bị chặn ngay với lời giải thích "Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg." (con số chặn lỗi gõ thêm số 0, không thay cho định mức). Người duyệt (trưởng HTX hoặc cán bộ) bấm duyệt một chạm; người gửi nhận "Đã ghi: …". Trưởng HTX tự gửi và tự duyệt được vì việc này `low`, không `money`, không `food_safety`.
 
 **Worker không tự làm gì.** `pond-watch` lấy HTX từ claim `htx_code` của token agent, gọi lõi ở chế độ app (`X-Dxos-Htx`) để đọc số đo, và chỉ trả `suggestions`. Hành động `notify_low_oxygen` (tên hành động của manifest không nhận dấu `-`) do web gọi sau khi người duyệt, bằng token của `dxos-apps-actor`. Danh tính người duyệt nằm ở ba header `X-Dxos-Acting-Sub`, `-Role`, `-Htx`; app chỉ đọc chúng khi `azp` của token là `dxos-apps-actor` và vai là `manager` hoặc `officer` (như `read_claims` của app kit). Gọi trực tiếp hành động bằng token người dùng bị từ chối (403). Hành động gửi một thông báo cho cả quản lý và cán bộ (một lời gọi, không kèm đường dẫn).
 
@@ -75,10 +80,10 @@ Trang ao có thêm: hình thức nuôi (`THAM_CANH` hoặc `QCCT`), tuyến kên
 
 ## Giống và giấy kiểm dịch từ 0.3.0 (spec 2026-11-30, Q2)
 
-- **Cần lõi có `PUT /files/content` và `GET /files/content`** (cùng PR này, phát hành sau 1.32.0). App trong `dxos-apps-net` không tới được `upload_url` của `POST /files`, nên gửi nội dung tệp qua cổng; khi mở tệp, app đọc byte qua cổng và trả về dạng tệp tải xuống, vì web không cho trang của app chuyển hướng ra địa chỉ S3. Manifest khai `requires.core: ">=1.30.0"` vì trình kiểm manifest không nhận phiên bản lõi chưa phát hành; nâng lên phiên bản có API này khi lõi phát hành. Trên lõi chưa có API này, tải giấy kiểm dịch và ảnh báo bệnh báo "Lõi chưa nhận tệp" (502).
+- **Cần lõi có `PUT /files/content` và `GET /files/content`** (cùng PR này). App trong `dxos-apps-net` không tới được `upload_url` của `POST /files`, nên gửi nội dung tệp qua cổng; khi mở tệp, app đọc byte qua cổng và trả về dạng tệp tải xuống, vì web không cho trang của app chuyển hướng ra địa chỉ S3. Manifest khai `requires.core: ">=1.36.0"`. Trên lõi chưa có API này, tải giấy kiểm dịch và ảnh báo bệnh báo "Lõi chưa nhận tệp" (502).
 - Kết quả quét không lưu trong app: mỗi lần hiện danh sách giấy và mỗi lần lưu lô giống, app hỏi lõi, vì bộ quét có thể cách ly tệp muộn.
 - Khoá ngoại của `seed_batches` tới giấy kiểm dịch, lịch thả, trại và ao đều mang `htx_code`, nên một lô không thể trỏ sang dữ liệu của HTX khác dù app có lỗi.
-- Form tải giấy là form duy nhất nhận tệp: chỉ `POST /certificates` được thân tới 10 MB + 64 KB, mọi route khác vẫn 16 KB.
+- Hai form nhận tệp: `POST /certificates` được thân tới 10 MB + 64 KB, `POST /incidents` tới 30 MB + 64 KB; mọi route khác vẫn 16 KB.
 
 ## Sức khoẻ ao từ 0.4.0 (spec 2026-11-30, Q4 đến Q6)
 

@@ -17,7 +17,8 @@ FIXTURES = Path(__file__).parent / "fixtures"
 BASE_PATH = repo_root() / "platform" / "gateway" / "apisix.yaml"
 
 
-ACTING = ["X-DXOS-Acting-Sub", "X-DXOS-Acting-Role", "X-DXOS-Acting-Htx"]
+ACTING = ["X-DXOS-Acting-Sub", "X-DXOS-Acting-Role", "X-DXOS-Acting-Htx", "X-DXOS-Requested-By-Sub", "X-DXOS-Requested-By-Name",
+          "X-DXOS-Requested-By-Role", "X-DXOS-Requested-At"]
 SECRET = "test-gateway-secret"
 GATEWAY = {"X-Dxos-App-Gateway": SECRET}
 
@@ -48,6 +49,19 @@ def by_id(routes):
 
 def merged_routes(base_text, fragments):
     return by_id(yaml.safe_load(render_gateway(base_text, fragments))["routes"])
+
+
+def test_every_plugin_of_the_generated_routes_is_loaded_by_apisix(agent_manifest):
+    # What gateway-sync writes must also use only plugins that platform/gateway/config.yaml loads, or APISIX drops the route.
+    agent_manifest["requires"]["services"] = ["audit"]
+    agent_manifest["agent"]["actions"][0]["guardrails"] = {"checks": ["pond_active"]}
+    agent_manifest["agent"]["checks_path"] = "/agent/checks"
+    named = set()
+    for route in app_routes(agent_manifest, SECRET):
+        named |= set(route["plugins"])
+    loaded = set(yaml.safe_load((BASE_PATH.parent / "config.yaml").read_text(encoding="utf-8"))["plugins"])
+    assert {"proxy-rewrite", "openid-connect", "limit-count"} <= named
+    assert named <= loaded, sorted(named - loaded)
 
 
 def test_public_route_has_no_auth(manifest):
@@ -199,7 +213,7 @@ def test_sync_rejects_foreign_fragment_route(tmp_path, manifest, field, value):
     assert target.read_bytes() == before
 
 
-def test_every_route_but_the_actor_routes_strips_the_acting_headers(agent_manifest):
+def test_every_route_but_the_actor_and_check_routes_strips_the_acting_headers(agent_manifest):
     routes = by_id(app_routes(agent_manifest, SECRET))
     assert {i for i in routes if "-actor-" in i} == {"app-tea-tour-actor-1", "app-tea-tour-actor-2"}
     for route_id, route in routes.items():
@@ -208,6 +222,49 @@ def test_every_route_but_the_actor_routes_strips_the_acting_headers(agent_manife
         assert headers["set"] == GATEWAY, route_id  # public, protected, agent and actor routes alike
         assert (removed is None) == ("-actor-" in route_id), route_id
         assert removed in (None, ACTING)
+
+
+@pytest.fixture
+def check_manifest(manifest):
+    manifest["id"] = "shrimp-farm"
+    manifest["agent"] = {"suggestions": "/agent/suggestions", "checks_path": "/agent/checks", "actions": [
+        {"name": "a", "path": "/agent/actions/a", "guardrails": {"checks": ["pond_active", "pond_empty"]}},
+        {"name": "b", "path": "/agent/actions/b", "guardrails": {"checks": ["pond_active"]}},
+        {"name": "c", "path": "/agent/actions/c"}]}
+    return manifest
+
+
+def test_each_distinct_check_name_gets_one_internal_get_route(check_manifest, base_text):
+    routes = merged_routes(base_text, {"shrimp-farm": app_routes(check_manifest, SECRET)})
+    assert sorted(i for i in routes if "-check-" in i) == ["app-shrimp-farm-check-1", "app-shrimp-farm-check-2"]
+    route = routes["app-shrimp-farm-check-1"]
+    assert route["uri"] == "/apps/shrimp-farm/agent/checks/pond_active"
+    assert routes["app-shrimp-farm-check-2"]["uri"] == "/apps/shrimp-farm/agent/checks/pond_empty"
+    assert route["methods"] == ["GET"] and route["priority"] == 100
+    assert route["vars"] == [["server_port", "==", "9081"]]
+    oidc = route["plugins"]["openid-connect"]
+    assert oidc["claim_schema"]["required"] == ["aud", "azp"]
+    assert oidc["claim_schema"]["properties"]["azp"] == {"enum": ["dxos-apps-actor"]}
+    assert oidc["claim_schema"]["properties"]["aud"] == AUD
+    assert "realm_access" not in oidc["claim_schema"]["properties"]
+    assert route["plugins"]["proxy-rewrite"]["headers"] == {"set": GATEWAY}  # the Acting and Requested-By headers reach the app
+
+
+def test_requested_by_headers_are_removed_everywhere_but_actor_and_check_routes(check_manifest):
+    routes = by_id(app_routes(check_manifest, SECRET))
+    requested = ["X-DXOS-Requested-By-Sub", "X-DXOS-Requested-By-Name", "X-DXOS-Requested-By-Role", "X-DXOS-Requested-At"]
+    assert any("-protected-" in i for i in routes) and any("-public-" in i for i in routes) and any("-agent-" in i for i in routes)
+    for route_id, route in routes.items():
+        removed = route["plugins"]["proxy-rewrite"]["headers"].get("remove")
+        if "-actor-" in route_id or "-check-" in route_id:
+            assert removed is None, route_id
+        elif "-core-" not in route_id:
+            assert all(h in removed for h in requested), route_id
+
+
+def test_no_checks_means_no_check_route(agent_manifest, manifest):
+    assert not [i for i in by_id(app_routes(agent_manifest, SECRET)) if "-check-" in i]
+    assert not [i for i in by_id(app_routes(manifest, SECRET)) if "-check-" in i]
 
 
 def test_actor_route_is_exact_internal_and_needs_the_actor_client(agent_manifest, base_text):
@@ -466,3 +523,41 @@ def test_sync_accepts_worker_routes(tmp_path, agent_manifest):
     repo = make_repo(tmp_path)
     write_fragment(repo, "tea-tour", app_routes(agent_manifest, SECRET))
     sync_gateway(repo)
+
+
+def test_sync_accepts_check_routes_and_keeps_their_headers(tmp_path, check_manifest):
+    repo = make_repo(tmp_path)
+    write_fragment(repo, "shrimp-farm", app_routes(check_manifest, SECRET))
+    sync_gateway(repo)
+    merged = by_id(yaml.safe_load((repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8"))["routes"])
+    assert "remove" not in merged["app-shrimp-farm-check-1"]["plugins"]["proxy-rewrite"]["headers"]
+    assert merged["app-shrimp-farm-protected-1"]["plugins"]["proxy-rewrite"]["headers"]["remove"] == ACTING
+
+
+def test_sync_adds_the_requested_by_headers_to_an_old_fragment(tmp_path, manifest):
+    repo = make_repo(tmp_path)
+    routes = app_routes(manifest, SECRET)
+    for route in routes:
+        route["plugins"]["proxy-rewrite"]["headers"]["remove"] = ACTING[:3]  # written before actor v2
+    write_fragment(repo, "tea-tour", routes)
+    sync_gateway(repo)
+    merged = by_id(yaml.safe_load((repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8"))["routes"])
+    assert all(merged[r["id"]]["plugins"]["proxy-rewrite"]["headers"]["remove"] == ACTING for r in routes)
+
+
+def test_a_trailing_slash_on_checks_path_does_not_double_the_slash(check_manifest):
+    check_manifest["agent"]["checks_path"] = "/agent/checks/"
+    routes = by_id(app_routes(check_manifest, SECRET))
+    assert routes["app-shrimp-farm-check-1"]["uri"] == "/apps/shrimp-farm/agent/checks/pond_active"
+
+
+def test_sync_adds_requested_by_headers_on_routes_of_an_app_whose_id_contains_check(tmp_path, manifest):
+    manifest["id"] = "quality-check-log"
+    repo = make_repo(tmp_path)
+    routes = app_routes(manifest, SECRET)
+    for route in routes:
+        route["plugins"]["proxy-rewrite"]["headers"]["remove"] = ACTING[:3]
+    write_fragment(repo, "quality-check-log", routes)
+    sync_gateway(repo)
+    merged = by_id(yaml.safe_load((repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8"))["routes"])
+    assert all(merged[r["id"]]["plugins"]["proxy-rewrite"]["headers"]["remove"] == ACTING for r in routes)

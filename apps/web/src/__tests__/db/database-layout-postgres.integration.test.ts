@@ -83,6 +83,20 @@ maybe('database layout on a real Postgres', () => {
     expect(left).toEqual([])
   })
 
+  // Spec 7 item 1, exactly: PostGIS keeps spatial_ref_sys in public (the one deviation from "only _prisma_migrations").
+  it('holds exactly the expected tables in public, core and app_tea', async () => {
+    const at = (schema: string) => rows<{ table: string }>(`SELECT tablename AS "table" FROM pg_tables WHERE schemaname = '${schema}' ORDER BY 1`)
+      .then((r) => r.map((x) => x.table).sort())
+    const outbox = ['outbox', 'outbox_cursors', 'outbox_failures', 'outbox_subscriptions']
+    const modelsIn = (schema: string) => modelTables().filter((m) => m.schema === schema).map((m) => m.table)
+    expect(await at('public')).toEqual(['_prisma_migrations', 'spatial_ref_sys'])
+    expect(await at('core')).toEqual([...modelsIn('core'), ...outbox].sort())
+    expect(modelsIn('core')).toHaveLength(8)
+    const tea = await at('app_tea')
+    expect(tea).toEqual(modelsIn('app_tea').sort())
+    expect(tea).toHaveLength(28)
+  })
+
   // The trigger of a table is looked up in the schema its model names, so the check survives a move of the table.
   const triggersOn = async (tgname: string, tables: string[]) => {
     const schemaOf = new Map(modelTables().map((m) => [m.table, m.schema]))

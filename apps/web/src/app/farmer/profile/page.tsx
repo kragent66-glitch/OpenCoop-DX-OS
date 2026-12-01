@@ -7,6 +7,7 @@ import { Camera, KeyRound, Lock, Pencil, Smartphone } from 'lucide-react'
 import { auth } from '@/auth'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { TelegramLinkCard } from '@/components/features/telegram/TelegramLinkCard'
+import { ZaloLinkCard } from '@/components/features/zalo/ZaloLinkCard'
 import { FarmerZaloOptOut } from '@/components/features/zalo/FarmerZaloOptOut'
 import { SignOutButton } from '@/components/features/farmer-web/SignOutButton'
 import kit from '@/components/features/farmer-web/kit.module.css'
@@ -151,6 +152,8 @@ export default async function FarmerProfilePage() {
       </section>
 
       <TelegramLinkCard role="farmer" />
+
+      <ZaloLinkCard />
 
       {household && hasPack(htx?.enabled_packs ?? [], 'tea-core') && <FarmerZaloOptOut householdId={household.id} />}
 

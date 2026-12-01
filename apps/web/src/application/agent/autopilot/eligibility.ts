@@ -4,6 +4,7 @@
 import { SETTING_KEYS, type ThresholdSetting } from '@/application/agent/actions/agent-settings-update.action'
 import type { ActionDefinition } from '@/application/agent/action-catalog'
 import type { Evidence, Origin } from '@/domain/agent/proposal'
+import type { StoredPolicy } from '@/domain/agent/policy'
 
 export interface EligibilityConfig {
   unlockedKinds: readonly string[]
@@ -13,6 +14,8 @@ export interface EligibilityProposal {
   origin: Origin
   payload: Record<string, unknown>
   evidence: Evidence
+  /** The verdicts stored at creation; a `require_human` one means a person decides. */
+  policy?: StoredPolicy | null
 }
 
 export interface Eligibility {
@@ -20,15 +23,8 @@ export interface Eligibility {
   reason: string
 }
 
-const MINUTE_MS = 60_000
-const HOUR_MS = 60 * MINUTE_MS
-
-/** The blocking window of a kind by risk. A zero window means the next tick. */
-export function windowFor(definition: Pick<ActionDefinition, 'kind' | 'risk' | 'money'>): number {
-  if (definition.kind === 'strategy.adopt') return 48 * HOUR_MS
-  if (definition.money) return 2 * HOUR_MS
-  if (definition.risk === 'high') return 2 * HOUR_MS
-  if (definition.risk === 'medium') return 15 * MINUTE_MS
+/** An eligible proposal has no blocking window: the next tick runs it (spec §4.3 drops the medium, high, money and strategy windows). */
+export function windowFor(_definition: Pick<ActionDefinition, 'kind' | 'risk' | 'money'>): number {
   return 0
 }
 
@@ -58,21 +54,24 @@ function onlyTightens(payload: Record<string, unknown>, current: Record<string, 
 }
 
 /**
- * Whether a proposal may run on its own (spec §11.1). Pure: the mode itself is checked by the caller.
- * Never-kinds, unopened unlockable kinds, user proposals and kinds a manager cannot decide are never eligible.
+ * Whether a proposal may run on its own (spec §4.3, the one place). Pure: the mode itself is checked by the caller.
+ * Only an agent proposal of a low-risk, `auto` kind that is not money, not food safety and has no `require_human`
+ * verdict, and that a manager may decide. `unlockable` and `never` kinds are never eligible.
  */
 export function autoEligibility(
   proposal: EligibilityProposal,
   definition: ActionDefinition,
-  config: EligibilityConfig,
+  // Kept for the callers' signature: the unlocked kinds no longer open anything.
+  _config: EligibilityConfig,
   /** The cooperative's stored thresholds of the agent; the tick passes them so the run never trusts the evidence alone. */
   liveThresholds?: Record<string, unknown>
 ): Eligibility {
   if (proposal.origin !== 'agent') return { eligible: false, reason: 'origin_user' }
-  if (definition.autonomy === 'never') return { eligible: false, reason: 'never' }
-  if (definition.autonomy === 'unlockable' && !config.unlockedKinds.includes(definition.kind)) {
-    return { eligible: false, reason: 'not_unlocked' }
-  }
+  if (definition.risk !== 'low') return { eligible: false, reason: 'not_low' }
+  if (definition.money) return { eligible: false, reason: 'money' }
+  if (definition.foodSafety) return { eligible: false, reason: 'food_safety' }
+  if (proposal.policy?.verdicts.some((v) => v.outcome === 'require_human')) return { eligible: false, reason: 'require_human' }
+  if (definition.autonomy !== 'auto') return { eligible: false, reason: 'never' }
   if (!definition.approverRoles.includes('manager')) return { eligible: false, reason: 'manager_cannot_decide' }
   if (
     definition.kind === 'agent.settings.update' &&
@@ -93,7 +92,7 @@ export function autoEligibility(
   return { eligible: true, reason: 'ok' }
 }
 
-/** The shadow value: eligibility with every unlockable kind treated as opened. */
+/** The shadow value written for every proposal to feed the probation: what the rule would say with the mode on. */
 export function shadowEligibility(proposal: EligibilityProposal, definition: ActionDefinition): boolean {
-  return autoEligibility(proposal, definition, { unlockedKinds: [definition.kind] }).eligible
+  return autoEligibility(proposal, definition, { unlockedKinds: [] }).eligible
 }

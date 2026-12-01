@@ -4,7 +4,7 @@
 import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 import { Prisma } from '@prisma/client'
-import { DomainError, NotFoundError, ValidationError, ForbiddenError, NoHtxError, UnauthorizedError, CoreUnauthorizedError, CoreUnavailableError, WithdrawalBelowFloorError, ConflictError, UnprocessableError } from '@/domain/errors'
+import { DomainError, NotFoundError, ValidationError, ForbiddenError, NoHtxError, UnauthorizedError, CoreUnauthorizedError, CoreUnavailableError, WithdrawalBelowFloorError, ConflictError, UnprocessableError, PolicyBlockedError, PolicyCheckUnavailableError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
 
 type RouteHandler<TContext = any> = (req: Request, context: TContext) => Promise<NextResponse>
@@ -92,6 +92,18 @@ export function withErrorHandler<TContext = any>(handler: RouteHandler<TContext>
         return NextResponse.json(
           { error: { code: 'WITHDRAWAL_BELOW_FLOOR', message: err.message } },
           { status: 422 }
+        )
+      }
+      if (err instanceof PolicyBlockedError) {
+        return NextResponse.json(
+          { error: { code: err.code, message: err.message, reasons: err.reasons } },
+          { status: 400 }
+        )
+      }
+      if (err instanceof PolicyCheckUnavailableError) {
+        return NextResponse.json(
+          { error: { code: err.code, message: err.message } },
+          { status: 503 }
         )
       }
       if (err instanceof ValidationError) {

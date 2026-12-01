@@ -22,6 +22,7 @@ export function soilLabel(moisture: number, temperature: number): string {
 /** Routes: `GET /api/farm/parcels/[id]/soil-health`; the same Open-Meteo readings, without the 30-day chart. */
 export const soilTool: ChatTool = {
   name: 'soil',
+  pack: 'tea-core',
   titleVi: 'Sức khỏe đất',
   roles: ['farmer', 'officer', 'manager'],
   routes: ['GET /api/farm/parcels/[id]/soil-health'],

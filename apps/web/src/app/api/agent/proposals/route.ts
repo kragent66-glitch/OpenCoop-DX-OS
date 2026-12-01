@@ -3,11 +3,11 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
-import { ensureAppActions, getAction, type ApproverRole } from '@/application/agent/action-catalog'
+import { ensureAppActions } from '@/application/agent/action-catalog'
 import { ListProposalsUseCase } from '@/application/agent/ListProposalsUseCase'
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
-import { type JournalSubject } from '@/application/agent/actions/journal-labels'
-import { journalEntryIds, loadJournalSubjects } from '@/application/agent/journal-subjects'
+import { loadJournalSubjects } from '@/application/agent/journal-subjects'
+import { proposalItem } from '@/application/agent/proposal-item'
 import { touchManagerActivity } from '@/application/agent/autopilot/manager-activity'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
@@ -36,20 +36,7 @@ async function getAgentProposals(request: Request) {
   if (proposals.some((p) => p.kind.startsWith('app.'))) await ensureAppActions()
   const labels = await loadJournalSubjects(proposals, tenant.htxProfileId)
 
-  const data = proposals.map((p) => {
-    const def = getAction(p.kind, tenant.htxCode)
-    const subjects = Array.from(new Set(journalEntryIds(p)))
-      .map((id) => labels.get(id))
-      .filter((subject): subject is JournalSubject => Boolean(subject))
-    return {
-      ...p,
-      titleVi: def?.titleVi ?? p.kind,
-      preview: def ? def.preview(p.payload, labels, p.evidence) : [],
-      canDecide: Boolean(def && def.approverRoles.includes(tenant.role as ApproverRole)),
-      editableFields: def?.editableFields ?? [],
-      subjects,
-    }
-  })
+  const data = proposals.map((p) => proposalItem(p, tenant, labels))
 
   return NextResponse.json({ data })
 }

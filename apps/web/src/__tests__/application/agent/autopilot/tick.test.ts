@@ -10,6 +10,7 @@ jest.mock('@/infrastructure/db/repositories/prisma-app-store-repository', () => 
 jest.mock('@/application/appbuilder/install-check', () => ({ assertInstallable: jest.fn(async () => undefined), assertRemovable: jest.fn() }))
 jest.mock('@/application/apps/app-store.usecase', () => ({ AppStoreUseCase: jest.fn(() => ({ requestChange: jest.fn(async () => 'PENDING') })) }))
 
+import { notificationInternalAction } from '@/application/agent/actions/notification-internal.action'
 import { DecideProposalUseCase } from '@/application/agent/DecideProposalUseCase'
 import { RunAutopilotTickUseCase, type RunAutopilotTickDeps } from '@/application/agent/autopilot/RunAutopilotTickUseCase'
 import { evidenceDigest } from '@/domain/agent/evidence'
@@ -17,8 +18,6 @@ import { disabledConfig, type AutopilotConfig, type StopReason } from '@/domain/
 import type { AutopilotRepository } from '@/domain/agent/ports/AutopilotRepository'
 import type { Proposal } from '@/domain/agent/proposal'
 import { DomainError } from '@/domain/errors/DomainError'
-
-const assertInstallable = jest.requireMock('@/application/appbuilder/install-check').assertInstallable
 
 const NOW = new Date('2026-11-27T05:00:00.000Z') // 12:00 in Vietnam
 const HTX = 'TC'
@@ -83,6 +82,14 @@ class FakeAutopilot implements AutopilotRepository {
     row.proposal.runAt = null
     row.claimed = false
   }
+  async releaseClaim(_htx: string, id: string) {
+    this.rows.get(id)!.claimed = false
+  }
+  async releaseClaims(_htx: string, ids: string[]) {
+    ids.forEach((id) => (this.rows.get(id)!.claimed = false))
+    return ids.length
+  }
+  async dayItems() { return [] }
   async block(_htx: string, id: string, userId: string) {
     const row = this.rows.get(id)
     if (!row) return 'not_found' as const
@@ -135,7 +142,10 @@ function makeProposal(over: Partial<Proposal> = {}): Proposal {
   }
 }
 
-function setup(roles: { roles: string[]; enabled: boolean; htxCode: string | null } | null | Error = { roles: ['manager'], enabled: true, htxCode: HTX }) {
+function setup(
+  roles: { roles: string[]; enabled: boolean; htxCode: string | null } | null | Error = { roles: ['manager'], enabled: true, htxCode: HTX },
+  clock?: () => number
+) {
   const fake = new FakeAutopilot()
   const decide = jest.fn<ReturnType<RunAutopilotTickDeps['decide']>, Parameters<RunAutopilotTickDeps['decide']>>(async () => ({
     outcome: 'executed',
@@ -156,6 +166,7 @@ function setup(roles: { roles: string[]; enabled: boolean; htxCode: string | nul
     liveSettings: async (_htx, agent) => liveRows.get(agent) ?? null,
     notifier,
     now: () => NOW,
+    ...(clock && { clock }),
   })
   return { fake, decide, notifier, tick, readRole, liveRows }
 }
@@ -195,12 +206,13 @@ describe('RunAutopilotTickUseCase', () => {
     expect(fake.rows.get(id)!.proposal.runAt).toBeNull()
   })
 
-  test('a settings change that tightens the live value runs', async () => {
+  test('a settings change is medium risk: even a tightening one goes back to a person', async () => {
     const { fake, tick, decide, liveRows } = setup()
     liveRows.set('field-watch', { thresholds: { silent_hours: 6 }, schedule: null })
-    fake.add({ agent: 'improvement', kind: 'agent.settings.update', risk: 'medium', payload: { agent: 'field-watch', thresholds: { silent_hours: 4 } } })
-    expect((await tick.execute(HTX)).ran).toBe(1)
-    expect(decide).toHaveBeenCalledTimes(1)
+    const id = fake.add({ agent: 'improvement', kind: 'agent.settings.update', risk: 'medium', payload: { agent: 'field-watch', thresholds: { silent_hours: 4 } } })
+    expect(await tick.execute(HTX)).toMatchObject({ ran: 0, returned: 1 })
+    expect(decide).not.toHaveBeenCalled()
+    expect(fake.rows.get(id)!.proposal.runAt).toBeNull()
   })
 
   test.each([
@@ -231,8 +243,8 @@ describe('RunAutopilotTickUseCase', () => {
 
   test('tick never runs a blocked or stopped proposal', async () => {
     const { fake, tick, decide } = setup()
-    const blocked = fake.add({ kind: 'journal.reject', risk: 'medium' })
-    fake.add({ kind: 'journal.reject', risk: 'medium' })
+    const blocked = fake.add()
+    fake.add()
     expect(await fake.block(HTX, blocked, 'off-1')).toBe('blocked')
     const result = await tick.execute(HTX)
     expect(result.ran).toBe(1)
@@ -363,6 +375,28 @@ describe('RunAutopilotTickUseCase', () => {
       expect(await tick.execute(HTX)).toEqual({ ran: 0, failed: 2, returned: 1, stopped: null })
     })
 
+    test('a policy block goes back to a person; a check that did not answer is neither a run nor a failure', async () => {
+      const { fake, tick, decide } = setup()
+      fake.add()
+      fake.add()
+      decide
+        .mockResolvedValueOnce({ outcome: 'policy_blocked', reasons: [{ rule: 'bounds', reason_vi: 'x' }] })
+        .mockResolvedValueOnce({ outcome: 'check_unavailable' })
+      expect(await tick.execute(HTX)).toEqual({ ran: 0, failed: 0, returned: 1, stopped: null })
+    })
+
+    test('an unanswered check frees the claim and keeps the window, so the next tick tries again', async () => {
+      const { fake, tick, decide } = setup()
+      const id = fake.add()
+      decide.mockResolvedValueOnce({ outcome: 'check_unavailable' })
+      await tick.execute(HTX)
+      const row = fake.rows.get(id)!
+      expect(row.claimed).toBe(false)
+      expect(row.proposal.runAt).not.toBeNull()
+      decide.mockResolvedValueOnce({ outcome: 'executed', result: {} })
+      expect(await tick.execute(HTX)).toMatchObject({ ran: 1 })
+    })
+
     test('a proposal someone else decided first is neither a run nor a failure', async () => {
       const { fake, tick, decide, notifier } = setup()
       fake.add()
@@ -389,12 +423,13 @@ describe('RunAutopilotTickUseCase', () => {
       expect(fake.rows.get(unlockable)!.proposal.runAt).toBeNull()
     })
 
-    test('an unlocked kind still runs', async () => {
+    test('an unlocked kind never runs: unlockable and medium kinds stay with a person', async () => {
       const { fake, tick, decide } = setup()
-      fake.config = { ...fake.config, unlockedKinds: ['miniapp.install'] }
+      fake.config = { ...fake.config, unlockedKinds: ['miniapp.install', 'journal.reject'] }
       fake.add({ kind: 'miniapp.install', payload: { app_id: 'tea-shop' } })
-      expect((await tick.execute(HTX)).ran).toBe(1)
-      expect(decide).toHaveBeenCalledTimes(1)
+      fake.add({ kind: 'journal.reject', risk: 'medium' })
+      expect(await tick.execute(HTX)).toMatchObject({ ran: 0, returned: 2 })
+      expect(decide).not.toHaveBeenCalled()
     })
 
     test('a harvest or journal approval never runs, even if a stale unlock names it', async () => {
@@ -410,23 +445,14 @@ describe('RunAutopilotTickUseCase', () => {
   describe('household message cap', () => {
     const households = { kind: 'notification.households', risk: 'medium' as const, payload: { slots: { parcel_codes: ['P1'] } } }
 
-    test('a household at two automatic messages today holds the proposal back for a person', async () => {
+    test('a message to households is medium risk: it goes to a person and the household counts are never read', async () => {
       const { fake, tick, decide } = setup()
-      fake.householdCounts = new Map([['hh-1', 2]])
+      const counts = jest.spyOn(fake, 'householdMessageCounts')
       const id = fake.add(households)
       expect(await tick.execute(HTX)).toMatchObject({ ran: 0, returned: 1 })
       expect(decide).not.toHaveBeenCalled()
+      expect(counts).not.toHaveBeenCalled()
       expect(fake.rows.get(id)!.proposal).toMatchObject({ status: 'proposed', runAt: null })
-    })
-
-    test('a message to households ends with the line that says an AI sent it', async () => {
-      const { fake, tick, decide } = setup()
-      fake.add(households)
-      fake.add()
-      await tick.execute(HTX)
-      const byKind = Object.fromEntries(decide.mock.calls.map((c) => [fake.rows.get(c[0].proposalId)!.proposal.kind, c[0]]))
-      expect(byKind['notification.households'].editedPayload).toEqual({ note_vi: '(Tin do AI của HTX gửi)' })
-      expect(byKind['notification.internal'].editedPayload).toBeUndefined()
     })
 
     test('the households template puts the suffix at the end of the body', async () => {
@@ -435,17 +461,61 @@ describe('RunAutopilotTickUseCase', () => {
       const body = renderNotification(payload.template, payload.slots, '(Tin do AI của HTX gửi)').body
       expect(body.endsWith('\n\n(Tin do AI của HTX gửi)')).toBe(true)
     })
+  })
 
-    test('one message under the cap still runs', async () => {
-      const { fake, tick } = setup()
-      fake.householdCounts = new Map([['hh-1', 1]])
-      fake.add(households)
-      expect((await tick.execute(HTX)).ran).toBe(1)
+  describe('budget (spec §4.3, Review Focus 5)', () => {
+    test('20 due items at 1 s each: the ones not reached are released, run on the next tick, and none runs twice', async () => {
+      let clockMs = 0
+      const { fake, tick, decide } = setup(undefined, () => clockMs)
+      const ids = Array.from({ length: 20 }, () => fake.add())
+      decide.mockImplementation(async (input) => {
+        clockMs += 1000 // the plugin check of this item took a second
+        const row = fake.rows.get(input.proposalId)!
+        row.proposal.status = 'executed'
+        row.proposal.runAt = null
+        return { outcome: 'executed', result: {} }
+      })
+      const first = await tick.execute(HTX)
+      expect(first.ran).toBe(8)
+      const firstRun = decide.mock.calls.map((c) => c[0].proposalId)
+      // The 12 items not reached are free to claim again and keep their window.
+      const left = ids.filter((id) => !firstRun.includes(id))
+      expect(left).toHaveLength(12)
+      for (const id of left) expect(fake.rows.get(id)).toMatchObject({ claimed: false, proposal: { status: 'proposed' } })
+      for (const id of left) expect(fake.rows.get(id)!.proposal.runAt).not.toBeNull()
+
+      clockMs = 0
+      const second = await tick.execute(HTX)
+      expect(second.ran).toBe(8)
+      clockMs = 0
+      expect((await tick.execute(HTX)).ran).toBe(4)
+      const all = decide.mock.calls.map((c) => c[0].proposalId)
+      expect(all).toHaveLength(20)
+      expect(new Set(all).size).toBe(20)
+    })
+
+    test('an item that finishes inside the budget is not cut: the budget is checked before each item', async () => {
+      let clockMs = 0
+      const { fake, tick, decide } = setup(undefined, () => clockMs)
+      fake.add()
+      fake.add()
+      decide.mockImplementation(async () => {
+        clockMs += 7999
+        return { outcome: 'executed', result: {} }
+      })
+      expect((await tick.execute(HTX)).ran).toBe(2) // 0 and 7999 are both under 8000 when the item starts
     })
   })
 })
 
 describe('the tick through the real DecideProposalUseCase', () => {
+  const internal = { template: 'sensor_silent', slots: { parcel_code: 'P-01', sensor: 'soil_moisture', hours: 12 }, subjects: ['parcel-1'] }
+  beforeEach(() => {
+    // The send of the notice is replaced by a recording fake; the decision and the tick run for real.
+    jest.spyOn(notificationInternalAction, 'execute').mockResolvedValue({})
+  })
+  afterEach(() => jest.restoreAllMocks())
+
   function realDecide(fake: FakeAutopilot) {
     const repo = {
       findById: jest.fn(async (_h: string, id: string) => fake.rows.get(id)?.proposal ?? null),
@@ -474,8 +544,7 @@ describe('the tick through the real DecideProposalUseCase', () => {
 
   test('an auto-run is audited as autopilot:<agent> with who enabled the mode (test 24)', async () => {
     const fake = new FakeAutopilot()
-    fake.add({ agent: 'harvest-ready', kind: 'miniapp.install', risk: 'high', payload: { app_id: 'tea-shop' } })
-    fake.config = { ...fake.config, unlockedKinds: ['miniapp.install'] }
+    fake.add({ agent: 'harvest-ready', kind: 'notification.internal', payload: internal })
     const { repo, useCase } = realDecide(fake)
     expect(await tickWith(fake, useCase).execute(HTX)).toMatchObject({ ran: 1 })
     const autopilot = { actor: 'autopilot:harvest-ready', enabledBy: 'mgr-1' }
@@ -487,17 +556,16 @@ describe('the tick through the real DecideProposalUseCase', () => {
     expect(repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.objectContaining({ autopilot }))
   })
 
-  test('an install the use case refuses is marked failed and not executed (test 23)', async () => {
+  test('an action the use case refuses is marked failed and not executed (test 23)', async () => {
     const fake = new FakeAutopilot()
-    fake.add({ agent: 'harvest-ready', kind: 'miniapp.install', risk: 'high', payload: { app_id: 'tea-shop' } })
-    fake.config = { ...fake.config, unlockedKinds: ['miniapp.install'] }
-    assertInstallable.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new DomainError('Mini-app chưa sẵn sàng để cài'))
+    fake.add({ agent: 'harvest-ready', kind: 'notification.internal', payload: internal })
+    jest.spyOn(notificationInternalAction, 'execute').mockRejectedValue(new DomainError('Không gửi được thông báo'))
     const { repo, useCase } = realDecide(fake)
     const result = await tickWith(fake, useCase).execute(HTX)
     expect(result).toMatchObject({ ran: 0, failed: 1 })
     expect(repo.markFailed).toHaveBeenCalledWith(
       expect.any(String),
-      'Mini-app chưa sẵn sàng để cài',
+      'Không gửi được thông báo',
       expect.objectContaining({ autopilot: { actor: 'autopilot:harvest-ready', enabledBy: 'mgr-1' } })
     )
     expect(repo.markExecuted).not.toHaveBeenCalled()
@@ -508,9 +576,8 @@ describe('the tick through the real DecideProposalUseCase', () => {
     // Evidence of a table the loaders do not know is stale by the real check.
     fake.add({
       agent: 'journal-review',
-      kind: 'journal.reject',
-      risk: 'medium',
-      payload: { entry_id: 'e1', decision: 'REQUEST_CHANGES', reason_code: 'WITHDRAWAL_PERIOD', reason_vi: 'Thiếu số ngày cách ly chuẩn 7 ngày' },
+      kind: 'notification.internal',
+      payload: internal,
     })
     const { repo } = realDecide(fake)
     const stale = new DecideProposalUseCase(repo as never, {} as never)
