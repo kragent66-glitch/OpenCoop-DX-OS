@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.39.0] - 2026-12-01
+
+### Added
+
+- **Household page and API for every cooperative (spec `2026-12-01-v2-phase4-sectors-and-sdk-design.md` §4.1, Phase 4 Task 1).** `/manager/households` is new (menu "Nông hộ" for managers, after "Quản lý thành viên"); `/officer/households` now shows the same shared list to every cooperative. A cooperative without `tea-core` sees members and contacts only: no parcel, area, share bar or detail link, and the "Quản lý thành viên" list has no parcel or area columns (table and CSV). Each household has a **Sửa** button that edits owner name, phone and address in place. The paths `/manager/households`, `/officer/households`, `/api/farm/households` and `/api/farm/households/<id>` are core in `pack-paths.ts`; the tea household detail pages stay tea. The Telegram `household.add` action admits managers as well as officers.
+
+### Changed
+
+- `POST /api/farm/households` admits `manager` as well as `officer` (other roles still 403).
+- `PUT /api/farm/households/[id]` admits `officer`, `manager` and `farmer` (own household only); `accountant` gets 403 (it used to be able to edit). Changing the phone of a household linked to an account answers 409 `HOUSEHOLD_PHONE_LOCKED`; the chat `household.edit` action is refused with the same rule.
+- Form controls of the households page are at least 44 px tall (tap target).
+
+### Upgrade notes
+
+- **No database migration.** No new table, column, service or init script change, so `make platform-up` / `make demo-up` (or the release steps in the README, "Nâng cấp một cài đặt đang chạy") only need the new web image. **The web image must be rebuilt or pulled**: the households page, the two household routes and the menus are web code.
+- **The household list page and API are core for every cooperative.** `/manager/households`, `/officer/households`, `/api/farm/households` and `/api/farm/households/<id>` no longer need `tea-core`, so a cooperative of any sector (for example `ST`, with no pack) reads the shared list. A cooperative without `tea-core` sees members and contacts only; the tea household detail pages stay tea. `GET /api/households` (the tea route) still answers 403 `PACK_NOT_ENABLED` there.
+- **Managers can create households.** `POST /api/farm/households` admits `manager` as well as `officer`; `accountant` and `farmer` still get 403. The Telegram `household.add` action is open to `officer` and `manager` for the same reason.
+- **Accountants can no longer PUT a household.** `PUT /api/farm/households/<id>` admits `officer`, `manager` and `farmer` (own household only); `accountant` gets 403 where it used to be able to edit. Tell any accountant who edited households that the page is now read-only for them (Hasura read access from 1.38.0 is unchanged).
+- **A linked household's phone is locked.** Changing `phone` of a household that has a `keycloak_user_id` answers 409 `HOUSEHOLD_PHONE_LOCKED` (the chat `household.edit` action is refused the same way); owner name and address of that household can still be changed.
+- **Members lists hide the parcel columns for non-tea cooperatives.** "Quản lý thành viên" (table and CSV export) has no parcel or area columns when the cooperative lacks `tea-core`; a script that reads those CSV columns for a non-tea cooperative must stop expecting them.
+- **Rolling back to 1.38.x needs no script** (README, "Lùi về bản trước", `PREV=1.38.0`). Nothing in the database changed, so the web goes back and nothing else; the households page of a non-tea cooperative is then gone again.
+
 ## [1.38.0] - 2026-12-01
 
 ### Added

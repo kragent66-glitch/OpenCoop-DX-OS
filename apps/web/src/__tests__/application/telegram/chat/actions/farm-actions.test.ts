@@ -352,8 +352,9 @@ describe('parcel.delete', () => {
 describe('household.add', () => {
   const a = () => action('household.add')
 
-  it('is for officers and creates the household with the phone as its code', async () => {
-    expect([...a().roles]).toEqual(['officer'])
+  it('is for officers and managers and creates the household with the phone as its code', async () => {
+    expect([...a().roles]).toEqual(['officer', 'manager'])
+    expect(await a().execute({ owner_name: 'Trần Thị C', phone: '0901234568' }, manager, deps, NOW)).toBe('Đã thêm nông hộ Trần Thị C.')
     expect(await a().execute({ owner_name: 'Trần Thị B', phone: '0901234567' }, officer, deps, NOW)).toBe('Đã thêm nông hộ Trần Thị B.')
     expect(mockFakes.hhCreate).toHaveBeenCalledWith({
       household_code: '0901234567',

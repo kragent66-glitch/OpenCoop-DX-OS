@@ -28,7 +28,7 @@ beforeEach(() => {
 
 const open = async () => {
   await act(async () => {
-    render(<MemberList />)
+    render(<MemberList tea />)
   })
   await screen.findByText('Hùng Nhiều Vai')
 }
