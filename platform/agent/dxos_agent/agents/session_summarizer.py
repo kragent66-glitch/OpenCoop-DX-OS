@@ -9,6 +9,7 @@ from typing import Any, Mapping
 from ..client import CoreGatewayClient
 from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, compute_input_hash
 from ..providers.pricing import estimate_cost_usd
+from ..schedule import DailySchedule
 from ..settings import AgentSettings, choose_providers
 
 log = logging.getLogger("dxos_agent")
@@ -160,3 +161,12 @@ def run_session_summaries_once(
         if updated >= limit:
             break
     return updated
+
+
+def run_session_retention(gateway: CoreGatewayClient, schedule: DailySchedule, now: datetime) -> int:
+    """Once a day the web deletes this cooperative's raw chat messages older than 90 days; returns how many."""
+    if not schedule.is_due(now):
+        return 0
+    deleted = gateway.purge_old_chat_messages()
+    schedule.record(now)  # only after a run that did not fail, so a failed run is retried
+    return deleted

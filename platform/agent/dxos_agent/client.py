@@ -393,6 +393,11 @@ class CoreGatewayClient:
             raise
         return True
 
+    def purge_old_chat_messages(self) -> int:
+        """Ask the web to delete this cooperative's raw chat messages past the retention; returns how many it deleted."""
+        res = self._request_json("POST", "/api/internal/agent/sessions/retention", {})
+        return int((res.get("data") or {}).get("deleted", 0))
+
     def heartbeat(self, version: str, providers: Sequence[str]) -> None:
         """Tell the web this agent is alive and which LLM providers its keys allow (contract C3)."""
         self._request_json(

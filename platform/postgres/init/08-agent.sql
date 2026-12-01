@@ -332,6 +332,8 @@ CREATE TABLE IF NOT EXISTS platform.chat_sessions (
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
+-- The summarizer leases a session for a while, so two overlapping cycles never summarize the same slice twice.
+ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS summary_claimed_at timestamptz NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS chat_sessions_one_open
   ON platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind)
   WHERE status = 'open';
@@ -352,3 +354,6 @@ CREATE TABLE IF NOT EXISTS platform.chat_messages (
 );
 CREATE INDEX IF NOT EXISTS chat_messages_session_turn
   ON platform.chat_messages (session_id, turn_index DESC);
+-- The daily retention job deletes by cooperative and age.
+CREATE INDEX IF NOT EXISTS chat_messages_retention
+  ON platform.chat_messages (htx_code, created_at);

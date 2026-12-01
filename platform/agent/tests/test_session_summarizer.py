@@ -140,3 +140,33 @@ def test_one_failing_session_does_not_stop_the_others_and_is_backed_off():
     calls_before = len(providers["anthropic"].calls)
     run_session_summaries_once(gw, providers, _settings(), NOW + timedelta(hours=2), default_provider="anthropic", backoff=backoff)
     assert any("BAD" in m[1].content for m in providers["anthropic"].calls[calls_before:])
+
+
+def test_session_retention_runs_once_a_day_and_a_failed_run_is_retried():
+    from dxos_agent.agents.session_summarizer import run_session_retention
+    from dxos_agent.schedule import DailySchedule
+    from datetime import time
+
+    class Gateway:
+        def __init__(self, fail=False):
+            self.calls = 0
+            self.fail = fail
+
+        def purge_old_chat_messages(self):
+            self.calls += 1
+            if self.fail:
+                raise RuntimeError("web down")
+            return 3
+
+    schedule = DailySchedule(time(3, 30))
+    failing = Gateway(fail=True)
+    try:
+        run_session_retention(failing, schedule, NOW)
+    except RuntimeError:
+        pass
+    assert failing.calls == 1 and schedule.last_day is None  # not recorded, so it is due again
+
+    gw = Gateway()
+    assert run_session_retention(gw, schedule, NOW) == 3
+    assert run_session_retention(gw, schedule, NOW + timedelta(hours=1)) == 0  # same Vietnam day
+    assert gw.calls == 1
