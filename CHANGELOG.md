@@ -45,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Grounded replies:** A7 does not answer questions; `reply_vi` only continues a draft, and an `unknown` result or a reset gets the fixed text on both channels.
   - **Summaries:** `saveSummary` is monotonic (newer turn only, never beyond `turn_count`), sessions are leased 10 minutes (`summary_claimed_at`, `FOR UPDATE SKIP LOCKED`), one failing session is backed off and never blocks the others, and the length caps agree (1200).
   - **Telegram follow-ups** are tied to their request: an answer that is no longer the current one is dropped, as on Zalo. The Zalo assistant turn records the text the member was sent.
-  - **Agent:** unreadable settings fail closed (paid providers wait, Ollama only); a gateway other than `api.anthropic.com` needs `DXOS_ANTHROPIC_MODEL` or is not used (one error is logged); no gateway host is tracked in the repository, and the builder egress default is back to `api.anthropic.com,api.openai.com`.
+  - **Agent:** unreadable settings fail closed (paid providers wait, Ollama only); the model is `DXOS_ANTHROPIC_MODEL`, or `claude-haiku-5-5` on every host when it is empty (no vendor-specific guess; a gateway that serves other models sets it); no gateway host is tracked in the repository, and the builder egress default is back to `api.anthropic.com,api.openai.com`.
 
 ### Upgrade notes
 

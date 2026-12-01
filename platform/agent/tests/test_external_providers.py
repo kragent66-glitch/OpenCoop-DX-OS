@@ -384,7 +384,7 @@ def test_anthropic_strips_v1_base_suffix_and_sends_non_streaming_request(anthrop
     assert res.data == {"ok": True}
 
 
-def test_config_prefers_anthropic_base_url_and_has_no_model_guess_for_a_custom_host(monkeypatch):
+def test_config_prefers_anthropic_base_url_and_uses_the_generic_default_model_for_any_host(monkeypatch):
     monkeypatch.setenv("DXOS_AGENT_PROVIDER", "anthropic")
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gateway.example.test/v1")
     monkeypatch.setenv("ANTHROPIC_API_BASE", "https://api.anthropic.com")
@@ -392,7 +392,8 @@ def test_config_prefers_anthropic_base_url_and_has_no_model_guess_for_a_custom_h
     cfg = Config.from_env()
     assert cfg.provider_name == "anthropic"
     assert cfg.anthropic_api_base == "https://gateway.example.test"
-    assert cfg.anthropic_model == ""
+    # No vendor-specific guess: the generic default for every host, as before v2.5 (smokes point the provider at a stub).
+    assert cfg.anthropic_model == "claude-haiku-5-5"
 
     monkeypatch.setenv("DXOS_ANTHROPIC_MODEL", "vendor/model-x")
     assert Config.from_env().anthropic_model == "vendor/model-x"
@@ -402,25 +403,19 @@ def test_config_prefers_anthropic_base_url_and_has_no_model_guess_for_a_custom_h
     assert Config.from_env().anthropic_model == "claude-haiku-5-5"
 
 
-def test_custom_host_without_model_is_not_used_and_logs_one_clear_error(monkeypatch, caplog):
+def test_a_key_with_a_custom_host_builds_the_provider_with_the_configured_model():
     class Tokens:
         def get_token(self):
             return "t"
 
-    monkeypatch.setattr(agent_main, "_warned_missing_model", False, raising=False)
     cfg = Config(
         interval_seconds=30,
         heartbeat_path="/tmp/x",
         anthropic_api_key="sk",
-        anthropic_model="",
+        anthropic_model="claude-haiku-5-5",
         anthropic_api_base="https://gateway.example.test",
     )
-    with caplog.at_level("ERROR", logger="dxos_agent"):
-        first = agent_main._build_providers(cfg, Tokens())
-        agent_main._build_providers(cfg, Tokens())
-    assert "anthropic" not in first
-    errors = [r for r in caplog.records if "DXOS_ANTHROPIC_MODEL" in r.getMessage()]
-    assert len(errors) == 1
+    assert "anthropic" in agent_main._build_providers(cfg, Tokens())
 
 
 def test_choose_providers_uses_default_provider_when_budget_has_no_monthly_limit():
