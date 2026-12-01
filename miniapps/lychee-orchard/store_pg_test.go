@@ -65,7 +65,7 @@ func pgFixture(t *testing.T, store *PgStore, htx string, phiDays int) (Product, 
 	if err := store.SaveBlock(ctx, htx, Block{Code: "B1", Name: "Vườn 1", PUC: "VN-PUC-1", GlobalGAP: "GG-1", AreaM2: 1000, TreeCount: 20}); err != nil {
 		t.Fatal(err)
 	}
-	product, err := store.SaveProduct(ctx, htx, Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: phiDays})
+	product, err := store.SaveProduct(ctx, htx, Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: phiDays}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestPGPhiGateFlagsAndVoid(t *testing.T) {
 	if _, err := store.VoidSpray(ctx, htx, late.Spray.ID, "lại", "m1", nil); err == nil {
 		t.Error("a spray was voided twice")
 	}
-	if err := store.SetApproval(ctx, htx, product.ID, false); err != nil {
+	if err := store.SetApproval(ctx, htx, product.ID, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.RecordSpray(ctx, htx, sprayOn("B1", today, product.ID), today, nil); err == nil {
@@ -318,10 +318,10 @@ func TestPGExportBatchRules(t *testing.T) {
 	if _, _, err := store.CloseBatch(ctx, htx, batch.Code, "m1", nil); !errors.As(err, &rule) {
 		t.Fatalf("US without irradiation closed: %v", err)
 	}
-	if err := store.SaveIrradiation(ctx, htx, batch.Code, Irradiation{Facility: "TT", On: today, DoseKgy: 0}); err == nil {
+	if err := store.SaveIrradiation(ctx, htx, batch.Code, Irradiation{Facility: "TT", On: today, DoseKgy: 0}, nil); err == nil {
 		t.Error("a partial irradiation record was saved")
 	}
-	if err := store.SaveIrradiation(ctx, htx, batch.Code, Irradiation{Facility: "Trung tâm chiếu xạ", On: today, DoseKgy: 0.4, CertNo: "CX-1"}); err != nil {
+	if err := store.SaveIrradiation(ctx, htx, batch.Code, Irradiation{Facility: "Trung tâm chiếu xạ", On: today, DoseKgy: 0.4, CertNo: "CX-1"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	hooked := false
@@ -333,7 +333,7 @@ func TestPGExportBatchRules(t *testing.T) {
 	if err := store.AddLot(ctx, htx, batch.Code, other.Code); !errors.As(err, &rule) {
 		t.Errorf("a lot was added to a closed batch: %v", err)
 	}
-	if err := store.SaveIrradiation(ctx, htx, batch.Code, Irradiation{Facility: "TT", On: today, DoseKgy: 1, CertNo: "x"}); !errors.As(err, &rule) {
+	if err := store.SaveIrradiation(ctx, htx, batch.Code, Irradiation{Facility: "TT", On: today, DoseKgy: 1, CertNo: "x"}, nil); !errors.As(err, &rule) {
 		t.Errorf("the irradiation of a closed batch changed: %v", err)
 	}
 	if _, _, err := store.CloseBatch(ctx, htx, batch.Code, "m1", nil); !errors.As(err, &rule) {

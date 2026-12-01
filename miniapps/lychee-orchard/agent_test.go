@@ -259,7 +259,7 @@ func TestPhiWatchSuggestsOnlyTheBlockThatClearsTomorrow(t *testing.T) {
 func TestPhiWatchSkipsABlockWithTomorrowsLotAndCapsAtTen(t *testing.T) {
 	server, store, _ := seededDemo(t)
 	ctx := context.Background()
-	product, _ := store.SaveProduct(ctx, "LN", Product{Name: "Thuốc Z", ActiveIngredient: "z", PhiDays: 7})
+	product, _ := store.SaveProduct(ctx, "LN", Product{Name: "Thuốc Z", ActiveIngredient: "z", PhiDays: 7}, nil)
 	for i := 0; i < 12; i++ {
 		code := fmt.Sprintf("W%02d", i)
 		_ = store.SaveBlock(ctx, "LN", Block{Code: code, Name: code})

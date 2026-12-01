@@ -140,9 +140,9 @@ Một lần chạy đầy đủ (không có mẫu đường dẫn) còn thử đ
 
 **Schema `core` và `DATABASE_URL`.** Tám bảng `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data` nằm ở schema `core`; migration đặt `search_path = "$user", public, core, app_tea` cho role chủ trong cơ sở dữ liệu này nên SQL không ghi schema (n8n, script, smoke, `./dxos`) vẫn chạy. Kết nối đang mở giữ đường dẫn cũ tới khi nối lại, nên sau `migrate` phải khởi động lại các dịch vụ (`make platform-up` khởi động lại `hasura`, `apisix` và `n8n` đang chạy; `make web-stop` dừng web trước khi migrate trên cài đặt đang chạy). `DATABASE_URL` không được có `?schema=`: Prisma ghim `search_path` về một schema và SQL thô không thấy bảng đã dời (web bỏ tham số này và cảnh báo một lần; bộ lọc không bắt khoá mã hoá phần trăm như `sch%65ma=` và `options=-c search_path=...`, hai dạng này vẫn ghim đường dẫn). SQL mới ghi `core.<bảng>` khi cần chắc chắn, không ghi `public.<bảng lõi>`. Từ v1.31.0 hai mươi tám bảng chè (`parcels`, `lots`, `member_ledger_entries`, ...; danh sách trong `scripts/schema-move-rollback-tea.sql`) nằm ở schema `app_tea` theo đúng cách đó: SQL mới ghi `app_tea.<bảng>`, không ghi `public.<bảng chè>`.
 
-### Nâng cấp từ 1.29.0 lên 1.41.0
+### Nâng cấp từ 1.29.0 lên 1.42.0
 
-Một cài đặt đi thẳng từ 1.29.x lên 1.41.0 áp mọi thay đổi dưới đây trong một lần (một lần `migrate` chạy cả hai migration). Lệnh từng bước cho ba loại cài đặt nằm ở README, mục "Nâng cấp một cài đặt đang chạy" (và "Lùi về bản trước"); ghi chú đầy đủ của từng bản nằm ở "Upgrade notes" của [CHANGELOG.md](../CHANGELOG.md). Web cũ không được chạy trong lúc `migrate` (hai migration đổi schema của bảng), và sao lưu cơ sở dữ liệu trước.
+Một cài đặt đi thẳng từ 1.29.x lên 1.42.0 áp mọi thay đổi dưới đây trong một lần (một lần `migrate` chạy cả hai migration). Lệnh từng bước cho ba loại cài đặt nằm ở README, mục "Nâng cấp một cài đặt đang chạy" (và "Lùi về bản trước"); ghi chú đầy đủ của từng bản nằm ở "Upgrade notes" của [CHANGELOG.md](../CHANGELOG.md). Web cũ không được chạy trong lúc `migrate` (hai migration đổi schema của bảng), và sao lưu cơ sở dữ liệu trước.
 
 | Bản | Cơ sở dữ liệu và dịch vụ | Việc làm tay |
 | --- | --- | --- |
@@ -158,8 +158,23 @@ Một cài đặt đi thẳng từ 1.29.x lên 1.41.0 áp mọi thay đổi dư�
 | 1.39.0 | Không migration, không bảng hay cột mới, không dịch vụ mới, không đổi metadata Hasura. Chỉ mã web: trang Nông hộ (`/manager/households`, `/officer/households`) và API `/api/farm/households` thành lõi cho mọi HTX (HTX không có `tea-core` chỉ thấy hội viên và liên hệ, danh sách hội viên bỏ cột thửa và diện tích); `manager` tạo được hộ (cả Telegram `household.add` cho `officer` và `manager`); `accountant` không còn `PUT` hộ (403); đổi số điện thoại của hộ đã liên kết tài khoản trả 409 `HOUSEHOLD_PHONE_LOCKED` | Dựng hoặc kéo lại image web (`make web-up` / `make demo-up`; gói phát hành thì `pull web` rồi `up -d`). Không bước nào khác; không cần khởi động lại Hasura |
 | 1.40.0 | Không migration, không bảng hay cột mới, không dịch vụ mới, không đổi metadata Hasura. Chỉ thêm gói pip `dxos-cli` (`platform/cli`, lệnh `dxos init`, `validate`, `reuse`, `dev`) cho người viết plugin ngoài repo; `psycopg` chuyển sang extra `operator` của gói (image CLI vận hành vẫn cài nó từ `requirements.txt`); bash `./dxos` không đổi | Không có. Người viết plugin cài gói theo `platform/cli/README.md` (thẻ `v1.40.0`) |
 | 1.41.0 | Không migration của lõi, không bảng hay cột mới của lõi, không dịch vụ mới, không đổi tệp init hay metadata Hasura. Thêm plugin `lychee-orchard` 0.1.0 (schema `app_lychee_orchard` do migration `001_init.sql` của chính nó tạo khi cài; không cài mặc định), HTX mẫu `LN` (`platform/demo/ln-htx.sql`), job CI `sector-acceptance`, và `db-integration` chạy thêm test Postgres của vải | Không có. Muốn có demo: `make demo-seed-lychee` (đã nằm trong `make demo-up`); trên realm Keycloak đang chạy ba tài khoản `manager_ln`, `officer_ln`, `farmer_ln` do `./dxos demo accounts` tạo, không phải nhập lại realm |
+| 1.42.0 | Không migration của lõi, không bảng hay cột mới của lõi, không dịch vụ mới, không đổi tệp init hay metadata Hasura (so với 1.41.0, `docker/` chỉ đổi `docker/keycloak/realm-agrimarket.json`, ba tài khoản demo; `apps/web/prisma/` không đổi). Thêm plugin `rice-coop` 0.1.0 (schema `app_rice_coop` do migration `001_init.sql` và `002_stage_reminders.sql` của chính nó tạo khi cài; không cài mặc định; cần lõi từ 1.38.0 vì ảnh số đo dùng `PUT /files/content`), HTX mẫu `MX` (`platform/demo/mx-htx.sql`), phần lúa của job `sector-acceptance` (đã đo: 15,3 phút, `timeout-minutes: 25`), và `db-integration` chạy thêm test Postgres của lúa | Không có. Muốn có demo: `make demo-seed-rice` (đã nằm trong `make demo-up`); trên realm Keycloak đang chạy ba tài khoản `manager_mx`, `officer_mx`, `farmer_mx` do `./dxos demo accounts` tạo, không phải nhập lại realm. Cài cho HTX khác: `./dxos install miniapps/rice-coop --htx <MÃ>` |
 
-Lùi về bản trước: về 1.40.x, 1.39.x, 1.38.x, 1.37.x, 1.36.x, 1.35.x, 1.34.x, 1.33.x và 1.32.x không cần SQL (1.41.0, 1.40.0, 1.39.0 và 1.38.0 không đổi cơ sở dữ liệu của lõi; 1.37.0 chỉ thêm bảng và cột mà bản cũ bỏ qua; 1.36.0 chỉ thêm hai cột nullable mà bản cũ bỏ qua; 1.35.0 chỉ thêm một bảng mà bản cũ không đọc; 1.34.0 chỉ thêm cột nullable mà web cũ bỏ qua; 1.33.0 không đổi cơ sở dữ liệu); về 1.30.x chạy script lùi của chè; về 1.29.x chạy script chè rồi script lõi. Lệnh nằm ở README, mục "Lùi về bản trước".
+Lùi về bản trước: về 1.41.x, 1.40.x, 1.39.x, 1.38.x, 1.37.x, 1.36.x, 1.35.x, 1.34.x, 1.33.x và 1.32.x không cần SQL (1.42.0, 1.41.0, 1.40.0, 1.39.0 và 1.38.0 không đổi cơ sở dữ liệu của lõi; 1.37.0 chỉ thêm bảng và cột mà bản cũ bỏ qua; 1.36.0 chỉ thêm hai cột nullable mà bản cũ bỏ qua; 1.35.0 chỉ thêm một bảng mà bản cũ không đọc; 1.34.0 chỉ thêm cột nullable mà web cũ bỏ qua; 1.33.0 không đổi cơ sở dữ liệu); về 1.30.x chạy script lùi của chè; về 1.29.x chạy script chè rồi script lõi. Lệnh nằm ở README, mục "Lùi về bản trước". Mọi lần lùi về bản trước một plugin phải gỡ plugin đó trước nếu đã cài: `rice-coop` trước 1.42.0 (về 1.41.x), `lychee-orchard` trước 1.41.0 (về 1.40.x), nên về 1.40.x trở xuống gỡ cả hai.
+
+
+**Từ 1.38.x lên 1.42.0 (Giai đoạn 4).** Bốn bản liền nhau, không bản nào đổi cơ sở dữ liệu của lõi hay thêm dịch vụ; lệnh từng bước ở README, không lặp lại ở đây.
+
+- **1.39.0:** chỉ mã web (trang Nông hộ dùng chung). Dựng hoặc kéo lại image web. Việc làm tay: không.
+- **1.40.0:** gói pip `dxos-cli` cho người viết plugin ngoài repo; stack không đổi. Việc làm tay: không.
+- **1.41.0:** plugin `lychee-orchard` (không cài mặc định) và HTX mẫu `LN`. Việc làm tay: không; muốn có plugin thì `./dxos install miniapps/lychee-orchard --htx <MÃ>`.
+- **1.42.0:** plugin `rice-coop` (không cài mặc định) và HTX mẫu `MX`. Việc làm tay: không; muốn có plugin thì `./dxos install miniapps/rice-coop --htx <MÃ>`.
+
+Lùi từ 1.42.0 về 1.41.x không cần script. Nếu đã cài `rice-coop`, gỡ nó trước từ bản clone 1.42.0: `./dxos remove rice-coop` giữ schema `app_rice_coop`, `./dxos remove rice-coop --purge` xoá schema và giữ lịch sử kiểm toán và `core.outbox`.
+
+Lùi từ 1.41.0 về 1.40.x không cần script. Nếu đã cài `lychee-orchard`, gỡ nó trước từ bản clone 1.41.0: `./dxos remove lychee-orchard` giữ schema `app_lychee_orchard`, `./dxos remove lychee-orchard --purge` xoá schema và giữ lịch sử kiểm toán và `core.outbox`. Từ 1.42.0 thẳng về 1.40.x hoặc cũ hơn thì gỡ cả `rice-coop` và `lychee-orchard`.
+
+**Chưa kiểm ở Giai đoạn 4:** khoá cách ly của vải dưới tải song song thật ngoài test Postgres của CI (`TestPGConcurrentSprayAndLotNeverEscapeTheFlag`); các hệ số mốc sinh trưởng của lúa (`S+20`, `S+N−50`, `S+N−30`, `S+N−15`), là giả định nông học chưa có chuyên gia xác nhận; giới hạn liều chiếu xạ (plugin chỉ kiểm có đủ hồ sơ, không so liều với giới hạn của thị trường); và `make demo-up` trên một stack sạch với chín tài khoản `_st`, `_ln`, `_mx` (xem "Ghi chú sau triển khai" của spec Giai đoạn 4).
 
 ## Demo sân khấu 10 phút
 
@@ -221,20 +236,18 @@ Kịch bản: đăng nhập `manager_mx`; thanh bên không có chữ "chè"; Th
 
 #### Job CI `sector-acceptance`
 
-Job riêng ở cuối `.github/workflows/ci.yml` (không sửa `apps-smoke`, `browser-store`): dựng stack như `browser-store`, rồi `bash platform/tests/smoke-sectors.sh` (mục `[households: every cooperative]` cần trang Nông hộ dùng chung của 1.39.0, mục `[lychee-orchard acceptance]`, mục `[rice-coop acceptance]`), `seed-shrimp.sh`, `seed-lychee.sh`, `seed-rice.sh`, hai truyện trình duyệt (vải, lúa) và bước "Four Sector Check". Smoke chạy trước vì nó cài rồi gỡ (`--purge`) plugin; phần còn lại để app ở trạng thái đã cài. `timeout-minutes: 45`. Ngân sách ước tính trước lần chạy đầu (giai đoạn 4 thay bằng số đo và chỉnh trần; nếu tổng đo được trên 35 phút thì tách thành hai job). Số tham chiếu từ lần chạy thành công gần nhất của `main`: `apps-smoke` 35,3 phút, `browser-store` 24,9, `platform-smoke` 25,1.
+Job riêng ở cuối `.github/workflows/ci.yml` (không sửa `apps-smoke`, `browser-store`): dựng stack như `browser-store`, rồi `bash platform/tests/smoke-sectors.sh` (mục `[households: every cooperative]` cần trang Nông hộ dùng chung của 1.39.0, mục `[lychee-orchard acceptance]`, mục `[rice-coop acceptance]`), `seed-shrimp.sh`, `seed-lychee.sh`, `seed-rice.sh`, hai truyện trình duyệt (vải, lúa) và bước "Four Sector Check". Smoke chạy trước vì nó cài rồi gỡ (`--purge`) plugin; phần còn lại để app ở trạng thái đã cài. `timeout-minutes: 25`. Số đo của lần chạy xanh 46634870798 (đầu cuối của PR #186, việc 142599230759): 15 phút 15 giây; `timeout-minutes` = 15,3 × 1,5 làm tròn lên bội số của 5. Tổng dưới 35 phút nên job không tách. Một lần chạy đầy đủ trước đó, chỉ hỏng ở bước SQL cuối, mất 13,2 phút.
 
-| Phần | Ước tính (phút) |
+| Phần | Đo được (phút:giây) |
 |---|---|
-| Dựng stack, seed, `make web-up`, Chromium (cùng chuỗi `browser-store`) | 8 |
-| Smoke households | 1 |
-| Smoke vải, gồm build image Go | 4 |
-| Smoke lúa, gồm build image Go | 4 |
-| Seed ST, LN, MX (image đã có trong cache lớp của runner) | 5 |
-| Hai truyện trình duyệt (vải, lúa) | 4 |
-| Kiểm cuối bốn ngành | 1 |
-| Tổng | 27; trần `timeout-minutes: 45` |
+| Dựng stack: checkout, Node, `npm install`, tải model, giải phóng đĩa (2:01), `make platform-up` (3:53), seed nền (0:10), `make web-up` (3:58), Chromium (0:28) | 10:30 |
+| `smoke-sectors.sh` (households, vải, lúa; một bước) | 2:13 |
+| Seed ST (1:08), LN (0:27), MX (0:26) | 2:01 |
+| Hai truyện trình duyệt (vải 0:16, lúa 0:14) | 0:30 |
+| Kiểm cuối bốn ngành và các bước dọn | dưới 0:02 |
+| Tổng | 15:15 |
 
-Ước tính này còn trước lần chạy đầu của phần lúa; số đo thật thay vào sau lần chạy CI đầu tiên.
+Số đo là của một lần chạy; thời gian dựng stack phụ thuộc cache lớp và tốc độ tải của runner nên có thể dao động vài phút.
 
 ### Kịch bản theo vai
 

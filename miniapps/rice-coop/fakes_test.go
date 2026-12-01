@@ -234,7 +234,7 @@ func (f *fakeStore) planted(htx, season, plot string) bool {
 	return false
 }
 
-func (f *fakeStore) AddPlanting(_ context.Context, htx string, p Planting, _, _ string) error {
+func (f *fakeStore) AddPlanting(_ context.Context, htx string, p Planting, today, _, _ string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := validatePlanting(p); err != nil {
@@ -251,7 +251,11 @@ func (f *fakeStore) AddPlanting(_ context.Context, htx string, p Planting, _, _ 
 	}
 	f.plantings[htx] = append(f.plantings[htx], p)
 	for _, d := range stageDates(p.SowedOn, p.DurationDays) {
-		f.stages[htx] = append(f.stages[htx], Stage{SeasonCode: p.SeasonCode, PlotCode: p.PlotCode, Stage: d.Stage, PlannedOn: d.PlannedOn})
+		x := Stage{SeasonCode: p.SeasonCode, PlotCode: p.PlotCode, Stage: d.Stage, PlannedOn: d.PlannedOn}
+		if d.Stage == "SOWING" && p.SowedOn <= today { // the sowing that is recorded has been done
+			x.DoneOn = p.SowedOn
+		}
+		f.stages[htx] = append(f.stages[htx], x)
 	}
 	return f.fail("AddPlanting")
 }
@@ -496,12 +500,12 @@ func TestFakeStoreFollowsTheRulesOfTheRealStore(t *testing.T) {
 	}
 	must(f.SavePlot(ctx, htx, Plot{Code: "R1", Name: "Ruộng 1", HouseholdID: "hh-1", HouseholdUserID: "u-farmer", AWDEnrolled: true, Rotation: "RICE_ONLY"}))
 	must(f.SaveSeason(ctx, htx, Season{Code: "DX2627", Name: "Đông Xuân", SowFrom: "2026-11-01", SowTo: "2026-12-15"}))
-	must(f.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "o1", "n"))
+	must(f.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "2026-12-01", "o1", "n"))
 	if _, _, stages, _, _ := f.Season(ctx, htx, "DX2627"); len(stages) != 6 {
 		t.Fatalf("stages = %d", len(stages))
 	}
 	var rule *RuleError
-	if err := f.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "o1", "n"); !errors.As(err, &rule) {
+	if err := f.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "2026-12-01", "o1", "n"); !errors.As(err, &rule) {
 		t.Errorf("a second planting: %v", err)
 	}
 	if err := f.SaveSeason(ctx, htx, Season{Code: "DX2627", Name: "x", SowFrom: "2026-10-01", SowTo: "2026-12-15"}); !errors.As(err, &rule) {
@@ -570,7 +574,7 @@ func TestFakeStoreStoppedPlotKeepsItsSeasonOpenForInputsAndLots(t *testing.T) {
 		f.SavePlot(ctx, htx, Plot{Code: "R1", Name: "Ruộng 1", AWDEnrolled: true, Rotation: "RICE_ONLY"}),
 		f.SavePlot(ctx, htx, Plot{Code: "R2", Name: "Ruộng 2", Rotation: "RICE_ONLY"}),
 		f.SaveSeason(ctx, htx, Season{Code: "DX2627", Name: "Đông Xuân", SowFrom: "2026-11-01", SowTo: "2026-12-15"}),
-		f.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "o1", "n"),
+		f.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "2026-12-01", "o1", "n"),
 		f.DeactivatePlot(ctx, htx, "R1"),
 	} {
 		if err != nil {
@@ -590,7 +594,7 @@ func TestFakeStoreStoppedPlotKeepsItsSeasonOpenForInputsAndLots(t *testing.T) {
 	if err := f.DeactivatePlot(ctx, htx, "R2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R2", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "o1", "n"); !errors.As(err, &rule) {
+	if err := f.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R2", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "2026-12-01", "o1", "n"); !errors.As(err, &rule) {
 		t.Errorf("planting on a stopped plot: %v", err)
 	}
 }
@@ -617,7 +621,7 @@ func (f *fakeStore) Overview(_ context.Context, htx, today string) (Overview, er
 	}
 	o.AWDRead = len(read)
 	for _, x := range f.stages[htx] {
-		if x.DoneOn == "" && f.plots[htx][x.PlotCode].Active && f.seasons[htx][x.SeasonCode].Status == "OPEN" && x.PlannedOn >= today && x.PlannedOn <= addDays(today, 7) {
+		if x.DoneOn == "" && x.Stage != "SOWING" && f.plots[htx][x.PlotCode].Active && f.seasons[htx][x.SeasonCode].Status == "OPEN" && x.PlannedOn >= today && x.PlannedOn <= addDays(today, 6) {
 			o.StagesDue++
 		}
 	}
@@ -691,7 +695,7 @@ func (f *fakeStore) Seed(_ context.Context, htx, today string) (SeedCounts, erro
 		f.plantings[htx] = append(f.plantings[htx], p)
 		for _, d := range stageDates(p.SowedOn, p.DurationDays) {
 			x := Stage{SeasonCode: p.SeasonCode, PlotCode: p.PlotCode, Stage: d.Stage, PlannedOn: d.PlannedOn}
-			if done[p.SeasonCode+"/"+p.PlotCode] {
+			if done[p.SeasonCode+"/"+p.PlotCode] || (d.Stage == "SOWING" && p.SowedOn <= today) {
 				x.DoneOn = d.PlannedOn
 			}
 			f.stages[htx] = append(f.stages[htx], x)

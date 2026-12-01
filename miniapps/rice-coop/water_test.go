@@ -237,3 +237,49 @@ func TestWaterRequestDeadlineCoversAnUpload(t *testing.T) {
 		t.Errorf("request %v, upload %v, hook %v", waterRequestTimeout, uploadTimeout, coreHookTimeout)
 	}
 }
+
+// The files service accepts the app's own key and the cooperative (spec 4.5): the photo calls are made in app mode, so a client
+// that is not nextjs-web (dxos-smoke, mobile) works too, and the user's token never goes to the files route.
+func TestPhotoCallsAreMadeInAppMode(t *testing.T) {
+	server, store, core := seeded(t)
+	mustStatus(t, doMultipart(server, "/water", officer, map[string]string{"plot_code": "R1", "measured_on": "2026-12-01", "level_cm": "-5"}, "ong.jpg", jpegBytes), 303)
+	list, _ := store.Readings(context.Background(), "MX", "R1", 14, "2026-12-01")
+	key := list[0].PhotoKey
+	f := core.files[key]
+	f.Status = "clean"
+	core.files[key] = f
+	mustStatus(t, do(server, "GET", "/water/"+list[0].ID+"/photo", officer, nil), 200)
+	if len(core.fileCallers) != 3 { // upload, status, content
+		t.Fatalf("file calls = %v", core.fileCallers)
+	}
+	for _, who := range core.fileCallers {
+		if who.Authorization != "" || who.Htx != "MX" {
+			t.Errorf("a file call was made as %+v", who)
+		}
+	}
+}
+
+// A refusal of the core (too big, wrong type, not allowed) never gets better by waiting: the page says so and offers a reading without the photo.
+func TestACoreRefusalOfThePhotoIsNotAskedToRetry(t *testing.T) {
+	server, store, core := seeded(t)
+	core.failUpload = &CoreError{Status: 413, Code: "FILE_TOO_LARGE"}
+	rec := doMultipart(server, "/water", officer, map[string]string{"plot_code": "R1", "measured_on": "2026-12-01", "level_cm": "-5"}, "ong.jpg", jpegBytes)
+	mustStatus(t, rec, 422)
+	contains(t, rec, "không kèm ảnh")
+	if strings.Contains(rec.Body.String(), "Thử lại sau") {
+		t.Error("a refusal was told to retry")
+	}
+	if list, _ := store.Readings(context.Background(), "MX", "", 14, "2026-12-01"); len(list) != 0 {
+		t.Errorf("readings = %+v", list)
+	}
+	// the photo page too: a refusal is not "try later"
+	core.failUpload = nil
+	mustStatus(t, doMultipart(server, "/water", officer, map[string]string{"plot_code": "R1", "measured_on": "2026-12-01", "level_cm": "-5"}, "ong.jpg", jpegBytes), 303)
+	list, _ := store.Readings(context.Background(), "MX", "R1", 14, "2026-12-01")
+	core.failFiles = &CoreError{Status: 403, Code: "FORBIDDEN"}
+	rec = do(server, "GET", "/water/"+list[0].ID+"/photo", officer, nil)
+	mustStatus(t, rec, 404)
+	if strings.Contains(rec.Body.String(), "thử lại sau") {
+		t.Error("a refused photo page was told to retry")
+	}
+}

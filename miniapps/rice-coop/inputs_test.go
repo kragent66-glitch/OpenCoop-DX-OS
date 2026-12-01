@@ -60,7 +60,7 @@ func TestInputInAClosedSeasonIsRefused(t *testing.T) {
 func TestAFarmerWritesInputsOnlyOnTheirOwnPlot(t *testing.T) {
 	server, store, _ := seeded(t)
 	ctx := context.Background()
-	if err := store.AddPlanting(ctx, "MX", Planting{SeasonCode: "DX2627", PlotCode: "R3", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-25"}, "o1", "n"); err != nil {
+	if err := store.AddPlanting(ctx, "MX", Planting{SeasonCode: "DX2627", PlotCode: "R3", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-25"}, "2026-12-01", "o1", "n"); err != nil {
 		t.Fatal(err)
 	}
 	mustStatus(t, do(server, "POST", "/inputs", farmer1, inputForm("R3", "2026-12-01")), 403) // the plot of farmer-2

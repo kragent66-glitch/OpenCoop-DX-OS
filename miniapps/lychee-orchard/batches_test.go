@@ -122,3 +122,23 @@ func TestCoreFailureOnCloseIs502AndTheBatchStaysOpen(t *testing.T) {
 		}
 	}
 }
+
+func TestBadIrradiationValuesAreRefusedAndTheBatchStaysOpen(t *testing.T) {
+	server, store, _, _ := seeded(t)
+	us, _ := batchWithLot(t, server, store, "US")
+	for name, change := range map[string]func(url.Values){
+		"NaN": func(f url.Values) { f.Set("dose_kgy", "NaN") }, "Inf": func(f url.Values) { f.Set("dose_kgy", "Inf") },
+		"-Inf": func(f url.Values) { f.Set("dose_kgy", "-Inf") }, "rounds to zero": func(f url.Values) { f.Set("dose_kgy", "0.0004") },
+		"year 1999": func(f url.Values) { f.Set("irradiated_on", "1999-12-31") }, "year 0": func(f url.Values) { f.Set("irradiated_on", "0000-01-01") },
+	} {
+		form := irradiationForm()
+		change(form)
+		mustStatus(t, do(server, "POST", "/batches/"+us.Code+"/irradiation", officer, form), 422)
+		if b, _, _, _ := store.Batch(context.Background(), "LN", us.Code); b.Irradiation != nil || b.Status != "OPEN" {
+			t.Fatalf("%s: stored %+v", name, b)
+		}
+	}
+	rec := do(server, "POST", "/batches/"+us.Code+"/close", manager, nil)
+	mustStatus(t, rec, 422)
+	contains(t, rec, "cần đủ hồ sơ chiếu xạ")
+}

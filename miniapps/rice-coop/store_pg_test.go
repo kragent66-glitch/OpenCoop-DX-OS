@@ -83,7 +83,7 @@ func pgFixture(t *testing.T, store *PgStore, htx string) string {
 
 func plantR1(t *testing.T, store *PgStore, htx, today string) {
 	t.Helper()
-	if err := store.AddPlanting(context.Background(), htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: addDays(today, -10)}, "o1", "Cán bộ"); err != nil {
+	if err := store.AddPlanting(context.Background(), htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: addDays(today, -10)}, today, "o1", "Cán bộ"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -187,12 +187,12 @@ func TestPGAddPlantingMakesSixStagesAndKeepsALateSowing(t *testing.T) {
 		byStage[s.Stage] = s
 	}
 	for _, w := range want {
-		if got := byStage[w.Stage]; got.PlannedOn != w.PlannedOn || got.DoneOn != "" || got.PlotCode != "R1" || got.SeasonCode != "DX2627" {
+		if got := byStage[w.Stage]; got.PlannedOn != w.PlannedOn || (got.DoneOn != "") != (w.Stage == "SOWING") || got.PlotCode != "R1" || got.SeasonCode != "DX2627" {
 			t.Errorf("stage %s = %+v, want planned %s", w.Stage, got, w.PlannedOn)
 		}
 	}
 	var rule *RuleError
-	if err := store.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: sowed}, "o1", "n"); !errors.As(err, &rule) {
+	if err := store.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: sowed}, today, "o1", "n"); !errors.As(err, &rule) {
 		t.Errorf("a second planting of the same plot: %v", err)
 	}
 	// A sowing outside the season window is stored, not refused; the page reads the flag from the window.
@@ -200,7 +200,7 @@ func TestPGAddPlantingMakesSixStagesAndKeepsALateSowing(t *testing.T) {
 		t.Fatal(err)
 	}
 	late := addDays(today, 40)
-	if err := store.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R3", Variety: "ST25", DurationDays: 80, SowedOn: late}, "o1", "n"); err != nil {
+	if err := store.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R3", Variety: "ST25", DurationDays: 80, SowedOn: late}, today, "o1", "n"); err != nil {
 		t.Fatalf("a late sowing was refused: %v", err)
 	}
 	season, plantings, _, _, _ = store.Season(ctx, htx, "DX2627")
@@ -208,10 +208,10 @@ func TestPGAddPlantingMakesSixStagesAndKeepsALateSowing(t *testing.T) {
 		t.Errorf("window flag: plantings %d, season %+v", len(plantings), season)
 	}
 	// A missing plot or season leaves nothing behind (no half-saved planting).
-	if err := store.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "NOPE", Variety: "ST25", DurationDays: 95, SowedOn: sowed}, "o1", "n"); !errors.As(err, &rule) {
+	if err := store.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "NOPE", Variety: "ST25", DurationDays: 95, SowedOn: sowed}, today, "o1", "n"); !errors.As(err, &rule) {
 		t.Errorf("planting on a missing plot: %v", err)
 	}
-	if err := store.AddPlanting(ctx, htx, Planting{SeasonCode: "NOPE", PlotCode: "R3", Variety: "ST25", DurationDays: 95, SowedOn: sowed}, "o1", "n"); !errors.As(err, &rule) {
+	if err := store.AddPlanting(ctx, htx, Planting{SeasonCode: "NOPE", PlotCode: "R3", Variety: "ST25", DurationDays: 95, SowedOn: sowed}, today, "o1", "n"); !errors.As(err, &rule) {
 		t.Errorf("planting in a missing season: %v", err)
 	}
 	// Stages: move a planned day, mark one done, clear it again.
@@ -270,7 +270,7 @@ func TestPGClosedSeasonRefusesPlantingInputAndLotButTakesAReading(t *testing.T) 
 		t.Fatal(err)
 	}
 	var closed *SeasonClosedError
-	if err := store.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R2", Variety: "ST25", DurationDays: 95, SowedOn: today}, "o1", "n"); !errors.As(err, &closed) {
+	if err := store.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R2", Variety: "ST25", DurationDays: 95, SowedOn: today}, today, "o1", "n"); !errors.As(err, &closed) {
 		t.Errorf("planting in a closed season: %v", err)
 	}
 	if _, err := store.AddInput(ctx, htx, InputInput{SeasonCode: "DX2627", PlotCode: "R1", AppliedOn: today, Kind: "FERTILIZER", Product: "NPK", Unit: "kg", Amount: 5, RecordedBySub: "u1", RecordedByName: "An"}, today); !errors.As(err, &closed) || closed.Season != "DX2627" {
@@ -321,7 +321,7 @@ func TestPGAddLotMarksHarvestDoneAndNumbersLots(t *testing.T) {
 		if s.Stage == "HARVEST" && s.DoneOn != day {
 			t.Errorf("HARVEST done_on = %q, want %s", s.DoneOn, day)
 		}
-		if s.Stage != "HARVEST" && s.DoneOn != "" {
+		if s.Stage != "HARVEST" && s.Stage != "SOWING" && s.DoneOn != "" {
 			t.Errorf("stage %s was marked done", s.Stage)
 		}
 	}
@@ -363,7 +363,7 @@ func TestPGHookFailureRollsEverythingBack(t *testing.T) {
 	}
 	_, _, stages, _, _ := store.Season(ctx, htx, "DX2627")
 	for _, s := range stages {
-		if s.DoneOn != "" {
+		if s.Stage != "SOWING" && s.DoneOn != "" {
 			t.Errorf("stage %s survived the rollback as done", s.Stage)
 		}
 	}

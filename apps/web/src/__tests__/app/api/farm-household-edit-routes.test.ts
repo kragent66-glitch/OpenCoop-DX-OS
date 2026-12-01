@@ -22,7 +22,7 @@ jest.mock('@/infrastructure/db/farm/PrismaHtxProfileRepository', () => ({
 }))
 jest.mock('@/infrastructure/db/auth/PrismaMembershipRepository', () => ({ PrismaMembershipRepository: jest.fn(() => ({ sync: jest.fn() })) }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({
-  prisma: { household: { findUnique: jest.fn() } },
+  prisma: { household: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() } },
 }))
 
 const mock = (fn: unknown) => fn as jest.Mock
@@ -84,5 +84,18 @@ describe('PUT /api/farm/households/[id] for a cooperative without tea-core', () 
     const response = await household.PUT(put({ address: 'Xã E2E' }), ctx('h1'))
     expect(response.status).toBe(200)
     expect(repo.update).toHaveBeenCalledWith('h1', { address: 'Xã E2E' })
+  })
+})
+
+describe('PUT /api/farm/households/[id] across cooperatives', () => {
+  test('a household of another cooperative is 404 and nothing is written', async () => {
+    mock(headers).mockReturnValue({ get: () => '/api/farm/households/h1' })
+    mock(prisma.household.findUnique).mockResolvedValue({ htx_profile_id: 'htx-tc' })
+    signIn({ role: 'manager', htxCode: 'ST' })
+    const response = await household.PUT(put({ address: 'Xã lạ' }), ctx('h1'))
+    expect(response.status).toBe(404)
+    expect(repo.update).not.toHaveBeenCalled()
+    expect(prisma.household.update).not.toHaveBeenCalled()
+    expect(prisma.household.updateMany).not.toHaveBeenCalled()
   })
 })

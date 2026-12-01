@@ -107,7 +107,7 @@ func seeded(t *testing.T) (*Server, *fakeStore, *fakeCore, Product) {
 			t.Fatal(err)
 		}
 	}
-	product, err := store.SaveProduct(ctx, "LN", Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: 7})
+	product, err := store.SaveProduct(ctx, "LN", Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: 7}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

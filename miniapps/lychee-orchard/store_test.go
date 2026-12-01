@@ -9,6 +9,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math"
 	"os"
 	"regexp"
 	"sort"
@@ -180,7 +181,7 @@ func TestDoseBoundsStayUnderTheColumnTypes(t *testing.T) {
 	if _, err := store.RecordSpray(ctx, "LN", in, "2026-12-01", nil); !errors.As(err, &rule) || rule.MessageVI == "" {
 		t.Errorf("dose 99999999.5: %v", err)
 	}
-	if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: "2026-12-01", DoseKgy: 999.5, CertNo: "x"}); !errors.As(err, &rule) {
+	if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: "2026-12-01", DoseKgy: 999.5, CertNo: "x"}, nil); !errors.As(err, &rule) {
 		t.Errorf("dose 999.5 kGy: %v", err)
 	}
 }
@@ -254,5 +255,27 @@ func TestTransactionsPinReadCommitted(t *testing.T) {
 func TestBlockLockReadsTheHouseholdAccount(t *testing.T) {
 	if !strings.Contains(sqlLockBlock, "household_user_id") {
 		t.Errorf("sqlLockBlock does not read household_user_id:\n%s", sqlLockBlock)
+	}
+}
+
+func TestStoreRefusesNonFiniteAndUnstorableDoses(t *testing.T) {
+	var store PgStore
+	ctx := context.Background()
+	var rule *RuleError
+	for _, dose := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), 0.004} {
+		in := SprayInput{BlockCode: "B1", SprayedOn: "2026-12-01", ProductID: "6f2c9a10-1b3d-4e5f-8a01-0000000000c1", DoseUnit: "ML_PER_16L", Tanks: 1, DoseAmount: dose}
+		if _, err := store.RecordSpray(ctx, "LN", in, "2026-12-01", nil); !errors.As(err, &rule) {
+			t.Errorf("spray dose %v: %v", dose, err)
+		}
+	}
+	for _, dose := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), 0.0004} {
+		if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: "2026-12-01", DoseKgy: dose, CertNo: "x"}, nil); !errors.As(err, &rule) {
+			t.Errorf("irradiation dose %v: %v", dose, err)
+		}
+	}
+	for _, day := range []string{"1999-12-31", "0000-01-01", "2101-01-01", "x"} {
+		if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: day, DoseKgy: 0.4, CertNo: "x"}, nil); !errors.As(err, &rule) {
+			t.Errorf("irradiation day %q: %v", day, err)
+		}
 	}
 }

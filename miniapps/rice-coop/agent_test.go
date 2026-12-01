@@ -285,7 +285,7 @@ func TestSeasonWatchSuggestsTheStagesDueInTwoDays(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		code := fmt.Sprintf("P%02d", i)
 		_ = store.SavePlot(ctx, "MX", Plot{Code: code, Name: code, Rotation: "RICE_ONLY"})
-		_ = store.AddPlanting(ctx, "MX", Planting{SeasonCode: "DX2627", PlotCode: code, Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-11"}, "o", "n")
+		_ = store.AddPlanting(ctx, "MX", Planting{SeasonCode: "DX2627", PlotCode: code, Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-11"}, "2026-12-01", "o", "n")
 		planned(code, "TILLERING", "2026-12-02")
 	}
 	rec = doJSON(server, "GET", "/agent/season-watch", agentToken, "")
