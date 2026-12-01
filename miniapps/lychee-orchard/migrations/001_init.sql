@@ -101,3 +101,5 @@ CREATE TABLE harvest_lots (
   FOREIGN KEY (htx_code, export_batch_code) REFERENCES export_batches (htx_code, batch_code)
 );
 CREATE INDEX harvest_lots_block ON harvest_lots (htx_code, block_code, harvested_on);
+CREATE INDEX harvest_lots_batch ON harvest_lots (htx_code, export_batch_code);
+CREATE INDEX harvest_lots_day ON harvest_lots (htx_code, harvested_on);

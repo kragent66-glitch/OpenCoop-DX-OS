@@ -223,3 +223,16 @@ func TestLotsAreLockedByCodeOnBothPaths(t *testing.T) {
 		t.Error("recomputeBreach must lock the lots (sqlLockLots) before it updates them (sqlSetBreach)")
 	}
 }
+
+// M5: the batch lot list, the count and the lock read lots by export_batch_code; the lot list reads by harvest day.
+func TestMigrationIndexesTheLotReads(t *testing.T) {
+	sql := readMigration(t)
+	for _, want := range []string{
+		"CREATE INDEX harvest_lots_batch ON harvest_lots (htx_code, export_batch_code)",
+		"CREATE INDEX harvest_lots_day ON harvest_lots (htx_code, harvested_on)",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
