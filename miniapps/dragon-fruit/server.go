@@ -264,6 +264,8 @@ type View struct {
 	Error   string
 	Blocked bool   // the error is a gate that refused (spec, section 3): shown with the blocking colour and an icon
 	Style   string // the address of the app's stylesheet; renderView fills in the one for signed-in pages
+	Fonts   string // the address of the font stylesheet, for signed-in pages only (a public page spends no request on fonts)
+	Public  bool   // the public trace page: its own header
 	Notice  string
 	Data    any
 }
@@ -301,6 +303,7 @@ func (s *Server) renderView(w http.ResponseWriter, r *http.Request, status int, 
 	view.Theme = themeOf(r)
 	if view.Style == "" {
 		view.Style = appPrefix + fieldStylePath
+		view.Fonts = appPrefix + fieldFontsPath
 	}
 	if err := s.pages[page].ExecuteTemplate(&out, "layout", view); err != nil {
 		s.serverError(w, "render "+page, err)
