@@ -1,0 +1,32 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Thửa ruộng</h1>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Mã thửa</th><th>Tên thửa</th><th>Hộ</th><th>Diện tích (m²)</th><th>AWD</th><th>Hình thức</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Mã thửa">{{.Plot.Code}}</td>
+<td data-label="Tên thửa">{{.Plot.Name}}{{if not .Plot.Active}} (đã ngừng){{end}}</td>
+<td data-label="Hộ">{{if .Household}}{{.Household}}{{else if .Plot.HouseholdID}}Chưa đọc được{{else}}Chưa gắn{{end}}</td>
+<td data-label="Diện tích (m²)">{{grouped .Plot.AreaM2}}</td>
+<td data-label="AWD">{{if .Plot.AWDEnrolled}}<span class="pill">Theo AWD</span>{{else}}Không{{end}}</td>
+<td data-label="Hình thức">{{.Rotation}}{{if .Plot.ShrimpPondCode}}: <a href="/apps/shrimp-farm/ponds/{{.Plot.ShrimpPondCode}}">Luân canh với ao {{.Plot.ShrimpPondCode}}</a>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có thửa ruộng nào.</p>
+{{end}}{{if .CanEdit}}<h2>Thêm hoặc sửa thửa</h2>
+<p>Nhập mã thửa đã có để sửa thửa đó; mọi ô dưới đây được lưu lại. Gắn thửa với một hộ để hộ đó ghi được nhật ký vật tư và số đo AWD cho thửa của mình.</p>
+<form method="post" action="{{$.Action "/plots"}}">
+<label>Mã thửa <input name="code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
+<label>Tên thửa <input name="name" maxlength="80" required></label>
+{{if .HouseholdsKnown}}<label>Hộ <select name="household_id"><option value="">Chưa gắn</option>{{range .Households}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+{{else}}<p class="notice">Chưa đọc được danh sách nông hộ từ lõi, nên hộ giữ nguyên.</p>
+{{end}}<label>Diện tích (m²) <input name="area_m2" type="number" min="0" step="1" value="0" required></label>
+<label><input name="awd_enrolled" type="checkbox"> Theo dõi mực nước AWD</label>
+<label>Hình thức <select name="rotation">{{range .Rotations}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<label>Mã ao tôm (khi luân canh lúa–tôm) <input name="shrimp_pond_code" maxlength="40"></label>
+<button type="submit">Lưu thửa</button>
+</form>
+{{range .Rows}}{{if .Plot.Active}}<form method="post" action="{{$.Action (printf "/plots/%s/deactivate" .Plot.Code)}}"><button type="submit">Ngừng thửa {{.Plot.Code}}</button></form>
+{{end}}{{end}}{{end}}{{end}}{{end}}

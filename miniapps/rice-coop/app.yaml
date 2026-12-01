@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: rice-coop
+name: Lúa gạo
+description: Quản lý HTX trồng lúa gồm thửa ruộng, vụ và lịch thời vụ, nhật ký vật tư, số đo mực nước AWD kèm ảnh ống đo làm bằng chứng và lô thu hoạch.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.36.0", services: [audit, files, notify, events] }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+  healthcheck: ["CMD", "/rice-coop", "healthcheck"]
+database:
+  migrations: migrations
+routes:
+  protected:
+    /plots: [farmer, officer, manager]
+    /seasons: [farmer, officer, manager]
+    /inputs: [farmer, officer, manager]
+    /water: [farmer, officer, manager]
+    /lots: [officer, manager]
+menu:
+  - { label: Thửa ruộng, path: /plots, roles: [farmer, officer, manager] }
+  - { label: Lịch thời vụ, path: /seasons, roles: [farmer, officer, manager] }
+  - { label: Nhật ký vật tư, path: /inputs, roles: [farmer, officer, manager] }
+  - { label: Mực nước AWD, path: /water, roles: [farmer, officer, manager] }
+  - { label: Lô thu hoạch, path: /lots, roles: [officer, manager] }
+store:
+  category: production
+  icon: calendar
+  about: |
+    Ứng dụng cho HTX trồng lúa. Mỗi thửa ruộng thuộc một hộ; mỗi vụ có khung xuống giống, và ghi gieo sạ thì ứng dụng tạo sáu mốc thời vụ (gieo sạ, đẻ nhánh, làm đòng, trổ bông, chín sữa, thu hoạch) từ ngày sạ và thời gian sinh trưởng. Các hệ số của mốc là quy ước thực hành mặc định, chưa kiểm từ nguồn chính thức; cán bộ sửa được ngày dự kiến.
+
+    Mực nước AWD (tưới ướt khô xen kẽ): mỗi thửa theo AWD ghi một số đo mỗi ngày, kèm ảnh ống đo tuỳ chọn gửi qua dịch vụ tệp của lõi. Số đo ghi trong ba ngày gần nhất, ghi kiểm toán và không sửa, không xoá được: đó là bằng chứng, và ghi nhầm thì giá trị đó đứng nguyên. Ứng dụng không tính phát thải và không tính tín chỉ carbon.
+
+    Vật tư và lô thu hoạch ghi trong bảy ngày gần nhất. Vụ đã đóng không nhận thêm gieo sạ, vật tư hay lô thu hoạch mới, nhưng số đo AWD vẫn ghi được. Mỗi lô thu hoạch ghi kiểm toán, đánh dấu mốc thu hoạch và phát sự kiện harvest_lot.recorded (mã hộ và số kg, không tên, không tiền). Nông hộ chỉ ghi vật tư và số đo trên thửa của chính hộ mình. Thửa luân canh lúa–tôm hiện liên kết tới ao tôm của ứng dụng tôm khi HTX có bật ứng dụng đó; hai ứng dụng không đọc dữ liệu của nhau.
+  data:
+    - Thửa ruộng (mã, tên, diện tích, theo AWD không, hình thức luân canh, mã ao tôm tham chiếu, hộ và tài khoản của hộ)
+    - Vụ, gieo sạ và sáu mốc thời vụ (giống, thời gian sinh trưởng, ngày sạ, ngày dự kiến và ngày đã làm)
+    - Nhật ký vật tư (thửa, vụ, ngày, loại, tên vật tư, lượng, đơn vị, người ghi)
+    - Số đo mực nước AWD (thửa, ngày, mực nước, khoá ảnh ống đo, người ghi)
+    - Lô thu hoạch (vụ, thửa, ngày thu, số kg, độ ẩm, người ghi)
+  personal_data: Tên người ghi vật tư, số đo và lô thu hoạch; hộ của mỗi thửa (mã hộ và mã tài khoản); ảnh ống đo. Chỉ hiện trong ứng dụng cho người có quyền.
+  core_reads:
+    - Danh sách nông hộ của HTX qua Hasura, bằng token của người dùng, để chọn hộ của thửa ruộng
+    - Gửi và mở ảnh ống đo qua dịch vụ tệp của lõi (chỉ mở khi đã quét sạch)
+    - Ghi sự kiện vào chuỗi kiểm toán (số đo AWD, lô thu hoạch, đổi hộ của thửa)
+    - Phát sự kiện harvest_lot.recorded khi ghi lô thu hoạch
