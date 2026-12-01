@@ -82,8 +82,10 @@ class FakeAutopilot implements AutopilotRepository {
     row.proposal.runAt = null
     row.claimed = false
   }
-  async releaseClaim(_htx: string, id: string) {
-    this.rows.get(id)!.claimed = false
+  async releaseClaim(_htx: string, id: string, retryAfterMs = 0) {
+    const row = this.rows.get(id)!
+    row.claimed = false
+    if (retryAfterMs > 0) row.proposal.runAt = new Date(NOW.getTime() + retryAfterMs)
   }
   async releaseClaims(_htx: string, ids: string[]) {
     ids.forEach((id) => (this.rows.get(id)!.claimed = false))
@@ -385,16 +387,20 @@ describe('RunAutopilotTickUseCase', () => {
       expect(await tick.execute(HTX)).toEqual({ ran: 0, failed: 0, returned: 1, stopped: null })
     })
 
-    test('an unanswered check frees the claim and keeps the window, so the next tick tries again', async () => {
+    test('an unanswered check frees the claim and moves the window 5 minutes on, so the items behind it run', async () => {
       const { fake, tick, decide } = setup()
-      const id = fake.add()
-      decide.mockResolvedValueOnce({ outcome: 'check_unavailable' })
-      await tick.execute(HTX)
-      const row = fake.rows.get(id)!
-      expect(row.claimed).toBe(false)
-      expect(row.proposal.runAt).not.toBeNull()
-      decide.mockResolvedValueOnce({ outcome: 'executed', result: {} })
+      const first = fake.add({}, new Date(NOW.getTime() - 2000))
+      const second = fake.add({}, new Date(NOW.getTime() - 1000))
+      decide.mockResolvedValueOnce({ outcome: 'check_unavailable' }).mockResolvedValueOnce({ outcome: 'executed', result: {} })
       expect(await tick.execute(HTX)).toMatchObject({ ran: 1 })
+      const row = fake.rows.get(first)!
+      expect(row.claimed).toBe(false)
+      expect(row.proposal.runAt).toEqual(new Date(NOW.getTime() + 5 * 60 * 1000))
+      expect(fake.rows.get(second)!.claimed).toBe(true)
+      // Not due again in this tick's time: the next tick does not call decide for it before the 5 minutes pass.
+      decide.mockClear()
+      await tick.execute(HTX)
+      expect(decide).not.toHaveBeenCalledWith(expect.objectContaining({ proposalId: first }))
     })
 
     test('a proposal someone else decided first is neither a run nor a failure', async () => {

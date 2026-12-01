@@ -24,8 +24,12 @@ export const TEA_API: readonly string[] = [
   'parcels', 'partners', 'pesticides', 'processing-batches', 'reports', 'sales', 'schedule', 'seed-farmer', 'settlements', 'zalo',
 ]
 
+/** The household list page and its API are core for every cooperative; a household's tea detail pages stay tea (spec §4.1). */
+export const CORE_PATHS: readonly RegExp[] = [/^\/(manager|officer)\/households\/?$/, /^\/api\/farm\/households(\/[^/]+)?\/?$/]
+
 /** The pack a path belongs to, or null for a core, public, internal or platform path. */
 export function packForPath(pathname: string): PackId | null {
+  if (CORE_PATHS.some((pattern) => pattern.test(pathname))) return null
   const [, first, second] = pathname.split('/')
   if (first === 'api') return TEA_API.includes(second) ? 'tea-core' : null
   return Object.hasOwn(TEA_PAGES, first) && TEA_PAGES[first].includes(second) ? 'tea-core' : null

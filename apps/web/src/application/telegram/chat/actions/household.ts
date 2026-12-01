@@ -25,12 +25,12 @@ async function writingPhone<T>(write: Promise<T>): Promise<T> {
 
 type HouseholdAddPayload = { owner_name: string; phone: string }
 
-/** Routes: `POST /api/farm/households`, which admits officers only. The phone is the household code, as for an invited farmer. */
+/** Routes: `POST /api/farm/households`, which admits officers and managers, as the route does. The phone is the household code, as for an invited farmer. */
 export const householdAddAction: ChatAction<HouseholdAddPayload> = {
   name: 'household.add',
   titleVi: 'Thêm nông hộ',
   risk: 'medium',
-  roles: ['officer'],
+  roles: ['officer', 'manager'],
   routes: ['POST /api/farm/households'],
   args: [
     { name: 'owner_name', type: 'string', descriptionVi: 'Tên chủ hộ' },

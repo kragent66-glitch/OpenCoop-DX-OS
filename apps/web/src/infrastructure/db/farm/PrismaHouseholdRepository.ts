@@ -3,6 +3,7 @@
 
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { HouseholdPort, HouseholdSummary, CreateHouseholdData, UpdateHouseholdData } from '@/domain/farm/ports/HouseholdPort'
+import { ConflictError, NotFoundError } from '@/domain/errors'
 
 export class PrismaHouseholdRepository implements HouseholdPort {
   async findAll(htxProfileId: string): Promise<HouseholdSummary[]> {
@@ -93,17 +94,26 @@ export class PrismaHouseholdRepository implements HouseholdPort {
     }
   }
   async update(id: string, data: UpdateHouseholdData): Promise<HouseholdSummary> {
-    const h = await prisma.household.update({
+    const values = { name: data.owner_name, phone: data.phone, address: data.address === '' ? null : data.address }
+    if (data.phone === undefined) {
+      await prisma.household.update({ where: { id }, data: values })
+    } else {
+      // One guarded statement: a linked household keeps its phone unless the phone is unchanged, so a link made after the caller's read cannot be overwritten.
+      const { count } = await prisma.household.updateMany({
+        where: { id, OR: [{ keycloak_user_id: null }, { phone: data.phone }] },
+        data: values,
+      })
+      if (count === 0) {
+        throw new ConflictError('HOUSEHOLD_PHONE_LOCKED', 'Hộ này đã nối tài khoản; số điện thoại là khoá nối nên không đổi được')
+      }
+    }
+    const h = await prisma.household.findUnique({
       where: { id },
-      data: {
-        name: data.owner_name,
-        phone: data.phone,
-        address: data.address,
-      },
       include: {
         parcels: { select: { area_ha: true } },
       },
     })
+    if (!h) throw new NotFoundError('Không tìm thấy nông hộ')
 
     return {
       id: h.id,
