@@ -175,7 +175,7 @@ make demo-seed                 # dữ liệu demo: giá lá hôm nay, phiếu c�
 
 ### Tài khoản demo
 
-`./dxos demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]` chỉ tác động lên `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc`, `farmer_tc` và, khi gọi đích danh (từ v1.29.0), `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST (tên khác bị từ chối; danh sách mặc định vẫn là năm tài khoản của TC, `make demo-seed-shrimp` gọi đích danh ba tài khoản ST và chuyển `DEMO_PASSWORD` nếu có). Với từng tài khoản lệnh tạo nếu thiếu, đảm bảo vai realm và `htx_code` (TC hoặc ST), xoá `requiredActions` đang treo (ví dụ `CONFIGURE_TOTP`) và in từng thay đổi. Mật khẩu chỉ đổi khi có `--password`; thiết bị OTP chỉ bị gỡ khi có `--reset-otp`. Lệnh không tự chạy; anh chạy khi cần. Từ giai đoạn 4 (v2) gọi đích danh được thêm `manager_ln`, `officer_ln`, `farmer_ln` của HTX vải thiều mẫu LN (HTX `LN`; `farmer_ln` có id cố định `6f2c9a10-1b3d-4e5f-8a01-0000000000c1`, nối với hộ `hh_ln_1`). Mật khẩu mặc định của realm là `Test1234!`.
+`./dxos demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]` chỉ tác động lên `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc`, `farmer_tc` và, khi gọi đích danh (từ v1.29.0), `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST (tên khác bị từ chối; danh sách mặc định vẫn là năm tài khoản của TC, `make demo-seed-shrimp` gọi đích danh ba tài khoản ST và chuyển `DEMO_PASSWORD` nếu có). Với từng tài khoản lệnh tạo nếu thiếu, đảm bảo vai realm và `htx_code` (TC hoặc ST), xoá `requiredActions` đang treo (ví dụ `CONFIGURE_TOTP`) và in từng thay đổi. Mật khẩu chỉ đổi khi có `--password`; thiết bị OTP chỉ bị gỡ khi có `--reset-otp`. Lệnh không tự chạy; anh chạy khi cần. Từ giai đoạn 4 (v2) gọi đích danh được thêm `manager_ln`, `officer_ln`, `farmer_ln` của HTX vải thiều mẫu LN (HTX `LN`; `farmer_ln` có id cố định `6f2c9a10-1b3d-4e5f-8a01-0000000000c1`, nối với hộ `hh_ln_1`). Cũng từ giai đoạn 4, gọi đích danh được thêm `manager_mx`, `officer_mx`, `farmer_mx` của HTX lúa mẫu MX (`farmer_mx` có id cố định `6f2c9a10-1b3d-4e5f-8a01-0000000000d1`, nối với hộ `hh_mx_1`); tính cả `_st`, `_ln`, `_mx` là chín tài khoản gọi đích danh. Mật khẩu mặc định của realm là `Test1234!`.
 
 ### HTX tôm mẫu ST (từ v1.29.0)
 
@@ -207,22 +207,34 @@ Lệnh (`platform/demo/seed-lychee.sh`) làm theo thứ tự: kiểm `postgres` 
 
 Kịch bản: đăng nhập `manager_ln`; thanh bên không có chữ "chè", Tổng quan hiện thẻ "Khối đang hoạt động"; Khối vườn hiện `B2` còn cách ly; ghi lô cho `B2` bị từ chối kèm lý do, ghi lô cho `B1` hôm nay được; đóng lô xuất khẩu `US` bị nhắc hồ sơ chiếu xạ, ghi hồ sơ rồi đóng được. Kiểm chứng tự động: phần `[lychee-orchard acceptance]` của `platform/tests/smoke-sectors.sh` và `apps/web/tests/e2e/story/lychee-orchard.spec.ts`, cả hai trong job CI `sector-acceptance`.
 
+### HTX lúa mẫu MX (từ giai đoạn 4 của v2)
+
+HTX thứ năm của bộ dữ liệu mẫu là `MX` ("HTX Lúa Tôm Mỹ Xuyên", Xã Tham Đôn, Huyện Mỹ Xuyên, Tỉnh Sóc Trăng, vùng lúa ST25): không có gói ngành nào. Như `LN`, MX không nằm trong dữ liệu gốc: hồ sơ HTX và ba hộ `hh_mx_1`, `hh_mx_2`, `hh_mx_3` (điện thoại `0900600001` đến `0900600003`; hộ 1 nối với `farmer_mx`) do `platform/demo/mx-htx.sql` thêm, chạy lại an toàn.
+
+```bash
+make demo-seed-rice            # thêm MX, ba tài khoản _mx, cài rice-coop cho MX, 4 thửa, 2 vụ, 4 gieo sạ, 20 số đo AWD, 4 dòng vật tư, 1 lô thu
+```
+
+Lệnh (`platform/demo/seed-rice.sh`) làm theo thứ tự như `seed-lychee.sh`: kiểm `postgres` và `web`, nạp `mx-htx.sql`, `./dxos demo accounts manager_mx officer_mx farmer_mx`, `./dxos install miniapps/rice-coop --htx MX`, `rice-coop seed-demo MX` trong container, rồi một dòng về lớp AI nếu nó chưa bật cho MX. Ngày của dữ liệu tính từ ngày chạy: mốc đẻ nhánh của thửa `R2` (vụ `DX2627`) đến hạn vào ngày mai và không có số đo nào cho hôm nay (để ghi thử một số đo cho `R1`). `make demo-up` gọi nó sau bước LN và trước bước ST.
+
+Kịch bản: đăng nhập `manager_mx`; thanh bên không có chữ "chè"; Thửa ruộng hiện `R3` "Luân canh với ao A1"; lịch vụ `DX2627` của `R2` hiện mốc Đẻ nhánh vào ngày mai; ghi số đo AWD cho `R1` hôm nay được, ghi lần hai cùng ngày bị từ chối. Kiểm chứng tự động: phần `[rice-coop acceptance]` của `platform/tests/smoke-sectors.sh` (cài, seed, cô lập HTX, số đo trùng 409, nông hộ ghi thửa hộ khác 403, lô mới có dòng kiểm toán `RICE_LOT_RECORDED` và sự kiện `app.rice-coop.harvest_lot.recorded`, gỡ `--purge`) và `apps/web/tests/e2e/story/rice-coop.spec.ts`, cả hai trong job `sector-acceptance`; bước cuối "Four Sector Check" của job kiểm `shrimp-farm` chỉ ở `ST`, `lychee-orchard` chỉ ở `LN`, `rice-coop` chỉ ở `MX`, và `TC`, `LB` vẫn có `tea-core`.
+
 #### Job CI `sector-acceptance`
 
-Job riêng ở cuối `.github/workflows/ci.yml` (không sửa `apps-smoke`, `browser-store`): dựng stack như `browser-store`, rồi `bash platform/tests/smoke-sectors.sh` (mục `[households: every cooperative]` cần trang Nông hộ dùng chung của 1.39.0, mục `[lychee-orchard acceptance]`), `seed-shrimp.sh`, `seed-lychee.sh` và truyện trình duyệt. Smoke chạy trước vì nó cài rồi gỡ (`--purge`) plugin; phần còn lại để app ở trạng thái đã cài. `timeout-minutes: 45`. Ngân sách ước tính trước lần chạy đầu (giai đoạn 4 thay bằng số đo và chỉnh trần; nếu tổng đo được trên 35 phút thì tách thành hai job). Số tham chiếu từ lần chạy thành công gần nhất của `main`: `apps-smoke` 35,3 phút, `browser-store` 24,9, `platform-smoke` 25,1.
+Job riêng ở cuối `.github/workflows/ci.yml` (không sửa `apps-smoke`, `browser-store`): dựng stack như `browser-store`, rồi `bash platform/tests/smoke-sectors.sh` (mục `[households: every cooperative]` cần trang Nông hộ dùng chung của 1.39.0, mục `[lychee-orchard acceptance]`, mục `[rice-coop acceptance]`), `seed-shrimp.sh`, `seed-lychee.sh`, `seed-rice.sh`, hai truyện trình duyệt (vải, lúa) và bước "Four Sector Check". Smoke chạy trước vì nó cài rồi gỡ (`--purge`) plugin; phần còn lại để app ở trạng thái đã cài. `timeout-minutes: 45`. Ngân sách ước tính trước lần chạy đầu (giai đoạn 4 thay bằng số đo và chỉnh trần; nếu tổng đo được trên 35 phút thì tách thành hai job). Số tham chiếu từ lần chạy thành công gần nhất của `main`: `apps-smoke` 35,3 phút, `browser-store` 24,9, `platform-smoke` 25,1.
 
 | Phần | Ước tính (phút) |
 |---|---|
 | Dựng stack, seed, `make web-up`, Chromium (cùng chuỗi `browser-store`) | 8 |
 | Smoke households | 1 |
 | Smoke vải, gồm build image Go | 4 |
-| Smoke lúa, gồm build image Go (giai đoạn sau) | 4 |
+| Smoke lúa, gồm build image Go | 4 |
 | Seed ST, LN, MX (image đã có trong cache lớp của runner) | 5 |
 | Hai truyện trình duyệt (vải, lúa) | 4 |
 | Kiểm cuối bốn ngành | 1 |
 | Tổng | 27; trần `timeout-minutes: 45` |
 
-Khi chỉ có phần vải (bản này) tổng ước tính khoảng 19 phút.
+Ước tính này còn trước lần chạy đầu của phần lúa; số đo thật thay vào sau lần chạy CI đầu tiên.
 
 ### Kịch bản theo vai
 

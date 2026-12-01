@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
-"""Static checks of the Phase 4 sector demos (lychee cooperative LN) and of the job that runs their acceptance.
+"""Static checks of the Phase 4 sector demos (lychee cooperative LN, rice cooperative MX) and of the job that runs their acceptance.
 
 The smoke and the browser story need a stack and run in CI (job `sector-acceptance`); these tests keep the files they rely on
 consistent with each other. test_smoke_scripts.py is not touched (spec 2026-12-01, section 4.7).
@@ -16,6 +16,9 @@ SEED_LYCHEE = DEMO / "seed-lychee.sh"
 SMOKE_SECTORS = ROOT / "platform" / "tests" / "smoke-sectors.sh"
 LN_SQL = DEMO / "ln-htx.sql"
 LN_FARMER_ID = "6f2c9a10-1b3d-4e5f-8a01-0000000000c1"
+SEED_RICE = DEMO / "seed-rice.sh"
+MX_SQL = DEMO / "mx-htx.sql"
+MX_FARMER_ID = "6f2c9a10-1b3d-4e5f-8a01-0000000000d1"
 
 
 def code_of(path):
@@ -119,3 +122,86 @@ def test_smoke_sectors_parses_defines_helpers_before_use_and_has_both_sections()
     # never passes vacuously: the lychee section ends on assertions, and each section cleans up what it made
     assert text.count("assert_eq") >= 25
     assert "./dxos remove lychee-orchard --purge" in text
+
+
+def test_rice_seed_parses_is_executable_and_runs_seed_demo_as_an_exec_argv():
+    assert subprocess.run(["bash", "-n", str(SEED_RICE)], capture_output=True, text=True).returncode == 0
+    assert SEED_RICE.stat().st_mode & 0o111
+    text = code_of(SEED_RICE)
+    assert "HTX=MX" in text and "APP=rice-coop" in text
+    assert '"app-$APP" "/$APP" seed-demo "$HTX"' in text
+    assert '"$DXOS" install "miniapps/$APP" --htx "$HTX"' in text
+    assert "manager_mx officer_mx farmer_mx" in text and '--password "$DEMO_PASSWORD"' in text
+    assert "mosquitto" not in text
+    order = [text.index(step) for step in ("--status running postgres", "--status running web", "platform/demo/mx-htx.sql",
+                                           '"$DXOS" demo accounts', '"$DXOS" install', 'seed-demo "$HTX"')]
+    assert order == sorted(order)
+
+
+def test_mx_profile_sql_matches_the_plugin_demo_and_the_realm():
+    sql = MX_SQL.read_text(encoding="utf-8")
+    values = re.search(r"values \('(\w+)', '(\w+)', '([^']+)', '([^']+)', '(\d+)', ARRAY\['([^']+)'\], '(\{\})'", sql)
+    assert values, sql
+    assert values.groups() == ("htx_mx", "MX", "HTX Lúa Tôm Mỹ Xuyên", "Xã Tham Đôn, Huyện Mỹ Xuyên, Tỉnh Sóc Trăng",
+                               "0900600000", "Lúa ST25", "{}")
+    assert "on conflict (htx_code) do nothing" in sql
+    for n in (1, 2, 3):
+        assert f"'hh_mx_{n}'" in sql and f"'090060000{n}'" in sql
+    assert sql.count("on conflict") == 2 and sql.count("now()") == 2
+    assert f"'{MX_FARMER_ID}'" in sql
+    # the plugin's seed uses the same households and farmer id
+    seed = (ROOT / "miniapps" / "rice-coop" / "seed.go").read_text(encoding="utf-8")
+    assert f'"{MX_FARMER_ID}"' in seed and 'demoHtx = "MX"' in seed
+    for n in (1, 2, 3):
+        assert f"hh_mx_{n}" in seed
+
+
+def test_mx_accounts_agree_between_the_realm_and_dxos():
+    realm = json.loads((ROOT / "docker" / "keycloak" / "realm-agrimarket.json").read_text(encoding="utf-8"))
+    users = {u["username"]: u for u in realm["users"]}
+    for name, role in (("manager_mx", "manager"), ("officer_mx", "officer"), ("farmer_mx", "farmer")):
+        user = users[name]
+        assert user["realmRoles"] == [role] and user["attributes"]["htx_code"] == ["MX"]
+        assert user["credentials"][0]["value"] == "Test1234!"
+    assert users["farmer_mx"]["id"] == MX_FARMER_ID
+    assert "id" not in users["manager_mx"] and "id" not in users["officer_mx"]
+    names = [u["username"] for u in realm["users"]]
+    assert names.index("accountant_tc") < names.index("manager_mx") < names.index("farmer_mx") < names.index("platform_admin")
+    dxos = (ROOT / "dxos").read_text(encoding="utf-8")
+    assert 'DEMO_USERS_MX="manager_mx officer_mx farmer_mx"' in dxos
+    assert f"farmer_mx) echo \"farmer|MX|{MX_FARMER_ID}|" in dxos
+    assert 'manager_mx) echo "manager|MX||' in dxos and 'officer_mx) echo "officer|MX||' in dxos
+    assert "$DEMO_USERS_MX" in dxos.split("[[ \" $DEMO_USERS", 1)[1].split("\n", 1)[0]
+
+
+def test_makefile_has_the_rice_target_and_demo_up_runs_both_demos_before_shrimp():
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "\n.PHONY: demo-seed-rice\n" in makefile
+    assert "\ndemo-seed-rice: gateway-sync\n\tbash platform/demo/seed-rice.sh\n" in makefile
+    recipe = makefile.split("\ndemo-up: ", 1)[1]
+    assert recipe.index("$(MAKE) demo-seed\n") < recipe.index("$(MAKE) demo-seed-lychee") < recipe.index("$(MAKE) demo-seed-rice") \
+        < recipe.index("$(MAKE) demo-seed-shrimp")
+
+
+def test_sector_acceptance_job_seeds_mx_runs_the_rice_story_and_ends_on_the_four_sector_check():
+    job = ci_job("sector-acceptance")
+    steps = [job.index(s) for s in ("run: bash platform/tests/smoke-sectors.sh", "run: bash platform/demo/seed-lychee.sh",
+                                    "run: bash platform/demo/seed-rice.sh", "name: Lychee Orchard Story Browser Test",
+                                    "name: Rice Coop Story Browser Test", "name: Four Sector Check",
+                                    "name: Upload Screenshots", "name: Docker Logs on Failure")]
+    assert steps == sorted(steps)
+    assert "E2E_RICE_COOP: installed" in job and "tests/e2e/story/rice-coop.spec.ts" in job
+    check = job.split("name: Four Sector Check", 1)[1].split("- name:", 1)[0]
+    assert "docker compose -f docker/docker-compose.yml exec -T postgres psql" in check
+    for expected in ("shrimp-farm|ST", "lychee-orchard|LN", "rice-coop|MX", "tea-core"):
+        assert expected in check
+    assert "'TC'" in check and "'LB'" in check
+
+
+def test_smoke_sectors_has_the_rice_section_after_the_lychee_one_and_purges_rice_on_exit():
+    text = code_of(SMOKE_SECTORS)
+    assert 'echo "[rice-coop acceptance]"' in text
+    assert text.index("[lychee-orchard acceptance]") < text.index("[rice-coop acceptance]")
+    assert text.count("./dxos remove rice-coop --purge") >= 2  # the cleanup and the section's own purge
+    assert "mx-htx.sql" in text and "RICE_LOT_RECORDED" in text and "app.rice-coop.harvest_lot.recorded" in text
+    assert "RC_AUDIT_MAX" in text and "RC_AUDIT_FLOOR" in text  # purge check compares only rows from before the purge
