@@ -585,7 +585,7 @@ class TeaBuilder:
             if tickets or advances:
                 active.append((date_from, date_to, tickets, advances))
         for index, (date_from, date_to, tickets, advances) in enumerate(active):
-            recent = index >= len(active) - 2  # the last two closed months still have payouts waiting
+            recent = index == max(i for i, a in enumerate(active) if a[2])  # the last period with leaf: only the latest closed period still has payouts waiting
             closed_day = min(date_to + timedelta(days=1), self.last_day)
             closed_at = self.at(closed_day, 9) if closed_day > date_to else self.at(date_to, 23)
             pid = self.new_id("settlement_periods")
@@ -607,7 +607,7 @@ class TeaBuilder:
                 payable, debt_out, debt_in = max(net, 0), max(-net, 0), max(-outstanding, 0)
                 lid = self.new_id("member_settlements")
                 pay_day = closed_day + timedelta(days=rng.randint(1, 6))
-                paid = payable > 0 and pay_day <= self.last_day and not (recent and rng.chance(0.4))
+                paid = payable > 0 and pay_day <= self.last_day and not (recent and rng.chance(0.35))
                 bank = line["household"]["bank"]
                 self.plan.add("app_tea.member_settlements", id=lid, period_id=pid, household_id=hid, leaf_net_kg=dec(leaf_tenths), leaf_amount_vnd=leaf,
                               advances_vnd=adv, debt_in_vnd=debt_in, payable_vnd=payable, debt_out_vnd=debt_out, paid_at=self.at(pay_day, 10) if paid else None,
@@ -652,9 +652,23 @@ class TeaBuilder:
                           file_key=f"para/{self.htx}/Certificates/rd-{kind.lower()}.pdf", file_name=f"{label}-{self.htx}.pdf", file_mime="application/pdf",
                           file_size=48_000, created_by_id=ACTOR, created_at=self.at(issued, 9))
             self.certificates[kind] = cid
+        # The board counts dry stock as output kg minus what lots took, so the newest outputs (7-11% of a grade's year, about 2-4 weeks)
+        # are left out of every lot: they are loose dry tea in the workshop, not yet packed.
+        lrng = self.rng.child("unlotted")
+        unlotted = set()
+        for grade in DRY_GRADES:
+            newest = sorted(((b["day"], o) for b in self.batches for o in b["outputs"] if o["grade"] == grade), key=lambda x: x[0], reverse=True)
+            need, got = sum(o["tenths"] for _, o in newest) * lrng.uniform(0.07, 0.11), 0
+            for _, output in newest:
+                if got >= need:
+                    break
+                unlotted.add(output["id"])
+                got += output["tenths"]
         groups: dict[tuple[str, str, str], list] = {}
         for batch in self.batches:
             for output in batch["outputs"]:
+                if output["id"] in unlotted:
+                    continue
                 groups.setdefault((batch["flush"].label, batch["class"], output["grade"]), []).append((batch, output))
         self.lots = []
         per_day: dict[date, int] = {}
@@ -749,10 +763,21 @@ class TeaBuilder:
                           created_at=created, updated_at=created)
             partners.append(pid)
         customers = People("north", rng.child("customers"))
+        # shortcut: stock and receivables shares are fixed here, not in defaults.json; move them there if they need tuning per sector.
+        # Per grade 3-6% of the year's output stays in unsold lots (newest first); the un-lotted outputs add 7-11% (see make_lots_and_certificates).
+        targets = {}
+        for grade in DRY_GRADES:
+            lots = sorted((l for l in self.lots if l["grade"] == grade), key=lambda l: l["harvest"], reverse=True)
+            keep = sum(l["tenths"] for l in lots) * 100 * rng.uniform(0.03, 0.06)
+            for lot in lots:
+                lot_g = lot["tenths"] * 100
+                held = min(lot_g, keep)
+                keep -= held
+                targets[lot["id"]] = (lot_g - held) * (0.97 if held == 0 else 1.0)
         for lot in self.lots:
             if lot["status"] == "DRAFT":
                 continue
-            target_g = lot["tenths"] * 100 * rng.uniform(*split["sold_exported" if lot["status"] == "QR_EXPORTED" else "sold_ready"])
+            target_g = targets[lot["id"]]
             sold_g = 0
             while sold_g < target_g - 500:
                 remaining = lot["tenths"] * 100 - sold_g
@@ -791,10 +816,11 @@ class TeaBuilder:
         order_no = self.plan.rows["app_tea.sales_orders"][-1]["order_no"]
         if kind == "RETAIL":
             self.add_payment(oid, amount, day, "CASH", None, rng)
-        elif rng.chance(0.9) and due <= self.last_day:
-            self.add_payment(oid, amount, min(self.last_day, due + timedelta(days=rng.randint(-10, 10))) if due - timedelta(days=10) > day else due, "TRANSFER", f"CK {order_no}", rng)
-        elif rng.chance(0.3) and day + timedelta(days=3) <= self.last_day:
-            self.add_payment(oid, amount // 2, day + timedelta(days=3), "TRANSFER", f"CK {order_no}", rng)
+        elif due <= self.last_day:
+            if rng.chance(0.93):  # most wholesale orders are paid within their terms
+                self.add_payment(oid, amount, due + timedelta(days=rng.randint(-12, 3)), "TRANSFER", f"CK {order_no}", rng)
+        elif rng.chance(0.4):  # not yet due: some buyers pay early
+            self.add_payment(oid, amount, day + timedelta(days=rng.randint(3, 14)), "TRANSFER", f"CK {order_no}", rng)
 
     def add_payment(self, order_id, amount, day, method, ref, rng) -> None:
         day = max(day, self.start)

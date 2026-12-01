@@ -469,3 +469,58 @@ def test_runner_reports_a_generator_error_and_returns_failure(runner, monkeypatc
     monkeypatch.setattr(demo_data, "write_plan", boom)
     code, text = run_lines(htxs=["TC"])
     assert code == 1 and "TC: Thiếu dòng nền" in text
+
+
+@pytest.mark.parametrize("htx", HTX_CODES)
+def test_stock_receivables_and_payouts_look_like_a_working_cooperative(plans, htx):
+    plan = plans[htx]
+    lots = {l["id"]: l for l in rows(plan, "lots")}
+    orders = {o["id"]: o for o in rows(plan, "sales_orders")}
+    sold_g = defaultdict(int)
+    for line in rows(plan, "sales_order_lines"):
+        if orders[line["order_id"]]["status"] == "CONFIRMED":
+            sold_g[lots[line["lot_id"]]["dry_grade"]] += line["net_g"]
+    made_g = defaultdict(int)
+    for output in rows(plan, "processing_batch_outputs"):
+        made_g[output["grade"]] += int(output["kg"] * 1000)
+    for grade, made in made_g.items():
+        if made < 200_000:
+            continue
+        assert 0.78 <= sold_g[grade] / made <= 0.92, (grade, sold_g[grade] / made)  # 80-90% sold, the rest is stock
+    paid = defaultdict(int)
+    for payment in rows(plan, "sales_payments"):
+        paid[payment["order_id"]] += payment["amount_vnd"]
+    confirmed = [o for o in orders.values() if o["status"] == "CONFIRMED"]
+    outstanding = sum(o["total_vnd"] - paid[o["id"]] for o in confirmed)
+    total = sum(o["total_vnd"] for o in confirmed)
+    assert 0.05 <= outstanding / total <= 0.10, outstanding / total
+    overdue = [o for o in confirmed if o["kind"] == "WHOLESALE" and o["due_on"] < ANCHOR and paid[o["id"]] < o["total_vnd"]]
+    assert 1 <= len(overdue) < 0.10 * len(confirmed)
+    periods = {p["id"]: p for p in rows(plan, "settlement_periods")}
+    latest = max(periods[l["period_id"]]["date_to"] for l in rows(plan, "member_settlements") if l["leaf_amount_vnd"] > 0)  # the last period with leaf
+    unpaid = [l for l in rows(plan, "member_settlements") if l["payable_vnd"] > 0 and l["paid_at"] is None]
+    assert unpaid and all(periods[l["period_id"]]["date_to"] == latest for l in unpaid)
+    payable_latest = sum(l["payable_vnd"] for l in rows(plan, "member_settlements") if periods[l["period_id"]]["date_to"] == latest)
+    assert 0.2 * payable_latest <= sum(l["payable_vnd"] for l in unpaid) <= 0.6 * payable_latest
+
+
+@pytest.mark.parametrize("htx", HTX_CODES)
+def test_dry_stock_as_the_board_counts_it_is_not_zero(plans, htx):
+    """PrismaBoardSource LEFT_PER_OUTPUT: output kg minus what lots took, FINISHED batches, only positive remainders."""
+    plan = plans[htx]
+    taken = defaultdict(Decimal)
+    for source in rows(plan, "lot_batch_sources"):
+        taken[source["output_id"]] += source["kg"]
+    batches = {b["id"]: b for b in rows(plan, "processing_batches")}
+    stock, made = defaultdict(Decimal), defaultdict(Decimal)
+    for output in rows(plan, "processing_batch_outputs"):
+        assert taken[output["id"]] <= output["kg"]  # a lot never takes more than the output has
+        made[output["grade"]] += output["kg"]
+        left = output["kg"] - taken[output["id"]]
+        if batches[output["batch_id"]]["status"] == "FINISHED" and left > 0:
+            stock[output["grade"]] += left
+    assert set(stock) == set(tea.DRY_GRADES)
+    for grade, kg in stock.items():
+        assert 0.05 <= kg / made[grade] <= 0.14, (grade, kg)
+    assert sum(stock.values()) > 5000 / 2
+    assert any(l["status"] == "READY" for l in rows(plan, "lots"))
