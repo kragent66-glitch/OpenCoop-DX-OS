@@ -247,6 +247,7 @@ Mini-app là app cài thêm qua `app.yaml` và `./dxos`, không sửa lõi. Bả
 | `tea-shop` (Cửa hàng chè) | 0.4.1 | Bán lẻ; lấy hàng từ tồn kho lô qua Core Action API |
 | `tea-tour` (Đặt tour đồi chè) | 0.2.1 | Tour và đặt chỗ trên đồi chè |
 | `custom-books` (Sổ tự tạo) | 0.3.0 | Sổ ghi chép trưởng HTX tự tạo từ mẫu, không cần lập trình |
+| `lychee-orchard` (Vải thiều xuất khẩu) | 0.1.0 | Plugin Go ngành thứ tư: khối vườn, danh mục thuốc, nhật ký phun, khoá thời gian cách ly khi ghi lô thu hoạch (chạy dưới khoá dòng khối vườn) và lô xuất khẩu có hồ sơ chiếu xạ cho Hoa Kỳ và Úc; HTX mẫu `LN` (`make demo-seed-lychee`); bật theo HTX |
 | `hello` (Xin chào) | 0.1.0 | App mẫu tối giản để bắt đầu |
 | `hello-node` (Xin chào, Node.js) | 0.2.0 | App mẫu bằng Node.js cho người không dùng Python |
 | `shrimp-farm` (Nuôi tôm) | 0.7.0 | Plugin Go đầu tiên và ngành thứ hai: tuyến kênh, lịch thả, trại giống và lô giống có giấy kiểm dịch, nhật ký ao, báo bệnh, bán chung, nhật ký cho ăn (cả bằng một câu nhắn Telegram, người duyệt bấm một chạm), lô thu hoạch có trang truy xuất công khai, worker báo oxy thấp; chỉ bật cho HTX tôm (`ST`) |

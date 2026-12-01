@@ -172,7 +172,7 @@ make demo-seed                 # dữ liệu demo: giá lá hôm nay, phiếu c�
 
 ### Tài khoản demo
 
-`./dxos demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]` chỉ tác động lên `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc`, `farmer_tc` và, khi gọi đích danh (từ v1.29.0), `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST (tên khác bị từ chối; danh sách mặc định vẫn là năm tài khoản của TC, `make demo-seed-shrimp` gọi đích danh ba tài khoản ST và chuyển `DEMO_PASSWORD` nếu có). Với từng tài khoản lệnh tạo nếu thiếu, đảm bảo vai realm và `htx_code` (TC hoặc ST), xoá `requiredActions` đang treo (ví dụ `CONFIGURE_TOTP`) và in từng thay đổi. Mật khẩu chỉ đổi khi có `--password`; thiết bị OTP chỉ bị gỡ khi có `--reset-otp`. Lệnh không tự chạy; anh chạy khi cần. Mật khẩu mặc định của realm là `Test1234!`.
+`./dxos demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]` chỉ tác động lên `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc`, `farmer_tc` và, khi gọi đích danh (từ v1.29.0), `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST (tên khác bị từ chối; danh sách mặc định vẫn là năm tài khoản của TC, `make demo-seed-shrimp` gọi đích danh ba tài khoản ST và chuyển `DEMO_PASSWORD` nếu có). Với từng tài khoản lệnh tạo nếu thiếu, đảm bảo vai realm và `htx_code` (TC hoặc ST), xoá `requiredActions` đang treo (ví dụ `CONFIGURE_TOTP`) và in từng thay đổi. Mật khẩu chỉ đổi khi có `--password`; thiết bị OTP chỉ bị gỡ khi có `--reset-otp`. Lệnh không tự chạy; anh chạy khi cần. Từ giai đoạn 4 (v2) gọi đích danh được thêm `manager_ln`, `officer_ln`, `farmer_ln` của HTX vải thiều mẫu LN (HTX `LN`; `farmer_ln` có id cố định `6f2c9a10-1b3d-4e5f-8a01-0000000000c1`, nối với hộ `hh_ln_1`). Mật khẩu mặc định của realm là `Test1234!`.
 
 ### HTX tôm mẫu ST (từ v1.29.0)
 
@@ -191,6 +191,35 @@ Lớp AI không tự bật cho ST (là lựa chọn của chủ hệ thống cho
 Kịch bản: đăng nhập `manager_st`; thanh bên không có chữ "chè", Tổng quan hiện thẻ "Ao đang nuôi", "Ao cần chú ý", "Thu hoạch tháng này", "Lô tháng này"; mở Ao nuôi, thêm ao, ghi nhật ký cho ăn, tạo lô, mở "Trang công khai" của lô để thấy "Chuỗi kiểm toán còn nguyên". Mở thẳng `/manager/leaf-tickets` thì được đưa về Tổng quan. Kiểm chứng tự động: phần `[shrimp-farm acceptance]` của `make apps-smoke` và `apps/web/tests/e2e/story/shrimp-farm.spec.ts`.
 
 Ghi nhật ký cho ăn bằng một câu nhắn (từ v1.36.0, `shrimp-farm` 0.3.0; cần `./dxos agent enable ST`, `./dxos apps actor enable`, bot Telegram đã bật và hai tài khoản đã liên kết với Telegram): `farmer_st` nhắn "ao A1 cho ăn 12 kg thức ăn số 2" cho bot (hoặc gửi ảnh kèm chú thích đó); trợ lý tách ao, loại thức ăn và số kg, hiện thẻ Xác nhận (ảnh kèm chú thích được giữ làm bằng chứng; `optional` không bao giờ bị hỏi). `manager_st` nhận thẻ duyệt một chạm; sau khi duyệt, dòng nhật ký xuất hiện ở Nhật ký cho ăn với người ghi là `farmer_st`, và `farmer_st` nhận "Đã ghi: …". Số kg trên 200 bị chặn ngay trong chat kèm lý do. Kiểm chứng tự động: `platform/tests/smoke-intake.sh` (chạy trong `smoke-agentic.sh`).
+
+### HTX vải thiều mẫu LN (từ giai đoạn 4 của v2)
+
+HTX thứ tư của bộ dữ liệu mẫu là `LN` ("HTX Vải thiều Lục Ngạn", Xã Phượng Sơn, Huyện Lục Ngạn, Tỉnh Bắc Giang): không có gói ngành nào. LN không nằm trong dữ liệu gốc (`npm run seed`), nên hồ sơ HTX và ba hộ `hh_ln_1`, `hh_ln_2`, `hh_ln_3` (điện thoại `0900500001` đến `0900500003`; hộ 1 nối với `farmer_ln`) do `platform/demo/ln-htx.sql` thêm, chạy lại an toàn.
+
+```bash
+make demo-seed-lychee          # thêm LN, ba tài khoản _ln, cài lychee-orchard cho LN, 4 khối, 4 lần phun, 2 lô thu, 1 lô xuất khẩu US
+```
+
+Lệnh (`platform/demo/seed-lychee.sh`) làm theo thứ tự: kiểm `postgres` và `web` đang chạy, nạp `ln-htx.sql`, `./dxos demo accounts manager_ln officer_ln farmer_ln` (có mật khẩu khi chạy qua `make demo-up DEMO_PASSWORD=...`), `./dxos install miniapps/lychee-orchard --htx LN`, `lychee-orchard seed-demo LN` trong container, rồi một dòng về lớp AI nếu nó chưa bật cho LN (là lựa chọn của chủ hệ thống). Không có cảm biến nên không có bước MQTT. Ngày của dữ liệu tính từ ngày chạy: khối `B2` (phun Azoxystrobin 3 ngày trước, cách ly 14 ngày) đang trong thời gian cách ly nên không ghi được lô; khối `B4` hết cách ly vào ngày mai (ca nhắc của worker `phi-watch`); lô xuất khẩu `US` đang mở chưa có hồ sơ chiếu xạ nên chưa đóng được. `make demo-up` gọi nó trước bước ST. Mật khẩu ba tài khoản là `Test1234!` khi realm vừa được nhập.
+
+Kịch bản: đăng nhập `manager_ln`; thanh bên không có chữ "chè", Tổng quan hiện thẻ "Khối đang hoạt động"; Khối vườn hiện `B2` còn cách ly; ghi lô cho `B2` bị từ chối kèm lý do, ghi lô cho `B1` hôm nay được; đóng lô xuất khẩu `US` bị nhắc hồ sơ chiếu xạ, ghi hồ sơ rồi đóng được. Kiểm chứng tự động: phần `[lychee-orchard acceptance]` của `platform/tests/smoke-sectors.sh` và `apps/web/tests/e2e/story/lychee-orchard.spec.ts`, cả hai trong job CI `sector-acceptance`.
+
+#### Job CI `sector-acceptance`
+
+Job riêng ở cuối `.github/workflows/ci.yml` (không sửa `apps-smoke`, `browser-store`): dựng stack như `browser-store`, rồi `bash platform/tests/smoke-sectors.sh` (mục `[households: every cooperative]` cần trang Nông hộ dùng chung của 1.39.0, mục `[lychee-orchard acceptance]`), `seed-shrimp.sh`, `seed-lychee.sh` và truyện trình duyệt. Smoke chạy trước vì nó cài rồi gỡ (`--purge`) plugin; phần còn lại để app ở trạng thái đã cài. `timeout-minutes: 45`. Ngân sách ước tính trước lần chạy đầu (giai đoạn 4 thay bằng số đo và chỉnh trần; nếu tổng đo được trên 35 phút thì tách thành hai job). Số tham chiếu từ lần chạy thành công gần nhất của `main`: `apps-smoke` 35,3 phút, `browser-store` 24,9, `platform-smoke` 25,1.
+
+| Phần | Ước tính (phút) |
+|---|---|
+| Dựng stack, seed, `make web-up`, Chromium (cùng chuỗi `browser-store`) | 8 |
+| Smoke households | 1 |
+| Smoke vải, gồm build image Go | 4 |
+| Smoke lúa, gồm build image Go (giai đoạn sau) | 4 |
+| Seed ST, LN, MX (image đã có trong cache lớp của runner) | 5 |
+| Hai truyện trình duyệt (vải, lúa) | 4 |
+| Kiểm cuối bốn ngành | 1 |
+| Tổng | 27; trần `timeout-minutes: 45` |
+
+Khi chỉ có phần vải (bản này) tổng ước tính khoảng 19 phút.
 
 ### Kịch bản theo vai
 

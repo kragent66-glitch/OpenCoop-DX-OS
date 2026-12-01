@@ -13,6 +13,7 @@ export DXOS_GATEWAY_FILE := ../$(RUNTIME)/gateway/apisix.yaml
 export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 
 .PHONY: demo-seed demo-base-seed demo-seed-shrimp demo-seed-dragon-fruit demo-up builder-image gateway-sync web-up web-stop gateway-up up-core up-docs up-sensors up-ai up-voice stt-measure up-workflow up-chat up-agent up-headless stop-extras platform-up apps-recreate platform-smoke apps-smoke platform-down up down build test lint appkit-sync mobile-client mcp-client
+.PHONY: demo-seed-lychee
 
 # APISIX mounts $(RUNTIME)/gateway/apisix.yaml; create it before any container starts, or Docker makes it a directory.
 gateway-sync:
@@ -88,6 +89,11 @@ demo-seed-shrimp: gateway-sync
 demo-seed-dragon-fruit: gateway-sync
 	bash platform/demo/seed-dragon-fruit.sh
 
+# The lychee cooperative LN: adds LN and its three households when the database has none, installs lychee-orchard for LN only and seeds the
+# blocks, sprays, lots and an open US export batch (platform/demo/seed-lychee.sh). No sensors, so no MQTT. Safe to repeat.
+demo-seed-lychee: gateway-sync
+	bash platform/demo/seed-lychee.sh
+
 # One command for a stage demo from the published images: the model files (checked by SHA-256), the release stack in the
 # README order ("Bản phát hành"), the five TC demo accounts (./dxos demo accounts), the TC demo story, the ST shrimp demo and the BT dragon fruit demo. Prebuilt images only (the shrimp-farm and dragon-fruit apps are built from
 # their source on this machine, like every app ./dxos installs).
@@ -111,6 +117,7 @@ demo-up: gateway-sync
 	@if [ "$$($(RELEASE_COMPOSE) exec -T postgres psql -U agrimarket -d agrimarket -tAc "select count(*) from htx_profiles where htx_code='TC'")" = 0 ]; then $(MAKE) demo-base-seed; fi
 	./dxos demo accounts $(if $(DEMO_PASSWORD),--password '$(DEMO_PASSWORD)')
 	$(MAKE) demo-seed
+	$(MAKE) demo-seed-lychee
 	$(MAKE) demo-seed-shrimp
 	$(MAKE) demo-seed-dragon-fruit
 

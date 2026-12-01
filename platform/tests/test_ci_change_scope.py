@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-HEAVY = {"smoke-test-docker", "platform-smoke", "browser-core", "browser-store", "apps-smoke", "builder-smoke", "db-integration"}
+HEAVY = {"smoke-test-docker", "platform-smoke", "browser-core", "browser-store", "apps-smoke", "builder-smoke", "db-integration", "sector-acceptance"}
 
 
 def scope(*paths):
