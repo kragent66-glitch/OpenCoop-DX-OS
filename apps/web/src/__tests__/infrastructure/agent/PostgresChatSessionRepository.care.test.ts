@@ -247,3 +247,26 @@ describe('customer care: summaries', () => {
     expect(picked.text).toContain("CASE WHEN workflow_kind IN ('sales', 'cs') THEN LEAST(?::int, 3) ELSE ?::int END")
   })
 })
+
+describe('customer care: every query is scoped by the cooperative', () => {
+  it.each([
+    ['listCareSessions', () => repo.listCareSessions('TC', {}, { limit: 5, offset: 0 })],
+    ['getCareSession', () => repo.getCareSession('TC', 's-1')],
+    ['handOff', () => repo.handOff('TC', 's-1', 'u1')],
+    ['release', () => repo.release('TC', 's-1')],
+    ['closeCareSession', () => repo.closeCareSession('TC', 's-1')],
+    ['closeStaleHandedOff', () => repo.closeStaleHandedOff('TC', new Date())],
+    ['listUnsummarized', () => repo.listUnsummarized('TC', 8, 5, 20)],
+    ['saveSummary', () => repo.saveSummary('TC', 's-1', 't', 3)],
+  ])('%s filters on htx_code with the caller value', async (_name, run) => {
+    queryRaw.mockResolvedValue([])
+    executeRaw.mockResolvedValue(0)
+    await run()
+    const sqls = [...queryRaw.mock.calls, ...executeRaw.mock.calls].map(sqlOf)
+    expect(sqls.length).toBeGreaterThan(0)
+    for (const q of sqls.filter((x) => /UPDATE|FROM platform\.chat_sessions/.test(x.text))) {
+      expect(q.text).toMatch(/htx_code = \?/)
+      expect(q.values).toContain('TC')
+    }
+  })
+})

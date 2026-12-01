@@ -9,7 +9,7 @@ import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
 async function post(_request: Request, context: unknown) {
   const tenant = await requireCareStaff()
-  const session = await conversationService().close(tenant.htxCode, await sessionIdOf(context), tenant.userId)
+  const session = await conversationService().close(tenant.htxCode, await sessionIdOf(context), { id: tenant.userId, role: tenant.role })
   return NextResponse.json({ data: sessionView(session, tenant.userId) })
 }
 

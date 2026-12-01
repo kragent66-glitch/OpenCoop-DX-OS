@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { logger } from '@/lib/logger'
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 
 export type CareChannel = 'telegram' | 'zalo'
@@ -18,7 +19,11 @@ export interface CareEntryDeps {
   enqueueReply(htxCode: string, sessionId: string, text: string): Promise<string | null>
   /** Closes the customer's care sessions and records that they want no more care messages (`care_opt_out`). Not wired yet: the command is then an ordinary message. */
   optOutCustomer?(htxCode: string, channel: CareChannel, externalUserId: string): Promise<void>
+  /** Sends one plain message to the customer on their channel (used only to say an opt-out failed). Not wired yet either. */
+  tell?(htxCode: string, channel: CareChannel, externalUserId: string, text: string): Promise<void>
 }
+
+export const OPT_OUT_FAILED_TEXT = 'Rất tiếc, yêu cầu dừng nhận tin chưa được ghi lại. Bạn vui lòng thử lại sau ít phút.'
 
 /** The stop word of each channel: `/dung` on Telegram (also `/dung@bot`), `dừng` on Zalo. */
 const OPT_OUT_WORD: Record<CareChannel, RegExp> = { telegram: /^\/dung(@\w+)?$/i, zalo: /^d(ừ|u)ng$/i }
@@ -46,7 +51,13 @@ export class CareEntry {
     const session = await this.deps.sessions.findLiveCareSession(channel, externalUserId)
     if (!session) return false
     if (this.deps.optOutCustomer && OPT_OUT_WORD[channel].test(text.normalize('NFC').trim())) {
-      await this.deps.optOutCustomer(session.htxCode, channel, externalUserId)
+      try {
+        await this.deps.optOutCustomer(session.htxCode, channel, externalUserId)
+      } catch (err) {
+        // A failed opt-out must not crash the webhook; the customer is told to try again.
+        logger.error('Care: opt-out failed', { channel, err })
+        await this.deps.tell?.(session.htxCode, channel, externalUserId, OPT_OUT_FAILED_TEXT).catch(() => undefined)
+      }
       return true
     }
     await this.deps.sessions.recordCustomerMessage(session, text)

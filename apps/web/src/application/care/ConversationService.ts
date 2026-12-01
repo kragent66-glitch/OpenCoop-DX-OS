@@ -4,16 +4,20 @@
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 import type { CareSessionFilter, CareSessionListItem, ChatMessage, ChatSession } from '@/domain/agent/chat-session'
 import { ConflictError, NotFoundError, ValidationError } from '@/domain/errors'
-import { logger } from '@/lib/logger'
 
-/** Records the staff turn and queues it on the session's channel in one transaction, only while the session is `handed_off`. */
+export type StaffOutcome = 'ok' | 'not_found' | 'conflict' | 'not_yours'
+export interface StaffActor { id: string; role: 'manager' | 'officer' }
+
+/** Records the staff turn and queues it on the session's channel in one transaction, only while the session is `handed_off` and held by the sender. */
 export interface StaffReplyWriter {
-  sendStaff(input: { htxCode: string; sessionId: string; staffId: string; text: string }): Promise<'sent' | 'not_handed_off' | 'not_found'>
+  sendStaff(input: { htxCode: string; sessionId: string; staffId: string; text: string }): Promise<'sent' | 'not_handed_off' | 'not_yours' | 'not_found'>
 }
 
-/** The audit trail: who did what to which session. Never the message text. */
-export interface CareAudit {
-  record(action: string, actor: string, sessionId: string): Promise<void>
+/** Takeover, release and close, each with its audit row in the same transaction as the change. */
+export interface StaffSessionActions {
+  takeOver(htxCode: string, sessionId: string, actor: StaffActor): Promise<StaffOutcome>
+  release(htxCode: string, sessionId: string, actor: StaffActor): Promise<StaffOutcome>
+  close(htxCode: string, sessionId: string, actor: StaffActor): Promise<StaffOutcome>
 }
 
 export interface ConversationDetail {
@@ -25,9 +29,9 @@ export interface ConversationDetail {
 }
 
 export interface ConversationDeps {
-  sessions: Pick<ChatSessionService, 'listCare' | 'getCare' | 'takeOver' | 'release' | 'close'>
+  sessions: Pick<ChatSessionService, 'listCare' | 'getCare'>
   staffReplies: StaffReplyWriter
-  audit: CareAudit
+  actions: StaffSessionActions
 }
 
 /** What staff do on the conversations screen (spec 2.3): look, take over, answer, give back, close. */
@@ -46,22 +50,27 @@ export class ConversationService {
     return { session, messages, summaryParts: session.summaryParts, quickReplies }
   }
 
-  async takeOver(htxCode: string, sessionId: string, staffId: string): Promise<ChatSession> {
-    const session = await this.deps.sessions.takeOver(htxCode, sessionId, staffId)
-    await this.audit('care.session.takeover', staffId, sessionId)
-    return session
+  takeOver(htxCode: string, sessionId: string, actor: StaffActor): Promise<ChatSession> {
+    return this.act(htxCode, sessionId, this.deps.actions.takeOver(htxCode, sessionId, actor))
   }
 
-  async release(htxCode: string, sessionId: string, staffId: string): Promise<ChatSession> {
-    const session = await this.deps.sessions.release(htxCode, sessionId)
-    await this.audit('care.session.release', staffId, sessionId)
-    return session
+  release(htxCode: string, sessionId: string, actor: StaffActor): Promise<ChatSession> {
+    return this.act(htxCode, sessionId, this.deps.actions.release(htxCode, sessionId, actor))
   }
 
-  async close(htxCode: string, sessionId: string, staffId: string): Promise<ChatSession> {
-    const session = await this.deps.sessions.close(htxCode, sessionId)
-    await this.audit('care.session.close', staffId, sessionId)
-    return session
+  close(htxCode: string, sessionId: string, actor: StaffActor): Promise<ChatSession> {
+    return this.act(htxCode, sessionId, this.deps.actions.close(htxCode, sessionId, actor))
+  }
+
+  private async act(htxCode: string, sessionId: string, run: Promise<StaffOutcome>): Promise<ChatSession> {
+    this.refuse(await run)
+    return (await this.deps.sessions.getCare(htxCode, sessionId)).session
+  }
+
+  private refuse(outcome: StaffOutcome): void {
+    if (outcome === 'not_found') throw new NotFoundError('Không tìm thấy phiên tư vấn.')
+    if (outcome === 'not_yours') throw new ConflictError('care_session_not_yours', 'Phiên đang do cán bộ khác phụ trách.')
+    if (outcome === 'conflict') throw new ConflictError('care_session_transition', 'Phiên đang ở trạng thái không cho phép thao tác này.')
   }
 
   /** The writer audits the reply in its own transaction (`care.session.staff_message`), so the trail cannot miss a sent message. */
@@ -69,16 +78,8 @@ export class ConversationService {
     const trimmed = text.trim()
     if (!trimmed) throw new ValidationError('Nội dung trả lời không được để trống.')
     const outcome = await this.deps.staffReplies.sendStaff({ htxCode, sessionId, staffId, text: trimmed })
-    if (outcome === 'not_found') throw new NotFoundError('Không tìm thấy phiên tư vấn.')
-    if (outcome === 'not_handed_off') throw new ConflictError('care_session_transition', 'Chỉ trả lời được khi phiên đang do người tiếp nhận.')
-  }
-
-  /** A failed audit write is logged; the transition already happened and must not be reported as failed. */
-  private async audit(action: string, actor: string, sessionId: string): Promise<void> {
-    try {
-      await this.deps.audit.record(action, actor, sessionId)
-    } catch (err) {
-      logger.error('Care: audit write failed', { action, sessionId, err })
-    }
+    if (outcome === 'not_found') this.refuse('not_found')
+    if (outcome === 'not_handed_off') this.refuse('conflict')
+    if (outcome === 'not_yours') this.refuse('not_yours')
   }
 }

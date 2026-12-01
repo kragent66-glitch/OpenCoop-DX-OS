@@ -242,3 +242,11 @@ def test_parts_are_cut_to_300_and_a_missing_or_empty_part_fails_the_session():
 
 def test_prompt_version_is_bumped_for_the_four_part_summary():
     assert PROMPT_VERSION == "v2-5-summary-v2"
+
+
+def test_summary_text_stays_within_1200_and_the_parts_stay_whole():
+    gw = FakeGateway([_care_slice("sales")])
+    full = {key: "x" * 300 for key in PARTS}
+    run_session_summaries_once(gw, {"ollama": FakeProvider("unused"), "anthropic": FakeProvider(full)}, _settings(), NOW, default_provider="anthropic")
+    assert len(gw.posted[0][1]) <= 1200
+    assert gw.parts[0] == full

@@ -80,7 +80,7 @@ describe('conversations API', () => {
   test('takeover passes the caller as assignee; a lost race is 409', async () => {
     service.takeOver.mockResolvedValueOnce(session).mockRejectedValueOnce(new ConflictError('care_session_transition', 'x'))
     expect((await takeover(req('/x', {}), ctx)).status).toBe(200)
-    expect(service.takeOver).toHaveBeenCalledWith('TC', ID, 'u1')
+    expect(service.takeOver).toHaveBeenCalledWith('TC', ID, { id: 'u1', role: 'manager' })
     expect((await takeover(req('/x', {}), ctx)).status).toBe(409)
   })
 
@@ -89,8 +89,15 @@ describe('conversations API', () => {
     service.close.mockResolvedValue({ ...session, status: 'closed' })
     expect((await release(req('/x', {}), ctx)).status).toBe(200)
     expect((await close(req('/x', {}), ctx)).status).toBe(200)
-    expect(service.release).toHaveBeenCalledWith('TC', ID, 'u1')
-    expect(service.close).toHaveBeenCalledWith('TC', ID, 'u1')
+    expect(service.release).toHaveBeenCalledWith('TC', ID, { id: 'u1', role: 'manager' })
+    expect(service.close).toHaveBeenCalledWith('TC', ID, { id: 'u1', role: 'manager' })
+  })
+
+  test('a reply by someone who does not hold the session is 409 care_session_not_yours', async () => {
+    service.reply.mockRejectedValueOnce(new ConflictError('care_session_not_yours', 'x'))
+    const res = await message(req('/x', { text: 'Chào' }), ctx)
+    expect(res.status).toBe(409)
+    expect((await res.json()).error.code).toBe('care_session_not_yours')
   })
 
   test('a staff message is 201; empty or oversized text is 400; a session not handed off is 409', async () => {

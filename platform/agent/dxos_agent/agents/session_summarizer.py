@@ -22,6 +22,7 @@ PROMPT_VERSION = "v2-5-summary-v2"
 CARE_KINDS = ("sales", "cs")
 PART_KEYS = ("chu_de", "yeu_cau", "trang_thai", "viec_can_lam")
 PART_MAX = 300
+TEXT_PART_MAX = 280  # 4 x 280 plus the labels stay under the 1200 of `summary`, so no part is cut mid-way
 
 SUMMARY_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -100,7 +101,7 @@ def _read_parts(data: Mapping[str, Any]) -> dict[str, str]:
 
 def _parts_text(parts: Mapping[str, str]) -> str:
     """The text `summary` of a customer session: the rolling `previous_summary` of the next run."""
-    return "\n".join(f"{label}: {parts[key]}" for label, key in (("Chủ đề", "chu_de"), ("Yêu cầu", "yeu_cau"), ("Trạng thái", "trang_thai"), ("Việc cần làm", "viec_can_lam")))[:1200]
+    return "\n".join(f"{label}: {parts[key][:TEXT_PART_MAX]}" for label, key in (("Chủ đề", "chu_de"), ("Yêu cầu", "yeu_cau"), ("Trạng thái", "trang_thai"), ("Việc cần làm", "viec_can_lam")))[:1200]
 
 
 def _summarize_one(
