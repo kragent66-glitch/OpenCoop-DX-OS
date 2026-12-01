@@ -287,11 +287,6 @@ func (s *Server) forbidden(w http.ResponseWriter) {
 // 401 to a token of any other client, so the person is named by id in the details of the entry instead of in the actor column.
 func auditCaller(c Claims) Caller { return Caller{Htx: c.Htx} }
 
-// userCaller calls the core as the signed-in user (the files service and the Hasura read, which need the user): the token goes through unchanged and the core takes the cooperative from it.
-func userCaller(r *http.Request) Caller {
-	return Caller{Authorization: r.Header.Get("Authorization")}
-}
-
 func (s *Server) logf(format string, args ...any) { log.Printf(format, args...) }
 
 // serverError logs what failed (never a request header) and answers 500.

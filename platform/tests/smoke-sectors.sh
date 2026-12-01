@@ -232,8 +232,8 @@ assert_eq "$(ly_outside)" "$LY_OUTSIDE_BEFORE" "git status shows no change outsi
 
 echo "[rice-coop acceptance]"
 # The fifth industry on the same core: the plugin is installed for the rice cooperative MX only. The user-mode half through the browser
-# is apps/web/tests/e2e/story/rice-coop.spec.ts; here the gateway, the core API and the database are checked. No photo upload here: it
-# goes with the signed-in person's own token, which the story and the plugin tests cover.
+# is apps/web/tests/e2e/story/rice-coop.spec.ts (it attaches no photo); here the gateway, the core API and the database are checked, and
+# one reading with a photo goes through the real files service (the plugin tests use a fake core).
 RC_ENV="$RUNTIME/apps/rice-coop.env"
 RC="$COMPOSE -f $RUNTIME/apps/rice-coop.compose.yml"
 # The audit history and the outbox outlive --purge, so a rerun counts only the rows of this run (those after the last row now).
@@ -287,6 +287,21 @@ assert_eq "$(psql_app "select count(*) from audit.events where op = 'AWD_RECORDE
 # A farmer writes readings only on the plots of their own household: R2 belongs to hh_mx_2, the farmer's household is hh_mx_1.
 assert_eq "$(rc_code "$TF_MX" /water --data-urlencode plot_code=R2 --data-urlencode "measured_on=$RC_TODAY" --data-urlencode level_cm=-5)" 403 "farmer_mx recording a reading for the plot of another household -> 403"
 assert_eq "$(rc_rows "water_readings where htx_code = 'MX' and plot_code = 'R2' and measured_on = '$RC_TODAY'")" 0 "the refused reading left R2 without one for today"
+
+# A reading with a photo: R2 today is free (the refusal above stored nothing; R1 today is the browser story's). The plugin calls the files
+# service in app mode (the app's key and the cooperative), the scanner clears the 1x1 PNG, and the photo page serves it back.
+RC_PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+OUT=$(base64 -d <<<"$RC_PNG" | rc_post "$TM_MX" /water -F plot_code=R2 -F "measured_on=$RC_TODAY" -F level_cm=-8 -F 'photo=@-;filename=ong.png;type=image/png')
+assert_eq "${OUT##*$'\n'}" 303 "an AWD reading for R2 today with a PNG photo -> 303"
+assert_eq "$(rc_rows "water_readings where htx_code = 'MX' and plot_code = 'R2' and measured_on = '$RC_TODAY' and photo_key <> ''")" 1 "the reading keeps the key of its photo"
+RC_READING=$(psql_app "select id from app_rice_coop.water_readings where htx_code = 'MX' and plot_code = 'R2' and measured_on = '$RC_TODAY'")
+RC_PHOTO=""
+for _ in $(seq 1 45); do  # the scanner polls every 5 s; until it has cleared the file the page says "Đang quét" (200, html)
+  RC_PHOTO=$(app_curl -s -o /dev/null -w '%{http_code} %{content_type}' -H "Authorization: Bearer $TM_MX" "$APP_GW/apps/rice-coop/water/$RC_READING/photo")
+  [ "$RC_PHOTO" = "200 image/png" ] && break
+  sleep 2
+done
+assert_eq "$RC_PHOTO" "200 image/png" "the photo of the R2 reading is served back once the scanner cleared it"
 
 # A harvest lot: refused for the closed season, stored for the open one, audited and announced.
 assert_eq "$(rc_code "$TM_MX" /lots --data-urlencode season_code=HT26 --data-urlencode plot_code=R1 --data-urlencode "harvested_on=$RC_TODAY" --data-urlencode weight_kg=500)" 409 "a lot for the closed season HT26 -> 409"

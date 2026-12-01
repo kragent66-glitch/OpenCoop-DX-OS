@@ -50,6 +50,7 @@ type fakeCore struct {
 	audits         []fakeAudit
 	events         []fakeEvent
 	uploads        []fakeUpload
+	fileCallers    []Caller // who each file call was made as
 	files          map[string]fakeFile
 	households     []Household
 	failHouseholds error
@@ -57,7 +58,8 @@ type fakeCore struct {
 	failAuditOp    string // when set, only this operation fails
 	failEvents     error
 	failUpload     error
-	slow           bool // RecordAudit waits until its context ends, like a core that does not answer
+	failFiles      error // FileStatus fails with it
+	slow           bool  // RecordAudit waits until its context ends, like a core that does not answer
 }
 
 func (c *fakeCore) RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error {
@@ -86,7 +88,8 @@ func (c *fakeCore) Households(context.Context, string, string) ([]Household, err
 	return c.households, c.failHouseholds
 }
 
-func (c *fakeCore) UploadFile(_ context.Context, _ Caller, filename, contentType string, content []byte) (string, error) {
+func (c *fakeCore) UploadFile(_ context.Context, who Caller, filename, contentType string, content []byte) (string, error) {
+	c.fileCallers = append(c.fileCallers, who)
 	if c.failUpload != nil {
 		return "", c.failUpload
 	}
@@ -99,7 +102,11 @@ func (c *fakeCore) UploadFile(_ context.Context, _ Caller, filename, contentType
 	return key, nil
 }
 
-func (c *fakeCore) FileStatus(_ context.Context, _ Caller, key string) (string, error) {
+func (c *fakeCore) FileStatus(_ context.Context, who Caller, key string) (string, error) {
+	c.fileCallers = append(c.fileCallers, who)
+	if c.failFiles != nil {
+		return "", c.failFiles
+	}
 	f, ok := c.files[key]
 	if !ok {
 		return "", errNoCore
@@ -107,7 +114,8 @@ func (c *fakeCore) FileStatus(_ context.Context, _ Caller, key string) (string, 
 	return f.Status, nil
 }
 
-func (c *fakeCore) FileContent(_ context.Context, _ Caller, key string) ([]byte, string, error) {
+func (c *fakeCore) FileContent(_ context.Context, who Caller, key string) ([]byte, string, error) {
+	c.fileCallers = append(c.fileCallers, who)
 	f, ok := c.files[key]
 	if !ok {
 		return nil, "", errNoCore

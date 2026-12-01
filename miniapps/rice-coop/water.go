@@ -175,9 +175,13 @@ func (s *Server) addWater(w http.ResponseWriter, r *http.Request, c Claims) {
 			s.waterPage(w, r, c, status, text)
 			return
 		}
-		key, err := s.core.UploadFile(ctx, userCaller(r), "ong-do-"+in.PlotCode+"-"+in.MeasuredOn+"."+photoTypes[contentType], contentType, content)
+		key, err := s.core.UploadFile(ctx, auditCaller(c), "ong-do-"+in.PlotCode+"-"+in.MeasuredOn+"."+photoTypes[contentType], contentType, content)
 		if err != nil {
 			s.logf("upload AWD photo: %v", err)
+			if refusedByCore(err) {
+				s.waterPage(w, r, c, http.StatusUnprocessableEntity, "Lõi không nhận ảnh này, thử lại cũng không được. Chọn ảnh khác hoặc ghi số đo không kèm ảnh.")
+				return
+			}
 			s.waterPage(w, r, c, http.StatusBadGateway, "Lõi chưa nhận ảnh, nên chưa ghi được số đo. Thử lại sau.")
 			return
 		}
@@ -213,10 +217,14 @@ func (s *Server) waterPhoto(w http.ResponseWriter, r *http.Request, c Claims) {
 		http.NotFound(w, r)
 		return
 	}
-	who := userCaller(r)
+	who := auditCaller(c)
 	state, err := s.core.FileStatus(r.Context(), who, reading.PhotoKey)
 	if err != nil {
 		s.logf("photo status: %v", err)
+		if refusedByCore(err) {
+			s.render(w, r, http.StatusNotFound, "message", "Lõi không cho mở ảnh này.", "", "", "/water")
+			return
+		}
 		s.render(w, r, http.StatusBadGateway, "message", "Lõi chưa cho mở ảnh này, thử lại sau.", "", "", "/water")
 		return
 	}
@@ -236,6 +244,10 @@ func (s *Server) waterPhoto(w http.ResponseWriter, r *http.Request, c Claims) {
 	}
 	if err != nil {
 		s.logf("photo content: %v", err)
+		if refusedByCore(err) {
+			s.render(w, r, http.StatusNotFound, "message", "Lõi không cho mở ảnh này.", "", "", "/water")
+			return
+		}
 		s.render(w, r, http.StatusBadGateway, "message", "Lõi chưa cho mở ảnh này, thử lại sau.", "", "", "/water")
 		return
 	}
@@ -272,4 +284,10 @@ func attachmentName(base string) string {
 		return name
 	}
 	return "anh"
+}
+
+// refusedByCore: the core answered with a 4xx, which waiting does not change.
+func refusedByCore(err error) bool {
+	var refused *CoreError
+	return errors.As(err, &refused) && refused.Status >= 400 && refused.Status < 500
 }
