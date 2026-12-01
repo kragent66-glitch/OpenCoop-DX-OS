@@ -45,7 +45,7 @@ Mọi route khác cần header `X-Dxos-App-Gateway` đúng và token hợp lệ.
 - `harvested_on` trong [hôm nay − 3, hôm nay]; `sprayed_on` trong [hôm nay − 7, hôm nay]; "hôm nay" là ngày Việt Nam của đồng hồ máy chủ (17:30 UTC đã là ngày hôm sau). Ngoài cửa sổ: 400 kèm khoảng được phép.
 - Lô thu khối K ngày D chỉ được ghi khi D ≥ max(`phi_until`) của mọi lần phun chưa huỷ của K, bất kể ngày phun. Vi phạm: 409 "Khối {mã} còn trong thời gian cách ly đến {ngày} (thuốc {tên}); chưa thu được."
 - Ghi một lần phun làm các lô đã có của khối bị `phi_breach` nếu ngày hết cách ly sau ngày thu (kể cả lô thu trước ngày phun, hệ quả đã chấp nhận); huỷ lần phun thì cờ được tính lại. Lô vi phạm không vào được lô xuất khẩu.
-- Kiểm toán: `HARVEST_LOT_RECORDED`, `SPRAY_VOIDED`, `PHI_BREACH_FOUND`, `PHI_BREACH_CLEARED`, `EXPORT_BATCH_CLOSED`, ghi trong cùng giao dịch với dữ liệu. Lõi không nhận thì 502 "Lõi chưa nhận được, chưa ghi; thử lại" và không có gì được lưu.
+- Kiểm toán: `HARVEST_LOT_RECORDED`, `SPRAY_VOIDED`, `PHI_BREACH_FOUND`, `PHI_BREACH_CLEARED`, `EXPORT_BATCH_CLOSED`, ghi trong cùng giao dịch với dữ liệu. Mục kiểm toán và sự kiện ghi ở chế độ app (HTX lấy từ claim đã xác thực, khoá riêng của app; người ghi nằm trong `details` bằng mã, không bằng tên), vì web chỉ nhận token người dùng của chính client `nextjs-web` ở chế độ người dùng. Lõi không nhận thì 502 "Lõi chưa nhận được, chưa ghi; thử lại" và không có gì được lưu.
 - Đóng lô xuất khẩu còn phát sự kiện `export_batch.closed` (`{batch_code, market, total_kg, lines: [{household_id, quantity_kg}]}`, không tên, không tiền).
 
 ## Hành động của agent

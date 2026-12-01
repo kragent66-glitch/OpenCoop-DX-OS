@@ -146,8 +146,8 @@ func (s *Server) saveBlock(w http.ResponseWriter, r *http.Request, c Claims) {
 	// A change of household changes who may write on the block: it is audited first, so nothing changes when the core does not take it.
 	if before.HouseholdID != block.HouseholdID {
 		callCtx, cancel := context.WithTimeout(ctx, coreHookTimeout)
-		err := s.core.RecordAudit(callCtx, userCaller(r), auditBlockHousehold, "block:"+block.Code,
-			map[string]any{"from_household_id": before.HouseholdID, "to_household_id": block.HouseholdID})
+		err := s.core.RecordAudit(callCtx, auditCaller(c), auditBlockHousehold, "block:"+block.Code,
+			map[string]any{"from_household_id": before.HouseholdID, "to_household_id": block.HouseholdID, "changed_by_sub": c.Sub})
 		cancel()
 		if err != nil {
 			s.logf("audit household change: %v", err)

@@ -142,7 +142,7 @@ func (s *Server) recordHarvestLot(w http.ResponseWriter, r *http.Request, c Clai
 	if c.RequestedBy.Role == "farmer" {
 		in.OwnerSub = c.RequestedBy.Sub // the rule is the sender's, not the approver's
 	}
-	who := Caller{Htx: c.Htx}
+	who := auditCaller(c)
 	lot, err := s.store.RecordLot(r.Context(), c.Htx, in, s.today(), hook(func(ctx context.Context, w TxResult) error {
 		return s.core.RecordAudit(ctx, who, auditHarvestLot, "lot:"+w.Lot.Code,
 			map[string]any{"block_code": w.Lot.BlockCode, "harvested_on": w.Lot.HarvestedOn, "quantity_kg": w.Lot.QuantityKg, "source": w.Lot.Source,
@@ -192,7 +192,7 @@ func (s *Server) notifyPhiEnding(w http.ResponseWriter, r *http.Request, c Claim
 	}
 	title := "Khối " + block.Code + " sắp hết thời gian cách ly"
 	text := fmt.Sprintf("Khối %s (%s) hết thời gian cách ly ngày %s (thuốc %s). Từ ngày đó mới được ghi lô thu hoạch.", block.Code, block.Name, viDay(verdict.Until), verdict.Product)
-	who := Caller{Htx: c.Htx}
+	who := auditCaller(c)
 	// Two calls, the household first: the office already knows (an officer or a manager approved this very proposal), the household is
 	// the only party the reminder informs, so a failure must never leave it untold behind a notice that went to the office.
 	var notes []Notification

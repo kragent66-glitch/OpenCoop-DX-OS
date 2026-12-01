@@ -27,11 +27,13 @@ var testNow = time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
 type fakeAudit struct {
 	Op, Subject string
 	Details     map[string]any
+	Who         Caller
 }
 
 type fakeEvent struct {
 	Topic, Subject string
 	Payload        map[string]any
+	Who            Caller
 }
 
 // fakeCore records what the plugin sends to the core.
@@ -47,7 +49,7 @@ type fakeCore struct {
 	slow            bool // RecordAudit waits until its context ends, like a core that does not answer
 }
 
-func (c *fakeCore) RecordAudit(ctx context.Context, _ Caller, op, subject string, details map[string]any) error {
+func (c *fakeCore) RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error {
 	if c.slow {
 		<-ctx.Done()
 		return ctx.Err()
@@ -55,15 +57,15 @@ func (c *fakeCore) RecordAudit(ctx context.Context, _ Caller, op, subject string
 	if c.failAudit != nil {
 		return c.failAudit
 	}
-	c.audits = append(c.audits, fakeAudit{op, subject, details})
+	c.audits = append(c.audits, fakeAudit{op, subject, details, who})
 	return nil
 }
 
-func (c *fakeCore) EmitEvent(_ context.Context, _ Caller, topic, subject string, payload map[string]any) error {
+func (c *fakeCore) EmitEvent(_ context.Context, who Caller, topic, subject string, payload map[string]any) error {
 	if c.failEvents != nil {
 		return c.failEvents
 	}
-	c.events = append(c.events, fakeEvent{topic, subject, payload})
+	c.events = append(c.events, fakeEvent{topic, subject, payload, who})
 	return nil
 }
 
@@ -324,4 +326,50 @@ func TestPagesRenderWithAndWithoutDataAndNeverCarryScript(t *testing.T) {
 	mustStatus(t, do(full, "GET", "/batches/not-a-code", manager, nil), 404)
 	// the dark theme is kept in links and forms
 	contains(t, do(full, "GET", "/blocks?theme=dark", manager, nil), "theme=dark")
+}
+
+// The audit entries and the events are written in app mode (the cooperative from the verified claims, the app's own key), as
+// dragon-fruit does. In user mode the web accepts only a token of its own client (azp nextjs-web) and answers 401 to any other
+// client's token, which broke the sector smoke (token of the dxos-smoke client) at the first audit of a write. The person is
+// named by id in the details instead.
+func TestAuditAndEventsAreWrittenInAppMode(t *testing.T) {
+	server, store, core, product := seeded(t)
+	ctx := context.Background()
+	appMode := func(what string, who Caller) {
+		t.Helper()
+		if who.Htx != "LN" || who.Authorization != "" {
+			t.Errorf("%s: the core was called as %+v, want app mode for LN", what, who)
+		}
+	}
+	mustStatus(t, do(server, "POST", "/lots", officer, lotForm("B1", "2026-11-30", "100")), 303)
+	mustStatus(t, do(server, "POST", "/sprays", officer, sprayForm("B1", "2026-12-01", product.ID)), 303) // flags the lot
+	sprays, _ := store.Sprays(ctx, "LN", "", 5)
+	mustStatus(t, do(server, "POST", "/sprays/"+sprays[0].ID+"/void", manager, url.Values{"reason": {"nhầm"}}), 303)
+	mustStatus(t, do(server, "POST", "/blocks", officer, blockForm("B1", "hh2")), 303)
+	batch, _ := store.CreateBatch(ctx, "LN", BatchInput{Market: "JP"}, "2026-12-01")
+	lots, _ := store.Lots(ctx, "LN", 5)
+	mustStatus(t, do(server, "POST", "/batches/"+batch.Code+"/lots", officer, url.Values{"lot_code": {lots[0].Code}}), 303)
+	mustStatus(t, do(server, "POST", "/batches/"+batch.Code+"/close", manager, nil), 303)
+	want := []string{"HARVEST_LOT_RECORDED", "PHI_BREACH_FOUND", "SPRAY_VOIDED", "PHI_BREACH_CLEARED", "BLOCK_HOUSEHOLD_CHANGED", "EXPORT_BATCH_CLOSED"}
+	if len(core.audits) != len(want) {
+		t.Fatalf("audits = %v", core.ops())
+	}
+	for i, a := range core.audits {
+		if a.Op != want[i] {
+			t.Errorf("audit %d = %s, want %s", i, a.Op, want[i])
+		}
+		appMode(a.Op, a.Who)
+	}
+	if len(core.events) != 1 {
+		t.Fatalf("events = %v", core.events)
+	}
+	appMode("event", core.events[0].Who)
+	// the person is named by id, never by name, in the entries of the writes of a person
+	for _, a := range core.audits {
+		sub := map[string]string{"HARVEST_LOT_RECORDED": "recorded_by_sub", "SPRAY_VOIDED": "voided_by_sub", "BLOCK_HOUSEHOLD_CHANGED": "changed_by_sub", "EXPORT_BATCH_CLOSED": "closed_by_sub"}[a.Op]
+		if sub != "" && a.Details[sub] == nil {
+			t.Errorf("%s has no %s in %v", a.Op, sub, a.Details)
+		}
+	}
+	// the household list is still read with the user's token (Hasura needs it): not an audit call, so not in app mode
 }

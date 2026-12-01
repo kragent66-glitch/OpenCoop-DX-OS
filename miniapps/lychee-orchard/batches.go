@@ -157,7 +157,7 @@ func (s *Server) saveIrradiation(w http.ResponseWriter, r *http.Request, c Claim
 // closeBatch closes a batch (the manager only). The audit entry and the event are written inside the closing transaction:
 // when the core does not take them, the batch stays open.
 func (s *Server) closeBatch(w http.ResponseWriter, r *http.Request, c Claims) {
-	who := userCaller(r)
+	who := auditCaller(c)
 	s.batchAction(w, r, c, func(ctx context.Context, code string) error {
 		blocks, err := s.store.Blocks(ctx, c.Htx)
 		if err != nil {
@@ -172,7 +172,7 @@ func (s *Server) closeBatch(w http.ResponseWriter, r *http.Request, c Claims) {
 			for _, l := range w.Lots {
 				codes, total = append(codes, l.Code), total+l.QuantityKg
 			}
-			if err := s.core.RecordAudit(ctx, who, auditBatchClosed, "batch:"+w.Batch.Code, map[string]any{"market": w.Batch.Market, "lots": codes, "total_kg": total}); err != nil {
+			if err := s.core.RecordAudit(ctx, who, auditBatchClosed, "batch:"+w.Batch.Code, map[string]any{"market": w.Batch.Market, "lots": codes, "total_kg": total, "closed_by_sub": c.Sub}); err != nil {
 				return err
 			}
 			topic, subject, payload := exportEvent(*w.Batch, w.Lots, householdOf)

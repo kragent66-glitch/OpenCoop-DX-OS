@@ -95,7 +95,7 @@ func (s *Server) addSpray(w http.ResponseWriter, r *http.Request, c Claims) {
 	if !isOffice(c) {
 		in.OwnerSub = c.Sub
 	}
-	who := userCaller(r)
+	who := auditCaller(c)
 	_, err := s.store.RecordSpray(r.Context(), c.Htx, in, s.today(), hook(func(ctx context.Context, w TxResult) error { return s.breachAudit(ctx, who, w) }))
 	if err != nil {
 		if status, msg := failure(err); status != 0 {
@@ -111,9 +111,9 @@ func (s *Server) addSpray(w http.ResponseWriter, r *http.Request, c Claims) {
 // voidSpray cancels a spray (the manager only): the flags of the block's lots are worked out again from the sprays left.
 func (s *Server) voidSpray(w http.ResponseWriter, r *http.Request, c Claims) {
 	id, reason := r.PathValue("id"), trimmed(r.Form.Get("reason"))
-	who := userCaller(r)
+	who := auditCaller(c)
 	_, err := s.store.VoidSpray(r.Context(), c.Htx, id, reason, c.Sub, hook(func(ctx context.Context, w TxResult) error {
-		if err := s.core.RecordAudit(ctx, who, auditSprayVoided, "spray:"+w.SprayID, map[string]any{"reason": reason}); err != nil {
+		if err := s.core.RecordAudit(ctx, who, auditSprayVoided, "spray:"+w.SprayID, map[string]any{"reason": reason, "voided_by_sub": c.Sub}); err != nil {
 			return err
 		}
 		return s.breachAudit(ctx, who, w)
