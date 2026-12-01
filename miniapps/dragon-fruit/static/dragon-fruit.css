@@ -118,3 +118,18 @@ p, td, label { color: var(--df-seed); }
 .df-brand { margin: 0; color: #FFFFFF; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .df-hero-title { margin: 0; color: #FFFFFF; font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
 
+/* ---------- 4. Buttons ---------- */
+button {
+  background: var(--df-skin);
+  border-color: var(--df-skin);
+  color: var(--color-primary-foreground);
+  font-weight: 600;
+}
+button:hover { background: var(--df-skin-deep); border-color: var(--df-skin-deep); }
+button.secondary, a.button.secondary {
+  color: var(--df-stem);
+  background: var(--df-card);
+  border: 1.5px solid var(--df-stem);
+}
+button.secondary:hover { color: #FFFFFF; background: var(--df-stem); border-color: var(--df-stem); }
+
