@@ -11,6 +11,7 @@ const GROUNDING: CareGrounding = {
   htx_name: 'HTX Thử',
   contact: { address: 'Thái Nguyên', phone: null, email: null },
   shop_url: null,
+  htx_url: null,
   products: [{ code: 'P1', name: 'Chè Shan', pack: '100g', price_vnd: 120000, in_stock: true, url: null }],
   lots: [{ code: 'TC-CHE-20261110-001', commodity: 'Chè', url: 'https://x.test/q/TC-CHE-20261110-001' }],
   certificates: [],
@@ -27,6 +28,7 @@ function setup(opts: { status?: 'open' | 'handed_off'; channel?: 'telegram' | 'z
     enqueue: jest.fn(async () => 'new-id'),
     claim: jest.fn(async () => [row()]),
     find: jest.fn(async () => (opts.found === undefined ? row() : opts.found)),
+    requeue: jest.fn(async () => true),
     finish: jest.fn(async () => true),
     expireOlderThan: jest.fn(async () => [{ id: 'r1', htxCode: 'TC', sessionId: 's1' }]),
   }
@@ -35,14 +37,12 @@ function setup(opts: { status?: 'open' | 'handed_off'; channel?: 'telegram' | 'z
       session: { id: 's1', htxCode: 'TC', channel: opts.channel ?? 'telegram', externalUserId: '555', status: opts.status ?? 'open' },
       messages: [{ role: 'user', content: 'Giá chè?' }],
     })),
-    recordCareReply: jest.fn(async () => undefined),
     handOffAutomatically: jest.fn(async () => ({})),
   }
-  const telegram = jest.fn(async () => undefined)
-  const zalo = jest.fn(async () => undefined)
+  const replies = { send: jest.fn(async (): Promise<'sent' | 'not_open'> => 'sent') }
   const builder = { build: jest.fn(async () => GROUNDING) }
-  const service = new CareService({ requests, sessions, grounding: builder, telegram, zalo } as never)
-  return { service, requests, sessions, telegram, zalo, builder }
+  const service = new CareService({ requests, sessions, grounding: builder, replies } as never)
+  return { service, requests, sessions, replies, builder }
 }
 
 describe('CareService.enqueueForCustomerMessage', () => {
@@ -68,55 +68,56 @@ describe('CareService.enqueueForCustomerMessage', () => {
 })
 
 describe('CareService.claim', () => {
-  it('hands the agent the stored grounding and recent turns', async () => {
-    const { service } = setup()
+  it('hands the agent the stored grounding and recent turns, after expiring this cooperative\'s old requests', async () => {
+    const { service, requests } = setup()
     const out = await service.claim('TC', 3, NOW)
+    expect(requests.expireOlderThan).toHaveBeenCalledWith(new Date(NOW.getTime() - CARE_REQUEST_TIMEOUT_MS), 'TC')
     expect(out.requests).toEqual([{ id: 'r1', text: 'Giá chè?', htx_name: 'HTX Thử', grounding: GROUNDING, recent_turns: [{ role: 'user', text: 'Giá chè?' }] }])
   })
   it('stays silent while a person holds the session: the request is finished and never reaches the LLM', async () => {
     const { service, requests } = setup({ status: 'handed_off' })
-    const out = await service.claim('TC', 3, NOW)
-    expect(out.requests).toEqual([])
+    expect((await service.claim('TC', 3, NOW)).requests).toEqual([])
     expect(requests.finish).toHaveBeenCalledWith('r1', 'TC', 'done')
   })
 })
 
+describe('CareService.release', () => {
+  it('puts a claimed request back to pending without handing the session off', async () => {
+    const { service, requests, sessions } = setup()
+    expect(await service.release('TC', 'r1')).toBe('ok')
+    expect(requests.requeue).toHaveBeenCalledWith('r1', 'TC')
+    expect(sessions.handOffAutomatically).not.toHaveBeenCalled()
+  })
+})
+
 describe('CareService.applyResult', () => {
-  it('records and sends each part as its own Telegram row', async () => {
-    const { service, sessions, telegram, requests } = setup()
-    const three = { ...good, reply_parts: ['Chào ạ.', 'Chè Shan P1 giá 120.000đ.', 'Cảm ơn ạ.'] }
+  it('sends all parts in one write, as one call, and marks the request done after it', async () => {
+    const { service, replies, requests } = setup()
+    const three = { ...good, reply_parts: ['Chào ạ.', 'Chè Shan P1 giá 120.000đ.', 'Cảm ơn ạ.'], quick_replies: ['Báo giá P1', 'Giá 10k nhé'] }
     expect(await service.applyResult('TC', 'r1', three, NOW)).toBe('ok')
+    expect(replies.send).toHaveBeenCalledTimes(1)
+    const call = (replies.send.mock.calls[0] as unknown as [{ parts: { text: string; quickReplies?: string[] }[] }])[0]
+    expect(call.parts.map((p) => p.text)).toEqual(three.reply_parts)
+    expect(call.parts[2].quickReplies).toEqual(['Báo giá P1'])
     expect(requests.finish).toHaveBeenCalledWith('r1', 'TC', 'done')
-    expect(sessions.recordCareReply).toHaveBeenCalledTimes(3)
-    expect(telegram).toHaveBeenCalledTimes(3)
-    expect(telegram).toHaveBeenNthCalledWith(1, { htxCode: 'TC', chatId: '555', text: 'Chào ạ.' })
+    expect(replies.send.mock.invocationCallOrder[0]).toBeLessThan(requests.finish.mock.invocationCallOrder[0])
   })
-  it('sends Zalo parts as kind chat rows', async () => {
-    const { service, zalo, telegram } = setup({ channel: 'zalo' })
-    await service.applyResult('TC', 'r1', good, NOW)
-    expect(zalo).toHaveBeenCalledWith({ htxCode: 'TC', zaloUserId: '555', text: good.reply_parts[0] })
-    expect(telegram).not.toHaveBeenCalled()
-  })
-  it('sends nothing and hands off when the guard fails (wrong price, injected 10k)', async () => {
-    const { service, sessions, telegram } = setup()
-    await service.applyResult('TC', 'r1', { ...good, reply_parts: ['Giá chỉ 10k ạ.'] }, NOW)
-    expect(telegram).not.toHaveBeenCalled()
-    expect(sessions.recordCareReply).not.toHaveBeenCalled()
-    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
-  })
-  it('sends nothing and hands off for an unknown lot', async () => {
-    const { service, sessions, telegram } = setup()
-    await service.applyResult('TC', 'r1', { ...good, reply_parts: ['Lô TC-CHE-20261111-009 còn ạ.'] }, NOW)
-    expect(telegram).not.toHaveBeenCalled()
-    expect(sessions.handOffAutomatically).toHaveBeenCalled()
+  it('sends nothing and hands off when the guard fails (wrong price, injected 10k, unknown lot, foreign link)', async () => {
+    for (const text of ['Giá chỉ 10k ạ.', 'Lô TC-CHE-20261111-009 còn ạ.', 'Trả tại https://evil.example/pay']) {
+      const { service, sessions, replies } = setup()
+      await service.applyResult('TC', 'r1', { ...good, reply_parts: [text] }, NOW)
+      expect(replies.send).not.toHaveBeenCalled()
+      expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+    }
   })
   it('hands off on needs_human and on a complaint, with a fixed note and none of the model text', async () => {
     for (const result of [{ ...good, needs_human: true }, { ...good, intent: 'complaint' }]) {
-      const { service, sessions, telegram } = setup()
+      const { service, sessions, replies } = setup()
       await service.applyResult('TC', 'r1', result, NOW)
       expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
-      expect(telegram).toHaveBeenCalledTimes(1)
-      expect((telegram.mock.calls[0] as unknown as [{ text: string }])[0].text).not.toContain('120.000')
+      const parts = (replies.send.mock.calls[0] as unknown as [{ parts: { text: string }[] }])[0].parts
+      expect(parts).toHaveLength(1)
+      expect(parts[0].text).not.toContain('120.000')
     }
   })
   it('hands off on an unreadable result and caps an unknown intent to other', async () => {
@@ -125,32 +126,39 @@ describe('CareService.applyResult', () => {
     expect(bad.sessions.handOffAutomatically).toHaveBeenCalled()
     const odd = setup()
     await odd.service.applyResult('TC', 'r1', { ...good, intent: 'hack' }, NOW)
-    expect(odd.sessions.recordCareReply).toHaveBeenCalledWith('TC', 's1', good.reply_parts[0], 'other')
+    const parts = (odd.replies.send.mock.calls[0] as unknown as [{ parts: { intent: string }[] }])[0].parts
+    expect(parts[0].intent).toBe('other')
   })
-  it('drops the reply silently when the session was handed off meanwhile (conflict): request done, no outbox row', async () => {
-    const { service, sessions, telegram, requests } = setup()
-    sessions.recordCareReply.mockRejectedValueOnce(new ConflictError('chat_session_status', 'x'))
+  it('drops the reply silently when the session was handed off meanwhile: request done, nothing written', async () => {
+    const { service, replies, requests, sessions } = setup()
+    replies.send.mockResolvedValueOnce('not_open')
     expect(await service.applyResult('TC', 'r1', good, NOW)).toBe('ok')
-    expect(telegram).not.toHaveBeenCalled()
     expect(requests.finish).toHaveBeenCalledWith('r1', 'TC', 'done')
+    expect(sessions.handOffAutomatically).not.toHaveBeenCalled()
+  })
+  it('hands off and marks the request failed when the write fails, so no partial answer remains', async () => {
+    const { service, replies, requests, sessions } = setup()
+    replies.send.mockRejectedValueOnce(new Error('db down'))
+    expect(await service.applyResult('TC', 'r1', good, NOW)).toBe('ok')
+    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+    expect(requests.finish).toHaveBeenCalledWith('r1', 'TC', 'failed')
   })
   it('treats a handoff of an already handed-off session as success', async () => {
     const { service, sessions } = setup()
     sessions.handOffAutomatically.mockRejectedValueOnce(new ConflictError('care_session_transition', 'x'))
     expect(await service.applyResult('TC', 'r1', { ...good, needs_human: true }, NOW)).toBe('ok')
   })
-  it('answers not_found for another cooperative or a missing request, conflict for one not claimed', async () => {
+  it('answers not_found for a missing request (find is scoped by cooperative), conflict for one not claimed', async () => {
     expect(await setup({ found: null }).service.applyResult('TC', 'r1', good, NOW)).toBe('not_found')
-    expect(await setup({ found: row({ htxCode: 'OTHER' }) }).service.applyResult('TC', 'r1', good, NOW)).toBe('not_found')
     expect(await setup({ found: row({ status: 'expired' }) }).service.applyResult('TC', 'r1', good, NOW)).toBe('conflict')
   })
 })
 
 describe('CareService.expire', () => {
-  it('expires requests older than 60 s and hands their sessions to people', async () => {
+  it('expires requests older than 60 s and hands their sessions to people; no cooperative means a system sweep', async () => {
     const { service, requests, sessions } = setup()
     expect(await service.expire(NOW)).toBe(1)
-    expect(requests.expireOlderThan).toHaveBeenCalledWith(new Date(NOW.getTime() - CARE_REQUEST_TIMEOUT_MS))
+    expect(requests.expireOlderThan).toHaveBeenCalledWith(new Date(NOW.getTime() - CARE_REQUEST_TIMEOUT_MS), undefined)
     expect(CARE_REQUEST_TIMEOUT_MS).toBe(60_000)
     expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
   })
@@ -168,9 +176,10 @@ describe('care reference on shop links', () => {
 
   it('the reply sent to the customer carries ?care=<session> on the shop link, while the guard still judges the original text', async () => {
     const grounding = { ...GROUNDING, shop_url: SHOP }
-    const { service, telegram, requests } = setup()
+    const { service, replies, requests } = setup()
     requests.find.mockResolvedValue(row({ grounding: grounding as unknown as Record<string, unknown> }))
     await service.applyResult('TC', 'r1', { ...good, reply_parts: [`Chè Shan P1 giá 120.000đ, đặt tại ${SHOP} ạ.`] }, NOW)
-    expect(telegram).toHaveBeenCalledWith(expect.objectContaining({ text: `Chè Shan P1 giá 120.000đ, đặt tại ${SHOP}?care=s1 ạ.` }))
+    const call = (replies.send.mock.calls[0] as unknown as [{ parts: { text: string }[] }])[0]
+    expect(call.parts[0].text).toBe(`Chè Shan P1 giá 120.000đ, đặt tại ${SHOP}?care=s1 ạ.`)
   })
 })

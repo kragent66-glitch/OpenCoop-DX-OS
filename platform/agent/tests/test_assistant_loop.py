@@ -263,3 +263,35 @@ def test_a_poll_with_one_claimed_request_fetches_settings_exactly_once():
 
     assert handled == 1
     assert loads == [1]
+
+
+def test_care_has_its_own_cycle_and_a_failing_a7_does_not_skip_it(monkeypatch, cfg, fake_gateway):
+    _write_creds(cfg.env_dir, "TC01")
+    calls: list = []
+
+    def failing_a7(gateway, providers, settings, now):
+        calls.append("A7")
+        raise RuntimeError("A7 down")
+
+    monkeypatch.setattr(agent_main, "run_assistant_once", failing_a7)
+    monkeypatch.setattr(agent_main, "run_care_once", lambda gateway, providers, settings, now: calls.append("A13") or 0)
+
+    agent_main.run_assistant_cycle(cfg, {}, NOW)
+    agent_main.run_care_cycle(cfg, {}, NOW)
+
+    assert calls == ["A7", "A13"]
+
+
+def test_the_care_loop_polls_at_the_assistant_cadence(monkeypatch, cfg):
+    cycles: list = []
+    slept: list = []
+    monkeypatch.setattr(agent_main, "run_care_cycle", lambda cfg_, runtimes, now: cycles.append(now))
+    monkeypatch.setattr(agent_main.time_module, "sleep", slept.append)
+
+    agent_main._care_loop(cfg, {}, StopAfter(cycles=2))
+
+    assert len(cycles) == 2 and slept == [1.5, 1.5]
+
+
+def test_a_busy_local_model_is_marked_busy_for_care():
+    assert agent_main._LocalModelBusy("m").busy is True

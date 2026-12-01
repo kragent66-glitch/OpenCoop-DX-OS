@@ -32,8 +32,13 @@ export interface CareRequestRepository {
   claim(htxCode: string, limit: number, now: Date): Promise<CareRequestRow[]>
   /** One request of this cooperative, or null; the text of a finished request is blank. */
   find(id: string, htxCode: string): Promise<CareRequestRow | null>
+  /** `claimed` -> `pending` again (the agent could not answer yet, e.g. the local model is busy); false when it was not claimed. */
+  requeue(id: string, htxCode: string): Promise<boolean>
   /** `claimed` -> `done`/`failed`, text blanked; false when it was not claimed (expired meanwhile). */
   finish(id: string, htxCode: string, status: 'done' | 'failed'): Promise<boolean>
-  /** `pending`/`claimed` requests created before the cutoff become `expired` with the text blanked. */
-  expireOlderThan(cutoff: Date): Promise<ExpiredCareRequest[]>
+  /**
+   * `pending`/`claimed` requests created before the cutoff become `expired` with the text blanked. Without `htxCode` it sweeps every
+   * cooperative: system paths only, never with a cooperative's input.
+   */
+  expireOlderThan(cutoff: Date, htxCode?: string): Promise<ExpiredCareRequest[]>
 }

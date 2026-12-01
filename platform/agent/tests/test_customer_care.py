@@ -22,6 +22,7 @@ class Gateway:
         self.runs_started: list[dict[str, Any]] = []
         self.runs_finished: list[dict[str, Any]] = []
         self.results: list[dict[str, Any]] = []
+        self.released: list[str] = []
 
     def claim_care_requests(self, limit: int) -> list[dict[str, Any]]:
         claimed, self._requests = self._requests[:limit], self._requests[limit:]
@@ -33,6 +34,10 @@ class Gateway:
 
     def finish_run(self, run_id: str, status: str, **kwargs: Any) -> None:
         self.runs_finished.append({"id": run_id, "status": status, **kwargs})
+
+    def release_care_request(self, request_id: str) -> bool:
+        self.released.append(request_id)
+        return True
 
     def post_care_result(self, request_id: str, result: dict[str, Any], run_id: str | None) -> bool:
         self.results.append({"request_id": request_id, "result": result, "run_id": run_id})
@@ -68,17 +73,29 @@ def test_the_schema_bounds_parts_and_intents():
     assert customer_care.CARE_SCHEMA["additionalProperties"] is False
 
 
-def test_an_invalid_model_answer_becomes_a_handoff_request_not_a_reply():
+def test_an_invalid_model_answer_is_released_for_a_retry_not_handed_off():
     gateway = _run(REQUEST, {"reply_parts": ["x" * 400], "intent": "price", "needs_human": False, "quick_replies": [], "cited": []})
-    assert gateway.results[0]["result"]["needs_human"] is True
-    assert gateway.results[0]["result"]["reply_parts"] == []
+    assert gateway.results == [] and gateway.released == ["r1"]
     assert gateway.runs_finished[0]["status"] == "failed"
 
 
-def test_a_provider_error_hands_off_too():
+def test_a_provider_error_releases_the_request_only_the_expiry_hands_off():
     gateway = Gateway([REQUEST])
     run_care_once(gateway, {"ollama": Failing()}, lambda: AgentSettings(), NOW)
-    assert gateway.results[0]["result"]["needs_human"] is True
+    assert gateway.results == [] and gateway.released == ["r1"]
+
+
+def test_a_busy_local_model_is_not_called_and_the_request_goes_back():
+    class Busy(ReplayProvider):
+        name = "ollama"
+        busy = True
+
+        def _generate(self, messages, schema):
+            raise AssertionError("no LLM call expected")
+
+    gateway = Gateway([REQUEST])
+    assert run_care_once(gateway, {"ollama": Busy()}, lambda: AgentSettings(), NOW) == 1
+    assert gateway.released == ["r1"] and gateway.runs_started == [] and gateway.results == []
 
 
 def test_empty_claim_makes_no_run_and_no_llm_call():

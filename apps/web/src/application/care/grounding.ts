@@ -16,6 +16,23 @@ export interface CareGroundingSource {
 
 const LOT_LIMIT = 20
 
+/**
+ * A plugin-supplied link is kept only as http(s) to the platform's own origin under the app gateway path (`/apps/...`); relative paths are
+ * resolved against the origin. Anything else (another host, javascript:, a data URL) is dropped, so staff-edited data cannot plant a link.
+ */
+export function safePluginUrl(raw: string | null | undefined, origin: string): string | null {
+  if (!raw || raw.length > 300) return null
+  try {
+    const base = origin || 'http://relative.invalid'
+    const url = new URL(raw, base)
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.origin !== new URL(base).origin) return null
+    if (!url.pathname.startsWith('/apps/')) return null
+    return origin ? url.toString() : `${url.pathname}${url.search}`
+  } catch {
+    return null
+  }
+}
+
 /** Builds the grounding of spec 2.2 from public data of one cooperative; each source degrades to nothing instead of failing the chat. */
 export class CareGroundingBuilder {
   constructor(
@@ -36,16 +53,12 @@ export class CareGroundingBuilder {
     return {
       htx_name: profile?.name ?? '',
       contact: { address: profile?.address ?? null, phone: profile?.phone ?? null, email: profile?.email ?? null },
-      shop_url: this.absolute(catalog?.shop_url ?? null),
-      products: (catalog?.products ?? []).map((p) => ({ ...p, url: p.url ?? null })),
+      shop_url: safePluginUrl(catalog?.shop_url, this.origin),
+      htx_url: this.origin ? `${this.origin}/htx/${encodeURIComponent(htxCode)}` : null,
+      products: (catalog?.products ?? []).map((p) => ({ ...p, url: safePluginUrl(p.url, this.origin) })),
       lots: careLots,
       certificates,
     }
-  }
-
-  /** The tea-shop answers with a path (it does not know the public address); a chat link must be absolute. */
-  private absolute(url: string | null): string | null {
-    return url && url.startsWith('/') && this.origin ? `${this.origin}${url}` : url
   }
 
   private async soft<T>(what: string, run: () => Promise<T>, fallback: T): Promise<T> {

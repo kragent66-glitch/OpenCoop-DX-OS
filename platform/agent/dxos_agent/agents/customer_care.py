@@ -47,7 +47,6 @@ SYSTEM_PROMPT = (
     "reply_parts gồm 1 đến 3 đoạn, mỗi đoạn tối đa 280 ký tự; quick_replies là gợi ý trả lời nhanh cho cán bộ. "
     "intent là một trong: " + ", ".join(INTENTS) + "."
 )
-HANDOFF_RESULT: dict[str, Any] = {"reply_parts": [], "intent": "other", "needs_human": True, "quick_replies": [], "cited": []}
 
 
 def _build_messages(request: Mapping[str, Any]) -> list[LLMMessage]:
@@ -82,7 +81,7 @@ def _handle_request(gateway: CoreGatewayClient, chain: Sequence[LLMProvider], re
         prompt_version=PROMPT_VERSION,
         input_hash=compute_input_hash(messages, CARE_SCHEMA),
     )
-    result: dict[str, Any] = dict(HANDOFF_RESULT)  # no usable answer: a person takes the chat
+    result: dict[str, Any] | None = None  # no usable answer: the request goes back to pending, and only the 60 s expiry hands the chat to a person
     usage: dict[str, Any] = {"provider": primary.name, "model": primary.model, "tokens_in": 0, "tokens_out": 0}
     error: str | None = None
     last_error: ProviderError | None = None
@@ -117,7 +116,10 @@ def _handle_request(gateway: CoreGatewayClient, chain: Sequence[LLMProvider], re
         model=usage["model"],
         external_calls=external_calls,
     )
-    gateway.post_care_result(str(request["id"]), result, run_id)
+    if result is None:
+        gateway.release_care_request(str(request["id"]))
+    else:
+        gateway.post_care_result(str(request["id"]), result, run_id)
 
 
 def run_care_once(
@@ -134,10 +136,19 @@ def run_care_once(
         return 0
     provider, fallback = choose_providers(load_settings(), AGENT_NAME, providers, default_provider=default_provider)
     chain = [provider] if fallback is None else [provider, fallback]
+    if all(getattr(p, "busy", False) for p in chain):
+        # The local model is writing a bulletin: nothing to ask, nothing to hand off; the next cycle tries again.
+        for request in requests:
+            gateway.release_care_request(str(request["id"]))
+        return len(requests)
     for request in requests:
         try:
             _handle_request(gateway, chain, request)
         except Exception:
             # One request that cannot be answered must not hold up the others; the web expires it.
             log.exception("A13 could not answer care request %s", request.get("id"))
+            try:
+                gateway.release_care_request(str(request["id"]))
+            except Exception:
+                log.exception("A13 could not release care request %s", request.get("id"))
     return len(requests)

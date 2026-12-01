@@ -12,6 +12,7 @@ import signal
 import sys
 import threading
 import time as time_module
+from typing import Callable
 
 from . import __version__
 from .agents import app_builder, app_suggestions, app_workers, bulletin, cross_check, daily_campaign, disease_watch, field_watch, harvest_ready, improvement, staff_tasks, strategy
@@ -82,6 +83,9 @@ _bulletin_on_local_model = threading.Event()
 
 class _LocalModelBusy(LLMProvider):
     """Stands in for the local model while a bulletin is written on it; fails at once so A1 falls back to its rules."""
+
+    # A13 reads this to put its requests back instead of handing customers to staff.
+    busy = True
 
     def __init__(self, model: str) -> None:
         self.name = OLLAMA
@@ -218,12 +222,14 @@ def _assistant_runtime_for(
     return runtime
 
 
-def run_assistant_cycle(
+def _poll_cooperatives(
     cfg: Config,
     runtimes: dict[str, _CooperativeRuntime],
     now: datetime,
+    runner: Callable[[], Callable[..., int]],
+    label: str,
 ) -> None:
-    """Answer the pending assistant requests of every cooperative with credentials; one failure never stops the rest."""
+    """Run one chat agent for every cooperative with credentials; one failure never stops the rest. `runner` is read at call time."""
     credentials_list = load_all_agent_credentials(cfg.env_dir)
     active = {creds.htx_code for creds in credentials_list}
     for htx_code in [code for code in runtimes if code not in active]:
@@ -233,20 +239,36 @@ def run_assistant_cycle(
         try:
             runtime = _assistant_runtime_for(cfg, runtimes, creds)
             providers = {name: _local_unless_busy(provider) for name, provider in runtime.providers.items()}
-            # A13 customer care shares this thread and its 1.5 s poll: a customer waits for the answer like a chat user.
-            for run_once in (run_assistant_once, run_care_once):
-                if cfg.provider_name == OLLAMA:
-                    run_once(runtime.gateway, providers, lambda: fetch_settings(runtime.gateway), now)
-                else:
-                    run_once(
-                        runtime.gateway,
-                        providers,
-                        lambda: fetch_settings(runtime.gateway, default_provider=cfg.provider_name),
-                        now,
-                        default_provider=cfg.provider_name,
-                    )
+            if cfg.provider_name == OLLAMA:
+                runner()(runtime.gateway, providers, lambda: fetch_settings(runtime.gateway), now)
+            else:
+                runner()(
+                    runtime.gateway,
+                    providers,
+                    lambda: fetch_settings(runtime.gateway, default_provider=cfg.provider_name),
+                    now,
+                    default_provider=cfg.provider_name,
+                )
         except Exception:
-            log.exception("A7 assistant failed for htx=%s", creds.htx_code)
+            log.exception("%s failed for htx=%s", label, creds.htx_code)
+
+
+def run_assistant_cycle(
+    cfg: Config,
+    runtimes: dict[str, _CooperativeRuntime],
+    now: datetime,
+) -> None:
+    """Answer the pending assistant requests of every cooperative with credentials; one failure never stops the rest."""
+    _poll_cooperatives(cfg, runtimes, now, lambda: run_assistant_once, "A7 assistant")
+
+
+def run_care_cycle(
+    cfg: Config,
+    runtimes: dict[str, _CooperativeRuntime],
+    now: datetime,
+) -> None:
+    """Answer the pending customer care requests (A13) of every cooperative; on a thread of its own, so a slow reply never delays A7."""
+    _poll_cooperatives(cfg, runtimes, now, lambda: run_care_once, "A13 customer care")
 
 
 def _assistant_loop(cfg: Config, runtimes: dict[str, _CooperativeRuntime], stop: threading.Event) -> None:
@@ -256,6 +278,16 @@ def _assistant_loop(cfg: Config, runtimes: dict[str, _CooperativeRuntime], stop:
             run_assistant_cycle(cfg, runtimes, datetime.now(timezone.utc))
         except Exception:
             log.exception("A7 assistant poll failed")
+        time_module.sleep(ASSISTANT_POLL_SECONDS)
+
+
+def _care_loop(cfg: Config, runtimes: dict[str, _CooperativeRuntime], stop: threading.Event) -> None:
+    """The same cadence as A7, on its own thread and runtimes: neither agent waits for the other's model call."""
+    while not stop.is_set():
+        try:
+            run_care_cycle(cfg, runtimes, datetime.now(timezone.utc))
+        except Exception:
+            log.exception("A13 customer care poll failed")
         time_module.sleep(ASSISTANT_POLL_SECONDS)
 
 
@@ -608,6 +640,7 @@ def main(stop: threading.Event | None = None, argv: list[str] | None = None) -> 
         name="assistant",
         daemon=True,
     ).start()
+    threading.Thread(target=_care_loop, args=(cfg, {}, stop), name="customer-care", daemon=True).start()
     while not stop.is_set():
         heartbeat.touch()
         run_once(cfg, runtimes)
