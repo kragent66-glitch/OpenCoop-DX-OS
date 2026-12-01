@@ -236,3 +236,16 @@ func TestMigrationIndexesTheLotReads(t *testing.T) {
 		}
 	}
 }
+
+// M6: the lock-then-read logic needs READ COMMITTED, so every transaction asks for it and a role default cannot change it.
+func TestTransactionsPinReadCommitted(t *testing.T) {
+	data, err := os.ReadFile("store.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(data[strings.Index(string(data), "func (s *PgStore) inTx("):])
+	body = body[:strings.Index(body, "\n}\n")]
+	if !strings.Contains(body, "pgx.TxOptions{IsoLevel: pgx.ReadCommitted}") || !strings.Contains(body, "BeginTx") {
+		t.Errorf("inTx does not pin READ COMMITTED:\n%s", body)
+	}
+}

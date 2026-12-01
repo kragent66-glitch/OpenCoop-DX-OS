@@ -302,7 +302,7 @@ func (s *PgStore) Close() { s.pool.Close() }
 
 // inTx runs fn in a transaction: commit when it returns nil, roll back otherwise.
 func (s *PgStore) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return err
 	}
