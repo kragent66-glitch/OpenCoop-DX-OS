@@ -89,6 +89,29 @@ def test_zalo_route_needs_the_relay_client_and_role_on_the_internal_port():
     assert "X-Dxos-Gateway" in route["plugins"]["proxy-rewrite"]["headers"]["set"]
 
 
+def _plugin_names(node):
+    """Every plugin named under a route's or a global rule's `plugins:` mapping."""
+    return set(node.get("plugins", {}))
+
+
+def test_every_plugin_the_gateway_routes_name_is_loaded_by_apisix():
+    # config.yaml's `plugins:` list replaces APISIX's default list; a route naming a plugin missing from it is silently dropped.
+    document = yaml.safe_load(GATEWAY.read_text(encoding="utf-8"))
+    named = set()
+    for node in document.get("routes", []) + document.get("global_rules", []):
+        named |= _plugin_names(node)
+    loaded = set(yaml.safe_load((GATEWAY.parent / "config.yaml").read_text(encoding="utf-8"))["plugins"])
+    assert named, "no plugin found: the test reads the wrong shape"
+    assert named <= loaded, f"not loaded by config.yaml: {sorted(named - loaded)}"
+    assert "client-control" in loaded
+
+
+def test_the_release_and_public_overrides_do_not_replace_the_apisix_config():
+    for path in (RELEASE, ROOT / "docker" / "docker-compose.public.yml"):
+        apisix = load_compose(path).get("apisix", {})
+        assert not [v for v in apisix.get("volumes", []) if "config.yaml" in str(v)], path.name
+
+
 def test_zalo_webhook_route_is_public_post_only_rate_limited_and_size_capped():
     route = load_routes()["zalo-webhook"]
     assert route["uri"] == "/api/public/zalo/webhook"
