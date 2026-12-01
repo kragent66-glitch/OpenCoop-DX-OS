@@ -234,6 +234,7 @@ lint:
 	cd apps/web && npm run lint
 	actionlint
 	bash scripts/appkit-sync.sh --check
+	bash scripts/sdk-sync.sh --check
 
 # Runs every agent scenario suite with one provider and appends the table to docs/benchmark.md (how to run it is there).
 .PHONY: benchmark
@@ -247,6 +248,11 @@ builder-image:
 # Copy platform/appkit/appkit.py and kit.html into every app that uses the kit.
 appkit-sync:
 	bash scripts/appkit-sync.sh
+
+# Copy the manifest schema, dxos-app.css and the core version into the dxos-cli package data (run after a core version bump).
+.PHONY: sdk-sync
+sdk-sync:
+	bash scripts/sdk-sync.sh
 
 # Adds the public PKCE client of the Android app to a running realm (a new machine gets it from the realm file).
 # Runs kcadm inside the keycloak container with the container's own admin variables; creates the client only when it is missing.

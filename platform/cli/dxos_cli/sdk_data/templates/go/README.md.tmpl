@@ -1,0 +1,23 @@
+<!--
+SPDX-License-Identifier: MIT
+SPDX-FileCopyrightText: __YEAR__ __PUBLISHER__
+-->
+# __APP_NAME__ (`__APP_ID__`)
+
+Plugin DX-OS viết bằng Go, không có thư viện ngoài. Trang `/` chào người đang đăng nhập bằng tên, mã HTX và vai trò lấy từ access token; `/healthz` là đường sức khoẻ mở.
+
+## Các lệnh
+
+- Kiểm thử: `go vet ./... && go test ./...`
+- Kiểm manifest: `dxos validate .`
+- Kiểm header bản quyền gần đúng: `dxos reuse .` (kết quả cuối cùng vẫn là `reuse lint` của repo nhận plugin)
+- Chạy thử trên máy: `dxos dev .`
+
+## Tệp
+
+- `app.yaml`: manifest (id, phiên bản, giấy phép, route, menu, mô tả trong kho app). Giấy phép mẫu là MIT; muốn đổi thì sửa `license` và header của mọi tệp.
+- `main.go`: lệnh `serve` (mặc định) và `healthcheck`. Địa chỉ nghe đọc từ biến `DXOS_APP_LISTEN` (mặc định `:8080`).
+- `server.go`: khoá gateway, đọc claim của token người dùng, kiểm vai trò, trang chủ.
+- `templates/`: trang HTML nhúng vào binary (`layout.html`, `home.html`).
+- `server_test.go`: kiểm thử.
+- `Dockerfile`: dựng binary tĩnh rồi chạy trong `scratch` với người dùng 10001. Khi thêm thư viện, chạy `go mod tidy` để sinh `go.sum`; Dockerfile tự chép tệp này nếu có.

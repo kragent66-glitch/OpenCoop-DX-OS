@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: __YEAR__ __PUBLISHER__
+
+// __APP_ID__ is a DX-OS plugin skeleton: a health route and a page that greets the signed-in user.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+// listenAddr is host:port from DXOS_APP_LISTEN; the container leaves it unset.
+func listenAddr() string {
+	if addr := os.Getenv("DXOS_APP_LISTEN"); addr != "" {
+		return addr
+	}
+	return ":8080"
+}
+
+func main() {
+	args := os.Args[1:]
+	var err error
+	switch {
+	case len(args) == 1 && args[0] == "healthcheck":
+		err = healthcheck()
+	case len(args) == 0:
+		err = serve()
+	default:
+		err = errors.New("usage: __APP_ID__ [healthcheck]")
+	}
+	if err != nil {
+		log.Print(err)
+		os.Exit(1)
+	}
+}
+
+// healthcheck is the Docker health check: the image has no shell, so the binary asks its own /healthz.
+func healthcheck() error {
+	_, port, err := net.SplitHostPort(listenAddr())
+	if err != nil {
+		return err
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	res, err := client.Get("http://127.0.0.1:" + port + "/healthz")
+	if err != nil {
+		return errors.New("health check: no answer")
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		return fmt.Errorf("health check: status %d", res.StatusCode)
+	}
+	return nil
+}
+
+func serve() error {
+	secret := os.Getenv("DXOS_APP_GATEWAY_SECRET")
+	if secret == "" {
+		log.Print("DXOS_APP_GATEWAY_SECRET is not set: refusing every request except /healthz")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	server := &http.Server{Addr: listenAddr(), Handler: NewServer(secret).Handler(), ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	}()
+	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

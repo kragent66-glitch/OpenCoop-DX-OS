@@ -777,3 +777,13 @@ func main() {
 **Gói ngành (`pack`, từ v1.29.0).** Plugin dành cho một ngành khai `pack: <mã gói>` ở cấp cao nhất của manifest (ví dụ `shrimp-farm` không khai, vì nó giới hạn bằng `./dxos install --htx ST`; các app chè khai `pack: tea-core`). Nền tảng chỉ cho HTX có gói đó thấy và dùng app; app không khai `pack` dùng được cho mọi HTX đã bật nó. Gói là phạm vi sản phẩm chứ không phải lớp bảo mật: kiểm tra `htx_code` của app vẫn giữ nguyên.
 
 **Cài lại để có hiệu lực trên bản đã cài.** Web đọc `pack` từ manifest đã cài (`platform.installed_apps.manifest`), mà chỉ `./dxos install` và `./dxos upgrade` mới ghi lại cột đó; `make platform-up`, `make demo-up`, `make apps-recreate` và `make gateway-sync` không cài lại hay nâng cấp app. Sau khi lên v1.29.0, người vận hành chạy `./dxos upgrade miniapps/<app>` cho `leaf-purchase`, `tea-cupping`, `tea-shop`, `tea-tour`, `workshop-hygiene`, `htx-dashboard`, `ocop-dossier` (và mọi app chè khác đã cài); cho tới lúc đó các app ấy vẫn chạy như app không có gói với mọi HTX đã bật chúng, dù Kho ứng dụng đã ẩn chúng khỏi HTX không có gói. Agent theo cùng quy tắc (từ v1.30.0): `get_enabled_apps()` đọc `htx_profiles.enabled_packs` của HTX mình qua Hasura (vai `agent` chỉ đọc thêm cột này) và bỏ app có `pack` mà HTX chưa bật; thiếu hàng hồ sơ thì chỉ giữ app không có `pack`. Không có mã nào tự ghi lại manifest đã cài. `shrimp-farm` không khai `pack` và không cần bước này.
+
+## 11. SDK ngoài repo (`dxos-cli`)
+
+Người viết plugin ngoài repo cài gói pip `dxos-cli` (từ `platform/cli`, xem `platform/cli/README.md`) để có lệnh `dxos`:
+
+- `dxos init <id> --template {python,node,go}` dựng một plugin chạy được (trang chào theo claim của token, `GET /healthz`, test và Dockerfile) rồi tự chạy `validate` và `reuse`. Ba mẫu là bản rút gọn của `hello`, `hello-node` và khung của `shrimp-farm`.
+- `dxos validate <thư mục>...` kiểm manifest như `./dxos validate` nhưng không cần Docker.
+- `dxos reuse <thư mục>...` kiểm header SPDX gần đúng; không thay `reuse lint` của repo nhận plugin.
+
+Schema, `dxos-app.css` và phiên bản lõi được đóng gói trong `platform/cli/dxos_cli/sdk_data/`; sau mỗi lần đổi một trong ba nguồn hoặc tăng phiên bản lõi, chạy `make sdk-sync` (`make lint` kiểm). Ngoài repo `dxos` dùng bản đóng gói; trong repo nó dùng chính tệp của repo. Mục này là bản tóm tắt; bản đầy đủ có khi `dxos dev` (chạy thử trên máy) vào cùng bản phát hành.

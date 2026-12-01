@@ -43,6 +43,17 @@ def repo_root() -> Path:
     return Path(os.environ.get("DXOS_REPO_ROOT", os.getcwd()))
 
 
+SDK_DATA = Path(__file__).resolve().parent / "sdk_data"  # copies kept equal to the repo files by scripts/sdk-sync.sh
+
+
+def repo_copies_present() -> bool:
+    """True when the repo's own schema and package.json may be used: DXOS_REPO_ROOT is set, or the working directory is this
+    repository (a lone apps/web/package.json, as in a developer's own monorepo, does not count)."""
+    root = repo_root()
+    return "DXOS_REPO_ROOT" in os.environ or (
+        (root / "platform" / "apps" / "manifest.schema.json").is_file() and (root / "platform" / "cli" / "dxos_cli" / "manifest.py").is_file())
+
+
 def schema_name(app_id: str) -> str:
     return "app_" + app_id.replace("-", "_")
 
@@ -73,7 +84,8 @@ def load_manifest(app_dir: Path) -> dict:
 
 
 def _schema() -> dict:
-    return json.loads((repo_root() / "platform" / "apps" / "manifest.schema.json").read_text(encoding="utf-8"))
+    path = repo_root() / "platform" / "apps" / "manifest.schema.json" if repo_copies_present() else SDK_DATA / "manifest.schema.json"
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _version_tuple(text: str) -> tuple[int, ...]:
