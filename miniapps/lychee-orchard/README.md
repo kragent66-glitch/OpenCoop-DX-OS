@@ -45,7 +45,7 @@ Mọi route khác cần header `X-Dxos-App-Gateway` đúng và token hợp lệ.
 - `harvested_on` trong [hôm nay − 3, hôm nay]; `sprayed_on` trong [hôm nay − 7, hôm nay]; "hôm nay" là ngày Việt Nam của đồng hồ máy chủ (17:30 UTC đã là ngày hôm sau). Ngoài cửa sổ: 400 kèm khoảng được phép.
 - Lô thu khối K ngày D chỉ được ghi khi D ≥ max(`phi_until`) của mọi lần phun chưa huỷ của K, bất kể ngày phun. Vi phạm: 409 "Khối {mã} còn trong thời gian cách ly đến {ngày} (thuốc {tên}); chưa thu được."
 - Ghi một lần phun làm các lô đã có của khối bị `phi_breach` nếu ngày hết cách ly sau ngày thu (kể cả lô thu trước ngày phun, hệ quả đã chấp nhận); huỷ lần phun thì cờ được tính lại. Lô vi phạm không vào được lô xuất khẩu.
-- Kiểm toán: `HARVEST_LOT_RECORDED`, `SPRAY_VOIDED`, `PHI_BREACH_FOUND`, `PHI_BREACH_CLEARED`, `EXPORT_BATCH_CLOSED`, ghi trong cùng giao dịch với dữ liệu. Mục kiểm toán và sự kiện ghi ở chế độ app (HTX lấy từ claim đã xác thực, khoá riêng của app; người ghi nằm trong `details` bằng mã, không bằng tên), vì web chỉ nhận token người dùng của chính client `nextjs-web` ở chế độ người dùng. Lõi không nhận thì 502 "Lõi chưa nhận được, chưa ghi; thử lại" và không có gì được lưu.
+- Kiểm toán: `HARVEST_LOT_RECORDED`, `SPRAY_VOIDED`, `PHI_BREACH_FOUND`, `PHI_BREACH_CLEARED`, `EXPORT_BATCH_CLOSED`, `SPRAY_PRODUCT_CHANGED` (thuốc mới hoặc đổi số ngày cách ly hay trạng thái duyệt: giá trị cũ và mới, người đổi), `IRRADIATION_RECORDED` (cơ sở, ngày, liều, số giấy, người ghi) và `BLOCK_HOUSEHOLD_CHANGED`, ghi trước lúc lưu dữ liệu (trong hook của giao dịch, trừ `BLOCK_HOUSEHOLD_CHANGED` ghi trước giao dịch). Các sửa khối khác (tên, diện tích, giống) không ghi kiểm toán, vì không phải an toàn thực phẩm. `PHI_BREACH_FOUND` kèm `batch_code` và `batch_status` khi lô nằm trong một lô xuất khẩu. Mục kiểm toán và sự kiện ghi ở chế độ app (HTX lấy từ claim đã xác thực, khoá riêng của app; người ghi nằm trong `details` bằng mã, không bằng tên), vì web chỉ nhận token người dùng của chính client `nextjs-web` ở chế độ người dùng. Lõi không nhận thì 502 "Lõi chưa nhận được, chưa ghi; thử lại" và không có gì được lưu.
 - Đóng lô xuất khẩu còn phát sự kiện `export_batch.closed` (`{batch_code, market, total_kg, lines: [{household_id, quantity_kg}]}`, không tên, không tiền).
 
 ## Hành động của agent
@@ -63,8 +63,9 @@ Cả hai hành động khai `food_safety: true`, `risk: medium`: không bao gi�
 
 - **Cơ sở dữ liệu không thực thi khoá cách ly.** Một CHECK không đọc được bảng `spray_logs`; luật chạy trong mã Go dưới `SELECT … FOR UPDATE` dòng `orchard_blocks`, và thứ tự khoá được ghim bằng test đọc cây cú pháp (CI).
 - **Test đua hai luồng thật** (`store_pg_test.go`, một lần phun và một lô cùng khối, 50 vòng) chạy trên PostgreSQL thật: ở job `db-integration` của CI và ở máy dev với `LYCHEE_TEST_DB_URL=postgresql://…@127.0.0.1:…/db go test -run PG ./...` (chỉ chấp nhận máy cục bộ).
-- Lô trong lô xuất `CLOSED` vẫn bị đánh dấu hoặc gỡ cờ khi có lần phun hay huỷ muộn, nhưng không bị gỡ khỏi lô đã đóng và sự kiện đã phát không thu hồi.
-- Hook kiểm toán chạy khi đang giữ khoá dòng khối: một lần gọi lõi chậm (tối đa 5 giây) chặn các lần ghi khác trên cùng khối.
+- Lô trong lô xuất `CLOSED` vẫn bị đánh dấu hoặc gỡ cờ khi có lần phun hay huỷ muộn, nhưng không bị gỡ khỏi lô đã đóng và sự kiện đã phát không thu hồi. Khi một lô của lô xuất đã đóng bị đánh dấu, kiểm toán `PHI_BREACH_FOUND` ghi mã lô xuất và `CLOSED`, và cán bộ cùng quản lý nhận một thông báo cho mỗi lô xuất (gửi sau khi lưu, chỉ thử một lần; không gửi được thì chỉ còn dòng kiểm toán).
+- **Kiểm toán và sự kiện ghi vào lõi trước lúc plugin commit.** Nếu lõi đã nhận mà commit sau đó lỗi, lõi giữ một mục kiểm toán cho lần ghi không xảy ra (đã biết, chấp nhận; thử lại có thể phát thêm một sự kiện).
+- Hook kiểm toán chạy khi đang giữ khoá dòng khối: một lần gọi lõi chậm (tối đa 2 giây, `coreHookTimeout`) chặn các lần ghi khác trên cùng khối.
 
 ## Cài và gỡ
 

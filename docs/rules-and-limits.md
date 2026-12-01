@@ -844,6 +844,8 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
 - **Giới hạn:** `phi_days` 0–90; `tanks` 1–500; `quantity_kg` 1–100000; tối đa 40 lô thu trong một lô xuất khẩu; thị trường `CN JP US AU EU KR OTHER`; `US` và `AU` cần đủ hồ sơ chiếu xạ (cơ sở, ngày, liều kGy, số giấy chứng nhận) mới đóng được lô. Lô vi phạm không vào được lô xuất khẩu. Lô xuất khẩu đã đóng không đổi.
 - **Mã:** lô thu `<MÃ KHỐI>-<YYMMDD>-<n>`; lô xuất `<HTX>-XK-YYYYMMDD-<n>`; `n` = số lớn nhất hiện có + 1, thử lại tối đa 10 lần khi đụng khoá duy nhất.
 - **Sự kiện `export_batch.closed`:** `{batch_code, market, total_kg, lines: [{household_id | null, quantity_kg}]}` gộp theo hộ, không tên, không tiền, dưới 4096 byte với 40 lô.
+- **Kiểm toán thông số an toàn thực phẩm:** `SPRAY_PRODUCT_CHANGED` (thuốc mới, hoặc đổi `phi_days` hay trạng thái duyệt: giá trị cũ và mới, `changed_by_sub`) và `IRRADIATION_RECORDED` (cơ sở, ngày, liều, số giấy, `recorded_by_sub`) ghi trong hook của giao dịch cùng `PHI_BREACH_*`; lõi không nhận thì không lưu. Sửa khối ngoài hộ không kiểm toán. `PHI_BREACH_FOUND` kèm `batch_code` và `batch_status`; khi lô xuất đã `CLOSED`, cán bộ và quản lý nhận thêm một thông báo (sau khi lưu, thử một lần).
+- **Số và ngày vào cột:** liều phun và liều chiếu xạ phải hữu hạn (NaN và Inf bị từ chối) và còn lớn hơn 0 sau khi làm tròn theo cột (0,01 và 0,001); `area_m2` và `tree_count` tối đa 2147483647; ngày chiếu xạ từ 2000-01-01 đến 2100-12-31. Sai thì thông báo ở form (422), không phải 500. Khối được kiểm trước khi ghi `BLOCK_HOUSEHOLD_CHANGED`.
 
 ### 3.39 Lúa gạo (`rice-coop`, phần 1: lược đồ, kho dữ liệu, luật thuần)
 
