@@ -4,15 +4,17 @@
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .providers.anthropic import normalize_anthropic_base_url
 
 DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5"
-DEFAULT_AHV_MODEL = "minimax/MiniMax-M3"
+ANTHROPIC_HOST = "api.anthropic.com"
 
 
 def _default_anthropic_model(base_url: str) -> str:
-    return DEFAULT_AHV_MODEL if "ahvchat.com" in base_url.lower() else DEFAULT_ANTHROPIC_MODEL
+    """The model only for Anthropic's own host; any other gateway names its model itself (empty here, never a guess)."""
+    return DEFAULT_ANTHROPIC_MODEL if urlparse(base_url).hostname == ANTHROPIC_HOST else ""
 
 
 @dataclass(frozen=True)

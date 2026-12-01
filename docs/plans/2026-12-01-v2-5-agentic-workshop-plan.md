@@ -6,7 +6,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans task-by-task. Steps use checkbox (`- [ ]`) syntax.
 
-**Goal:** Deliver Step 0 (`PR #184` dragon-fruit events) and Batch 1 of OpenCoop DX-OS v2.5 (Anthropic-compatible AHV primary provider, `platform.chat_sessions` / `platform.chat_messages` with rolling summaries, and multi-turn conversational intake v2 on Telegram & Zalo), laying the session seam for Batches 2–4.
+**Goal:** Deliver Step 0 (`PR #184` dragon-fruit events) and Batch 1 of OpenCoop DX-OS v2.5 (Anthropic-compatible primary provider, `platform.chat_sessions` / `platform.chat_messages` with rolling summaries, and multi-turn conversational intake v2 on Telegram & Zalo), laying the session seam for Batches 2–4.
 
 **Architecture:** Place conversation memory and channel normalization in Core (`apps/web` + `dxos-agent`) via idempotent SQL tables (`08-agent.sql`, `09-telegram.sql`) and raw parameterized `$queryRaw` repositories (preserving the Prisma core-model access ratchet), normalize `ANTHROPIC_BASE_URL` with `"stream": false` in `AnthropicProvider`, and fall back from fast deterministic slot matching to A7 conversational merging on plugin intake flows.
 
@@ -22,7 +22,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 - All code identifiers English-only; REUSE 3.3 SPDX headers on every file; append work log to `docs/timelines/YYYY-MM-DD.md`.
 
 ## Review Focus
-1. Missing `"stream": false` or `/v1/v1/messages` double suffix against `https://auto.ahvchat.com/v1` causing SSE `JSONDecodeError` or HTTP 404.
+1. Missing `"stream": false` or `/v1/v1/messages` double suffix against a gateway base URL ending in `/v1` causing SSE `JSONDecodeError` or HTTP 404.
 2. Default provider silently skipped when cooperative has no explicit `agent_settings` row or `monthly_limit_usd` is `null` (`exhausted: true` fallback).
 3. Multi-turn conversational fallback breaking offline unit tests (`chat-engine.test.ts`, `zalo-intake-engine.test.ts`) when `agentOnline` returns `false`.
 4. Bounds guardrail bypassed or losing `boundsReasonVi` when A7 conversational merge returns an out-of-bounds integer (e.g., `250` kg for feeding).
@@ -42,15 +42,15 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 ### Task 1: Master Spec, Plan & Local `.env.local`
 - **Files:** `docs/specs/2026-12-01-v2-5-agentic-workshop-design.md`, `docs/plans/2026-12-01-v2-5-agentic-workshop-plan.md`, untracked `docker/.env.local`
 - [x] Write spec covering Batch 1 through Batch 4 + Review Focus
-- [x] Configure `DXOS_AGENT_PROVIDER`, `ANTHROPIC_BASE_URL`, `DXOS_ANTHROPIC_MODEL`, `ANTHROPIC_API_KEY` solely in gitignored `/Users/maiychrus/OpenTea-DX-OS/docker/.env.local`
+- [x] Configure `DXOS_AGENT_PROVIDER`, `ANTHROPIC_BASE_URL`, `DXOS_ANTHROPIC_MODEL`, `ANTHROPIC_API_KEY` solely in gitignored `docker/.env.local`
 
-### Task 2: AHV Anthropic-Compatible Primary Provider
+### Task 2: Anthropic-Compatible Primary Provider
 - **Files:** `platform/agent/dxos_agent/providers/{anthropic,openai}.py`, `platform/agent/dxos_agent/{config,settings,__main__}.py`, `platform/agent/dxos_agent/agents/assistant.py`, `apps/web/src/application/agent/agent-settings.ts`, `docker/docker-compose.yml`, `docker/.env.local.example`
 - **Tests:** `platform/agent/tests/test_external_providers.py`, `platform/agent/tests/test_main.py`, `apps/web/src/__tests__/application/agent/agent-settings.test.ts`
 - [x] Add `normalize_anthropic_base_url` (`/v1` strip), `"stream": False`, and `User-Agent` header in `AnthropicProvider` (plus `OPENAI_BASE_URL` symmetry)
-- [x] Read `ANTHROPIC_BASE_URL` before `ANTHROPIC_API_BASE` in `Config.from_env`, defaulting `anthropic_model` to `minimax/MiniMax-M3` when targeting `ahvchat.com`
+- [x] Read `ANTHROPIC_BASE_URL` before `ANTHROPIC_API_BASE` in `Config.from_env`, with no model guessed for a host other than `api.anthropic.com` (`DXOS_ANTHROPIC_MODEL` is required there)
 - [x] Add `defaultAgentProvider` in `apps/web/src/application/agent/agent-settings.ts` and `default_provider` + `budget_has_limit` handling in `settings.py`, `__main__.py`, `assistant.py`
-- [x] Wire `DXOS_AGENT_PROVIDER`, `ANTHROPIC_BASE_URL`, and `auto.ahvchat.com` in `docker/docker-compose.yml` & `docker/.env.local.example`
+- [x] Wire `DXOS_AGENT_PROVIDER`, and `ANTHROPIC_BASE_URL` in `docker/docker-compose.yml` & `docker/.env.local.example`
 
 ### Task 3: Chat Sessions, Message History & Rolling Summary
 - **Files:** `platform/postgres/init/{08-agent,09-telegram}.sql`, `apps/web/src/domain/agent/chat-session.ts`, `apps/web/src/domain/agent/ports/ChatSessionRepository.ts`, `apps/web/src/infrastructure/db/agent/PostgresChatSessionRepository.ts`, `apps/web/src/application/agent/session/ChatSessionService.ts`, `apps/web/src/app/api/internal/agent/sessions/summaries/route.ts`, `platform/agent/dxos_agent/{client,__main__}.py`, `platform/agent/dxos_agent/agents/session_summarizer.py`, `docs/database-schema.md`, `docs/api-contract.md`

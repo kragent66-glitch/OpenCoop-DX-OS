@@ -898,7 +898,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
-      DXOS_BUILDER_ALLOW_HOSTS: ${DXOS_BUILDER_ALLOW_HOSTS-api.anthropic.com,api.openai.com,auto.ahvchat.com}
+      DXOS_BUILDER_ALLOW_HOSTS: ${DXOS_BUILDER_ALLOW_HOSTS-api.anthropic.com,api.openai.com}
     volumes:
       - ../platform/builder/proxy.py:/proxy.py:ro
     command: ["python", "-u", "/proxy.py"]

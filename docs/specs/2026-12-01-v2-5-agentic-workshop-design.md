@@ -12,7 +12,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 Biến Xưởng AI Agentic thành hệ thống hỗ trợ tự nhiên hai chiều cho cả **xã viên sản xuất** lẫn **khách mua hàng**, giữ ranh giới bảo mật của lõi:
 
 1. **Lõi Xưởng AI (`dxos-agent` + `apps/web`) giữ Phiên hội thoại, Tóm tắt & Kênh:**
-   - Quản lý phiên tập trung tại `platform.chat_sessions` và `platform.chat_messages`, kèm cơ chế nén hội thoại cuốn chiếu (`rolling_summary` mỗi 20 tin) và bản tóm tắt 4 mục (*Chủ đề chính, Yêu cầu, Trạng thái, Việc cần làm*).
+   - Quản lý phiên tập trung tại `platform.chat_sessions` và `platform.chat_messages`, kèm cơ chế nén hội thoại cuốn chiếu (`rolling_summary` mỗi 8 lượt mới) và bản tóm tắt 4 mục (*Chủ đề chính, Yêu cầu, Trạng thái, Việc cần làm*).
    - Cổng giao tiếp chuẩn hóa bật sẵn `Telegram` và `Zalo`, chừa sẵn khe `facebook` trong schema để gắn adapter Page ở đợt sau.
    - Người dùng đã liên kết mã thành viên HTX đi vào luồng `member_intake` (nhập liệu nội bộ); người chưa liên kết trên kênh bán hàng đi vào luồng `customer_care`.
 2. **`n8n` điều phối Nhịp Chăm sóc & Thời gian:**
@@ -23,9 +23,9 @@ Biến Xưởng AI Agentic thành hệ thống hỗ trợ tự nhiên hai chiề
 ## 2. Chia 4 Đợt Triển khai
 
 ### Đợt 1 — Nhà cung cấp Chính, Phiên Hội thoại & Nhập liệu Tự nhiên Nhiều lượt
-- **Nhà cung cấp tương thích Anthropic (cổng AHV):**
+- **Nhà cung cấp tương thích Anthropic (cổng bất kỳ):**
   - Đọc `ANTHROPIC_BASE_URL` (ưu tiên trước `ANTHROPIC_API_BASE`), chuẩn hóa loại bỏ `/v1` thừa ở cuối trước khi ghép `/v1/messages`, luôn gửi `"stream": false` và header `User-Agent`, giữ tương thích cả Anthropic chuẩn lẫn cổng proxy.
-  - Khi `ANTHROPIC_BASE_URL` / `ANTHROPIC_API_BASE` trỏ về `ahvchat.com` và chưa đặt `DXOS_ANTHROPIC_MODEL`, model mặc định là `minimax/MiniMax-M3`.
+  - Khi `ANTHROPIC_BASE_URL` / `ANTHROPIC_API_BASE` trỏ về host khác `api.anthropic.com` và chưa đặt `DXOS_ANTHROPIC_MODEL`, agent ghi một lỗi rõ ràng và không dùng nhà cung cấp đó (không đoán model); trên `api.anthropic.com` model mặc định là `claude-haiku-5-5`.
   - Hỗ trợ `DXOS_AGENT_PROVIDER=anthropic|openai|ollama` làm nhà cung cấp mặc định trên cả `apps/web` và `dxos-agent` khi có API key hợp lệ; khi `monthly_limit_usd` là `null` (không đặt trần ngân sách tháng), `choose_providers` không khóa nhầm external provider.
   - Khoá thật chỉ nằm trong `docker/.env.local` (bị Git bỏ qua); tuyệt đối không đưa secret vào mã nguồn hay tài liệu.
 - **Bảng phiên hội thoại & Tóm tắt cuốn chiếu:**
