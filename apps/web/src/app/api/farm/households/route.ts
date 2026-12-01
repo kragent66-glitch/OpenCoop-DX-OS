@@ -24,8 +24,8 @@ async function getHouseholds() {
 
 async function postHousehold(request: Request) {
   const { role, htxProfileId } = await requireTenant()
-  if (role !== 'officer') {
-    return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Only officer can create households' } }, { status: 403 })
+  if (role !== 'officer' && role !== 'manager') {
+    return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Only officer or manager can create households' } }, { status: 403 })
   }
 
   const body = await request.json().catch(() => ({}))
