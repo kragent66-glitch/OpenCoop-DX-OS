@@ -652,9 +652,23 @@ class TeaBuilder:
                           file_key=f"para/{self.htx}/Certificates/rd-{kind.lower()}.pdf", file_name=f"{label}-{self.htx}.pdf", file_mime="application/pdf",
                           file_size=48_000, created_by_id=ACTOR, created_at=self.at(issued, 9))
             self.certificates[kind] = cid
+        # The board counts dry stock as output kg minus what lots took, so the newest outputs (7-11% of a grade's year, about 2-4 weeks)
+        # are left out of every lot: they are loose dry tea in the workshop, not yet packed.
+        lrng = self.rng.child("unlotted")
+        unlotted = set()
+        for grade in DRY_GRADES:
+            newest = sorted(((b["day"], o) for b in self.batches for o in b["outputs"] if o["grade"] == grade), key=lambda x: x[0], reverse=True)
+            need, got = sum(o["tenths"] for _, o in newest) * lrng.uniform(0.07, 0.11), 0
+            for _, output in newest:
+                if got >= need:
+                    break
+                unlotted.add(output["id"])
+                got += output["tenths"]
         groups: dict[tuple[str, str, str], list] = {}
         for batch in self.batches:
             for output in batch["outputs"]:
+                if output["id"] in unlotted:
+                    continue
                 groups.setdefault((batch["flush"].label, batch["class"], output["grade"]), []).append((batch, output))
         self.lots = []
         per_day: dict[date, int] = {}
@@ -750,11 +764,11 @@ class TeaBuilder:
             partners.append(pid)
         customers = People("north", rng.child("customers"))
         # shortcut: stock and receivables shares are fixed here, not in defaults.json; move them there if they need tuning per sector.
-        # Per grade 11-17% of the year's output stays unsold (the newest lots first), about 2-6 weeks of the last months' output.
+        # Per grade 3-6% of the year's output stays in unsold lots (newest first); the un-lotted outputs add 7-11% (see make_lots_and_certificates).
         targets = {}
         for grade in DRY_GRADES:
             lots = sorted((l for l in self.lots if l["grade"] == grade), key=lambda l: l["harvest"], reverse=True)
-            keep = sum(l["tenths"] for l in lots) * 100 * rng.uniform(0.11, 0.17)
+            keep = sum(l["tenths"] for l in lots) * 100 * rng.uniform(0.03, 0.06)
             for lot in lots:
                 lot_g = lot["tenths"] * 100
                 held = min(lot_g, keep)

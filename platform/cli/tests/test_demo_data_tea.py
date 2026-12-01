@@ -480,8 +480,8 @@ def test_stock_receivables_and_payouts_look_like_a_working_cooperative(plans, ht
         if orders[line["order_id"]]["status"] == "CONFIRMED":
             sold_g[lots[line["lot_id"]]["dry_grade"]] += line["net_g"]
     made_g = defaultdict(int)
-    for lot in lots.values():
-        made_g[lot["dry_grade"]] += int(Decimal(str(lot["actual_weight_kg"])) * 1000)
+    for output in rows(plan, "processing_batch_outputs"):
+        made_g[output["grade"]] += int(output["kg"] * 1000)
     for grade, made in made_g.items():
         if made < 200_000:
             continue
@@ -501,3 +501,25 @@ def test_stock_receivables_and_payouts_look_like_a_working_cooperative(plans, ht
     assert unpaid and all(periods[l["period_id"]]["date_to"] == latest for l in unpaid)
     payable_latest = sum(l["payable_vnd"] for l in rows(plan, "member_settlements") if periods[l["period_id"]]["date_to"] == latest)
     assert 0.2 * payable_latest <= sum(l["payable_vnd"] for l in unpaid) <= 0.6 * payable_latest
+
+
+@pytest.mark.parametrize("htx", HTX_CODES)
+def test_dry_stock_as_the_board_counts_it_is_not_zero(plans, htx):
+    """PrismaBoardSource LEFT_PER_OUTPUT: output kg minus what lots took, FINISHED batches, only positive remainders."""
+    plan = plans[htx]
+    taken = defaultdict(Decimal)
+    for source in rows(plan, "lot_batch_sources"):
+        taken[source["output_id"]] += source["kg"]
+    batches = {b["id"]: b for b in rows(plan, "processing_batches")}
+    stock, made = defaultdict(Decimal), defaultdict(Decimal)
+    for output in rows(plan, "processing_batch_outputs"):
+        assert taken[output["id"]] <= output["kg"]  # a lot never takes more than the output has
+        made[output["grade"]] += output["kg"]
+        left = output["kg"] - taken[output["id"]]
+        if batches[output["batch_id"]]["status"] == "FINISHED" and left > 0:
+            stock[output["grade"]] += left
+    assert set(stock) == set(tea.DRY_GRADES)
+    for grade, kg in stock.items():
+        assert 0.05 <= kg / made[grade] <= 0.14, (grade, kg)
+    assert sum(stock.values()) > 5000 / 2
+    assert any(l["status"] == "READY" for l in rows(plan, "lots"))
