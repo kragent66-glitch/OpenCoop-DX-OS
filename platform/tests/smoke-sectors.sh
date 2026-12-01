@@ -207,12 +207,15 @@ assert_eq "$(psql_app "select count(*) from core.outbox where topic like 'app.ly
 chain_ok "audit chain intact after the close"
 
 # Remove with --purge: the app, its route and its schema go; the audit history and the outbox stay.
-LY_AUDIT_BEFORE=$(psql_app "select count(*) from audit.events")
-LY_OUTBOX_BEFORE=$(psql_app "select count(*) from core.outbox")
+# Every row present before the purge must still be there; the live stack may append rows meanwhile, so the total is not compared.
+LY_AUDIT_MAX=$(psql_app "select coalesce(max(id), 0) from audit.events")
+LY_AUDIT_BEFORE=$(psql_app "select count(*) from audit.events where id <= $LY_AUDIT_MAX")
+LY_OUTBOX_MAX=$(psql_app "select coalesce(max(id), 0) from core.outbox")
+LY_OUTBOX_BEFORE=$(psql_app "select count(*) from core.outbox where id <= $LY_OUTBOX_MAX")
 ./dxos remove lychee-orchard --purge >/dev/null && pass "./dxos remove lychee-orchard --purge exits 0" || fail "./dxos remove lychee-orchard --purge"
 assert_eq "$(app_containers lychee-orchard)" 0 "app-lychee-orchard container removed"
 assert_eq "$(psql_app "select count(*) from pg_namespace where nspname='app_lychee_orchard'")" 0 "--purge dropped schema app_lychee_orchard"
-assert_eq "$(psql_app "select count(*) from audit.events")" "$LY_AUDIT_BEFORE" "--purge deleted no row of audit.events"
-assert_eq "$(psql_app "select count(*) from core.outbox")" "$LY_OUTBOX_BEFORE" "--purge deleted no row of core.outbox"
+assert_eq "$(psql_app "select count(*) from audit.events where id <= $LY_AUDIT_MAX")" "$LY_AUDIT_BEFORE" "--purge deleted no row of audit.events"
+assert_eq "$(psql_app "select count(*) from core.outbox where id <= $LY_OUTBOX_MAX")" "$LY_OUTBOX_BEFORE" "--purge deleted no row of core.outbox"
 chain_ok "audit chain intact after the lychee-orchard purge"
 assert_eq "$(ly_outside)" "$LY_OUTSIDE_BEFORE" "git status shows no change outside miniapps/lychee-orchard/ after the install, the seed and the remove"
