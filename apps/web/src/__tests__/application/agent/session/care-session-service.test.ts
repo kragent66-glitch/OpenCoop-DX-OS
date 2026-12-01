@@ -80,3 +80,20 @@ describe('listing', () => {
     expect(repo.listCareSessions).toHaveBeenLastCalledWith('TC', {}, { limit: 20, offset: 0 })
   })
 })
+
+describe('customer entry and the 7-day hand-off close', () => {
+  it('closeStaleHandedOff asks for sessions silent for 7 days', async () => {
+    const { repo, svc } = service({ closeStaleHandedOff: jest.fn().mockResolvedValue(3) })
+    const now = new Date('2026-12-10T00:00:00Z')
+    await expect(svc.closeStaleHandedOff('TC', now)).resolves.toBe(3)
+    expect(repo.closeStaleHandedOff).toHaveBeenCalledWith('TC', new Date('2026-12-03T00:00:00Z'))
+  })
+
+  it('openCareSession opens the sales workflow; a customer message is stored as user whatever the status', async () => {
+    const { repo, svc } = service({ getOrCreateOpen: jest.fn().mockResolvedValue(session) })
+    await svc.openCareSession('TC', 'telegram', '42')
+    expect(repo.getOrCreateOpen).toHaveBeenCalledWith({ htxCode: 'TC', channel: 'telegram', externalUserId: '42', workflowKind: 'sales' })
+    await svc.recordCustomerMessage(session, 'cho hỏi thêm')
+    expect(repo.appendMessage).toHaveBeenCalledWith({ htxCode: 'TC', sessionId: 's-1', role: 'user', content: 'cho hỏi thêm' })
+  })
+})

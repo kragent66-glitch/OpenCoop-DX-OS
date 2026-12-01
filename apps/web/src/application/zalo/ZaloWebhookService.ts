@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { CARE_ZALO_RE, type CareEntry } from '@/application/care/CareEntry'
 import { hashLinkCode } from '@/domain/telegram/link-code'
 import type { ZaloInboundEvent } from '@/domain/zalo/webhook-signature'
 import type { ZaloInboundRepository, ZaloLink } from '@/domain/zalo/ports/ZaloInboundRepository'
@@ -15,7 +16,7 @@ export const LINKED_REPLY = 'Đã liên kết tài khoản. Bạn có thể nh�
 const CODE_SHAPE = /^[A-Za-z0-9_-]{16}$/
 
 export type ZaloWebhookResult =
-  | { outcome: 'duplicate' | 'stale_timestamp' | 'ignored' | 'intake' | 'image_pending' }
+  | { outcome: 'duplicate' | 'stale_timestamp' | 'ignored' | 'intake' | 'image_pending' | 'care' }
   | { outcome: 'link_instructions'; reply: string }
   | { outcome: 'linked'; reply: string; htxCode: string }
 
@@ -28,6 +29,8 @@ export interface ZaloIntake {
 export interface ZaloReplySink {
   linkHelp(zaloUserId: string, text: string): Promise<unknown>
   linkDone(htxCode: string, zaloUserId: string, text: string): Promise<unknown>
+  /** The greeting of a customer who entered a cooperative's care chat with `mua <HTX>`. */
+  care?(htxCode: string, zaloUserId: string, text: string): Promise<unknown>
 }
 
 export const noZaloIntake: ZaloIntake = { onText: async () => undefined }
@@ -42,7 +45,9 @@ export class ZaloWebhookService {
     private readonly repo: ZaloInboundRepository,
     private readonly intake: ZaloIntake = noZaloIntake,
     private readonly now: () => Date = () => new Date(),
-    private readonly replies?: ZaloReplySink
+    private readonly replies?: ZaloReplySink,
+    /** Customer care entry: only for a sender who is not linked. Absent means `mua <HTX>` is not offered. */
+    private readonly care?: Pick<CareEntry, 'start' | 'route'>
   ) {}
 
   /** One verified event; a reply it calls for is queued here, and a queue failure never fails the event. */
@@ -79,6 +84,19 @@ export class ZaloWebhookService {
     }
   }
 
+  /** An unlinked sender: `mua <HTX>` opens their care session, a later message goes into the live one; null leaves the instructions. */
+  private async intoCare(zaloUserId: string, body: string): Promise<ZaloWebhookResult | null> {
+    if (!this.care) return null
+    const code = CARE_ZALO_RE.exec(body)?.[1]
+    if (code) {
+      const entered = await this.care.start('zalo', code, zaloUserId)
+      if (!entered) return null
+      await this.replies?.care?.(entered.htxCode, zaloUserId, entered.text).catch(() => undefined)
+      return { outcome: 'care' }
+    }
+    return (await this.care.route('zalo', zaloUserId, body)) ? { outcome: 'care' } : null
+  }
+
   async handleText(zaloUserId: string, msgId: string, text: string): Promise<ZaloWebhookResult> {
     const body = text.trim()
     if (!body) return { outcome: 'ignored' }
@@ -91,7 +109,7 @@ export class ZaloWebhookService {
       }
     }
     const link = await this.repo.activeLinkByZaloUser(zaloUserId)
-    if (!link) return { outcome: 'link_instructions', reply: LINK_INSTRUCTIONS }
+    if (!link) return (await this.intoCare(zaloUserId, body)) ?? { outcome: 'link_instructions', reply: LINK_INSTRUCTIONS }
     await this.intoIntake(link, msgId, body)
     return { outcome: 'intake' }
   }

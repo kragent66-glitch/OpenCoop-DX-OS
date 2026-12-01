@@ -7,7 +7,9 @@ import { zaloCsOutbox } from '@/application/zalo/zalo-services'
 import { localDay } from '@/domain/shared/local-day'
 import { PostgresCareRequestRepository } from '@/infrastructure/db/agent/PostgresCareRequestRepository'
 import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
+import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
 import { PrismaCareGroundingSource } from '@/infrastructure/db/care/PrismaCareGroundingSource'
+import { CareEntry } from './CareEntry'
 import { CareService } from './CareService'
 import { CareGroundingBuilder } from './grounding'
 
@@ -30,8 +32,18 @@ export function careService(): CareService {
   })
 }
 
+/** Customer entry for Telegram and Zalo: deep link / `mua <HTX>` and the routing of later messages. */
+export function careEntry(): CareEntry {
+  return new CareEntry({
+    nameOf: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.name ?? null,
+    enabled: (htxCode) => new PostgresCareRequestRepository().isCareEnabled(htxCode),
+    sessions: new ChatSessionService(new PostgresChatSessionRepository()),
+    enqueueReply: enqueueCareReply,
+  })
+}
+
 /**
- * Entry point for the customer-message path (Task 2 calls it after the message is recorded): queues a grounded request for A13
+ * Entry point for the customer-message path (the entry above calls it after the message is recorded): queues a grounded request for A13
  * when the cooperative has `customer_care` on. Returns the request id, or null; never throws.
  */
 export function enqueueCareReply(htxCode: string, sessionId: string, text: string): Promise<string | null> {

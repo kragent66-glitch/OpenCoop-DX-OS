@@ -25,6 +25,8 @@ const SUMMARY_MAX = 1200
 export const SESSION_IDLE_MS = 24 * 60 * 60 * 1000
 /** Raw chat text is kept this many days (owner decision 2026-12-02); summaries stay. */
 export const CHAT_MESSAGE_RETENTION_DAYS = 90
+/** A handed-off care session with no message for this long is closed. */
+export const HANDED_OFF_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 const DEFAULT_SUMMARY_MIN_DELTA = 8
 const DEFAULT_SUMMARY_BATCH_LIMIT = 5
 const DEFAULT_SUMMARY_TURNS_LIMIT = 20
@@ -95,6 +97,21 @@ export class ChatSessionService {
     }
   }
 
+  /** A customer enters a cooperative's care chat: the live sales session (open or handed off) is resumed, else a new one opens. */
+  openCareSession(htxCode: string, channel: ChatSessionChannel, externalUserId: string): Promise<ChatSession> {
+    return this.repo.getOrCreateOpen({ htxCode, channel, externalUserId, workflowKind: 'sales' })
+  }
+
+  /** The customer's current care session across cooperatives: the one they entered or wrote to last. */
+  findLiveCareSession(channel: ChatSessionChannel, externalUserId: string): Promise<ChatSession | null> {
+    return this.repo.findLiveCareSession(channel, externalUserId)
+  }
+
+  /** The customer's message joins its session whatever the status: a handed-off session keeps its person, the AI is not asked. */
+  async recordCustomerMessage(session: ChatSession, text: string): Promise<void> {
+    await this.repo.appendMessage({ htxCode: session.htxCode, sessionId: session.id, role: 'user', content: text.slice(0, 2000) })
+  }
+
   async recordAssistantTurn(
     htxCode: string,
     sessionId: string,
@@ -158,6 +175,11 @@ export class ChatSessionService {
   /** The 15-minute scan: fires `chat.session.idle` once for each session waiting 4 hours or more. Returns how many. */
   scanIdle(htxCode: string, now: Date): Promise<number> {
     return this.repo.notifyIdleSessions(htxCode, new Date(now.getTime() - CARE_IDLE_WAIT_MS))
+  }
+
+  /** A handed-off session with no message for 7 days is closed (the idle scan calls it). Returns how many. */
+  closeStaleHandedOff(htxCode: string, now: Date): Promise<number> {
+    return this.repo.closeStaleHandedOff(htxCode, new Date(now.getTime() - HANDED_OFF_RETENTION_MS))
   }
 
   /** SQL guards the transition; a refusal is "not found" for a session that is not this cooperative's, else a conflict. */

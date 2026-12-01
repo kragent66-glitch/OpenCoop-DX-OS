@@ -127,7 +127,8 @@ describe('customer care: messages and events', () => {
     const update = sqlOf(executeRaw.mock.calls[0])
     expect(update.text).toContain('last_customer_at = CASE WHEN ?::boolean THEN now() ELSE last_customer_at END')
     expect(update.text).toContain('idle_notified_at = CASE WHEN ?::boolean THEN NULL ELSE idle_notified_at END')
-    expect(update.values.filter((v) => typeof v === 'boolean')).toEqual([true, true])
+    expect(update.text).toContain('entered_at = CASE WHEN ?::boolean THEN now() ELSE entered_at END')
+    expect(update.values.filter((v) => typeof v === 'boolean')).toEqual([true, true, true])
     const emit = sqlOf(queryRaw.mock.calls[2])
     expect(emit.values[0]).toBe('chat.customer.message')
     const payloads = flat(emit.values)
@@ -142,7 +143,7 @@ describe('customer care: messages and events', () => {
       queryRaw.mockResolvedValueOnce([locked({ workflow_kind: kind, status: role === 'staff' ? 'handed_off' : 'open' })]).mockResolvedValueOnce([{ ...inserted, role }])
       await repo.appendMessage({ htxCode: 'TC', sessionId: 's-1', role, content: 'x' })
       expect(queryRaw).toHaveBeenCalledTimes(2)
-      expect(sqlOf(executeRaw.mock.calls[0]).values.filter((v) => typeof v === 'boolean')).toEqual([false, false])
+      expect(sqlOf(executeRaw.mock.calls[0]).values.filter((v) => typeof v === 'boolean')).toEqual([false, false, false])
     }
   })
 
@@ -174,5 +175,54 @@ describe('customer care: the idle scan', () => {
     queryRaw.mockResolvedValueOnce([])
     expect(await repo.notifyIdleSessions('TC', new Date())).toBe(0)
     expect(queryRaw).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('customer entry: one live care session per customer and cooperative', () => {
+  it('a sales session resumes the live one (open or handed_off) before it inserts, so a handed-off customer gets no second open session', async () => {
+    queryRaw.mockResolvedValueOnce([sessionRow])
+    const out = await repo.getOrCreateOpen({ htxCode: 'TC', channel: 'telegram', externalUserId: '42', workflowKind: 'sales' })
+    expect(out).toMatchObject({ id: 's-1', status: 'handed_off' })
+    expect(queryRaw).toHaveBeenCalledTimes(1)
+    const resume = sqlOf(queryRaw.mock.calls[0])
+    expect(resume.text).toContain("status IN ('open', 'handed_off')")
+    expect(resume.text).toContain('UPDATE platform.chat_sessions')
+    expect(resume.values).toEqual(expect.arrayContaining(['TC', 'telegram', '42', 'sales']))
+  })
+
+  it('inserts a new session (entered now) only when there is no live one', async () => {
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...sessionRow, status: 'open' }])
+    await repo.getOrCreateOpen({ htxCode: 'TC', channel: 'telegram', externalUserId: '42', workflowKind: 'sales' })
+    expect(sqlOf(queryRaw.mock.calls[1]).text).toContain('INSERT INTO platform.chat_sessions')
+  })
+
+  it('an intake session never takes the resume path', async () => {
+    queryRaw.mockResolvedValueOnce([{ ...sessionRow, workflow_kind: 'intake', status: 'open' }])
+    await repo.getOrCreateOpen({ htxCode: 'TC', channel: 'telegram', externalUserId: '42' })
+    expect(queryRaw).toHaveBeenCalledTimes(1)
+    expect(sqlOf(queryRaw.mock.calls[0]).text).toContain('INSERT INTO platform.chat_sessions')
+  })
+
+  it('finds the customer\'s live session across cooperatives, last entered first', async () => {
+    queryRaw.mockResolvedValueOnce([sessionRow])
+    expect(await repo.findLiveCareSession('telegram', '42')).toMatchObject({ id: 's-1' })
+    const q = sqlOf(queryRaw.mock.calls[0])
+    expect(q.text).toContain("workflow_kind IN ('sales', 'cs')")
+    expect(q.text).toContain("status IN ('open', 'handed_off')")
+    expect(q.text).toContain('ORDER BY entered_at DESC NULLS LAST')
+    expect(q.text).not.toContain('htx_code =')
+    queryRaw.mockResolvedValueOnce([])
+    expect(await repo.findLiveCareSession('zalo', '9')).toBeNull()
+  })
+
+  it('closes only this cooperative\'s handed_off care sessions that are silent since the cutoff', async () => {
+    queryRaw.mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }])
+    const cutoff = new Date('2026-11-25T00:00:00Z')
+    expect(await repo.closeStaleHandedOff('TC', cutoff)).toBe(2)
+    const q = sqlOf(queryRaw.mock.calls[0])
+    expect(q.text).toContain("status = 'handed_off'")
+    expect(q.text).toContain("workflow_kind IN ('sales', 'cs')")
+    expect(q.text).toContain('last_message_at <=')
+    expect(q.values).toEqual(['TC', cutoff])
   })
 })

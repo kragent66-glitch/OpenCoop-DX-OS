@@ -155,3 +155,22 @@ describe('CareService.expire', () => {
     expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
   })
 })
+
+describe('care reference on shop links', () => {
+  const { withCareRef } = require('@/application/care/care-ref') as typeof import('@/application/care/care-ref')
+  const SHOP = 'https://x.test/apps/tea-shop/public/TC'
+
+  it('withCareRef adds the session id as the care query parameter, once, keeping other parameters and the fragment', () => {
+    expect(withCareRef(SHOP, 's1')).toBe(`${SHOP}?care=s1`)
+    expect(withCareRef(`${SHOP}?a=1#top`, 's1')).toBe(`${SHOP}?a=1&care=s1#top`)
+    expect(withCareRef(`${SHOP}?care=old`, 's2')).toBe(`${SHOP}?care=old`)
+  })
+
+  it('the reply sent to the customer carries ?care=<session> on the shop link, while the guard still judges the original text', async () => {
+    const grounding = { ...GROUNDING, shop_url: SHOP }
+    const { service, telegram, requests } = setup()
+    requests.find.mockResolvedValue(row({ grounding: grounding as unknown as Record<string, unknown> }))
+    await service.applyResult('TC', 'r1', { ...good, reply_parts: [`Chè Shan P1 giá 120.000đ, đặt tại ${SHOP} ạ.`] }, NOW)
+    expect(telegram).toHaveBeenCalledWith(expect.objectContaining({ text: `Chè Shan P1 giá 120.000đ, đặt tại ${SHOP}?care=s1 ạ.` }))
+  })
+})

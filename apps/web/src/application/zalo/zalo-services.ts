@@ -27,6 +27,11 @@ export const zaloConsents = (): RecordZaloConsentUseCase => new RecordZaloConsen
 
 export const zaloInboundRepository = (): PrismaZaloInboundRepository => new PrismaZaloInboundRepository()
 export const zaloLinkService = (): ZaloLinkService => new ZaloLinkService(zaloInboundRepository(), undefined, new ChatSessionService(new PostgresChatSessionRepository()))
+/** The care entry builds on the Telegram services, which use this file: loaded on first use as well. */
+const lazyCare: NonNullable<ConstructorParameters<typeof ZaloWebhookService>[4]> = {
+  start: async (...args) => (await import('@/application/care/care-services')).careEntry().start(...args),
+  route: async (...args) => (await import('@/application/care/care-services')).careEntry().route(...args),
+}
 /** The chat engine pulls in the Telegram services, which use this file: it is loaded on first use. */
 const lazyIntake: ZaloIntake = {
   onText: async (link, msgId, text) => (await import('./zalo-intake-services')).zaloIntake().onText(link, msgId, text),
@@ -34,7 +39,8 @@ const lazyIntake: ZaloIntake = {
 export const zaloWebhookService = (): ZaloWebhookService => new ZaloWebhookService(zaloInboundRepository(), lazyIntake, undefined, {
     linkHelp: (zaloUserId, text) => zaloCsOutbox().enqueueLinkHelp(zaloUserId, text),
     linkDone: (htxCode, zaloUserId, text) => zaloCsOutbox().enqueue([{ htxCode, zaloUserId, kind: 'link_done', text }]),
-  })
+    care: (htxCode, zaloUserId, text) => zaloCsOutbox().enqueue([{ htxCode, zaloUserId, kind: 'chat', text }]),
+  }, lazyCare)
 
 /** The replies of the Zalo chat; a result the window did not allow becomes an in-app notice. */
 export const zaloCsOutbox = (): ZaloCsOutbox =>

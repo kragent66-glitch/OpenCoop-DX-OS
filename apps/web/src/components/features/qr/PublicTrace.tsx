@@ -8,6 +8,7 @@ import type { RoastingCurveSummary } from '@/domain/processing/roasting-curve'
 import { DRY_TEA_GRADE_LABELS, RECOVERY_BAND, type DryTeaGrade } from '@/domain/processing/grades'
 import { BRAND_NAME } from '@/lib/brand'
 import { dayMonthYear } from '@/lib/weighing/format'
+import { CareEntryButton } from '@/components/features/care/CareEntryButton'
 import styles from './public-trace.module.css'
 
 export type CertificateState = 'VALID' | 'EXPIRED' | 'REVOKED'
@@ -42,10 +43,12 @@ interface Props {
   roasting?: Record<string, RoastingCurveSummary>
   /** Validity of each certificate at view time (phase 2 B1 rule, supplied by the page). */
   certificateState: (c: NonNullable<LotTraceData['certificates']>[number]) => CertificateState
+  /** Telegram deep link of the cooperative's care chat; null or absent when care is off. */
+  careLink?: string | null
 }
 
 /** The public trace page: four layers in order (origin, safety, processing batch, certificates); empty layers are left out. */
-export function PublicTrace({ trace, verification, roasting = {}, certificateState }: Props) {
+export function PublicTrace({ trace, verification, roasting = {}, certificateState, careLink }: Props) {
   const batches = trace.batches ?? []
   const intake = trace.intake ?? []
   const certificates = trace.certificates ?? []
@@ -188,6 +191,8 @@ export function PublicTrace({ trace, verification, roasting = {}, certificateSta
           )}
         </section>
       )}
+
+      {careLink && <CareEntryButton href={careLink} />}
 
       <p className={styles.disclaimer}><Info size={14} aria-hidden="true" /> {BRAND_NAME} không chỉnh sửa hoặc xác nhận thay cho cán bộ kỹ thuật. Thông tin được ghi nhận bởi cán bộ kỹ thuật được phân công.</p>
     </article>

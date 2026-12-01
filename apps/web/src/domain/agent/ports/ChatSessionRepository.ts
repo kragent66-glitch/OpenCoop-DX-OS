@@ -36,7 +36,12 @@ export interface AppendChatMessageInput {
 }
 
 export interface ChatSessionRepository {
+  /** For sales/cs the live session (open or handed_off) of the customer in this cooperative is returned and marked as entered; a handed-off customer never gets a second open session. */
   getOrCreateOpen(input: OpenChatSessionInput): Promise<ChatSession>
+  /** The sales/cs session (open or handed_off, any cooperative) the customer entered or wrote to last; null when there is none. */
+  findLiveCareSession(channel: ChatSessionChannel, externalUserId: string): Promise<ChatSession | null>
+  /** Closes this cooperative's handed_off care sessions whose last message is at or before the cutoff. Returns how many. */
+  closeStaleHandedOff(htxCode: string, cutoff: Date): Promise<number>
   appendMessage(input: AppendChatMessageInput): Promise<ChatMessage>
   recentMessages(htxCode: string, sessionId: string, limit: number): Promise<ChatMessage[]>
   /** A flow ended (sent, cancelled, expired): the open session keeps its summary but no flow, step or slots. */

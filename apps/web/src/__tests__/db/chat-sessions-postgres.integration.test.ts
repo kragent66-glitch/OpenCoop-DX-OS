@@ -188,11 +188,11 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
       const detail = await service.getCare(careHtx, first.sessionId)
       expect(detail.messages.map((m) => m.role)).toEqual(['user', 'staff'])
 
-      // A second open session of the same customer blocks the release.
-      const blocker = await open('c-4', 'tin mới')
-      expect(blocker.sessionId).not.toBe(first.sessionId)
-      await expect(service.release(careHtx, first.sessionId)).rejects.toMatchObject({ code: 'care_session_transition' })
-      await service.close(careHtx, blocker.sessionId)
+      // A customer who writes during the handoff joins the same session: no second open session next to the one a person holds.
+      const joined = await open('c-4', 'tin mới')
+      expect(joined.sessionId).toBe(first.sessionId)
+      expect((await service.getCare(careHtx, first.sessionId)).session.status).toBe('handed_off')
+      expect((await service.getCare(careHtx, first.sessionId)).messages.map((m) => m.content)).toContain('tin mới')
       const released = await service.release(careHtx, first.sessionId)
       expect(released).toMatchObject({ status: 'open', assignedTo: null, handedOffAt: null })
       await service.recordAssistantTurn(careHtx, first.sessionId, 'Dạ', null, 'open')
@@ -204,6 +204,23 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
       const first = await open('c-5')
       expect(await service.handOffAutomatically(careHtx, first.sessionId)).toMatchObject({ status: 'handed_off', assignedTo: null })
       expect(await service.takeOver(careHtx, first.sessionId, 'user-3')).toMatchObject({ assignedTo: 'user-3' })
+    })
+
+    it('a customer entering two cooperatives is routed to the one entered last; a handed-off session silent for 7 days closes', async () => {
+      const a = await service.openCareSession(careHtx, 'telegram', 'c-9')
+      const b = await service.openCareSession('OTHER', 'telegram', 'c-9')
+      expect((await service.findLiveCareSession('telegram', 'c-9'))?.id).toBe(b.id)
+      expect((await service.openCareSession(careHtx, 'telegram', 'c-9')).id).toBe(a.id)
+      expect((await service.findLiveCareSession('telegram', 'c-9'))?.id).toBe(a.id)
+
+      await service.handOffAutomatically(careHtx, a.id)
+      expect((await service.openCareSession(careHtx, 'telegram', 'c-9')).id).toBe(a.id) // resumed, not a second open session
+      expect(await service.closeStaleHandedOff(careHtx, new Date())).toBe(0)
+      await prisma.$executeRaw`UPDATE platform.chat_sessions SET last_message_at = now() - interval '8 days' WHERE id = ${a.id}::uuid`
+      expect(await service.closeStaleHandedOff('OTHER', new Date())).toBe(0)
+      expect(await service.closeStaleHandedOff(careHtx, new Date())).toBe(1)
+      expect((await service.getCare(careHtx, a.id)).session.status).toBe('closed')
+      await prisma.$executeRaw`DELETE FROM platform.chat_sessions WHERE id = ${b.id}::uuid`
     })
 
     it('lists customer sessions of the cooperative only, with filters, paging and the last message', async () => {

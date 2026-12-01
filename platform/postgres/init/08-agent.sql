@@ -365,6 +365,8 @@ ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS summary_parts jsonb 
 -- Last customer message of a sales/cs session; idle_notified_at is set when chat.session.idle fires and cleared when the customer writes again.
 ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS last_customer_at timestamptz NULL;
 ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS idle_notified_at timestamptz NULL;
+-- When the customer last entered this care session (deep link or message): picks the cooperative their next message goes to.
+ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS entered_at timestamptz NULL;
 CREATE INDEX IF NOT EXISTS chat_sessions_care_list
   ON platform.chat_sessions (htx_code, status, last_message_at DESC)
   WHERE workflow_kind IN ('sales', 'cs');

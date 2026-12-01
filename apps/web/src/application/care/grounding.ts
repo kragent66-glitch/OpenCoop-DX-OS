@@ -36,11 +36,16 @@ export class CareGroundingBuilder {
     return {
       htx_name: profile?.name ?? '',
       contact: { address: profile?.address ?? null, phone: profile?.phone ?? null, email: profile?.email ?? null },
-      shop_url: catalog?.shop_url ?? null,
+      shop_url: this.absolute(catalog?.shop_url ?? null),
       products: (catalog?.products ?? []).map((p) => ({ ...p, url: p.url ?? null })),
       lots: careLots,
       certificates,
     }
+  }
+
+  /** The tea-shop answers with a path (it does not know the public address); a chat link must be absolute. */
+  private absolute(url: string | null): string | null {
+    return url && url.startsWith('/') && this.origin ? `${this.origin}${url}` : url
   }
 
   private async soft<T>(what: string, run: () => Promise<T>, fallback: T): Promise<T> {

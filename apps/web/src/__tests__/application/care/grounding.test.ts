@@ -20,6 +20,9 @@ describe('CareGroundingBuilder', () => {
     expect(g.certificates).toHaveLength(1)
     expect(g.contact.address).toBe('Thái Nguyên')
   })
+  it('makes a shop path absolute with the public origin', async () => {
+    expect((await new CareGroundingBuilder(source(), 'https://x.test', () => '2026-12-02').build('TC')).shop_url).toBe('https://x.test/apps/tea-shop/public/TC')
+  })
   it('degrades to no catalog when the tea-shop is absent or its read fails, and the rest still builds', async () => {
     for (const catalog of [async () => null, async () => { throw new Error('down') }]) {
       const g = await new CareGroundingBuilder(source({ catalog }), '', () => '2026-12-02').build('TC')

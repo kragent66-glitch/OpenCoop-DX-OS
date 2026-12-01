@@ -20,6 +20,7 @@ import type { TelegramLink, TelegramRepository } from '@/domain/telegram/ports/T
 import type { Tenant } from '@/lib/api/tenant'
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 import { logger } from '@/lib/logger'
+import { CARE_START_RE, type CareEntry } from '@/application/care/CareEntry'
 import { AssistantRequests } from './assistant/AssistantRequests'
 import { ChatEngine, PHOTO_MAX_BYTES, type IncomingPhoto, type ProposalMessage } from './chat/ChatEngine'
 import { ChatUserResolver } from './chat/ChatUserResolver'
@@ -125,6 +126,8 @@ export interface TelegramUpdateHandlerDeps {
   chat: ChatServices
   campaigns: CampaignServices
   autopilot?: AutopilotServices
+  /** Customer care entry (v2.5 Batch 2): unlinked customers of a cooperative; absent means the deep link is not offered. */
+  care?: Pick<CareEntry, 'start' | 'route'>
   now?: () => Date
 }
 
@@ -248,6 +251,8 @@ export class TelegramUpdateHandler {
         const link = await this.deps.repo.activeUserLinkByTelegramUser(fromId)
         if (link) return this.menuFor(link, chatId)
       }
+      const entered = await this.startCare(argument, fromId, chatId)
+      if (entered) return entered
       return this.linkUser(argument, fromId, chatId)
     }
     if (command === '/stop') return this.unlinkUser(fromId, chatId)
@@ -256,6 +261,8 @@ export class TelegramUpdateHandler {
     if (!link) {
       // Users who are not linked keep the M2 replies.
       if (command === '/huy') return this.cancelRejectReason(fromId, chatId)
+      const routed = await this.routeCare(fromId, text)
+      if (routed) return routed
       return this.receiveRejectReason(fromId, chatId, text)
     }
 
@@ -289,6 +296,22 @@ export class TelegramUpdateHandler {
     }
     if (!text) return EMPTY
     return this.chat.onText(user, text, this.now(), message.message_id)
+  }
+
+  /** `/start shop_<HTX>` from a sender who is not linked: opens or resumes their sales session; null leaves today's reply (a linked member is never touched). */
+  private async startCare(argument: string, fromId: string, chatId: number): Promise<UpdateResponse | null> {
+    const code = this.deps.care ? CARE_START_RE.exec(argument)?.[1] : undefined
+    if (!code || (await this.deps.repo.activeUserLinkByTelegramUser(fromId))) return null
+    const entered = await this.deps.care!.start('telegram', code, fromId)
+    return entered ? { replies: [reply(chatId, entered.text)] } : null
+  }
+
+  /** A message of an unlinked sender who has a live care session goes into it; the AI answers through the care queue, not here. */
+  private async routeCare(fromId: string, text: string): Promise<UpdateResponse | null> {
+    if (!this.deps.care || !text) return null
+    // Over the hourly limit a customer is not answered (and not told, as an unlinked sender never was).
+    if ((await this.rateLimitState(fromId)) !== 'ok') return EMPTY
+    return (await this.deps.care.route('telegram', fromId, text)) ? EMPTY : null
   }
 
   /** The text that answers A12's questions (M13): stored on the request, and the conversation ends unless the text was too long. */

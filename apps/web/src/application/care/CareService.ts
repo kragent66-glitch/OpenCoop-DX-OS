@@ -6,6 +6,7 @@ import type { CareRequestRepository } from '@/domain/agent/ports/CareRequestRepo
 import type { CareGrounding } from '@/domain/care/grounding'
 import { ConflictError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
+import { withCareRefInText } from './care-ref'
 import { checkReplyAgainstGrounding } from './guard'
 import { parseCareResult } from './result'
 
@@ -91,8 +92,11 @@ export class CareService {
       await this.handOff(htxCode, row.sessionId)
       return 'ok'
     }
+    // The shop links of the reply name this session, so an order placed from them can be tied back to the chat.
+    const grounding = row.grounding as unknown as CareGrounding
+    const shopUrls = [grounding.shop_url, ...grounding.products.map((p) => p.url)]
     for (const part of result.reply_parts) {
-      if (!(await this.send(detail.session, part, result.intent))) break
+      if (!(await this.send(detail.session, withCareRefInText(part, shopUrls, row.sessionId), result.intent))) break
     }
     return 'ok'
   }

@@ -4,6 +4,7 @@
 import { notFound } from 'next/navigation'
 import { Metadata } from 'next'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { careEntryLink } from '@/application/care/entry-link'
 import { StorefrontView } from './_components/StorefrontView'
 
 interface StorefrontPageProps {
@@ -47,5 +48,5 @@ export default async function StorefrontPage({ params }: StorefrontPageProps) {
     notFound()
   }
 
-  return <StorefrontView htx={htx} />
+  return <StorefrontView htx={htx} careLink={await careEntryLink(htx.htx_code)} />
 }

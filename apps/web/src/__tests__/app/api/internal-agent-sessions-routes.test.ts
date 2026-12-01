@@ -13,6 +13,7 @@ const saveSummary = jest.fn()
 const deleteMessagesOlderThan = jest.fn()
 const existsForHtx = jest.fn()
 const notifyIdleSessions = jest.fn()
+const closeStaleHandedOff = jest.fn()
 
 jest.mock('@/lib/api/internal-agent-auth', () => ({ requireAgentCaller: jest.fn() }))
 jest.mock('@/infrastructure/db/agent/PostgresChatSessionRepository', () => ({
@@ -21,6 +22,7 @@ jest.mock('@/infrastructure/db/agent/PostgresChatSessionRepository', () => ({
     saveSummary: (...a: unknown[]) => saveSummary(...a),
     deleteMessagesOlderThan: (...a: unknown[]) => deleteMessagesOlderThan(...a),
     notifyIdleSessions: (...a: unknown[]) => notifyIdleSessions(...a),
+    closeStaleHandedOff: (...a: unknown[]) => closeStaleHandedOff(...a),
   })),
 }))
 jest.mock('@/infrastructure/db/agent/PrismaAgentRunRepository', () => ({
@@ -111,8 +113,12 @@ describe('Internal agent chat session routes', () => {
     expect((await postIdleScan(new Request('http://web/api/internal/agent/sessions/idle-scan', { method: 'POST' }), undefined)).status).toBe(403)
     expect(notifyIdleSessions).not.toHaveBeenCalled()
     notifyIdleSessions.mockResolvedValue(2)
+    closeStaleHandedOff.mockResolvedValue(1)
     const res = await postIdleScan(new Request('http://web/api/internal/agent/sessions/idle-scan', { method: 'POST' }), undefined)
-    expect(await res.json()).toEqual({ data: { notified: 2 } })
+    expect(await res.json()).toEqual({ data: { notified: 2, closed: 1 } })
+    const [closeHtx, cutoff] = closeStaleHandedOff.mock.calls[0] as [string, Date]
+    expect(closeHtx).toBe('ST')
+    expect((Date.now() - cutoff.getTime()) / 86_400_000).toBeCloseTo(7, 2)
     const [htx, before] = notifyIdleSessions.mock.calls[0] as [string, Date]
     expect(htx).toBe('ST')
     expect((Date.now() - before.getTime()) / 3_600_000).toBeCloseTo(4, 2)

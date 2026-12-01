@@ -129,16 +129,55 @@ function mapMessage(row: MessageDbRow): ChatMessage {
 export class PostgresChatSessionRepository implements ChatSessionRepository {
   async getOrCreateOpen(input: OpenChatSessionInput): Promise<ChatSession> {
     const workflow = input.workflowKind ?? 'intake'
+    const care = isCareKind(workflow)
+    if (care) {
+      // A handed-off customer is resumed, never given a second open session next to the one a person holds.
+      const live = await prisma.$queryRaw<SessionDbRow[]>`
+        UPDATE platform.chat_sessions
+        SET entered_at = now(), updated_at = now(), linked_user_id = COALESCE(${input.linkedUserId ?? null}, linked_user_id)
+        WHERE id = (
+          SELECT id FROM platform.chat_sessions
+          WHERE htx_code = ${input.htxCode} AND channel = ${input.channel} AND external_user_id = ${input.externalUserId}
+            AND workflow_kind = ${workflow} AND status IN ('open', 'handed_off')
+          ORDER BY (status = 'handed_off') DESC, created_at DESC LIMIT 1
+        )
+        RETURNING ${SESSION_COLUMNS}
+      `
+      if (live[0]) return mapSession(live[0])
+    }
     const inserted = await prisma.$queryRaw<SessionDbRow[]>`
-      INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, linked_user_id, workflow_kind)
-      VALUES (${input.htxCode}, ${input.channel}, ${input.externalUserId}, ${input.linkedUserId ?? null}, ${workflow})
+      INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, linked_user_id, workflow_kind, entered_at)
+      VALUES (${input.htxCode}, ${input.channel}, ${input.externalUserId}, ${input.linkedUserId ?? null}, ${workflow}, CASE WHEN ${care}::boolean THEN now() END)
       ON CONFLICT (htx_code, channel, external_user_id, workflow_kind) WHERE status = 'open'
       DO UPDATE SET
         linked_user_id = COALESCE(EXCLUDED.linked_user_id, platform.chat_sessions.linked_user_id),
+        entered_at = COALESCE(EXCLUDED.entered_at, platform.chat_sessions.entered_at),
         updated_at = now()
       RETURNING ${SESSION_COLUMNS}
     `
     return mapSession(inserted[0])
+  }
+
+  async findLiveCareSession(channel: ChatSessionChannel, externalUserId: string): Promise<ChatSession | null> {
+    const rows = await prisma.$queryRaw<SessionDbRow[]>`
+      SELECT ${SESSION_COLUMNS} FROM platform.chat_sessions
+      WHERE channel = ${channel} AND external_user_id = ${externalUserId}
+        AND workflow_kind IN (${CARE_KINDS_SQL}) AND status IN ('open', 'handed_off')
+      ORDER BY entered_at DESC NULLS LAST, last_message_at DESC
+      LIMIT 1
+    `
+    return rows[0] ? mapSession(rows[0]) : null
+  }
+
+  async closeStaleHandedOff(htxCode: string, cutoff: Date): Promise<number> {
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      UPDATE platform.chat_sessions
+      SET status = 'closed', active_flow = NULL, active_step = NULL, updated_at = now()
+      WHERE htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
+        AND status = 'handed_off' AND last_message_at <= ${cutoff}
+      RETURNING id::text AS id
+    `
+    return rows.length
   }
 
   async appendMessage(input: AppendChatMessageInput): Promise<ChatMessage> {
@@ -178,6 +217,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
             last_message_at = now(),
             last_customer_at = CASE WHEN ${isCustomer}::boolean THEN now() ELSE last_customer_at END,
             idle_notified_at = CASE WHEN ${isCustomer}::boolean THEN NULL ELSE idle_notified_at END,
+            entered_at = CASE WHEN ${isCustomer}::boolean THEN now() ELSE entered_at END,
             updated_at = now()
         WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
       `
