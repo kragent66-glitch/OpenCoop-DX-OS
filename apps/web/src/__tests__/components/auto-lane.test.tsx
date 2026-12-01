@@ -5,6 +5,7 @@ import React from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { AutoLane } from '@/components/features/agent/AutoLane'
+import { ProposalInbox } from '@/components/features/agent/ProposalInbox'
 import { makeItem, mockApi, ok } from './proposal.fixture'
 
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
@@ -68,11 +69,16 @@ describe('AutoLane', () => {
     expect(screen.queryByRole('link', { name: 'Mở đề xuất' })).not.toBeInTheDocument()
   })
 
-  test('shows the scheduled item with a Chặn button that posts the block and reloads', async () => {
+  test('shows the scheduled item with a Chặn button that posts the block and reloads, with one list request per load', async () => {
     let blocked = false
+    let listCalls = 0
     const fetchMock = mockApi((url, init) => {
       if (url === '/api/agent/autopilot') return ok(autopilot)
-      if (url.startsWith('/api/agent/proposals?')) return ok(blocked ? [] : [scheduled])
+      if (url === '/api/agent/campaigns/today') return ok({ campaign: null })
+      if (url.startsWith('/api/agent/proposals?')) {
+        listCalls += 1
+        return ok(blocked ? [] : [scheduled])
+      }
       if (url === `/api/agent/proposals/${SCHEDULED_ID}/block` && init?.method === 'POST') {
         blocked = true
         return ok({ outcome: 'blocked' })
@@ -80,13 +86,15 @@ describe('AutoLane', () => {
       return { status: 404, body: {} }
     })
 
-    render(<AutoLane role="manager" />)
+    render(<ProposalInbox role="manager" autoLane={<AutoLane role="manager" />} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Chặn' }))
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(`/api/agent/proposals/${SCHEDULED_ID}/block`, expect.objectContaining({ method: 'POST' }))
     )
     await waitFor(() => expect(screen.queryByText('Nhắc lịch chăm sóc')).not.toBeInTheDocument())
+    // The inbox owns the one open-list request; the auto lane does not fetch it again.
+    expect(listCalls).toBe(2)
   })
 
   test('an empty day says so, and a failed load shows the load error', async () => {

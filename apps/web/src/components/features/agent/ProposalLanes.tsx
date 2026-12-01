@@ -23,7 +23,7 @@ export function ProposalLanes({ items, renderItem }: { items: ProposalInboxItem[
         if (group.length === 0) return null
         return (
           <section key={risk} aria-label={RISK_LABEL[risk]} className={styles.group}>
-            <h3 className={styles.groupTitle}>{RISK_LABEL[risk]}</h3>
+            <h2 className={styles.groupTitle}>{RISK_LABEL[risk]}</h2>
             <div className={styles.list}>{group.map((item) => renderItem(item))}</div>
           </section>
         )

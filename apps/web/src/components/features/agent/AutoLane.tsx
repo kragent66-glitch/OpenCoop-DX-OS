@@ -4,7 +4,7 @@
 'use client'
 
 import Link from 'next/link'
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button, Card, Skeleton } from '@/components/ui'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
@@ -28,6 +28,9 @@ interface AutopilotToday {
   items: AutoRun[]
 }
 
+/** The scheduled runs (still `proposed` with a run time), provided by the inbox that already fetched the open list. */
+export const ScheduledRunsContext = createContext<ProposalInboxItem[]>([])
+
 const BLOCK_MESSAGE: Record<string, string> = {
   blocked: 'Đã chặn. Việc sẽ chờ người duyệt.',
   already_ran: 'Việc đã chạy, không chặn được nữa.',
@@ -50,20 +53,16 @@ function formatTime(raw: string | null | undefined): string {
 export function AutoLane({ role }: { role: 'manager' | 'officer' }) {
   const [enabled, setEnabled] = useState(false)
   const [today, setToday] = useState<AutopilotToday | null>(null)
-  const [scheduled, setScheduled] = useState<ProposalInboxItem[]>([])
+  const scheduled = useContext(ScheduledRunsContext)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
-      const [auto, open] = await Promise.all([
-        fetchJson<{ data: { enabled: boolean; today: AutopilotToday } }>('/api/agent/autopilot'),
-        fetchJson<{ data?: ProposalInboxItem[] }>('/api/agent/proposals?view=open'),
-      ])
+      const auto = await fetchJson<{ data: { enabled: boolean; today: AutopilotToday } }>('/api/agent/autopilot')
       setEnabled(auto.data.enabled)
       setToday(auto.data.today)
-      setScheduled((open.data ?? []).filter((item) => item.runAt).sort((a, b) => String(a.runAt).localeCompare(String(b.runAt))))
       setFailed(false)
     } catch {
       setFailed(true)

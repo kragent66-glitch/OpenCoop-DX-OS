@@ -22,6 +22,7 @@ import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import { dayMonthYear } from '@/lib/weighing/format'
 import { CAMPAIGN_CHANGED_EVENT } from './CampaignPanel'
 import { BatchBar, type BatchRow } from './BatchBar'
+import { ScheduledRunsContext } from './AutoLane'
 import { EvidencePhoto } from './EvidencePhoto'
 import { PolicyChips } from './PolicyChips'
 import { ProposalLanes, RISK_LABEL } from './ProposalLanes'
@@ -70,6 +71,11 @@ interface ProposalInboxProps {
   autoLane?: React.ReactNode
 }
 
+/** A scheduled run: still `proposed` with a run time; the auto lane owns it. */
+function isScheduled(item: ProposalInboxItem): boolean {
+  return item.status === 'proposed' && Boolean(item.runAt)
+}
+
 /** The server's batch limit (`MAX_BATCH_IDS`). */
 const BATCH_LIMIT = 50
 
@@ -98,8 +104,9 @@ interface CardError {
   item: ProposalInboxItem
   message: string
   reasons: string[]
-  /** 503 POLICY_CHECK_UNAVAILABLE: the same decision can be sent again. */
+  /** 503 POLICY_CHECK_UNAVAILABLE: the same decision can be sent again, with the same edit. */
   retry: boolean
+  edited?: Record<string, string>
 }
 
 const STATUS_LABEL: Record<ProposalStatus, { label: string; tone: 'green' | 'amber' | 'blue' | 'neutral' | 'danger' }> = {
@@ -424,6 +431,21 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
   // Once items are on screen a refresh keeps them, so the focused control stays in place.
   const hasItems = useRef(false)
 
+  const loadFocus = useCallback(async () => {
+    if (!focusId) return
+    try {
+      const res = await fetch(`/api/agent/proposals/${encodeURIComponent(focusId)}`)
+      if (!res.ok) {
+        setFocus({ state: 'missing' })
+        return
+      }
+      const json = await res.json()
+      setFocus({ state: 'ready', item: json.data })
+    } catch {
+      setFocus({ state: 'missing' })
+    }
+  }, [focusId])
+
   const load = useCallback(async () => {
     if (!hasItems.current) setIsLoading(true)
     try {
@@ -435,12 +457,13 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
       setSelected((prev) => new Set(Array.from(prev).filter((id) => next.some((i) => i.id === id))))
       setKindFilter((current) => (current === 'all' || next.some((i) => i.kind === current) ? current : 'all'))
       setLoadFailed(false)
+      void loadFocus()
     } catch {
       setLoadFailed(true)
     } finally {
       setIsLoading(false)
     }
-  }, [view])
+  }, [view, loadFocus])
 
   const loadCampaignTags = useCallback(async () => {
     try {
@@ -466,25 +489,6 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
     window.addEventListener(CAMPAIGN_CHANGED_EVENT, onChange)
     return () => window.removeEventListener(CAMPAIGN_CHANGED_EVENT, onChange)
   }, [load, loadCampaignTags])
-
-  // The deep link `?proposal=<id>`: one proposal, shown in the approval lane whether or not the list has it.
-  useEffect(() => {
-    if (!focusId) return
-    let active = true
-    fetch(`/api/agent/proposals/${focusId}`)
-      .then(async (res) => {
-        if (!active) return
-        if (!res.ok) return setFocus({ state: 'missing' })
-        const json = await res.json()
-        setFocus({ state: 'ready', item: json.data })
-      })
-      .catch(() => {
-        if (active) setFocus({ state: 'missing' })
-      })
-    return () => {
-      active = false
-    }
-  }, [focusId])
 
   const changeView = (next: 'open' | 'history') => {
     if (next === view) return
@@ -521,6 +525,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
           message,
           reasons: ((json?.error?.reasons ?? []) as { reason_vi: string }[]).map((r) => r.reason_vi),
           retry: json?.error?.code === 'POLICY_CHECK_UNAVAILABLE',
+          edited,
         })
         await load()
         return message
@@ -619,10 +624,13 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
   const shown = focusItem && !items.some((i) => i.id === focusItem.id) ? [focusItem, ...items] : items
   const kindOptions = Array.from(new Set(shown.map((i) => i.kind)))
   // In the open view the auto lane owns the scheduled runs; the approval lane shows the rest.
-  const laneItems = view === 'open' ? shown.filter((i) => !i.runAt) : shown
+  const laneItems = view === 'open' ? shown.filter((i) => i.id === focusedId || !isScheduled(i)) : shown
+  // The deep-linked card stays visible whatever the filters say (M2).
   const visible = laneItems.filter(
-    (i) => (kindFilter === 'all' || i.kind === kindFilter) && (riskFilter === 'all' || i.risk === riskFilter)
+    (i) =>
+      i.id === focusedId || ((kindFilter === 'all' || i.kind === kindFilter) && (riskFilter === 'all' || i.risk === riskFilter))
   )
+  const scheduledRuns = items.filter(isScheduled).sort((a, b) => String(a.runAt).localeCompare(String(b.runAt)))
 
   const selectedKind = shown.find((i) => selected.has(i.id))?.kind ?? null
   const canBatch = (item: ProposalInboxItem) => item.batchEligible === true && item.canDecide && item.status === 'proposed'
@@ -661,7 +669,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
   }
 
   /** Sends the checked proposals as one batch. Rows the server did not reach in time go once more; what is still unprocessed stays checked for "Gửi lại". */
-  const runBatch = async (decision: 'approve' | 'reject', note?: string) => {
+  const runBatch = async (decision: 'approve' | 'reject', note?: string, retry = false) => {
     const ids = Array.from(selected)
     if (ids.length === 0) return
     setBatchBusy(true)
@@ -679,14 +687,13 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
       const second = await sendBatch(unprocessed, decision, note)
       if (!('error' in second)) outcomes = outcomes.map((r) => second.rows.find((s) => s.id === r.id) ?? r)
     }
-    setBatchRows(
-      outcomes.map((r) => ({
-        id: r.id,
-        title: items.find((i) => i.id === r.id)?.titleVi ?? 'Đề xuất',
-        message: r.message_vi ?? BATCH_OUTCOME_LABEL[r.outcome] ?? r.outcome,
-        retry: r.outcome === 'not_processed',
-      }))
-    )
+    const rows: BatchRow[] = outcomes.map((r) => ({
+      id: r.id,
+      title: shown.find((i) => i.id === r.id)?.titleVi ?? 'Đề xuất',
+      message: r.message_vi ?? BATCH_OUTCOME_LABEL[r.outcome] ?? r.outcome,
+      retry: r.outcome === 'not_processed',
+    }))
+    setBatchRows((prev) => (retry ? [...prev.filter((p) => !rows.some((r) => r.id === p.id)), ...rows] : rows))
     setSelected(new Set(outcomes.filter((r) => r.outcome === 'not_processed').map((r) => r.id)))
     setBatchBusy(false)
     window.dispatchEvent(new Event(CAMPAIGN_CHANGED_EVENT))
@@ -712,7 +719,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
       <Card key={item.id} id={`proposal-${item.id}`} className={`${styles.card} ${focusedId === item.id ? styles.focused : ''}`}>
         <div className={styles.cardHeader}>
           {view === 'open' && (
-            <span className={styles.selectCell}>
+            <label className={styles.selectCell}>
               <input
                 type="checkbox"
                 className={styles.selectBox}
@@ -721,7 +728,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
                 disabled={selectDisabled(item)}
                 onChange={() => toggleSelected(item)}
               />
-            </span>
+            </label>
           )}
           <div className={styles.cardHeading}>
             <h2 className={styles.cardTitle}>{item.titleVi}</h2>
@@ -843,7 +850,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
               <p key={i}>{line}</p>
             ))}
             {error.retry && (
-              <Button variant="secondary" disabled={busyId !== null} onClick={() => approve(item)}>
+              <Button variant="secondary" disabled={busyId !== null} onClick={() => approve(item, error.edited)}>
                 Thử lại
               </Button>
             )}
@@ -898,7 +905,10 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
               id="proposal-kind-filter"
               className={styles.select}
               value={kindFilter}
-              onChange={(e) => setKindFilter(e.target.value)}
+              onChange={(e) => {
+                setKindFilter(e.target.value)
+                setSelected(new Set())
+              }}
             >
               <option value="all">Tất cả loại</option>
               {kindOptions.map((kind) => (
@@ -916,7 +926,10 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
               id="proposal-risk-filter"
               className={styles.select}
               value={riskFilter}
-              onChange={(e) => setRiskFilter(e.target.value as 'all' | Risk)}
+              onChange={(e) => {
+                setRiskFilter(e.target.value as 'all' | Risk)
+                setSelected(new Set())
+              }}
             >
               <option value="all">Tất cả mức</option>
               {(Object.keys(RISK_LABEL) as Risk[]).map((risk) => (
@@ -945,7 +958,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
           rows={batchRows}
           onApprove={() => runBatch('approve')}
           onReject={(note) => runBatch('reject', note)}
-          onRetry={() => batchMode && runBatch(batchMode.decision, batchMode.note)}
+          onRetry={() => batchMode && runBatch(batchMode.decision, batchMode.note, true)}
           onClear={() => setSelected(new Set())}
         />
       )}
@@ -984,7 +997,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
         <div className={styles.list}>{visible.map((item) => renderCard(item))}</div>
       )}
 
-      {view === 'open' && autoLane}
+      {view === 'open' && <ScheduledRunsContext.Provider value={scheduledRuns}>{autoLane}</ScheduledRunsContext.Provider>}
 
       <Modal isOpen={editTarget !== null} onClose={closeEditModal} title="Sửa rồi duyệt" size="sm">
         <form onSubmit={submitEdit} className={styles.modalForm}>
