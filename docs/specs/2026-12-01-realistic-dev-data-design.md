@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 # Bộ dữ liệu dev "thật" cho sáu HTX mẫu — thiết kế
 
-- **Trạng thái:** Thiết kế, 2026-12-01. Chủ dự án yêu cầu ("dữ liệu ở dev cần được seed như thực tế … đủ rộng đủ sâu và thật", 2026-12-01) và cho phép làm không cần duyệt từng bước; ông duyệt khi xong.
+- **Trạng thái:** Đã phát hành, 2026-12-01 (sáu HTX, năm module; chạy trên stack dev, 0 dòng mồ côi trên 108 khoá ngoại; bước CI "Demo Data Smoke"). Khác với thiết kế ở mục "Ghi chú sau triển khai" cuối tài liệu. Chủ dự án yêu cầu ("dữ liệu ở dev cần được seed như thực tế … đủ rộng đủ sâu và thật", 2026-12-01) và cho phép làm không cần duyệt từng bước; ông duyệt khi xong.
 - **Nền:** `origin/main` = `cef94923` (1.42.0). Dữ liệu tham chiếu do năm agent nghiên cứu thu từ nguồn công khai ngày 2026-12-01 (mỗi ngành một `reference.json`, `SOURCES.md`, `weather.csv`).
 
 ## 1. Mục đích
@@ -83,3 +83,21 @@ Mã nguồn: `platform/cli/dxos_cli/demo_data/` với `common.py` (seed ngẫu n
 ## 7. Phần để người làm quyết
 
 Cấu trúc chi tiết từng module, cách nội suy giá giữa các điểm, phân phối diện tích, tên module con — miễn giữ ràng buộc mục 2, luật mục 5 và lệnh mục 4.4.
+
+## Ghi chú sau triển khai
+
+Chỗ mã khác thiết kế:
+
+- **Tắt trigger bằng `session_replication_role = replica`** trong giao dịch của từng HTX (cần superuser): lịch sử không có `audit.events`, không có sự kiện hộp thư đi (kể cả `pending_events` của thanh long, do mã plugin ghi chứ không do trigger, nên bộ sinh không ghi bảng đó) và khoá ngoại không được cơ sở dữ liệu kiểm trong lúc ghi; `Plan.validate()` kiểm trước.
+- **Khoá `rd_<HTX>_...` chỉ dùng được ở bảng có cột khoá.** Bảng của plugin khoá bằng uuid hoặc mã tự nhiên dùng **uuid đánh dấu** (`marker_uuid`: `d5d5<chỉ số HTX><số bảng>-...`) và `TableSpec.reset_where` (điều kiện SQL đầy đủ, có hoặc không có `%s`); bảng con tìm lại qua cột cha (ao, hộ, mã vùng).
+- **Dòng danh mục dùng chung** (thị trường, hạng quả, kênh, trại giống, thuốc, kho lạnh, thuốc BVTV của vải) vào bằng `conflict_skip`; `--reset` chỉ xoá những mã do bộ sinh thêm (danh sách mã cố định) hoặc để nguyên.
+- **Lúa:** vụ `LT2526` bắt đầu trước cửa sổ 365 ngày (số đo từ 2025-09-11), vì vụ sạ 9-11 phải có mặt từ đầu.
+- **Vải thiều:** không có lần phun sau thu hoạch (phun chỉ trước thu và giữ đúng PHI); lô thu chỉ tháng 5-7.
+- **Thanh long:** lược đồ không có cột chiếu xạ, nên liều 400 Gy của lô Mỹ chỉ nằm trong chữ của `box_spec`; mọi phiếu không hủy cũ hơn ba ngày đều vào mẻ đóng gói của đúng thị trường (kể cả nội địa).
+- **Số đo cảm biến** (ao tôm, kho lạnh) chạy tới giờ hiện tại khi ngày neo là hôm nay theo giờ Việt Nam; ngày neo cố định trong quá khứ thì không đọc đồng hồ và kết quả luôn như nhau.
+- Tệp chứng nhận, ảnh báo bệnh và tệp mã vùng trồng không có tệp thật trong kho đối tượng.
+
+Giá trị mặc định độ tin cậy thấp (`defaults.json`, `confidence: low`) cần thay khi có số thật:
+
+- **PHI của vải thiều, thanh long và lúa**: nghiên cứu không tìm được thời gian cách ly cho từng thuốc; thanh long dùng 15 ngày cho mọi thị trường và 21 ngày cho EU (theo tập quán ngừng phun trước thu và khoảng EU của seed demo), vải thiều và lúa theo chính sách ghi trong `defaults.json` của từng ngành.
+- Tỉ lệ nhiều giá trị khác (giá xuất khẩu của thanh long, thời gian cách ly của thuốc thú y tôm trừ doxycycline, tên trại giống) cũng ghi `low`; xem lý do ngay trong tệp.

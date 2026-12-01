@@ -266,6 +266,9 @@ Cần biết:
 
 - **Lịch sử không có dòng `audit.events`**: bộ sinh tắt trigger trong giao dịch của nó (`session_replication_role = replica`, cần tài khoản `agrimarket` là superuser như trong compose dev) nên không có nhật ký kiểm toán, không có sự kiện hộp thư đi và không bị chặn bởi trigger chỉ-ghi-thêm khi `--reset`. Nhật ký kiểm toán chỉ có thao tác từ lúc chạy trở đi. Vì khoá ngoại không được kiểm trong lúc ghi, bộ sinh tự kiểm chúng trên bản kế hoạch trước khi ghi.
 - Tệp chứng nhận là dòng ghi chú, không có tệp thật trong kho đối tượng (bấm tải sẽ không có gì); chứng nhận ghi rõ "dữ liệu dev, không phải chứng nhận thật".
+- **Số đo thật trên máy dev (Apple Silicon, cả sáu HTX, một lần sinh):** khoảng 167 nghìn dòng trong khoảng 5 giây. Theo HTX: TC khoảng 32 nghìn dòng, LB 28 nghìn, ST 83 nghìn (hơn 14 nghìn dòng cho ăn và hơn 60 nghìn số đo cảm biến), BT khoảng 16,6 nghìn, MX khoảng 4,3 nghìn, LN khoảng 1 nghìn. Số dòng của ST, BT, LN, MX đổi theo ngày chạy vì mùa vụ (vụ tôm, mùa vải 5-7, vụ lúa); chạy lại cùng ngày neo thì cùng kết quả.
+- **`shrimp-farm` phải từ 0.7.0 trở lên** (`./dxos upgrade miniapps/shrimp-farm`): bản cũ (0.1.0) thiếu các bảng kênh, lịch thả, lô giống và bán chung, bộ sinh sẽ báo lỗi bảng không có.
+- Khi ngày neo là hôm nay (mặc định), số đo ao tôm và kho lạnh thanh long chạy tới giờ hiện tại của lần chạy, để trang không báo "Số đo cũ"; ngày neo cố định trong quá khứ thì không đọc đồng hồ. Bước CI "Demo Data Smoke" (`platform/tests/smoke-demo-data.sh`) kiểm số dòng, các bất biến, khoá ngoại, chạy lại và `--reset` MX.
 - Nguồn của mọi con số: `platform/demo/reference/<ngành>/SOURCES.md` (và `reference.json`); giá trị nguồn không có nằm trong `defaults.json` kèm lý do và độ tin cậy. Thời tiết là Open-Meteo (CC BY 4.0).
 - `--reset` chỉ xoá dòng có khoá `rd_<HTX>_` (hộ, thửa, phiếu, lô...), không đụng seed demo, người dùng hay dữ liệu thật; cần quyền superuser vì phải qua trigger chỉ-ghi-thêm của sổ cái và thanh toán.
 
