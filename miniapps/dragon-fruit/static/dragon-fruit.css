@@ -273,3 +273,10 @@ input[name="weight_kg"], input[name="kg_out"] { font-size: 1.35rem; font-weight:
   line-height: 1.55;
 }
 
+/* ---------- 12. Flowering cycles on the orchard page ---------- */
+.df-cycles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--spacing-3); margin: 0 0 var(--spacing-4); padding: 0; list-style: none; }
+.df-cycle { padding: var(--spacing-3) var(--spacing-4); background: var(--df-card); border: 1px solid var(--df-line); border-radius: 10px; }
+.df-cycle-lighting { border-style: dashed; border-color: #F2C230; }
+.df-cycle h3 { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); margin: 0 0 var(--spacing-2); font-size: 1.05rem; }
+.df-cycle p { margin: 0 0 var(--spacing-1); font-size: 0.9rem; }
+
