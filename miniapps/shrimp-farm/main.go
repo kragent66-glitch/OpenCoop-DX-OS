@@ -109,15 +109,34 @@ func runSeed(htx string) error {
 	return nil
 }
 
+// demoCanals feed the demo ponds: A1 and A2 share K1, so their stocking plans must take water on different days.
+var demoCanals = []CanalRoute{
+	{Code: "K1", Name: "Kênh Ba Gò", TideZone: "Triều cường giữa tháng", IntakeStatus: IntakeOpen},
+	{Code: "K2", Name: "Kênh Cây Dừa", TideZone: "Triều cường giữa tháng", IntakeStatus: IntakeAdvisory},
+}
+
+// demoHatcheries: one approved, one waiting for the manager. No certificate is seeded: its file would have to go
+// through the core's scanner, which is the point of the Seed Gate.
+var demoHatcheries = []Hatchery{
+	{Code: "BL01", Name: "Trại giống Bạc Liêu", Address: "Phường 8, TP Bạc Liêu", LicenseNo: "SXG-BL-2026-014", Approved: true},
+	{Code: "CM02", Name: "Trại giống Cà Mau", Address: "Xã Tân Thành, TP Cà Mau"},
+}
+
+// demoDrugs are sample entries, marked as such: the real catalogue and its withdrawal days come from the fisheries office.
+var demoDrugs = []Drug{
+	{Code: "MAU-A", Name: "Thuốc mẫu A (Mẫu)", ActiveIngredient: "Hoạt chất mẫu", WithdrawalDays: 7, Approved: true},
+	{Code: "MAU-B", Name: "Thuốc mẫu B (Mẫu)", ActiveIngredient: "Hoạt chất mẫu", WithdrawalDays: 14},
+}
+
 var demoPonds = []Pond{
-	{Code: "A1", Name: "Ao nuôi 1", AreaM2: 1200},
-	{Code: "A2", Name: "Ao nuôi 2", AreaM2: 1500},
-	{Code: "B1", Name: "Ao ương B1", AreaM2: 800},
+	{Code: "A1", Name: "Ao nuôi 1", AreaM2: 1200, CanalCode: "K1", FarmingMode: ModeIntensive},
+	{Code: "A2", Name: "Ao nuôi 2", AreaM2: 1500, CanalCode: "K1", FarmingMode: ModeIntensive},
+	{Code: "B1", Name: "Ao ương B1", AreaM2: 800, CanalCode: "K2", FarmingMode: ModeExtensive},
 }
 
 const demoFeedingDays = 14
 
-// seedDemo registers three ponds in the core (app mode) and saves them, then, only when the cooperative has no
+// seedDemo saves two canal routes, registers three ponds on them in the core (app mode) and saves them, then, only when the cooperative has no
 // feedings or harvests yet, adds 14 days of feedings for each pond and two harvest lots (each recorded in the audit
 // chain). A second run changes nothing. The sensor readings are not published here: that is the demo's MQTT step.
 func seedDemo(ctx context.Context, store Store, core Core, htx string, now time.Time) (string, error) {
@@ -125,6 +144,21 @@ func seedDemo(ctx context.Context, store Store, core Core, htx string, now time.
 		return "", errors.New("the cooperative code is 1 to 20 characters: capital letters, digits, - or _")
 	}
 	who := Caller{Htx: htx}
+	for _, canal := range demoCanals {
+		if err := store.SaveCanal(ctx, htx, canal); err != nil {
+			return "", fmt.Errorf("save canal %s: %w", canal.Code, err)
+		}
+	}
+	for _, h := range demoHatcheries {
+		if err := store.SaveHatchery(ctx, htx, h); err != nil {
+			return "", fmt.Errorf("save hatchery %s: %w", h.Code, err)
+		}
+	}
+	for _, d := range demoDrugs {
+		if err := store.SaveDrug(ctx, htx, d); err != nil {
+			return "", fmt.Errorf("save drug %s: %w", d.Code, err)
+		}
+	}
 	for _, pond := range demoPonds {
 		if err := core.RegisterPond(ctx, who, pond.Code, pond.Name, pond.AreaM2); err != nil {
 			return "", fmt.Errorf("register pond %s: %w", pond.Code, err)

@@ -1,0 +1,28 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Giấy kiểm dịch</h1>
+<p>Tệp được lõi quét virus sau khi tải lên. Chỉ giấy đã quét sạch mới dùng được cho lô giống; tải lại trang sau ít phút để xem kết quả quét.</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Số giấy</th><th>Trại giống</th><th>Ngày cấp</th><th>Người tải lên</th><th>Kết quả quét</th><th></th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Số giấy">{{.Cert.CertNo}}</td>
+<td data-label="Trại giống">{{if .Hatchery}}{{.Hatchery}}{{else}}{{.Cert.HatcheryCode}}{{end}}</td>
+<td data-label="Ngày cấp">{{day .Cert.IssuedOn}}</td>
+<td data-label="Người tải lên">{{.Cert.UploadedByName}}</td>
+<td data-label="Kết quả quét"><span class="pill">{{.StatusLabel}}</span></td>
+<td data-label="">{{if eq .FileStatus "clean"}}<a href="{{$.Href (printf "/certificates/%s/file" .Cert.ID)}}">Mở tệp</a>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có giấy kiểm dịch nào.</p>
+{{end}}<h2>Tải lên giấy kiểm dịch</h2>
+{{if .Hatcheries}}<form method="post" action="{{$.Action "/certificates"}}" enctype="multipart/form-data">
+<label>Trại giống <select name="hatchery_code" required>{{range .Hatcheries}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Số giấy kiểm dịch <input name="cert_no" maxlength="60" required></label>
+<label>Ngày cấp <input name="issued_on" type="date" max="{{day2 .Today}}" required></label>
+<label>Ảnh hoặc PDF của giấy (tối đa 10 MB) <input name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required></label>
+<button type="submit">Tải lên</button>
+</form>
+{{else}}<p class="notice">Chưa có trại giống nào được duyệt. Duyệt trại ở trang Trại giống trước.</p>
+{{end}}{{end}}{{end}}

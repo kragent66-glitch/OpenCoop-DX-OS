@@ -22,17 +22,24 @@ jest.mock('@/infrastructure/db/farm/PrismaHtxProfileRepository', () => ({
 const mockUploadUrl = jest.fn()
 const mockScanStatus = jest.fn()
 const mockDownloadUrl = jest.fn()
+const mockExists = jest.fn()
+const mockPutContent = jest.fn()
+const mockReadClean = jest.fn()
 jest.mock('@/infrastructure/apps/MinioAppFileStore', () => ({
   MinioAppFileStore: jest.fn().mockImplementation(() => ({
     createUploadUrl: (...args: unknown[]) => mockUploadUrl(...args),
     scanStatus: (...args: unknown[]) => mockScanStatus(...args),
     createDownloadUrl: (...args: unknown[]) => mockDownloadUrl(...args),
+    exists: (...args: unknown[]) => mockExists(...args),
+    putContent: (...args: unknown[]) => mockPutContent(...args),
+    readCleanContent: (...args: unknown[]) => mockReadClean(...args),
   })),
 }))
 
 import { POST as createFile } from '@/app/api/internal/app-core/[appId]/files/route'
 import { GET as fileStatus } from '@/app/api/internal/app-core/[appId]/files/status/route'
 import { POST as downloadUrl } from '@/app/api/internal/app-core/[appId]/files/download-url/route'
+import { GET as getContent, PUT as putContent } from '@/app/api/internal/app-core/[appId]/files/content/route'
 
 const SECRET = 'test-gateway-secret'
 const APP = 'db-app'
@@ -58,6 +65,9 @@ beforeEach(() => {
   mockUploadUrl.mockResolvedValue('http://minio/put?sig=1')
   mockScanStatus.mockResolvedValue('pending')
   mockDownloadUrl.mockResolvedValue('http://minio/get?sig=2')
+  mockExists.mockResolvedValue(false)
+  mockPutContent.mockResolvedValue(undefined)
+  mockReadClean.mockResolvedValue('not_clean')
 })
 
 describe('POST /files', () => {
@@ -116,9 +126,13 @@ describe('POST /files', () => {
   })
 })
 
+const fetchContent = (key: string) =>
+  getContent(new Request(`${base}/content?key=${encodeURIComponent(key)}`, { headers }), params)
+
 describe.each([
   ['GET /files/status', (key: string) => status(key)],
   ['POST /files/download-url', (key: string) => download({ key })],
+  ['GET /files/content', (key: string) => fetchContent(key)],
 ])('%s refuses a key outside the caller\'s own area', (_name, call) => {
   it.each([
     ['another app', `apps/other-app/TC/${UUID}/a.jpg`],
@@ -132,6 +146,7 @@ describe.each([
     expect((await res.json()).error.code).toBe('KEY_NOT_OWNED')
     expect(mockScanStatus).not.toHaveBeenCalled()
     expect(mockDownloadUrl).not.toHaveBeenCalled()
+    expect(mockReadClean).not.toHaveBeenCalled()
   })
 })
 
@@ -173,5 +188,146 @@ describe('POST /files/download-url', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ download_url: 'http://minio/get?sig=2' })
     expect(mockDownloadUrl).toHaveBeenCalledWith(own)
+  })
+})
+
+// A real 1x1 PNG and the first bytes of other types.
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
+const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46])
+const PDF = new TextEncoder().encode('%PDF-1.7\n%...')
+const content = (key: string, body: BodyInit | null, type = 'image/png', extra: Record<string, string> = {}) =>
+  putContent(new Request(`${base}/content?key=${encodeURIComponent(key)}`, {
+    method: 'PUT', body, headers: { ...headers, 'content-type': type, ...extra },
+    // Node's fetch needs this to send a streamed body.
+    ...(body instanceof ReadableStream ? { duplex: 'half' } : {}),
+  } as RequestInit), params)
+
+describe('PUT /files/content', () => {
+  it('201 writes the bytes under the key with their type, and the file waits for the scanner', async () => {
+    const res = await content(own, PNG)
+    expect(res.status).toBe(201)
+    expect(await res.json()).toEqual({ key: own, size_bytes: PNG.byteLength, status: 'pending' })
+    expect(mockPutContent).toHaveBeenCalledTimes(1)
+    const [key, bytes, type] = mockPutContent.mock.calls[0]
+    expect(key).toBe(own)
+    expect(Array.from(bytes as Uint8Array)).toEqual(Array.from(PNG))
+    expect(type).toBe('image/png')
+  })
+
+  it.each([
+    ['a JPEG', JPEG, 'image/jpeg'],
+    ['a PDF', PDF, 'application/pdf'],
+    ['a CSV with a charset parameter', new TextEncoder().encode('ma_ao,kg\nA1,12\n'), 'text/csv; charset=utf-8'],
+  ])('201 for %s', async (_n, body, type) => {
+    expect((await content(own, body, type)).status).toBe(201)
+  })
+
+  it.each([
+    ['another app', `apps/other-app/TC/${UUID}/a.png`],
+    ['another cooperative', `apps/${APP}/LB/${UUID}/a.png`],
+    ['a path that climbs out', `apps/${APP}/TC/../../other-app/TC/a.png`],
+  ])('403 for a key of %s, before storage is touched', async (_n, key) => {
+    const res = await content(key, PNG)
+    expect(res.status).toBe(403)
+    expect((await res.json()).error.code).toBe('KEY_NOT_OWNED')
+    expect(mockExists).not.toHaveBeenCalled()
+    expect(mockPutContent).not.toHaveBeenCalled()
+  })
+
+  it('409 FILE_EXISTS for a key that already holds a file: bytes the scanner judged are never replaced', async () => {
+    mockExists.mockResolvedValue(true)
+    const res = await content(own, PNG)
+    expect(res.status).toBe(409)
+    expect((await res.json()).error.code).toBe('FILE_EXISTS')
+    expect(mockPutContent).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a type that is not allowed', PNG, 'application/x-msdownload'],
+    ['no type', PNG, ''],
+    ['PNG bytes labelled as JPEG', PNG, 'image/jpeg'],
+    ['text labelled as PDF', new TextEncoder().encode('hello'), 'application/pdf'],
+    ['a CSV with NUL bytes', Uint8Array.from([0x61, 0, 0x62]), 'text/csv'],
+    ['an empty body', new Uint8Array(), 'image/png'],
+  ])('400 for %s, and nothing is written', async (_n, body, type) => {
+    const res = await content(own, body, type)
+    expect(res.status).toBe(400)
+    expect(mockPutContent).not.toHaveBeenCalled()
+  })
+
+  it('413 for a Content-Length over 10 MB, before the body is read', async () => {
+    const res = await content(own, PNG, 'image/png', { 'content-length': String(10 * 1024 * 1024 + 1) })
+    expect(res.status).toBe(413)
+    expect((await res.json()).error.code).toBe('FILE_TOO_LARGE')
+    expect(mockExists).not.toHaveBeenCalled()
+  })
+
+  it('413 for a streamed body that passes 10 MB whatever Content-Length says', async () => {
+    const chunk = new Uint8Array(1024 * 1024)
+    chunk.set(PNG)
+    let sent = 0
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent++ > 11) controller.close()
+        else controller.enqueue(chunk)
+      },
+    })
+    const res = await content(own, stream, 'image/png')
+    expect(res.status).toBe(413)
+    expect(sent).toBeLessThan(13) // reading stopped once the limit was passed
+    expect(mockPutContent).not.toHaveBeenCalled()
+  })
+
+  it('400 when the key is missing', async () => {
+    const res = await putContent(new Request(`${base}/content`, { method: 'PUT', body: PNG, headers: { ...headers, 'content-type': 'image/png' } }), params)
+    expect(res.status).toBe(400)
+  })
+
+  it('403 SERVICE_NOT_DECLARED when the app did not declare files', async () => {
+    mockFindManifest.mockResolvedValue({ id: APP, requires: { services: ['audit'] } })
+    expect((await content(own, PNG)).status).toBe(403)
+    expect(mockPutContent).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /files/content', () => {
+  it('200 with the bytes and stored type of a clean file, never cached or sniffed', async () => {
+    mockReadClean.mockResolvedValue({ bytes: PNG, contentType: 'image/png' })
+    const res = await fetchContent(own)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/png')
+    expect(res.headers.get('content-length')).toBe(String(PNG.byteLength))
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    expect(Array.from(new Uint8Array(await res.arrayBuffer()))).toEqual(Array.from(PNG))
+    expect(mockReadClean).toHaveBeenCalledWith(own, 10 * 1024 * 1024)
+  })
+
+  it('409 FILE_NOT_CLEAN while the file is pending, quarantined, missing or was replaced', async () => {
+    const res = await fetchContent(own)
+    expect(res.status).toBe(409)
+    expect((await res.json()).error.code).toBe('FILE_NOT_CLEAN')
+  })
+
+  it('413 FILE_TOO_LARGE over the cap of PUT', async () => {
+    mockReadClean.mockResolvedValue('too_large')
+    const res = await fetchContent(own)
+    expect(res.status).toBe(413)
+    expect((await res.json()).error.code).toBe('FILE_TOO_LARGE')
+  })
+
+  it('a stored type outside the six is served as application/octet-stream', async () => {
+    mockReadClean.mockResolvedValue({ bytes: PNG, contentType: 'text/html' })
+    expect((await fetchContent(own)).headers.get('content-type')).toBe('application/octet-stream')
+  })
+
+  it('400 when the key is missing', async () => {
+    expect((await getContent(new Request(`${base}/content`, { headers }), params)).status).toBe(400)
+  })
+
+  it('403 SERVICE_NOT_DECLARED when the app did not declare files', async () => {
+    mockFindManifest.mockResolvedValue({ id: APP, requires: { services: ['audit'] } })
+    expect((await fetchContent(own)).status).toBe(403)
+    expect(mockReadClean).not.toHaveBeenCalled()
   })
 })

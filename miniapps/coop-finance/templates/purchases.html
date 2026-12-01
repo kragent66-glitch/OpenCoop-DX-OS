@@ -1,0 +1,18 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Mua chung vật tư</h1>
+<p>Mỗi đợt mua một loại vật tư: mời nhiều nhà cung cấp báo giá, trưởng HTX chọn giá, rồi giao cho từng hộ theo hợp đồng vay.</p>
+{{with .Data}}{{if .Purchases}}<table>
+<thead><tr><th>Vật tư</th><th>Đơn vị</th><th>Trạng thái</th><th>Người tạo</th></tr></thead>
+<tbody>
+{{range .Purchases}}<tr><td data-label="Vật tư"><a href="{{$.Href (printf "/purchases/%s" .ID)}}">{{.ItemName}}</a></td><td data-label="Đơn vị">{{.Unit}}</td><td data-label="Trạng thái"><span class="pill">{{if eq .Status "AWARDED"}}Đã chọn nhà cung cấp{{else}}Đang nhận báo giá{{end}}</span></td><td data-label="Người tạo">{{.CreatedByName}}</td></tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có đợt mua nào.</p>
+{{end}}<h2>Đợt mua mới</h2>
+<form method="post" action="{{$.Action "/purchases"}}">
+<label>Vật tư <input name="item_name" maxlength="80" required placeholder="Thức ăn tôm số 2"></label>
+<label>Đơn vị <input name="unit" maxlength="20" required placeholder="bao 25 kg"></label>
+<button type="submit">Tạo đợt mua</button>
+</form>
+{{end}}{{end}}

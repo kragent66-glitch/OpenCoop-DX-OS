@@ -1,0 +1,25 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Phân phối thu nhập</h1>
+<p>Cuối năm: tách kết quả nội bộ và bên ngoài, trích quỹ, rồi chia phần còn lại của kết quả nội bộ cho thành viên theo mức độ sử dụng dịch vụ (Điều 86 Luật HTX 2023, theo cách đặc tả đọc, chưa được người am hiểu luật xác nhận). Kết quả bên ngoài không chia. Ba bước: lập nháp, Ban kiểm soát kiểm tra, Đại hội duyệt.</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Năm</th><th>Kết quả nội bộ</th><th>Kết quả bên ngoài</th><th>Trích quỹ</th><th>Đem chia</th><th>Trạng thái</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Năm"><a href="{{$.Href (printf "/distributions/%s" .Distribution.ID)}}">{{.Distribution.FiscalYear}}</a></td>
+<td data-label="Kết quả nội bộ">{{money .Distribution.InternalResultVND}}</td>
+<td data-label="Kết quả bên ngoài">{{money .Distribution.ExternalResultVND}}</td>
+<td data-label="Trích quỹ">{{bp .Distribution.FundBP}}</td>
+<td data-label="Đem chia">{{money .Distribution.DistributableVND}}</td>
+<td data-label="Trạng thái"><span class="pill">{{.State}}</span></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có bảng phân phối nào.</p>
+{{end}}{{if .CanPrepare}}<h2>Lập bảng phân phối</h2>
+<form method="post" action="{{$.Action "/distributions"}}">
+<label>Năm tài chính <input name="fiscal_year" type="number" min="2000" value="{{.Year}}" required></label>
+<label>Trích vào quỹ (% kết quả nội bộ) <input name="fund_pct" inputmode="decimal" required placeholder="20"></label>
+<button type="submit">Tính bảng nháp</button>
+</form>
+{{end}}{{end}}{{end}}

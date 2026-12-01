@@ -168,12 +168,20 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
     await this.minioClient.putObject(this.bucketName, key, buffer, buffer.length, metaData)
   }
 
-  /** The object's current etag (no quotes) and LastModified, or null when it is not in the bucket. */
-  async statDocument(key: string): Promise<{ etag: string; lastModified: Date } | null> {
+  /** The object's current etag (no quotes), LastModified, size and stored type, or null when it is not in the bucket. */
+  async statDocument(
+    key: string,
+  ): Promise<{ etag: string; lastModified: Date; size: number; contentType: string } | null> {
     await this.ensureBucketExists()
     try {
       const stat = await this.minioClient.statObject(this.bucketName, key)
-      return { etag: (stat.etag || '').replace(/"/g, ''), lastModified: stat.lastModified }
+      const meta = (stat.metaData ?? {}) as Record<string, string>
+      return {
+        etag: (stat.etag || '').replace(/"/g, ''),
+        lastModified: stat.lastModified,
+        size: stat.size,
+        contentType: meta['content-type'] ?? meta['Content-Type'] ?? '',
+      }
     } catch (err) {
       const code = (err as { code?: string }).code
       if (code === 'NotFound' || code === 'NoSuchKey') return null
