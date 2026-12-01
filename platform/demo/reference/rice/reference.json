@@ -1,0 +1,624 @@
+{
+ "sector": "rice (ST25) in rice-shrimp rotation, Mekong Delta",
+ "place": {
+  "province": "Thành phố Cần Thơ",
+  "province_former": "Tỉnh Sóc Trăng (merged with Hậu Giang into Cần Thơ by NQ 202/2025/QH15, 2025-06-12)",
+  "commune": "Xã Ngọc Tố",
+  "commune_former": [
+   "Xã Tham Đôn",
+   "Xã Ngọc Tố",
+   "Xã Ngọc Đông"
+  ],
+  "district_former": "Huyện Mỹ Xuyên (abolished 2025-07-01)",
+  "lat": 9.42,
+  "lon": 105.94,
+  "notes": "Ngọc Tố formed by NQ 1668/NQ-UBTVQH15 (2025-06-16) from all of Ngọc Đông, Ngọc Tố, Tham Đôn; 112.53 km2; pop 47,207 (2024-12-31). Neighbours: phường Mỹ Xuyên (ex Phường 10 + TT Mỹ Xuyên + Đại Tâm), xã Hòa Tú, Gia Hòa, Thạnh Phú. CTU paper (src 22) classes Tham Đôn/Đại Tâm as sandy giồng soil used for vegetables, so the rice-shrimp co-op sits on the lower brackish plots.",
+  "sources": [
+   4,
+   5,
+   22
+  ]
+ },
+ "calendar": {
+  "rotation_summary": "One shrimp crop and one rice crop a year. Rice in the rainy season on rain-washed fields; shrimp in the brackish season. Shrimp must be finished before about September to leave time to wash salt for rice.",
+  "typical_year": [
+   {
+    "phase": "shrimp (tôm sú quảng canh cải tiến, tôm thẻ)",
+    "months": "stock about Mar-Jun (Mỹ Xuyên 2020: heaviest stocking late May-early Jun, finish by end Jun); harvest in partial harvests, finish by Aug-early Sep",
+    "confidence": "medium",
+    "sources": [
+     21,
+     "Sóc Trăng Sở NN notice quoted in search: 'thả nuôi, thu hoạch kết thúc trước tháng 9'"
+    ]
+   },
+   {
+    "phase": "cut shrimp and wash salt (rửa mặn)",
+    "months": "Aug-Oct, drain and refill with each rain; sow only when field salinity < 2 ppt",
+    "confidence": "medium",
+    "sources": [
+     1,
+     19
+    ]
+   },
+   {
+    "phase": "rice sowing",
+    "months": "Sep-early Nov (Mỹ Xuyên: sowing under way 2024-11-06, 7,800 ha = 106.5% of plan). Cà Mau 2025 analogue: round 1 broadcast 1-15 Sep, round 2 15-30 Sep; transplant 20 Aug-30 Sep",
+    "confidence": "medium",
+    "sources": [
+     1,
+     2
+    ]
+   },
+   {
+    "phase": "rice growth",
+    "months": "Oct-Jan",
+    "confidence": "medium"
+   },
+   {
+    "phase": "rice harvest",
+    "months": "Dec-Mar (Cà Mau late Dec-early Feb; Mỹ Xuyên ST25 harvest early Mar 2021; Long Phú ST25 Jan-Feb 2025)",
+    "confidence": "medium",
+    "sources": [
+     1,
+     10,
+     20
+    ]
+   },
+   {
+    "phase": "pond preparation (phơi đáy, cải tạo)",
+    "months": "Mar-Apr",
+    "confidence": "low"
+   }
+  ],
+  "other_seasons": {
+   "Hè Thu (2-rice fresh zone in north of district)": "Jun-Sep",
+   "Đông Xuân (2-rice fresh zone)": "mid-Oct to Feb",
+   "Thu Đông": null,
+   "note": "Rice-shrimp land grows one rice crop. Hè Thu / Đông Xuân belong to the 2-rice zone (src 22); no source for Thu Đông."
+  },
+  "variety_duration_days": {
+   "ST25": "102-110 summer, 105-115 spring (src 8)",
+   "ST24": null,
+   "OM5451": null,
+   "OM18": null,
+   "confidence": "medium",
+   "note": "ST24 and OM durations not found in a readable source."
+  },
+  "stage_days_after_sowing_ST25_105d": {
+   "emergence": "0-7",
+   "tillering": "15-40",
+   "panicle_initiation": "40-45",
+   "flowering_heading": "70-75",
+   "grain_filling": "75-100",
+   "harvest": "100-110",
+   "source": "IRRI general rule (reproductive about 35 d, flowering to maturity about 30 d) from author knowledge; the IRRI page could not be fetched; ST25 total from src 8",
+   "confidence": "low"
+  }
+ },
+ "varieties_or_species": [
+  {
+   "name": "ST25",
+   "type": "aromatic specialty; recognised for the Mekong Delta by QĐ 5139/QĐ-BNN-TT 2019-12-31",
+   "duration_days": "100-115",
+   "yield_t_ha": {
+    "typical_fresh": "6.0-7.0",
+    "range_reported": "5.2-9+",
+    "reports": [
+     {
+      "6.2-6.3 Long Phú 2025": 10
+     },
+     {
+      "6.5 Mỹ Hương 2025": 16
+     },
+     {
+      "7.7 Cà Mau 2026": 3
+     },
+     {
+      "about 6 (Cua 2025)": 17
+     },
+     {
+      "8-9, >9 in 2020 (Mỹ Xuyên-type)": 19
+     },
+     {
+      "about 6 on 3 ha, 2026": 18
+     }
+    ]
+   },
+   "share_in_area": "Đại Tâm: over 3/4 of rice area in ST lines (ST24, ST25) per press; HTX Hưng Lợi 90% ST25",
+   "sources": [
+    8,
+    10,
+    16,
+    17,
+    18,
+    19
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "ST24",
+   "duration_days": null,
+   "yield_t_ha": "8-9 reported together with ST25 (src 19)",
+   "sources": [
+    1,
+    19
+   ],
+   "confidence": "low"
+  },
+  {
+   "name": "Đài Thơm 8",
+   "notes": "sown in Gia Hòa 2 in Nov 2024 (src 2); fresh paddy 6,500-6,800 VND/kg 2026-11-03 (search snippet)",
+   "confidence": "low"
+  },
+  {
+   "name": "OM5451, OM18, OM7347, OM9582, Hương Châu 6, ĐS1, VNR20, KCR06",
+   "notes": "quality group in the Cà Mau 2025-26 notice; OM durations and yields not found",
+   "sources": [
+    1
+   ]
+  }
+ ],
+ "sowing": {
+  "seed_rate_kg_ha": {
+   "ST24_ST25_rice_shrimp": 80,
+   "low_emission_model_Mỹ_Hương": 70,
+   "conventional_comparison": 120,
+   "Cà_Mau_row_seeder": 80
+  },
+  "sources": [
+   3,
+   16,
+   19
+  ],
+  "method": "broadcast (sạ) or row seeder",
+  "confidence": "medium"
+ },
+ "awd": {
+  "rule": "Perforated tube in the field; start a few weeks after sowing; let water fall to 15 cm below soil surface, then re-flood to 3-5 cm; repeat",
+  "threshold_cm": {
+   "dry_down_to": -15,
+   "reflood_to": "+3 to +5"
+  },
+  "flooded_stages_never_dry": [
+   "heading and flowering (src 6)",
+   "first 1-2 weeks after sowing (establishment, general practice)"
+  ],
+  "best_stage_for_awd": "tillering to just before panicle initiation (src 6)",
+  "drain_events_per_season": "3 (Mỹ Hương model, src 16)",
+  "water_saving_pct": {
+   "range": "13-40",
+   "reports": {
+    "20-30 (src 6)": 6,
+    "about 40 (src 16)": 16,
+    "15-30, 15-40 (src 7)": 7,
+    "about 30 (UPOV/Cua)": 25
+   }
+  },
+  "methane_cut_pct": "about 48 (src 16); up to 50 (src 25)",
+  "yield_effect": "none to slightly positive (+0.15 t/ha vs control, src 3)",
+  "caveat": "On brackish rice-shrimp land drying risks salt rise; keep fresh canal water and re-flood fast.",
+  "sources": [
+   3,
+   6,
+   7,
+   16,
+   25
+  ],
+  "confidence": "medium"
+ },
+ "farm_structure": {
+  "district_context": {
+   "shrimp_rice_area_ha": "17,700 ha brackish shrimp area of which about 10,000 ha rice on shrimp (Mỹ Xuyên, 2020-21)",
+   "ag_land_ha": 32573,
+   "sources": [
+    20,
+    21
+   ]
+  },
+  "household_area_ha": {
+   "examples": {
+    "Mỹ Xuyên farmer": 2.0,
+    "Mỹ Hương (50 ha/17 hh)": 2.9,
+    "Đại Tâm group (103 ha/25 hh)": 4.1,
+    "Cà Mau Green Farm (40 ha/20 hh)": 2.0,
+    "Gia Hòa farmer": 3.0
+   },
+   "suggested_generator_range": "1.0-5.0 ha per household, median about 2.5",
+   "confidence": "low"
+  },
+  "plot_size": "1 công = 1,000 m2; a 5,000 m2 plot reported; suggest 0.3-1.0 ha plots",
+  "cooperative_size_examples": {
+   "Đại Tâm tổ hợp tác": "25 hh, 103 ha",
+   "HTX Hưng Lợi (Long Phú)": "603 ha Đông Xuân, 90% ST25, members not stated",
+   "HTX Mỹ Hương": "17 hh, 50 ha"
+  },
+  "members_of_HTX_Lúa_Tôm_Mỹ_Xuyên": null,
+  "note": "No public member count for any co-op in Ngọc Tố/Tham Đôn. Use 20-60 members, 50-200 ha for the demo, flagged as assumed."
+ },
+ "inputs": {
+  "pesticides": [
+   {
+    "trade_name": "Filia 525SE",
+    "active": "tricyclazole 375 g/l + propiconazole 150 g/l",
+    "maker": "Syngenta",
+    "use": "rice blast (leaf, neck), sheath blight",
+    "dose": "0.5 l/ha, sprayed about 7 days before and 7 days after heading (CTU trial)",
+    "phi_days": 14,
+    "phi_confidence": "low"
+   },
+   {
+    "trade_name": "Beam 75WP",
+    "active": "tricyclazole",
+    "maker": "Corteva",
+    "use": "rice blast",
+    "dose": "label",
+    "phi_days": 14,
+    "phi_confidence": "low"
+   },
+   {
+    "trade_name": "Fuji-One 40EC / 40WP",
+    "active": "isoprothiolane",
+    "maker": "Adama (Nihon Nohyaku)",
+    "use": "rice blast",
+    "dose": "label",
+    "phi_days": 14,
+    "phi_confidence": "low",
+    "note": "foreign sources conflict (14 vs 60 d); use label"
+   },
+   {
+    "trade_name": "Amistar Top 325SC",
+    "active": "azoxystrobin 200 + difenoconazole 125 g/l",
+    "maker": "Syngenta",
+    "use": "blast, sheath blight, brown spot",
+    "phi_days": 14,
+    "phi_confidence": "low",
+    "note": "named in 2026 Chi cục guidance"
+   },
+   {
+    "trade_name": "Tilt Super 300EC",
+    "active": "propiconazole + difenoconazole",
+    "maker": "Syngenta",
+    "use": "sheath blight, blast, grain discolouration",
+    "dose": "0.25-0.3 l/ha",
+    "phi_days": 14,
+    "phi_confidence": "low"
+   },
+   {
+    "trade_name": "Katana 20SC",
+    "active": "fenoxanil",
+    "use": "rice blast",
+    "phi_days": 14,
+    "phi_confidence": "low",
+    "note": "named in 2026 Chi cục guidance"
+   },
+   {
+    "trade_name": "Vamylicin 5WP / Top-vali 3SL,5SL",
+    "active": "validamycin",
+    "use": "sheath blight (khô vằn)",
+    "dose": "label",
+    "phi_days": 7,
+    "phi_confidence": "low",
+    "note": "both appear in registration documents"
+   },
+   {
+    "trade_name": "Chess 50WG",
+    "active": "pymetrozine",
+    "maker": "Syngenta",
+    "use": "brown planthopper",
+    "phi_days": 14,
+    "phi_confidence": "low"
+   },
+   {
+    "trade_name": "Applaud 25WP",
+    "active": "buprofezin",
+    "maker": "Nihon Nohyaku",
+    "use": "brown planthopper nymphs",
+    "phi_days": 14,
+    "phi_confidence": "low"
+   },
+   {
+    "trade_name": "Prevathon 5SC",
+    "active": "chlorantraniliprole",
+    "maker": "FMC",
+    "use": "leaf folder, stem borer",
+    "phi_days": 7,
+    "phi_confidence": "low",
+    "note": "FMC Prevathon 0.4GR sold at 7.5-10 kg/ha for stem borer and leaf folder; PHI not on page"
+   },
+   {
+    "trade_name": "Abakill 3.6EC / Abavec Super 5.5EC",
+    "active": "abamectin",
+    "use": "leaf folder, planthopper",
+    "phi_days": 7,
+    "phi_confidence": "low",
+    "note": "appear in registration documents"
+   },
+   {
+    "trade_name": "Metarhizium anisopliae / Bacillus subtilis (bio products)",
+    "use": "planthopper / disease, safe for shrimp phase",
+    "phi_days": 0,
+    "phi_confidence": "low"
+   }
+  ],
+  "fertilizers": [
+   {
+    "trade_name": "Mặn Phèn (specialty basal NPK)",
+    "use": "basal before sowing, 100-160 kg/ha",
+    "source": 19,
+    "phi_days": 0,
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "Đầu Trâu Lúa Tôm",
+    "use": "top-dress and panicle booster, 100 kg per application",
+    "source": 19,
+    "phi_days": 0,
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "Đầu Trâu HCMK 6 (organic-biological)",
+    "use": "200-400 kg/ha, cuts about 10% chemical fertilizer (producer claim)",
+    "phi_days": 0,
+    "confidence": "low"
+   },
+   {
+    "trade_name": "Urea 46N",
+    "use": "top-dress; total N 50-60 kg/ha in rice-shrimp model vs 80-100 conventional (MAE article, search summary)",
+    "phi_days": 0,
+    "confidence": "medium"
+   },
+   {
+    "trade_name": "DAP 18-46",
+    "use": "basal P",
+    "phi_days": 0,
+    "confidence": "low"
+   },
+   {
+    "trade_name": "KCl 60",
+    "use": "K at panicle initiation, Mekong soils usually K-rich",
+    "phi_days": 0,
+    "confidence": "low"
+   }
+  ],
+  "nutrient_programmes_kg_ha": {
+   "Mekong_standard": "90-60-50 N-P2O5-K2O (PPD document, search summary)",
+   "rice_shrimp_low_input": "N 50-60, P2O5 0-30, K2O 0-30",
+   "low_emission_Mỹ_Hương": "chemical fertilizer at 80% of conventional, N cut 30-40%",
+   "timing_DAS": "basal 0; N 10-12; N 20-25; N+K 40-45 before heading",
+   "timing_confidence": "low (standard Mekong practice, not source specific)"
+  },
+  "phi_policy": "PHI is printed on each registered label; the Danh mục (TT 75/2025/TT-BNNMT) has no PHI column. phi_days above are conservative planning defaults, NOT verified. In rice-shrimp fields farmers avoid pesticides because they harm shrimp (src 19, 20); generator should use 0-2 sprays per crop.",
+  "sources": [
+   1,
+   16,
+   19,
+   20,
+   24
+  ]
+ },
+ "pests_diseases": [
+  {
+   "name": "đạo ôn (rice blast)",
+   "season": "leaf blast Nov-Dec, neck blast at heading Dec-Feb in cool humid nights; ST24/25 reported resistant",
+   "products": [
+    "Filia",
+    "Beam",
+    "Fuji-One",
+    "Amistar Top",
+    "Katana"
+   ]
+  },
+  {
+   "name": "khô vằn (sheath blight)",
+   "season": "tillering to heading, dense humid stands",
+   "products": [
+    "Vamylicin",
+    "Tilt Super",
+    "Amistar Top"
+   ]
+  },
+  {
+   "name": "rầy nâu (brown planthopper)",
+   "season": "Oct-Dec and at grain filling",
+   "products": [
+    "Chess",
+    "Applaud",
+    "Metarhizium"
+   ]
+  },
+  {
+   "name": "sâu cuốn lá (leaf folder)",
+   "season": "tillering to booting",
+   "products": [
+    "Prevathon",
+    "Abavec"
+   ]
+  },
+  {
+   "name": "đổ ngã (lodging)",
+   "season": "grain filling; reduced by 80 kg/ha seed and Ca/Si fertilizer",
+   "products": []
+  },
+  {
+   "name": "ốc bươu vàng",
+   "season": "first 2-3 weeks after sowing; AWD reduces damage",
+   "products": []
+  },
+  {
+   "name": "mặn/hạn đầu vụ",
+   "season": "Dec-Mar when rain ends; Mỹ Xuyên 2015-16 losses",
+   "sources": [
+    23
+   ]
+  }
+ ],
+ "prices": {
+  "unit": "VND/kg",
+  "series": [
+   {
+    "date": "2024-10-01",
+    "item": "ST25 fresh paddy at field, Long Phú",
+    "value": 11200,
+    "source": 9,
+    "confidence": "high"
+   },
+   {
+    "date": "2025-01-11",
+    "item": "ST25 fresh paddy at field, HTX Hưng Lợi",
+    "value": 10300,
+    "note": "11,500 under a company contract; 12,200 pre-Tết Châu Thành",
+    "source": 10,
+    "confidence": "high"
+   },
+   {
+    "date": "2025-02-26",
+    "item": "ST24/ST25 fresh paddy",
+    "value": "8850-9100",
+    "dry": "10000-10250",
+    "source": 12,
+    "confidence": "low"
+   },
+   {
+    "date": "2025-04-02",
+    "item": "ST25 paddy, Mỹ Hương model",
+    "value": 9200,
+    "source": 16,
+    "confidence": "medium"
+   },
+   {
+    "date": "2025-04-14",
+    "item": "ST25 fresh paddy Sóc Trăng",
+    "value": 9150,
+    "dry": "9400-10300 (ST24/25)",
+    "source": 11,
+    "confidence": "medium"
+   },
+   {
+    "date": "2025-04-14",
+    "item": "ST25 fresh paddy Cần Thơ",
+    "value": 8500,
+    "dry": 9500,
+    "source": 11,
+    "confidence": "medium"
+   },
+   {
+    "date": "2025-08-27",
+    "item": "ST24/ST25 average paddy",
+    "value": 9200,
+    "note": "regular rice 6200",
+    "source": 17,
+    "confidence": "medium"
+   },
+   {
+    "date": "2025-11-05",
+    "item": "ST25 milled rice retail, Sóc Trăng market",
+    "value": 37000,
+    "source": 13,
+    "confidence": "medium"
+   },
+   {
+    "date": "2026-11-03",
+    "item": "Đài Thơm 8 fresh paddy (comparator)",
+    "value": "6500-6800",
+    "source": "search snippet, Công Luận/Báo Văn hóa",
+    "confidence": "low"
+   },
+   {
+    "date": "2026-11-26",
+    "item": "ST25 fresh paddy Sóc Trăng",
+    "value": 8600,
+    "note": "Cần Thơ 8800, An Giang 8700, dry Tiền Giang 9200",
+    "source": 14,
+    "confidence": "medium"
+   },
+   {
+    "date": "2026-12-01",
+    "item": "ST25 fresh paddy Sóc Trăng",
+    "value": 9200,
+    "dry": 11000,
+    "milled_raw_material": 22000,
+    "source": 15,
+    "confidence": "medium"
+   }
+  ],
+  "premium_vs_regular_paddy": "1,000-2,000 VND/kg; contract buyers pay +1,000-1,500 for certified-seed crops",
+  "pattern": "peak after Tết (Jan-Feb) when stock is short; autumn 2024 spike to about 11,200; 2025-26 range about 8,500-10,300; dry paddy about +800-1,800 over fresh",
+  "gaps": "no monthly series May-Oct 2025 or Jan-Oct 2026"
+ },
+ "quality_grades": {
+  "paddy": "fresh (lúa tươi) vs dry (lúa khô) priced separately; fresh about 22-28% moisture, dry about 14% (general practice, low)",
+  "milled": "gạo nguyên liệu (22,000) vs retail (37,000)",
+  "certified_seed_premium": "+1,000-1,500 VND/kg",
+  "confidence": "low",
+  "note": "no official local grade table found"
+ },
+ "markets": {
+  "buyers": [
+   "Doanh nghiệp tư nhân Hồ Quang Trí (OCOP 5-star ST25; contracts about 2,000-3,000 ha in Cà Mau peninsula; Đại Tâm contract group)",
+   "Công ty CP Gạo Ông Thọ (brand/exporter named in src 9)",
+   "traders at the field",
+   "local mills"
+  ],
+  "export": "ST25 exports 21,777 t Jan-Jul 2024; up to 1,400 USD/t to Europe; also US, Australia, China (src 9)",
+  "requirements": null,
+  "sources": [
+   9,
+   17,
+   26
+  ]
+ },
+ "sensors_or_measurements": {
+  "field_water_level_cm": {
+   "normal": "+3 to +5 in flooded phases",
+   "awd_reflood_trigger": -15,
+   "flowering": "keep flooded"
+  },
+  "salinity_ppt": {
+   "sow_ok": "<2 (Cà Mau notice)",
+   "shrimp_phase": ">=5 in rotation area (src 17)",
+   "st25_field_tolerance": null,
+   "source": [
+    1,
+    17
+   ]
+  },
+  "rainfall": "see weather.csv (365 daily rows)"
+ },
+ "labour_and_costs": {
+  "rice_on_shrimp_land": {
+   "cost_vs_specialised_rice": "60-70%",
+   "income_vnd_ha": "70m+",
+   "profit_vnd_ha": "about 40m",
+   "source": 18
+  },
+  "low_emission_model": {
+   "cost_reduction_vnd_ha": "3-4.5m",
+   "profit_vnd_ha": "about 38m at 9,200 VND/kg and 6.5 t/ha",
+   "source": 16
+  },
+  "cua_estimate": {
+   "profit_ha": "35.2m ST24/25 vs 17.2m regular",
+   "source": 17
+  },
+  "shrimp_extensive": {
+   "yield_kg_ha": "380-500",
+   "income_vnd_ha_year": "40-50m",
+   "combined_income": "80-90m per ha per year",
+   "source": 18
+  },
+  "harvest": "machine harvest cuts cost 75% vs manual (src 17)",
+  "line_items": null,
+  "note": "No itemised cost list found. Assumed total cost about 25-35m VND/ha (low confidence), derived from price x yield minus reported profit."
+ },
+ "gaps": [
+  "No readable Sóc Trăng/Cần Thơ post-2025 official seasonal notice (276/TB-SNN and 381/TB-SNNMT unreachable); Cà Mau 23/TB-SNNMT used as analogue.",
+  "PHI not verified on any label (Syngenta 403; Corteva/FMC pages without PHI): all phi_days are low-confidence planning defaults.",
+  "ST24 and OM durations/yields not found; ST25 stage days derived from IRRI general rule, not measured.",
+  "Member count, plot sizes, area per household for HTX in Ngọc Tố/Tham Đôn not found; analogue co-ops only.",
+  "No monthly paddy price series; 11 dated points, sparse May-Oct 2025 and Jan-Oct 2026.",
+  "Exact shrimp stocking/harvest months only partly sourced (2020 stocking window, notice 'finish before September').",
+  "Lao Động articles on Đại Tâm 2026 could not be fetched.",
+  "Grade table, export MRL/requirements, itemised costs: null.",
+  "Weather: written from Open-Meteo (365 rows, 2025-11-30 to 2026-11-29)."
+ ]
+}

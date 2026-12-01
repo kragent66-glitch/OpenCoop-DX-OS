@@ -205,3 +205,37 @@ def test_smoke_sectors_has_the_rice_section_after_the_lychee_one_and_purges_rice
     assert text.count("./dxos remove rice-coop --purge") >= 2  # the cleanup and the section's own purge
     assert "mx-htx.sql" in text and "RICE_LOT_RECORDED" in text and "app.rice-coop.harvest_lot.recorded" in text
     assert "RC_AUDIT_MAX" in text and "RC_AUDIT_FLOOR" in text  # purge check compares only rows from before the purge
+
+
+SMOKE_DEMO_DATA = ROOT / "platform" / "tests" / "smoke-demo-data.sh"
+FK_ORPHANS = ROOT / "platform" / "tests" / "demo-data-fk-orphans.sql"
+
+
+def test_demo_data_smoke_parses_defines_helpers_before_use_and_checks_the_invariants():
+    assert subprocess.run(["bash", "-n", str(SMOKE_DEMO_DATA)], capture_output=True, text=True).returncode == 0
+    assert SMOKE_DEMO_DATA.stat().st_mode & 0o111
+    text = code_of(SMOKE_DEMO_DATA)
+    helpers = re.findall(r"^([a-z_]+)\(\) \{", text, re.M)
+    assert {"skip", "expected", "plugin_on", "hh_mismatch", "min_rows", "snapshot", "mx_snapshot", "fk_orphans"} <= set(helpers)
+    body = SMOKE_DEMO_DATA.read_text(encoding="utf-8").split("# --- the run ---", 1)  # the marker is a comment
+    assert len(body) == 2 and all(f"{name}() {{" not in body[1] for name in helpers)  # nothing is defined after the run starts
+    for expected in ("./dxos demo data", "./dxos demo data MX --reset", "đã có, không thêm gì", "phi_until", "voided_at IS NULL", "phi_breach",
+                     "measured_on", "pesticide_market_phis", "withdrawal_days", "demo-data-fk-orphans.sql", "ORPHANS",
+                     "array_position", "pg_stat_user_tables", "PUC and PHC gate", "disease_incidents", "withdrawal_until", '"${CI:-}" = true'):
+        assert expected in text, expected
+    for plugin in ("shrimp-farm", "dragon-fruit", "lychee-orchard", "rice-coop"):
+        assert f"plugin_on {plugin}" in text
+    assert "TC|LB|ST|LN|MX" in text  # under CI a missing sector that the job installs fails; BT is skipped
+    assert "app_rice_coop.seasons" not in text.split("mx_snapshot() {", 1)[1].split("# fk_orphans", 1)[0]  # a season is a kept catalogue row
+    assert re.search(r"harvest_lots where htx_code = 'LN'[^\n]*\" (\d+) ", text) and int(re.search(r"harvest_lots where htx_code = 'LN'[^\n]*\" (\d+) ", text).group(1)) >= 60
+    sql = FK_ORPHANS.read_text(encoding="utf-8")
+    assert "ORPHANS" in sql and "app_rice_coop" in sql and "telemetry" in sql and sql.startswith("-- SPDX-License-Identifier: MIT")
+
+
+def test_sector_acceptance_runs_the_demo_data_smoke_after_the_rice_seed_and_before_the_stories():
+    job = ci_job("sector-acceptance")
+    steps = [job.index(s) for s in ("run: bash platform/demo/seed-rice.sh", "name: Demo Data Smoke", "name: Lychee Orchard Story Browser Test",
+                                    "name: Rice Coop Story Browser Test", "name: Four Sector Check")]
+    assert steps == sorted(steps)
+    step = job.split("name: Demo Data Smoke", 1)[1].split("- name:", 1)[0]
+    assert "run: bash platform/tests/smoke-demo-data.sh" in step

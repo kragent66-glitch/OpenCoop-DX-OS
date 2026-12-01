@@ -17,7 +17,7 @@ ID_RE='^[a-z][a-z0-9-]{1,30}$'  # same as "id" in platform/apps/manifest.schema.
 HTX_RE='^[A-Z0-9_-]{1,20}$'
 
 usage() {
-  echo "Dùng: ./dxos install <dir> [--htx HTX[,HTX...]] | upgrade <dir> | remove <id> [--purge] | list | validate <dir>... | worker | builder [--once] | agent <enable|disable> <HTX> | staff <enable|disable> <HTX> | telegram <enable|disable> | zalo <enable|disable> | events <subscribe|unsubscribe|list> | apps actor enable | para seed <HTX> [--dry-run] | demo accounts [--reset-otp] [--password <mật khẩu>] [tên...]" >&2
+  echo "Dùng: ./dxos install <dir> [--htx HTX[,HTX...]] | upgrade <dir> | remove <id> [--purge] | list | validate <dir>... | worker | builder [--once] | agent <enable|disable> <HTX> | staff <enable|disable> <HTX> | telegram <enable|disable> | zalo <enable|disable> | events <subscribe|unsubscribe|list> | apps actor enable | para seed <HTX> [--dry-run] | demo accounts [--reset-otp] [--password <mật khẩu>] [tên...] | demo data [HTX...] [--reset] [--seed <số>] [--anchor YYYY-MM-DD] [--force-reset] [--allow-other-htx]" >&2
   exit 2
 }
 
@@ -920,8 +920,12 @@ case "$cmd" in
     [ $# -eq 2 ] && [ "$1" = actor ] && [ "$2" = enable ] || usage
     cd "$ROOT"; apps_actor_enable ;;
   demo)
-    [ $# -ge 1 ] && [ "$1" = accounts ] || usage
-    shift; cd "$ROOT"; demo_accounts "$@" ;;
+    [ $# -ge 1 ] || usage
+    case "$1" in
+      accounts) shift; cd "$ROOT"; demo_accounts "$@" ;;
+      data) shift; cd "$ROOT"; cli demo-data "$@" ;;  # a year of dev history for the six demo cooperatives (dev and CI only)
+      *) usage ;;
+    esac ;;
   para)
     [ $# -ge 2 ] && [ $# -le 3 ] && [ "$1" = seed ] || usage
     cd "$ROOT"; para_seed "$2" "${3:-}" ;;

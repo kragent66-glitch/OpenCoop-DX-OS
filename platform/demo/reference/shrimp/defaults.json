@@ -1,0 +1,693 @@
+{
+  "sector": "shrimp",
+  "note": "Values the shrimp generator needs that reference.json leaves null or does not state (spec 4.1). Each has value, why, confidence.",
+  "values": {
+    "household_count": {
+      "value": {
+        "ST": 24
+      },
+      "why": "Spec 4.2: ST has 24 households. reference.json farm_structure.members_per_coop_typical is null.",
+      "confidence": "medium"
+    },
+    "ponds_per_household": {
+      "value": {
+        "2": 0.3,
+        "3": 0.45,
+        "4": 0.25
+      },
+      "why": "Spec 4.2: 2 to 4 ponds per household; the split between 2, 3 and 4 is a guess (reference.json has no ponds-per-farm figure).",
+      "confidence": "low"
+    },
+    "pond_area_m2": {
+      "value": {
+        "min": 3000,
+        "max": 4700,
+        "step": 10
+      },
+      "why": "Spec 4.2 gives 3,000-4,700 m2; reference.json farm_structure.pond_area_m2 gives 3,100-4,700 m2 (high confidence), the 3,000 is rounded down.",
+      "confidence": "medium"
+    },
+    "farming_mode": {
+      "value": "THAM_CANH",
+      "why": "reference.json describes intensive unlined ponds only (stocking 80-140 per m2, 24 h aeration). No QCCT (improved extensive) figures exist, so no pond is written as QCCT.",
+      "confidence": "medium"
+    },
+    "canals": {
+      "value": [
+        {
+          "code": "K03",
+          "name": "Kênh nhánh số 3"
+        },
+        {
+          "code": "K04",
+          "name": "Kênh nhánh số 4"
+        },
+        {
+          "code": "K05",
+          "name": "Kênh nhánh số 5"
+        },
+        {
+          "code": "K06",
+          "name": "Kênh nhánh số 6"
+        },
+        {
+          "code": "K07",
+          "name": "Kênh nhánh số 7"
+        },
+        {
+          "code": "K08",
+          "name": "Kênh nhánh số 8"
+        }
+      ],
+      "why": "reference.json names no canal of Long Phú. Six fictional branch canals after seed-demo's K1 and K2 (codes K03 to K08 do not collide with them), about 12 ponds each.",
+      "confidence": "low"
+    },
+    "tide_zone": {
+      "value": "Triều cường giữa tháng",
+      "why": "Same text as seed-demo's canals; reference.json has no tide table for Long Phú.",
+      "confidence": "low"
+    },
+    "hatcheries": {
+      "value": [
+        {
+          "code": "ST03",
+          "name": "Trại giống Vĩnh Châu",
+          "address": "Phường Vĩnh Phước, TP Cần Thơ",
+          "license_no": "SXG-CT-2026-031",
+          "approved": true
+        },
+        {
+          "code": "CT04",
+          "name": "Trại giống Long Phú",
+          "address": "Xã Long Phú, TP Cần Thơ",
+          "license_no": "SXG-CT-2026-044",
+          "approved": true
+        },
+        {
+          "code": "MP05",
+          "name": "Trại giống Mỹ Xuyên",
+          "address": "Xã Mỹ Xuyên, TP Cần Thơ",
+          "license_no": "SXG-CT-2026-052",
+          "approved": true
+        },
+        {
+          "code": "VL06",
+          "name": "Trại giống Vĩnh Lợi",
+          "address": "Phường Vĩnh Lợi, TP Cần Thơ",
+          "license_no": "SXG-CT-2026-063",
+          "approved": false
+        }
+      ],
+      "why": "reference.json gap: hatchery names and licences were not found. Fictional hatcheries named after neighbouring communes, codes after seed-demo's BL01 and CM02; the last one waits for the manager's approval, as seed-demo's CM02 does.",
+      "confidence": "low"
+    },
+    "hatchery_weights": {
+      "value": {
+        "ST03": 0.4,
+        "CT04": 0.35,
+        "MP05": 0.25
+      },
+      "why": "No source for the share of each hatchery; only approved hatcheries receive batches (the plugin refuses the others).",
+      "confidence": "low"
+    },
+    "drugs": {
+      "value": [
+        {
+          "code": "DOXY",
+          "name": "Doxycycline (VINADOXYL-TS)",
+          "active_ingredient": "doxycycline",
+          "withdrawal_days": 28,
+          "approved": true
+        },
+        {
+          "code": "IODINE",
+          "name": "Povidone-iodine sát trùng nước",
+          "active_ingredient": "iodine",
+          "withdrawal_days": 5,
+          "approved": true
+        },
+        {
+          "code": "OTC",
+          "name": "Oxytetracycline (hạn chế)",
+          "active_ingredient": "oxytetracycline",
+          "withdrawal_days": 28,
+          "approved": false
+        },
+        {
+          "code": "FLOR",
+          "name": "Florfenicol (hạn chế)",
+          "active_ingredient": "florfenicol",
+          "withdrawal_days": 28,
+          "approved": false
+        }
+      ],
+      "why": "reference.json inputs: doxycycline has a 28-day withdrawal from one product label (low confidence); iodine and the two restricted antibiotics have withdrawal_days null (gap: the approved list was not retrievable). 5 days for iodine and 28 for the two antibiotics are the generator's placeholders; the two antibiotics stay unapproved so the log never uses them. Banned substances of the reference are never written.",
+      "confidence": "low"
+    },
+    "hamlets": {
+      "value": [
+        "Ấp 1",
+        "Ấp 2",
+        "Ấp 3",
+        "Ấp 4",
+        "Ấp 5",
+        "Ấp 6",
+        "Ấp 7"
+      ],
+      "why": "reference.json names no hamlet of Long Phú; numbered hamlets (ấp) are a neutral form.",
+      "confidence": "low"
+    },
+    "commune_text": {
+      "value": "xã Long Phú, TP Cần Thơ",
+      "why": "reference.json place: Xã Long Phú in Cần Thơ since 1 Jul 2025 (final name medium confidence).",
+      "confidence": "medium"
+    },
+    "khmer_share": {
+      "value": 0.2,
+      "why": "Spec section 2: part of the surnames at ST are common Khmer ones of old Sóc Trăng; the share is a guess.",
+      "confidence": "low"
+    },
+    "bank_bins": {
+      "value": [
+        "970436",
+        "970405",
+        "970415",
+        "970418"
+      ],
+      "why": "Real BIN codes of four large banks (as tea defaults) so the settlement slip shows a VietQR; account numbers are random and belong to nobody.",
+      "confidence": "low"
+    },
+    "vietgap_share": {
+      "value": 0.3,
+      "why": "reference.json markets.requirements: VietGAP/ASC/BAP commonly asked, share not researched; 30% of households marked VietGAP is a guess.",
+      "confidence": "low"
+    },
+    "stocking_window": {
+      "value": {
+        "from": [
+          1,
+          10
+        ],
+        "to": [
+          9,
+          30
+        ]
+      },
+      "why": "reference.json calendar.stocking_window_whiteleg: 10 Jan - 30 Sep (Sóc Trăng Sở NN-PTNT 2024 calendar, high confidence; 2025/2026 calendars not found).",
+      "confidence": "high"
+    },
+    "crop_days": {
+      "value": {
+        "min": 75,
+        "max": 90,
+        "mode": 83
+      },
+      "why": "reference.json calendar.crop_length_days: 78-87 days (unlined Trần Đề, high) and 61-90 (lined/biofloc trials); the generator never exceeds 90 and keeps normal crops at 75 or more.",
+      "confidence": "medium"
+    },
+    "emergency_harvest_after_incident_days": {
+      "value": [
+        2,
+        4
+      ],
+      "why": "No source: how soon an owner harvests a pond hit by white spot; days after the report.",
+      "confidence": "low"
+    },
+    "turnaround_days": {
+      "value": [
+        18,
+        30
+      ],
+      "why": "reference.json has no pond preparation time; 18-30 days between a harvest and the next stocking (drying, liming, filling).",
+      "confidence": "low"
+    },
+    "max_crops_per_year": {
+      "value": 3,
+      "why": "reference.json calendar.crops_per_year: 2-3 for intensive ponds, NOT verified by a source (low).",
+      "confidence": "low"
+    },
+    "late_crop_share": {
+      "value": 0.35,
+      "why": "Share of ponds whose last crop is stocked in 8-30 Sep and so is still growing at the anchor (1 Dec); chosen so the dashboard, pond-watch and the sensors have live ponds on a December anchor.",
+      "confidence": "low"
+    },
+    "last_stock_windows": {
+      "value": {
+        "late": [
+          [
+            9,
+            8
+          ],
+          [
+            9,
+            30
+          ]
+        ],
+        "early": [
+          [
+            6,
+            15
+          ],
+          [
+            9,
+            7
+          ]
+        ]
+      },
+      "why": "Where the last crop of a pond is stocked (month, day), inside the stocking window above.",
+      "confidence": "low"
+    },
+    "yield_t_per_ha": {
+      "value": {
+        "min": 10.74,
+        "max": 19.57,
+        "mode": 15.5
+      },
+      "why": "reference.json varieties_or_species.yield_per_ha: intensive unlined Trần Đề 10.74-19.57 t/ha per crop (high), mean 15.53 at 80-90 per m2.",
+      "confidence": "high"
+    },
+    "fcr": {
+      "value": [
+        1.17,
+        1.37
+      ],
+      "why": "reference.json farm_structure.FCR 1.17-1.37 (high).",
+      "confidence": "high"
+    },
+    "density_per_m2": {
+      "value": [
+        80,
+        140
+      ],
+      "why": "reference.json farm_structure.stocking_density_per_m2 intensive_unlined 80-140 (medium).",
+      "confidence": "medium"
+    },
+    "growth": {
+      "value": {
+        "abw_g_at_85_days": 28,
+        "exponent": 1.8,
+        "noise": 0.06
+      },
+      "why": "Mean body weight at harvest: reference.json harvest_size_con_per_kg 36-40 (medium) means about 25-28 g at 85 days; the power-law curve to earlier days is the generator's own (size at day 60 is about 66 per kg), used so harvest size matches the days of culture.",
+      "confidence": "low"
+    },
+    "feed_brands": {
+      "value": [
+        "CP",
+        "Grobest",
+        "Uni-President",
+        "Việt Thắng"
+      ],
+      "why": "reference.json inputs names these feed lines; label registration not checked (low).",
+      "confidence": "low"
+    },
+    "feed_stages": {
+      "value": [
+        [
+          15,
+          "số 1, viên 0,5 mm"
+        ],
+        [
+          30,
+          "số 2, viên 1,0 mm"
+        ],
+        [
+          50,
+          "số 3, viên 1,5 mm"
+        ],
+        [
+          999,
+          "số 4, viên 2,0 mm"
+        ]
+      ],
+      "why": "reference.json: pellet feed 40-42% crude protein, starter and grower; feed tables by age were not found, so the four size classes are generic.",
+      "confidence": "low"
+    },
+    "feed_noise_pct": {
+      "value": 0.08,
+      "why": "Day to day variation of the daily feed.",
+      "confidence": "low"
+    },
+    "rain_feed_cut": {
+      "value": {
+        "precip_mm": 20,
+        "cut": 0.25
+      },
+      "why": "Farmers cut the feed on a heavy-rain day (reference.json pests_diseases: shock from heavy rain, feed refusal); 25% less on days of 20 mm or more.",
+      "confidence": "low"
+    },
+    "incident_rate": {
+      "value": 0.11,
+      "why": "Share of crops with a disease report; reference.json 'damaged area below 5.4%' (Sóc Trăng 2024, low) is far lower, a visible dev dataset needs a few cases.",
+      "confidence": "low"
+    },
+    "incident_window_days": {
+      "value": [
+        20,
+        38
+      ],
+      "why": "Day of culture of a report: inside the disease risk windows of reference.json calendar.stage_offsets_days_from_stocking (WSSV 20-45, AHPND 10-45, EHP 30-60), cut at 38 so that two doxycycline lines (day 1 and day 4 of the report) and their 28-day withdrawal still end before a day-75 harvest.",
+      "confidence": "medium"
+    },
+    "incident_types": {
+      "value": {
+        "WSSV": {
+          "label": "Đốm trắng (WSSV)",
+          "months": [
+            11,
+            12,
+            1,
+            2,
+            3
+          ],
+          "weight": 3,
+          "severe": true,
+          "yield": [
+            0.05,
+            0.3
+          ],
+          "symptoms": "Tôm bỏ ăn, thân đỏ, có đốm trắng 0,5 đến 2 mm dưới vỏ, chết nhanh.",
+          "suspected": "Đốm trắng (WSSV)"
+        },
+        "AHPND": {
+          "label": "Hoại tử gan tụy cấp (AHPND/EMS)",
+          "months": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "weight": 4,
+          "severe": false,
+          "yield": [
+            0.5,
+            0.8
+          ],
+          "drug": "DOXY",
+          "symptoms": "Tôm yếu, gan tụy teo và nhạt màu, ruột trống, rớt đáy.",
+          "suspected": "AHPND/EMS"
+        },
+        "EHP": {
+          "label": "Vi bào tử trùng (EHP)",
+          "months": [
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "weight": 3,
+          "severe": false,
+          "yield": [
+            0.6,
+            0.85
+          ],
+          "symptoms": "Tôm chậm lớn, kích cỡ không đồng đều dù cho ăn đủ.",
+          "suspected": "EHP"
+        },
+        "WFS": {
+          "label": "Phân trắng",
+          "months": [
+            3,
+            4,
+            5,
+            6,
+            9
+          ],
+          "weight": 3,
+          "severe": false,
+          "yield": [
+            0.7,
+            0.9
+          ],
+          "symptoms": "Phân trắng nổi từng sợi ở góc ao, gan tụy nhạt màu.",
+          "suspected": "Bệnh phân trắng"
+        },
+        "RAIN_SHOCK": {
+          "label": "Sốc môi trường do mưa lớn",
+          "months": [
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "weight": 4,
+          "severe": false,
+          "yield": [
+            0.5,
+            0.85
+          ],
+          "symptoms": "Tôm nổi đầu, bỏ ăn sau trận mưa lớn, độ mặn và pH tụt nhanh.",
+          "suspected": "Sốc độ mặn và pH do mưa lớn",
+          "rain_mm": 30
+        }
+      },
+      "why": "reference.json pests_diseases: names, seasons and risk windows (WSSV Nov-Mar, AHPND all year with a peak Mar-Aug, EHP dry season, white faeces 28-33 C, rain shock in the rainy season). Weights and yield factors are the generator's; the 'damaged area' reference figure is low confidence.",
+      "confidence": "low"
+    },
+    "incident_close_days": {
+      "value": [
+        6,
+        12
+      ],
+      "why": "No source: days from a report to its closing by the office after the pond water is treated with chlorine (30 ppm, reference.json inputs).",
+      "confidence": "low"
+    },
+    "open_incident": {
+      "value": {
+        "type": "WFS",
+        "days_before_anchor": 3,
+        "crops": 1
+      },
+      "why": "One crop still growing at the anchor gets a fresh open report so the biosecurity lock, the disease card and the water advisories have a live case.",
+      "confidence": "low"
+    },
+    "advisory_source": {
+      "value": "Quan trắc môi trường nước của Chi cục Thủy sản (số liệu mẫu)",
+      "why": "Marked as sample data: reference.json has no real advisory text.",
+      "confidence": "low"
+    },
+    "salinity_by_month": {
+      "value": {
+        "1": 14,
+        "2": 20,
+        "3": 24,
+        "4": 26,
+        "5": 20,
+        "6": 14,
+        "7": 11,
+        "8": 10,
+        "9": 9,
+        "10": 9,
+        "11": 10,
+        "12": 12
+      },
+      "why": "reference.json: observed 9.4-10.6 ppt at Trần Đề Oct-Jan, higher in the dry season (intrusion risk peaks Feb-Apr), drops in the rainy season; the monthly curve interpolates those words.",
+      "confidence": "low"
+    },
+    "joint_sale_share": {
+      "value": 0.6,
+      "why": "Share of harvests sold through a joint lot (the cooperative's collective channel in reference.json markets.channels); the rest are sold at the pond to a trader.",
+      "confidence": "low"
+    },
+    "lot_group": {
+      "value": {
+        "window_days": 3,
+        "max_ponds": 6,
+        "min_ponds": 2
+      },
+      "why": "Ponds harvested within 3 days go into one joint lot of 2 to 6 ponds; the plugin allows up to 50.",
+      "confidence": "low"
+    },
+    "buyers": {
+      "value": [
+        "Đại lý thu mua Bảy Hòa",
+        "Trạm thu mua Tân Phát",
+        "Đại lý thu mua Hải Đăng",
+        "Trạm thu mua Mỹ Thành",
+        "Đại lý thu mua Út Hiền",
+        "Trạm thu mua Phước An"
+      ],
+      "why": "Invented trader names: the quotes, tickets and phone numbers are invented too, so no real company is named. reference.json markets.processors_buyers (processing companies with purchasing stations in Sóc Trăng, Cà Mau and Bạc Liêu, low confidence) describes the channels only.",
+      "confidence": "low"
+    },
+    "quote_size_bands": {
+      "value": [
+        [
+          20,
+          29
+        ],
+        [
+          30,
+          40
+        ],
+        [
+          41,
+          50
+        ],
+        [
+          51,
+          60
+        ],
+        [
+          61,
+          80
+        ],
+        [
+          81,
+          100
+        ]
+      ],
+      "why": "reference.json quality_grades.commercial_buckets (20-25, 30-40, 50-70, 80-100) merged into six bands so every counted size 20-100 has a price.",
+      "confidence": "medium"
+    },
+    "price_by_size_2026_12_01": {
+      "value": {
+        "20": 240000,
+        "30": 165000,
+        "40": 135000,
+        "50": 125000,
+        "60": 117000,
+        "70": 115000,
+        "80": 115000,
+        "90": 104000,
+        "100": 95000
+      },
+      "why": "reference.json prices.series, national median of trader quotes on 2026-12-01 (medium); linear in size between the points.",
+      "confidence": "medium"
+    },
+    "size100_series": {
+      "value": [
+        [
+          "2025-12-15",
+          104000
+        ],
+        [
+          "2026-01-15",
+          105000
+        ],
+        [
+          "2026-03-04",
+          90000
+        ],
+        [
+          "2026-04-15",
+          95000
+        ],
+        [
+          "2026-07-31",
+          90000
+        ],
+        [
+          "2026-08-31",
+          87000
+        ],
+        [
+          "2026-09-30",
+          92000
+        ],
+        [
+          "2026-10-15",
+          92000
+        ],
+        [
+          "2026-10-31",
+          93000
+        ],
+        [
+          "2026-12-01",
+          95000
+        ]
+      ],
+      "why": "reference.json prices.series, whiteleg size 100 per kg (Đắk Lắk and An Giang quotes, high to low confidence): the time shape of the price index (price of a day over 95,000), applied to every size.",
+      "confidence": "medium"
+    },
+    "price_noise_pct": {
+      "value": 0.02,
+      "why": "Slow noise of the daily price index.",
+      "confidence": "low"
+    },
+    "price_index_range": {
+      "value": [
+        0.88,
+        1.15
+      ],
+      "why": "Band of the price index the tests allow: size-100 reference points 87,000-105,000 over 95,000, widened by noise and by the buyer factor.",
+      "confidence": "low"
+    },
+    "buyer_factor": {
+      "value": [
+        0.97,
+        1.03
+      ],
+      "why": "Spread between buyers quoting the same lot.",
+      "confidence": "low"
+    },
+    "ice_pct_x10": {
+      "value": [
+        60,
+        120
+      ],
+      "why": "No source for ice taken off at the pond bank; 6-12% (the plugin allows 0-30%).",
+      "confidence": "low"
+    },
+    "tickets_per_pond": {
+      "value": [
+        1,
+        3
+      ],
+      "why": "Weighings per pond at the pond bank.",
+      "confidence": "low"
+    },
+    "cert_cancelled_plan_share": {
+      "value": 0.04,
+      "why": "Share of crops with an earlier cancelled stocking plan (the plugin keeps cancelled plans).",
+      "confidence": "low"
+    },
+    "spf_verified_share": {
+      "value": 0.95,
+      "why": "Share of seed batches with SPF/PCR proof ticked.",
+      "confidence": "low"
+    },
+    "telemetry": {
+      "value": {
+        "days": 21,
+        "alarm_rain_mm": 20,
+        "alarm_tmax_c": 35,
+        "do_mean_start": 6.6,
+        "do_mean_slope": 0.008,
+        "do_amp_start": 0.9,
+        "do_amp_slope": 0.003,
+        "do_rain_drop": 1.5,
+        "do_rain_min_day": 40,
+        "ph_mean": 8.0,
+        "ph_amp": 0.3,
+        "ph_rain_drop": 0.45,
+        "temp_offset": 1.0,
+        "temp_amp": 1.1
+      },
+      "why": "Spec 4.2: 21 days (the lifecycle archives readings older than 30). Dissolved oxygen 4 mg/L is the plugin's alert line (ponds.go lowOxygenMgL), pH 7.5-8.5 its warning band, reference.json observed DO 3.31-5.57, pH 5.93-9.1, temperature 28-32.3. The diurnal shapes, the drift with the age of the crop and the rain/heat episodes (a day of 20 mm or more, or 35 C or more) are the generator's.",
+      "confidence": "low"
+    },
+    "sensor_noise": {
+      "value": {
+        "do": 0.12,
+        "ph": 0.04,
+        "salinity": 0.25,
+        "temp": 0.15
+      },
+      "why": "Random noise of each sensor per hour.",
+      "confidence": "low"
+    },
+    "office_people": {
+      "value": 3,
+      "why": "Number of fictional office staff (manager, technicians) named on plans, certificates, advisories and weigh tickets.",
+      "confidence": "low"
+    }
+  }
+}

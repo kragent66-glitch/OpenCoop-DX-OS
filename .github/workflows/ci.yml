@@ -1162,6 +1162,9 @@ jobs:
       - name: Seed Rice Coop Demo For MX
         # The demo command itself: it adds MX, creates its three accounts, installs rice-coop for MX and seeds the plots, seasons and readings.
         run: bash platform/demo/seed-rice.sh
+      # After the three seeds, before the stories: a year of history for the six cooperatives, its invariants and every foreign key.
+      - name: Demo Data Smoke
+        run: bash platform/tests/smoke-demo-data.sh
       - name: Lychee Orchard Story Browser Test
         working-directory: apps/web
         env:

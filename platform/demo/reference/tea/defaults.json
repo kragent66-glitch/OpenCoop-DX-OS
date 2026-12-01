@@ -1,0 +1,517 @@
+{
+ "sector": "tea",
+ "note": "Values the tea generator needs that reference.json leaves null or does not state (spec 4.1). Each has value, why, confidence.",
+ "values": {
+  "household_count": {
+   "value": {
+    "TC": 60,
+    "LB": 45
+   },
+   "why": "Spec 4.2 sizes of the two demo cooperatives; reference.json gap: member counts of the two communes are not published (sample cooperatives have 26 to ~200 households).",
+   "confidence": "medium"
+  },
+  "household_hectares": {
+   "value": {
+    "min": 0.3,
+    "max": 1.5,
+    "mode": 0.8
+   },
+   "why": "reference.json farm_structure.typical_household_ha says 0.3-1.5 ha; the mode is a guess between the survey means of 1.17 and 1.47 ha and the smaller dispersed plots.",
+   "confidence": "medium"
+  },
+  "parcel_area_ha": {
+   "value": {
+    "min": 0.2,
+    "max": 1.2
+   },
+   "why": "Spec 4.2: 1-3 parcels per household, 0.2-1.2 ha each.",
+   "confidence": "medium"
+  },
+  "variety_share": {
+   "value": {
+    "TC": {
+     "Trung du": 0.1,
+     "LDP1": 0.52,
+     "TRI777": 0.12,
+     "Kim Tuyên": 0.13,
+     "Phúc Thọ": 0.05,
+     "Long Vân": 0.04,
+     "VN20": 0.04
+    },
+    "LB": {
+     "Trung du": 0.05,
+     "LDP1": 0.52,
+     "TRI777": 0.12,
+     "Kim Tuyên": 0.14,
+     "Phúc Thọ": 0.07,
+     "Long Vân": 0.05,
+     "VN20": 0.05
+    }
+   },
+   "why": "reference.json varieties_or_species: Trung du 5.7-14.3% (Tân Cương sample) and about 5% (La Bằng), LDP1 dominant (21.05 of 22.61 million certified cuttings in 2023), TRI777 1.56 million (about 7%); the rest is split over the other named varieties.",
+   "confidence": "low"
+  },
+  "flush_calendar": {
+   "value": {
+    "first_start": "03-01",
+    "count": 8,
+    "interval_days": [
+     30,
+     32
+    ],
+    "spread_days": 8,
+    "trips": [
+     2,
+     6
+    ],
+    "trip_kg": [
+     110,
+     280
+    ],
+    "weights": [
+     1.25,
+     1.2,
+     1.1,
+     1.0,
+     0.95,
+     0.9,
+     0.85,
+     0.8
+    ]
+   },
+   "why": "reference.json calendar.flushes: no official lứa table for Thái Nguyên; spaced picking is 30-35 days per flush from about 1 March (spring) to about 20 October, with 6-8 flushes a year. Eight flushes 30-32 days apart (the short end of the range) are the most that end by late October; the spring flush yields most (weights). The winter flush under cover (Dec-Jan) is left out.",
+   "confidence": "low"
+  },
+  "leaf_grade_mix": {
+   "value": {
+    "early": [
+     0.55,
+     0.35,
+     0.1
+    ],
+    "middle": [
+     0.35,
+     0.4,
+     0.25
+    ],
+    "late": [
+     0.3,
+     0.4,
+     0.3
+    ]
+   },
+   "why": "reference.json quality_grades.fresh_leaf_grades is null (no buying grades found); three grades 'Loại 1/2/3' as in the demo seed, spring leaf grades higher.",
+   "confidence": "low"
+  },
+  "ticket_deduction_pct": {
+   "value": [
+    2,
+    3,
+    4,
+    5
+   ],
+   "why": "Water and coarse leaf deduction at the weighing station: no source; the demo seed uses 2-4%.",
+   "confidence": "low"
+  },
+  "fresh_dry_ratio": {
+   "value": {
+    "band": [
+     4.55,
+     4.98
+    ],
+    "out_of_band_share": 0.08,
+    "out_of_band_range": [
+     5.05,
+     5.6
+    ]
+   },
+   "why": "Spec 4.1: 5:1, range 4.5-6; the app's own band is 4.5-5.0 (domain/processing/grades.ts), so most batches fall inside it and about 8% outside with a deviation note.",
+   "confidence": "low"
+  },
+  "fresh_price_seasonal": {
+   "value": {
+    "1": 1.3,
+    "2": 1.25,
+    "3": 1.25,
+    "4": 1.2,
+    "5": 1.0,
+    "6": 0.85,
+    "7": 0.8,
+    "8": 0.8,
+    "9": 1.0,
+    "10": 1.0,
+    "11": 1.1,
+    "12": 1.3
+   },
+   "why": "reference.json prices.seasonality: spring and winter (Tết) flush highest, winter 1.5-2x main season, main season low; factors are 1.0 in September, the month of the last dated fresh-leaf point (35,000-70,000 VND/kg at La Bằng 2026-09-04).",
+   "confidence": "low"
+  },
+  "fresh_price_band_vnd": {
+   "value": [
+    25000,
+    70000
+   ],
+   "why": "reference.json prices.gap: model fresh price within a 25-70k VND/kg band (dated points: 23-26k in 2020, 35-70k in 2026).",
+   "confidence": "medium"
+  },
+  "grade_price_ratio": {
+   "value": {
+    "Loại 1 (1 tôm 2 lá)": 1.0,
+    "Loại 2": 0.75,
+    "Loại 3": 0.55
+   },
+   "why": "No buying price by grade found; ratios between grades are a guess.",
+   "confidence": "low"
+  },
+  "price_margin_pct": {
+   "value": 0.1,
+   "why": "Bounded margin outside the reference range that generated prices may reach.",
+   "confidence": "low"
+  },
+  "price_noise_pct": {
+   "value": 0.06,
+   "why": "Day-to-day noise of a daily price around its seasonal base.",
+   "confidence": "low"
+  },
+  "dry_price_band_vnd": {
+   "value": {
+    "DINH": [
+     2500000,
+     5000000
+    ],
+    "TOM_NON": [
+     600000,
+     1000000
+    ],
+    "MOC_CAU": [
+     300000,
+     500000
+    ],
+    "BOM": [
+     200000,
+     350000
+    ],
+    "CAM": [
+     120000,
+     200000
+    ]
+   },
+   "why": "reference.json prices.dried_tea_vnd_per_kg: đinh 2.5-5 million (2024), tôm nõn 0.6-1 million, móc câu 0.3-0.5 million, chè búp 0.2-0.5 million (2026); bồm is the plain búp line (lower part of the range); cám has no source (guess).",
+   "confidence": "medium"
+  },
+  "dry_grade_shares": {
+   "value": {
+    "DINH": 0.08,
+    "TOM_NON": 0.2,
+    "MOC_CAU": 0.3,
+    "BOM": 0.32,
+    "CAM": 0.1
+   },
+   "why": "reference.json quality_grades: no batch output split found; shares of the five dry grades are a guess with the premium grades the smallest.",
+   "confidence": "low"
+  },
+  "wholesale_discount": {
+   "value": 0.92,
+   "why": "Wholesale price against the daily dried-tea price band: no source.",
+   "confidence": "low"
+  },
+  "input_prices_vnd": {
+   "value": {
+    "Phân hữu cơ vi sinh": 9500,
+    "Urê": 11500,
+    "NPK 3:1:2": 13500,
+    "Kali clorua (KCl)": 11800,
+    "BOTANICAL": 95000,
+    "MICROBIAL": 70000,
+    "CHEMICAL": 85000,
+    "BIOLOGICAL": 90000,
+    "ANTIBIOTIC": 88000
+   },
+   "why": "Only the organic fertiliser price is sourced (Xuân Dương 2026 plan: 9,500 VND/kg); the others are typical 2026 retail prices (per kg for fertiliser, per bottle or pack for pesticide), guessed.",
+   "confidence": "low"
+  },
+  "fertilizer_plan": {
+   "value": {
+    "Phân hữu cơ vi sinh": {
+     "months": [
+      12,
+      1
+     ],
+     "kg_per_ha": [
+      3000,
+      7000
+     ],
+     "share": 1.0
+    },
+    "NPK 3:1:2": {
+     "months": [
+      3,
+      5,
+      7,
+      9
+     ],
+     "kg_per_ha": [
+      160,
+      200
+     ],
+     "share": 1.0
+    },
+    "Urê": {
+     "months": [
+      2,
+      5,
+      8
+     ],
+     "kg_per_ha": [
+      120,
+      150
+     ],
+     "share": 0.6
+    },
+    "Kali clorua (KCl)": {
+     "months": [
+      2,
+      6
+     ],
+     "kg_per_ha": [
+      150,
+      180
+     ],
+     "share": 0.5
+    }
+   },
+   "why": "reference.json inputs and calendar.pruning_and_fertilizing: organic basal Dec-Jan after pruning, NPK 3:1:2 700-800 kg/ha/yr in four splits, urea N in Feb/May/Aug, KCl in Feb and Jun; shares of households using urea and KCl are a guess.",
+   "confidence": "medium"
+  },
+  "advance_share": {
+   "value": 0.7,
+   "why": "Share of fertiliser and pesticide applications bought on credit from the cooperative (input advance): no source.",
+   "confidence": "low"
+  },
+  "spray_probability": {
+   "value": 0.55,
+   "why": "Chance that a parcel is sprayed in a gap between two flushes when a pest window of the reference is open: no source.",
+   "confidence": "low"
+  },
+  "pesticide_catalogue": {
+   "value": [
+    {
+     "trade_name": "Minup 0.3EC",
+     "group": "BOTANICAL",
+     "phi_days": 7,
+     "targets": [
+      "rầy xanh",
+      "bọ cánh tơ",
+      "nhện đỏ",
+      "bọ xít muỗi"
+     ]
+    },
+    {
+     "trade_name": "Miktin 3.6EC",
+     "group": "CHEMICAL",
+     "phi_days": 14,
+     "targets": [
+      "rầy xanh",
+      "bọ cánh tơ",
+      "nhện đỏ",
+      "bọ xít muỗi"
+     ]
+    },
+    {
+     "trade_name": "Stifano 5.5SL",
+     "group": "BOTANICAL",
+     "phi_days": 7,
+     "targets": [
+      "phồng lá"
+     ]
+    },
+    {
+     "trade_name": "Manage 5WP",
+     "group": "CHEMICAL",
+     "phi_days": 14,
+     "targets": [
+      "phồng lá"
+     ]
+    },
+    {
+     "trade_name": "Biobus 1.00WP",
+     "group": "MICROBIAL",
+     "phi_days": 7,
+     "targets": [
+      "thối búp",
+      "chấm xám",
+      "đốm xám"
+     ]
+    },
+    {
+     "trade_name": "Daconil 75WP",
+     "group": "CHEMICAL",
+     "phi_days": 14,
+     "targets": [
+      "đốm xám",
+      "chấm xám",
+      "đốm lá"
+     ]
+    }
+   ],
+   "why": "The products the generator sprays are rows of the starting catalogue in migration 20261128120100_flush_and_pesticides (no new catalogue row is written; its floors 7 or 14 days apply). Several products of reference.json inputs (Applaud, Mospilan, ...) are not in that catalogue, and the 2001 list gives Manage 5WP 7 days where the catalogue says 14: the larger value is used.",
+   "confidence": "medium"
+  },
+  "batch_masters": {
+   "value": 3,
+   "why": "Number of roasting masters in a cooperative: no source.",
+   "confidence": "low"
+  },
+  "sale_split": {
+   "value": {
+    "sold_exported": [
+     0.6,
+     1.0
+    ],
+    "sold_ready": [
+     0.15,
+     0.5
+    ],
+    "wholesale_kg": {
+     "DINH": [
+      10,
+      40
+     ],
+     "TOM_NON": [
+      20,
+      80
+     ],
+     "MOC_CAU": [
+      60,
+      200
+     ],
+     "BOM": [
+      100,
+      400
+     ],
+     "CAM": [
+      100,
+      400
+     ]
+    },
+    "retail_share": 0.35,
+    "cancel_share": 0.02,
+    "retail_packs_g": [
+     100,
+     200,
+     250,
+     500
+    ]
+   },
+   "why": "reference.json markets: channels are traditional traders, cooperative retail and gift boxes, OCOP stores; volumes per order are a guess.",
+   "confidence": "low"
+  },
+  "partners": {
+   "value": [
+    {
+     "name": "Đại lý chè Phố Cổ Hà Nội",
+     "type": "BUYER",
+     "city": "Hà Nội",
+     "lat": 21.0334,
+     "lng": 105.85
+    },
+    {
+     "name": "Cửa hàng Trà sạch Hải Phòng",
+     "type": "BUYER",
+     "city": "Hải Phòng",
+     "lat": 20.8449,
+     "lng": 106.6881
+    },
+    {
+     "name": "Nhà phân phối Chè Đà Nẵng",
+     "type": "MIDDLEMAN",
+     "city": "Đà Nẵng",
+     "lat": 16.0544,
+     "lng": 108.2022
+    },
+    {
+     "name": "Siêu thị Nông sản sạch TP.HCM",
+     "type": "BUYER",
+     "city": "TP. Hồ Chí Minh",
+     "lat": 10.7769,
+     "lng": 106.7009
+    },
+    {
+     "name": "Thương lái chè Đại Từ",
+     "type": "MIDDLEMAN",
+     "city": "Đại Từ, Thái Nguyên",
+     "lat": 21.63,
+     "lng": 105.64
+    },
+    {
+     "name": "Kho trà Bắc Ninh",
+     "type": "WAREHOUSE",
+     "city": "Bắc Ninh",
+     "lat": 21.1861,
+     "lng": 106.0763
+    },
+    {
+     "name": "Cửa hàng quà Tết Thái Nguyên",
+     "type": "BUYER",
+     "city": "Thái Nguyên",
+     "lat": 21.5928,
+     "lng": 105.8442
+    }
+   ],
+   "why": "Invented trading partners in real cities; reference.json markets lists the channels only (traders, gift boxes, stores) without names.",
+   "confidence": "low"
+  },
+  "weather": {
+   "value": {
+    "full_year_parcels": 3,
+    "recent_days": 14
+   },
+   "why": "weather_cache holds one row per parcel and hour: the whole year only for the first parcels (a station), the last days for every parcel, to keep the table small.",
+   "confidence": "low"
+  },
+  "certificates": {
+   "value": {
+    "VIETGAP": {
+     "issued_days_before": 330,
+     "valid_days": 1095
+    },
+    "ORGANIC": {
+     "issued_days_before": 280,
+     "valid_days": 1095
+    }
+   },
+   "why": "Certificate dates: VietGAP and organic are valid about three years; the files are not real (the key points at a path that holds no object).",
+   "confidence": "low"
+  },
+  "bank_bins": {
+   "value": [
+    "970436",
+    "970405",
+    "970415",
+    "970418"
+   ],
+   "why": "Real BIN codes of four large banks so the settlement slip shows a VietQR; account numbers are random and belong to nobody.",
+   "confidence": "low"
+  },
+  "hamlets": {
+   "value": {
+    "TC": [
+     "Khe Lim",
+     "Nam Đồng",
+     "Hồng Thái 1",
+     "Hồng Thái 2"
+    ],
+    "LB": [
+     "Xóm 1",
+     "Xóm 2",
+     "Xóm 3",
+     "Xóm 4",
+     "Xóm 5",
+     "Xóm 6"
+    ]
+   },
+   "why": "reference.json place.notes names four Tân Cương hamlets in a 2026 survey; La Bằng has none named, so numbered xóm.",
+   "confidence": "low"
+  }
+ }
+}

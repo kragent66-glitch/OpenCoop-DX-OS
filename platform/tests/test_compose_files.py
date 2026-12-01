@@ -690,3 +690,14 @@ def test_every_tmp_tmpfs_keeps_its_mode_after_a_restart():
         for entry in svc.get("tmpfs", []):
             if entry.split(":")[0] == "/tmp":
                 assert "mode=1777" in entry, f"{name}: {entry}"
+
+
+def test_mattermost_has_its_database_and_runs_on_arm64_hosts():
+    # Mattermost publishes amd64 images only, so an Apple Silicon host runs it under emulation; its database is created on a fresh
+    # volume by postgres-init.sql and on an existing one by make up-chat (initdb scripts never run again).
+    svc = load_compose(COMPOSE)["mattermost"]
+    assert svc["platform"] == "linux/amd64"
+    assert "/mattermost?" in svc["environment"][[e.split("=")[0] for e in svc["environment"]].index("MM_SQLSETTINGS_DATASOURCE")]
+    assert "CREATE DATABASE mattermost;" in (ROOT / "docker" / "postgres-init.sql").read_text()
+    up_chat = (ROOT / "Makefile").read_text().split("\nup-chat:")[1].split("\n\n")[0]
+    assert "datname='mattermost'" in up_chat and "create database mattermost" in up_chat

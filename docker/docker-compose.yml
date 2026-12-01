@@ -821,6 +821,8 @@ services:
 
   mattermost:
     image: mattermost/mattermost-team-edition:12.1.0
+    # Mattermost publishes amd64 images only: on an arm64 host (Apple Silicon) Docker runs it under emulation; no effect on amd64.
+    platform: linux/amd64
     container_name: opentea-mattermost
     restart: always
 
@@ -854,6 +856,9 @@ services:
       DXOS_OUTBOX_ALLOWED_HOSTS: ${DXOS_OUTBOX_ALLOWED_HOSTS:-n8n,web}
       # Same expression as the mount below, so the generated env_file path and the mount never disagree.
       DXOS_RUNTIME_SUBDIR: ${COMPOSE_PROJECT_NAME:-docker}
+      # ./dxos demo data writes a year of fictional history and runs only when the caller sets this to 1 on the command line (make
+      # demo-data, the CI smoke). ./dxos uses only this file, also on a release stack, so no value is written here: default 0.
+      DXOS_ALLOW_DEMO_DATA: ${DXOS_ALLOW_DEMO_DATA:-0}
     volumes:
       - ../miniapps:/repo/miniapps:ro
       - ../platform:/repo/platform:ro

@@ -1,0 +1,689 @@
+{
+  "sector": "dragon-fruit",
+  "note": "Values the dragon-fruit generator needs that reference.json leaves null or does not state (spec 4.1). Each has value, why, confidence.",
+  "values": {
+    "household_count": {
+      "value": {
+        "BT": 35
+      },
+      "why": "Spec 4.2: BT has 35 households (reference.json: members of a Hàm Minh cooperative range 17-128, typical 0.8-1.2 ha each).",
+      "confidence": "medium"
+    },
+    "orchards_per_household": {
+      "value": {
+        "1": 0.65,
+        "2": 0.35
+      },
+      "why": "Spec 4.2: orchards of 0.5-2 ha; one or two per household is a guess (survey mean holding 1.14 ha, range 0.3-7 ha).",
+      "confidence": "low"
+    },
+    "orchard_ha": {
+      "value": {
+        "min": 0.5,
+        "max": 2.0,
+        "mode": 1.0
+      },
+      "why": "Spec 4.2 gives 0.5-2 ha; the mode follows the 2022 survey mean of 1.14 ha (reference.json farm_structure.household_survey).",
+      "confidence": "medium"
+    },
+    "pillars_per_ha": {
+      "value": {
+        "value": 1100,
+        "noise": 0.05
+      },
+      "why": "reference.json farm_structure.trụ_density_per_ha: 1,100 trụ per ha (compensation-price snippet, QĐ 34/2025 text not opened).",
+      "confidence": "medium"
+    },
+    "variety_share": {
+      "value": {
+        "white": 0.7,
+        "red": 0.25,
+        "yellow": 0.05
+      },
+      "why": "reference.json: white flesh dominant (share null), red flesh clones (H14, LĐ1), yellow skin only at another province's coop; the plugin allows white, red, yellow.",
+      "confidence": "low"
+    },
+    "planted_age_years": {
+      "value": [
+        3,
+        18
+      ],
+      "why": "reference.json: survey mean tree age 15.3 years, business cycle 12-20 years (QĐ 34/2025).",
+      "confidence": "medium"
+    },
+    "hamlets": {
+      "value": [
+        "Thôn 1",
+        "Thôn 2",
+        "Thôn 3",
+        "Thôn 4",
+        "Thôn 5",
+        "Thôn 6"
+      ],
+      "why": "reference.json names no hamlet of Hàm Thuận Nam; numbered hamlets (thôn) are a neutral form.",
+      "confidence": "low"
+    },
+    "commune_text": {
+      "value": "xã Hàm Thuận Nam, tỉnh Lâm Đồng",
+      "why": "reference.json place: Hàm Thuận Nam in Lâm Đồng (Bình Thuận merged 1 Jul 2025); the ward upgrade in 2026 is unconfirmed.",
+      "confidence": "medium"
+    },
+    "bank_bins": {
+      "value": [
+        "970436",
+        "970405",
+        "970415",
+        "970418"
+      ],
+      "why": "Real BIN codes of four large banks (as tea defaults) so a slip can show a VietQR; account numbers are random and belong to nobody.",
+      "confidence": "low"
+    },
+    "puc": {
+      "value": {
+        "no_code_share": 0.15,
+        "first_number": 3,
+        "markets": [
+          [
+            [
+              "CN"
+            ],
+            0.3
+          ],
+          [
+            [
+              "CN",
+              "JP",
+              "KR"
+            ],
+            0.2
+          ],
+          [
+            [
+              "CN",
+              "US"
+            ],
+            0.15
+          ],
+          [
+            [
+              "CN",
+              "EU"
+            ],
+            0.1
+          ],
+          [
+            [
+              "CN",
+              "JP",
+              "KR",
+              "US"
+            ],
+            0.15
+          ],
+          [
+            [
+              "CN",
+              "EU",
+              "JP",
+              "KR",
+              "US"
+            ],
+            0.1
+          ]
+        ],
+        "valid_from": [
+          "2025-01-01",
+          "2025-10-31"
+        ],
+        "valid_to": "2027-12-31",
+        "expired": {
+          "count": 2,
+          "days_before_anchor": 154
+        }
+      },
+      "why": "reference.json markets.codes_province_may_2026: 571 growing-area codes covering 97% of area; allowed markets per code and the share without a code are not published. Codes follow seed-demo's BT-HTN-001 and 002 (numbers from 003). Two codes lapse 154 days before the anchor (30 June for a 1 December anchor) so the 'expired code' gate has real cases; the rest are valid to the later of 2027-12-31 and the anchor plus 400 days.",
+      "confidence": "low"
+    },
+    "facilities": {
+      "value": [
+        {
+          "code": "BT-PHC-02",
+          "name": "Nhà đóng gói Hàm Thuận Nam 2",
+          "markets": [
+            "CN",
+            "EU",
+            "JP",
+            "KR"
+          ],
+          "valid_to": "2027-06-30"
+        },
+        {
+          "code": "BT-PHC-03",
+          "name": "Nhà đóng gói Hàm Minh",
+          "markets": [
+            "CN",
+            "US"
+          ],
+          "valid_to": "2027-12-31"
+        }
+      ],
+      "why": "reference.json gap: names of packing houses in the area not found (282 codes in the province); two fictional facilities after seed-demo's BT-PHC-01. The US one is for fruit that goes on to irradiation (reference.json markets.usa).",
+      "confidence": "low"
+    },
+    "pesticides": {
+      "value": [
+        {
+          "name": "Amistar Top 325SC",
+          "active_ingredient": "Azoxystrobin + Difenoconazole",
+          "unit": "ml",
+          "use": "đốm nâu",
+          "group": "fungicide"
+        },
+        {
+          "name": "Aviso 350SC",
+          "active_ingredient": "Azoxystrobin + Difenoconazole",
+          "unit": "ml",
+          "use": "đốm nâu",
+          "group": "fungicide"
+        },
+        {
+          "name": "Score Gold 479EC",
+          "active_ingredient": "Difenoconazole",
+          "unit": "ml",
+          "use": "đốm nâu, thán thư",
+          "group": "fungicide"
+        },
+        {
+          "name": "Norshield 86.2WG",
+          "active_ingredient": "Cuprous oxide (đồng)",
+          "unit": "g",
+          "use": "đốm nâu",
+          "group": "fungicide"
+        },
+        {
+          "name": "Antracol 70WG",
+          "active_ingredient": "Propineb",
+          "unit": "g",
+          "use": "đốm nâu trên cành, thán thư",
+          "group": "fungicide"
+        },
+        {
+          "name": "Tutin 40SL",
+          "active_ingredient": "Kasugamycin",
+          "unit": "ml",
+          "use": "đốm nâu",
+          "group": "fungicide"
+        },
+        {
+          "name": "TricôĐHCT-Phytoph 10",
+          "active_ingredient": "Trichoderma virens + T. hamatum",
+          "unit": "g",
+          "use": "đốm nâu (sinh học)",
+          "group": "fungicide"
+        },
+        {
+          "name": "Movento 150OD",
+          "active_ingredient": "Spirotetramat",
+          "unit": "ml",
+          "use": "rệp sáp",
+          "group": "insecticide"
+        },
+        {
+          "name": "Ento-Pro 150SL",
+          "active_ingredient": "Hydrolysed protein (bả)",
+          "unit": "ml",
+          "use": "ruồi đục quả",
+          "group": "insecticide"
+        }
+      ],
+      "why": "reference.json inputs.products: the products named in the VAAS/Chi cục BVTV procedure and the Cục BVTV deck for dragon fruit (registration for the crop not verified for every one, low). Group and use are from the same entries.",
+      "confidence": "medium"
+    },
+    "phi_days": {
+      "value": {
+        "default": 15,
+        "EU": 21
+      },
+      "why": "reference.json inputs.note_phi: no PHI could be retrieved for any product (all null). Spec 4.1: practice is to stop spraying at least 15 days before harvest, confidence low. EU 21 days follows seed-demo's EU interval for its demo fungicide; the generator never takes fruit inside these intervals. Replace with label values when known.",
+      "confidence": "low"
+    },
+    "spray": {
+      "value": {
+        "rainy_months": [
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "rainy_gap_days": [
+          11,
+          17
+        ],
+        "dry_gap_days": [
+          24,
+          38
+        ],
+        "insecticide_share": 0.3,
+        "correction_share": 0.03,
+        "lead_days": 20,
+        "write_delay_max_days": 2
+      },
+      "why": "reference.json pests_diseases: canker is worst in the rainy months May-Oct, mealybugs at fruit stage, fruit flies when ripening. Spray intervals are the generator's; sprays are left out of the 14 days before any pick of the orchard (the 15-day interval above).",
+      "confidence": "low"
+    },
+    "natural_cycles": {
+      "value": {
+        "first_bloom": [
+          [
+            4,
+            25
+          ],
+          [
+            6,
+            5
+          ]
+        ],
+        "waves": [
+          2,
+          3
+        ],
+        "wave_gap_days": [
+          30,
+          42
+        ],
+        "bloom_to_harvest_days": [
+          28,
+          33
+        ]
+      },
+      "why": "reference.json calendar.natural_season_vu_thuan: Apr/May to Sep/Oct, peak harvest Jul-Sep; fruit development flower to harvest 25-28 days (31-35 in another source). The wave spacing is the generator's.",
+      "confidence": "medium"
+    },
+    "lighting_windows": {
+      "value": [
+        {
+          "year_offset": -1,
+          "from": [
+            9,
+            5
+          ],
+          "to": [
+            11,
+            20
+          ],
+          "probability": 0.8
+        },
+        {
+          "year_offset": 0,
+          "from": [
+            1,
+            5
+          ],
+          "to": [
+            3,
+            10
+          ],
+          "probability": 0.5
+        },
+        {
+          "year_offset": 0,
+          "from": [
+            6,
+            1
+          ],
+          "to": [
+            7,
+            20
+          ],
+          "probability": 0.35
+        },
+        {
+          "year_offset": 0,
+          "from": [
+            9,
+            5
+          ],
+          "to": [
+            11,
+            20
+          ],
+          "probability": 0.8
+        }
+      ],
+      "why": "reference.json calendar.off_season_vu_nghich_chong_den: lighting starts early lunar month 9 (about early/mid Oct) for the Tết crop, in staggered batches, and after Tết into March, a second off-season stream Jun-Aug. The windows start in early September (the earliest batches) and the probabilities are the generator's. The first window starts in Sep-Nov of the year before the season, so the Tết 2026 crop is in the history.",
+      "confidence": "medium"
+    },
+    "lighting": {
+      "value": {
+        "nights": [
+          15,
+          20
+        ],
+        "lit_share": [
+          0.5,
+          1.0
+        ],
+        "led_share": 0.8,
+        "kwh_per_pillar_night": {
+          "LED": 0.06,
+          "CFL": 0.26
+        },
+        "kwh_noise": 0.1,
+        "price_per_kwh": [
+          2000,
+          2100
+        ],
+        "advanced_share": 0.3,
+        "lighting_to_bloom_days": [
+          24,
+          28
+        ],
+        "bloom_to_harvest_days": [
+          26,
+          32
+        ]
+      },
+      "why": "reference.json kwh_and_electricity: LED 1,300 kWh/ha/crop (about 1.2 kWh per trụ per crop of 20 nights = 0.06 per night), old bulbs 5.2 kWh per trụ per crop (0.26 per night); 15-20 consecutive nights; derived price about 2,000-2,100 VND/kWh (no official tariff). Stage durations: lighting end to open flower 24-28 days, flower to harvest 26-32. The share of the cooperative's own advance is a guess.",
+      "confidence": "medium"
+    },
+    "yield_kg_per_pillar": {
+      "value": {
+        "natural": [
+          11,
+          16
+        ],
+        "lighting": [
+          10,
+          14
+        ],
+        "actual_over_estimate": [
+          0.7,
+          1.05
+        ]
+      },
+      "why": "reference.json farm_structure.per_trụ_yield_kg: 13-16 kg per trụ per crop (white, Tiền Giang trial), 12 kg per trụ per treatment after about 3 treatments; the actual harvest as a share of the estimate is a guess.",
+      "confidence": "medium"
+    },
+    "picks": {
+      "value": {
+        "count": [
+          3,
+          5
+        ],
+        "spacing_days": [
+          3,
+          5
+        ],
+        "first_offset_days": [
+          0,
+          3
+        ],
+        "grade_share": {
+          "G1": [
+            0.3,
+            0.42
+          ],
+          "G2": [
+            0.35,
+            0.45
+          ]
+        },
+        "export_share": {
+          "G1": 0.65,
+          "G2": 0.3
+        },
+        "market_weights": {
+          "CN": 0.6,
+          "EU": 0.08,
+          "US": 0.1,
+          "JP": 0.12,
+          "KR": 0.1
+        },
+        "void_share": 0.015,
+        "void_reasons": [
+          "Cân nhầm vườn",
+          "Nhập trùng một phiếu",
+          "Sai khối lượng, đã cân lại"
+        ]
+      },
+      "why": "reference.json quality_grades.local_trade_grades: traders use grade 1, 2, 3/reject, red-flesh grade 1 only 5-10% of output (2024); reference.json markets: China the largest market (about 2/3 of exports), US about 10%. The shares between grades and markets, the number of pick days and the void rate are the generator's.",
+      "confidence": "low"
+    },
+    "price_points": {
+      "value": [
+        [
+          "2025-11-27",
+          21000
+        ],
+        [
+          "2025-12-15",
+          16500
+        ],
+        [
+          "2026-01-05",
+          21000
+        ],
+        [
+          "2026-01-19",
+          30000
+        ],
+        [
+          "2026-02-01",
+          27000
+        ],
+        [
+          "2026-02-10",
+          7500
+        ],
+        [
+          "2026-03-04",
+          10000
+        ],
+        [
+          "2026-04-06",
+          20000
+        ],
+        [
+          "2026-05-15",
+          14000
+        ],
+        [
+          "2026-07-15",
+          31000
+        ],
+        [
+          "2026-08-15",
+          10000
+        ],
+        [
+          "2026-09-01",
+          20000
+        ],
+        [
+          "2026-09-08",
+          12500
+        ],
+        [
+          "2026-10-20",
+          12500
+        ],
+        [
+          "2026-11-27",
+          19000
+        ]
+      ],
+      "why": "Grade 1 white-flesh farm-gate price, domestic market, VND/kg: reference.json prices.series (2025-11-27 20-22k, Dec 15-18k, early Jan 21k, 2026-01-19 30k, Jan/Feb peak 27k, 2026-02-10 7-8k, 2026-03-04 9-11k, 2026-04-06 20k GlobalGAP, July forced fruit 30-32k, mid-Aug up to 11k, 2026-09-01 20k, 2026-09-08 10-15k). 2026-05-15 (no data Apr-Jun), 2026-10-20 and 2026-11-27 (no data Oct-Nov; Nov-Jan is the usual peak) are the generator's.",
+      "confidence": "medium"
+    },
+    "price_band_vnd": {
+      "value": {
+        "lo": 3000,
+        "hi": 35000,
+        "margin_pct": 0.1,
+        "noise_pct": 0.04,
+        "step": 500
+      },
+      "why": "Domestic grade 1 band of the series above (reference.json: 3,000-35,000 over the last 12 months, 3x swings within weeks are normal), widened by 10%.",
+      "confidence": "medium"
+    },
+    "grade_ratio": {
+      "value": {
+        "G1": 1.0,
+        "G2": 0.727,
+        "G3": 0.4545
+      },
+      "why": "Ratios of seed-demo's domestic prices (22,000, 16,000, 10,000); reference.json has grade prices only for 2024 and mid-Aug 2026.",
+      "confidence": "low"
+    },
+    "market_premium": {
+      "value": {
+        "VN": 1.0,
+        "CN": 1.41,
+        "EU": 2.05,
+        "US": 2.2,
+        "JP": 1.9,
+        "KR": 1.8
+      },
+      "why": "CN and EU are the ratios of seed-demo's prices (31,000 and 45,000 over 22,000); US, JP and KR are guesses between them (reference.json has no export farm-gate price).",
+      "confidence": "low"
+    },
+    "batches": {
+      "value": {
+        "window_days": 3,
+        "max_kg": 8000,
+        "shrinkage_pct": [
+          2.0,
+          8.0,
+          4.5
+        ],
+        "over_threshold_share": 0.12,
+        "over_threshold_range": [
+          8.5,
+          13.0
+        ],
+        "over_reasons": [
+          "Quả mềm do mưa liên tục",
+          "Loại bỏ quả nứt sau mưa lớn",
+          "Quả chín quá do chờ xe",
+          "Vỏ xước nhiều khi bốc xếp"
+        ],
+        "box_kg": {
+          "CN": 10,
+          "EU": 5,
+          "US": 5.2,
+          "JP": 5,
+          "KR": 5,
+          "VN": 20
+        },
+        "box_spec": {
+          "CN": "Thùng 10 kg, nhãn tiếng Trung",
+          "EU": "Thùng 5 kg, nhãn mã vùng trồng",
+          "US": "Thùng 5,2 kg, chiếu xạ 400 Gy",
+          "JP": "Thùng 5 kg, xử lý hơi nước nóng (VHT)",
+          "KR": "Thùng 5 kg, xử lý hơi nước nóng (VHT)",
+          "VN": "Sọt 20 kg"
+        }
+      },
+      "why": "Spec 3.4 / plugin: default shrinkage threshold 8% (packing.go defaultShrinkagePct); the rate above it is the generator's. Cartons: reference.json markets.usa 5.05-5.33 kg net (42 x 31.5 x 12 cm), irradiation minimum 400 Gy (news snippet, low); Japan/Korea VHT; the plugin has no irradiation column, so the dose is written in the box spec of US batches. Box weights for the other markets are guesses.",
+      "confidence": "low"
+    },
+    "lots": {
+      "value": {
+        "gap_days": [
+          0,
+          1
+        ],
+        "cold_rooms": [
+          "KL-02",
+          "KL-03"
+        ],
+        "no_cold_share": 0.15
+      },
+      "why": "A lot is made the day a batch is packed or the next; the share kept outside a cold room is a guess.",
+      "confidence": "low"
+    },
+    "cold_rooms": {
+      "value": [
+        {
+          "code": "KL-02",
+          "name": "Kho lạnh 2",
+          "setpoint_c": 6.5
+        },
+        {
+          "code": "KL-03",
+          "name": "Kho lạnh 3",
+          "setpoint_c": 6.0
+        }
+      ],
+      "why": "Plugin default range 5-8 C (coldrooms.go defaultMinTempC and MaxTempC); reference.json gap: cold storage temperature of dragon fruit not found. Codes follow seed-demo's KL-01.",
+      "confidence": "low"
+    },
+    "telemetry": {
+      "value": {
+        "days": 21,
+        "defrost_hours": [
+          2,
+          10,
+          18
+        ],
+        "defrost_rise": 0.7,
+        "door_hours": [
+          8,
+          17
+        ],
+        "door_rise": 0.3,
+        "noise": 0.1,
+        "humidity": [
+          88,
+          3
+        ],
+        "hot_tmax_c": 34,
+        "hot_hours": [
+          13,
+          17
+        ],
+        "hot_rise": 1.6,
+        "hot_room": "KL-02"
+      },
+      "why": "Spec 4.2: 21 days of hourly cold-room readings (the lifecycle archives readings older than 30). The sawtooth of defrost, the door opening by day and the afternoon rise on a day of 34 C or more (KL-02, the room whose door opens most) are the generator's, so that the room is out of its 5-8 C range only on hot afternoons.",
+      "confidence": "low"
+    },
+    "logs": {
+      "value": {
+        "fertilize": {
+          "after_harvest_days": [
+            8,
+            14
+          ],
+          "before_bloom_days": [
+            20,
+            30
+          ],
+          "after_set_days": 20
+        },
+        "prune_after_harvest_days": 3,
+        "bag_after_bloom_days": [
+          12,
+          16
+        ],
+        "water_gap_days": 14,
+        "dry_months": [
+          12,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "why": "reference.json fertilizer_cycle: after harvest prune and high-N organic NPK, before flowering NPK 1:3:2 with Ca and B, K raised about 20 days after fruit set; irrigation in the dry months. Dates and gaps are the generator's.",
+      "confidence": "low"
+    },
+    "office_people": {
+      "value": 2,
+      "why": "Fictional staff names for tickets recorded by the office.",
+      "confidence": "low"
+    }
+  }
+}
