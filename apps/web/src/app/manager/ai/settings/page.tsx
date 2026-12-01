@@ -19,8 +19,8 @@ export default async function ManagerAiSettingsPage() {
 
   return (
     <>
-      <CareSwitch />
       <AgentSettingsPanel role="manager" />
+      <CareSwitch />
       <CrossCheckThresholdsSection />
       <AutopilotSection role="manager" reauthNeeded={reauthNeeded} />
     </>

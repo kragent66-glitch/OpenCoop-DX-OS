@@ -52,31 +52,34 @@ export function CareSwitch() {
     }
   }
 
-  if (loadFailed) return <p role="alert" className={styles.error}>{LOAD_FAILED_MESSAGE}</p>
-  if (!care) return <p role="status" className={styles.empty}>Đang tải cài đặt tư vấn…</p>
+  // Same 960 px column as the agent settings around it, so the switch lines up under the page heading.
+  if (loadFailed) return <div className={styles.careWrap}><p role="alert" className={styles.error}>{LOAD_FAILED_MESSAGE}</p></div>
+  if (!care) return <div className={styles.careWrap}><p role="status" className={styles.empty}>Đang tải cài đặt tư vấn…</p></div>
 
   return (
-    <section className={styles.careSection} aria-labelledby="care-switch-heading">
-      <h2 id="care-switch-heading" className={styles.careHeading}>Khách hàng</h2>
-      <div className={styles.careRow}>
-        <label className={styles.careToggle}>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={care.enabled}
-            disabled={!care.can_edit || saving}
-            aria-describedby="care-switch-hint"
-            onChange={(e) => save(e.target.checked)}
-          />
-          <span>Tư vấn khách hàng bằng AI</span>
-        </label>
-        <span className={styles.careState}>{care.enabled ? 'Đang bật' : 'Đang tắt'}</span>
-      </div>
-      <p id="care-switch-hint" className={styles.note}>
-        Khi bật, AI trả lời khách trên Telegram theo thông tin của HTX và chuyển cho cán bộ khi cần.
-      </p>
-      {!care.can_edit && <p className={styles.note}>Chỉ trưởng HTX bật hoặc tắt.</p>}
-      {saveError && <p role="alert" className={styles.error}>{saveError}</p>}
-    </section>
+    <div className={styles.careWrap}>
+      <section className={styles.careSection} aria-labelledby="care-switch-heading">
+        <h2 id="care-switch-heading" className={styles.careHeading}>Khách hàng</h2>
+        <div className={styles.careRow}>
+          <label className={styles.careToggle}>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={care.enabled}
+              disabled={!care.can_edit || saving}
+              aria-describedby="care-switch-hint"
+              onChange={(e) => save(e.target.checked)}
+            />
+            <span>Tư vấn khách hàng bằng AI</span>
+          </label>
+          <span className={styles.careState}>{care.enabled ? 'Đang bật' : 'Đang tắt'}</span>
+        </div>
+        <p id="care-switch-hint" className={styles.note}>
+          Khi bật, AI trả lời khách trên Telegram theo thông tin của HTX và chuyển cho cán bộ khi cần.
+        </p>
+        {!care.can_edit && <p className={styles.note}>Chỉ trưởng HTX bật hoặc tắt.</p>}
+        {saveError && <p role="alert" className={styles.error}>{saveError}</p>}
+      </section>
+    </div>
   )
 }
