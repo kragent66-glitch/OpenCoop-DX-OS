@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Trung tâm duyệt v2 trên `/manager/ai` và `/officer/ai`: làn «Cần duyệt» nhóm theo rủi ro, duyệt theo lô (tối đa 50, cùng loại), chip luật từ verdict đã lưu, ảnh bằng chứng, làn «Tự chạy» với nút Chặn và liên kết `?proposal=<id>` mở đúng thẻ.
+- Trang `/platform/zalo` có ô App ID và khoá ký webhook (khoá chỉ ghi).
+
 ## [1.37.0] - 2026-12-01
 
 ### Added
