@@ -182,6 +182,23 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
     return rows[0] ? mapSession(rows[0]) : null
   }
 
+  async findLastCareSession(channel: ChatSessionChannel, externalUserId: string): Promise<ChatSession | null> {
+    const rows = await prisma.$queryRaw<SessionDbRow[]>`
+      SELECT ${SESSION_COLUMNS} FROM platform.chat_sessions
+      WHERE channel = ${channel} AND external_user_id = ${externalUserId} AND workflow_kind IN (${CARE_KINDS_SQL})
+      ORDER BY entered_at DESC NULLS LAST, last_message_at DESC
+      LIMIT 1
+    `
+    return rows[0] ? mapSession(rows[0]) : null
+  }
+
+  async markEntered(htxCode: string, sessionId: string): Promise<void> {
+    await prisma.$executeRaw`
+      UPDATE platform.chat_sessions SET entered_at = now()
+      WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL}) AND status IN ('open', 'handed_off')
+    `
+  }
+
   async closeStaleHandedOff(htxCode: string, cutoff: Date): Promise<number> {
     const rows = await prisma.$queryRaw<{ id: string }[]>`
       UPDATE platform.chat_sessions

@@ -85,6 +85,16 @@ describe('PostgresCareRequestRepository', () => {
     expect(sqlOf(queryRaw.mock.calls[0]).values.slice(1)).toEqual(['TC', 'TC'])
   })
 
+  it('deletes only finished requests (done, failed, expired) of the cooperative older than the cut-off', async () => {
+    queryRaw.mockResolvedValueOnce([{ n: 4 }])
+    const cutoff = new Date('2026-11-25T10:00:00Z')
+    expect(await repo.deleteFinishedBefore('TC', cutoff)).toBe(4)
+    const { text, values } = sqlOf(queryRaw.mock.calls[0])
+    expect(text).toContain('DELETE FROM platform.care_requests')
+    expect(text).toContain("htx_code = ? AND status IN ('done', 'failed', 'expired') AND finished_at < ?")
+    expect(values).toEqual(['TC', cutoff])
+  })
+
   it('puts only a claimed request of the cooperative back to pending', async () => {
     queryRaw.mockResolvedValueOnce([{ id: 'r-1' }])
     expect(await repo.requeue('r-1', 'TC')).toBe(true)

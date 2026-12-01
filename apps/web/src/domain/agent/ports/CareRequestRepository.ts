@@ -41,4 +41,6 @@ export interface CareRequestRepository {
    * cooperative: system paths only, never with a cooperative's input.
    */
   expireOlderThan(cutoff: Date, htxCode?: string): Promise<ExpiredCareRequest[]>
+  /** The retention: finished requests of this cooperative (done, failed, expired) older than the cut-off are deleted; they still hold the grounding. Returns the count. */
+  deleteFinishedBefore(htxCode: string, cutoff: Date): Promise<number>
 }

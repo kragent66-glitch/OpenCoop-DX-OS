@@ -23,6 +23,10 @@ function setup(opts: { known?: string[]; enabled?: string[]; phone?: string | nu
       const live = store.filter((s) => s.channel === channel && s.externalUserId === externalUserId && s.status !== 'closed')
       return (live.sort((a, b) => b.entered - a.entered)[0] ?? null) as unknown as ChatSession | null
     }),
+    findLastCareSession: jest.fn(async (channel: string, externalUserId: string) => {
+      const mine = store.filter((s) => s.channel === channel && s.externalUserId === externalUserId)
+      return (mine.sort((a, b) => b.entered - a.entered)[0] ?? null) as unknown as ChatSession | null
+    }),
     recordCustomerMessage: jest.fn(async (session: ChatSession, text: string) => {
       messages.push({ sessionId: session.id, text })
     }),
@@ -178,10 +182,27 @@ describe('CareEntry opt-out', () => {
     expect(enqueueReply).toHaveBeenCalledTimes(3)
   })
 
-  it('a sender with no live session is not opted out', async () => {
+  it('a sender who never used care is told there is nothing to stop, and nothing is recorded', async () => {
     const { entry, optOutCustomer } = setup()
-    expect(await entry.route('telegram', '99', '/dung')).toEqual({ handled: false })
+    const out = await entry.route('telegram', '99', '/dung')
+    expect(out).toMatchObject({ handled: true })
+    expect(out.reply).toContain('không có')
     expect(optOutCustomer).not.toHaveBeenCalled()
+  })
+
+  it('after the session was closed (or the hourly limit swallowed an earlier /dung) the opt-out is still recorded for the last session cooperative', async () => {
+    const { entry, optOutCustomer, store } = setup()
+    await entry.start('telegram', 'ST', '42')
+    ;(store[0] as { status: string }).status = 'closed'
+    const out = await entry.route('telegram', '42', '/dung')
+    expect(optOutCustomer).toHaveBeenCalledWith('ST', 'telegram', '42')
+    expect(out).toMatchObject({ handled: true, htxCode: 'ST' })
+    expect(out.reply).toContain('không nhận tin')
+  })
+
+  it('a message that is not the stop word and has no live session is not handled', async () => {
+    const { entry } = setup()
+    expect(await entry.route('telegram', '99', 'xin chào')).toEqual({ handled: false })
   })
 
   it('a failing opt-out does not throw: the customer is told to retry and nothing reaches the AI', async () => {

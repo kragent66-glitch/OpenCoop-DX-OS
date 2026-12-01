@@ -5,7 +5,6 @@ import { ChatSessionService } from '@/application/agent/session/ChatSessionServi
 import { localDay } from '@/domain/shared/local-day'
 import { PostgresCareRequestRepository } from '@/infrastructure/db/agent/PostgresCareRequestRepository'
 import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
-import { prisma } from '@/infrastructure/db/prisma.client'
 import { PostgresCareReplyWriter } from '@/infrastructure/db/care/PostgresCareReplyWriter'
 import { PrismaCareGroundingSource } from '@/infrastructure/db/care/PrismaCareGroundingSource'
 import { CareEntry } from './CareEntry'
@@ -35,8 +34,8 @@ export function careService(): CareService {
 export function careEntry(): CareEntry {
   return new CareEntry({
     profileOf: async (htxCode) => {
-      const row = await prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { name: true, contact_phone: true } })
-      return row ? { name: row.name, phone: row.contact_phone } : null
+      const row = await new PrismaCareGroundingSource().profile(htxCode)
+      return row ? { name: row.name, phone: row.phone } : null
     },
     enabled: (htxCode) => new PostgresCareRequestRepository().isCareEnabled(htxCode),
     sessions: new ChatSessionService(new PostgresChatSessionRepository()),

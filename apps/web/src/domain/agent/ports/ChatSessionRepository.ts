@@ -41,6 +41,10 @@ export interface ChatSessionRepository {
   getOrCreateOpen(input: OpenChatSessionInput): Promise<ChatSession>
   /** The sales/cs session (open or handed_off, any cooperative) the customer entered or wrote to last; null when there is none. */
   findLiveCareSession(channel: ChatSessionChannel, externalUserId: string): Promise<ChatSession | null>
+  /** The customer's newest care session of any status (by entry, then last message), or null. */
+  findLastCareSession(channel: ChatSessionChannel, externalUserId: string): Promise<ChatSession | null>
+  /** Sets `entered_at` of a live care session of this cooperative to now: the customer's next message is routed to it. */
+  markEntered(htxCode: string, sessionId: string): Promise<void>
   /** Closes this cooperative's handed_off care sessions whose last message is at or before the cutoff. Returns how many. */
   closeStaleHandedOff(htxCode: string, cutoff: Date): Promise<number>
   appendMessage(input: AppendChatMessageInput): Promise<ChatMessage>
