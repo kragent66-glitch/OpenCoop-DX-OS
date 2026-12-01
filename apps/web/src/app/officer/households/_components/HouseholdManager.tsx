@@ -251,7 +251,8 @@ export function HouseholdManager({ tea, role }: { tea: boolean; role: 'manager' 
                       </div>
                     )}
                     <div className={styles.cardActions}>
-                      <button type="button" className={styles.editBtn} onClick={() => startEdit(h)}>Sửa</button>
+                      {/* One edit at a time: the open form is saved or cancelled first, so no unsaved change is dropped. */}
+                      <button type="button" className={styles.editBtn} disabled={editingId !== null} onClick={() => startEdit(h)}>Sửa</button>
                     </div>
                     {tea && (
                       <Link href={`/${role}/households/${h.id}`} className={styles.cardLink}>

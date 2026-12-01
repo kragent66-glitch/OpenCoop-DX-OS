@@ -306,4 +306,15 @@ describe('HouseholdManager for a cooperative without tea-core', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(LOCK)
     expect(screen.getByRole('form', { name: 'Sửa thông tin Đặng Thị Hoa' })).toBeInTheDocument()
   })
+
+  test('while one household is being edited, the other cards cannot open a second form', async () => {
+    global.fetch = jest.fn().mockResolvedValue(response(households))
+    render(<HouseholdManager tea={false} role="manager" />)
+    await screen.findByText('Đặng Thị Hoa')
+    const [first, second] = screen.getAllByRole('button', { name: 'Sửa' })
+    fireEvent.click(first)
+    expect(second).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }))
+    expect(screen.getAllByRole('button', { name: 'Sửa' })[1]).toBeEnabled()
+  })
 })

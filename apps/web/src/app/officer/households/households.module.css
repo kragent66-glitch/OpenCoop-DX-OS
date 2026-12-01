@@ -186,6 +186,11 @@
   background: var(--color-primary-subtle);
 }
 
+.editBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .editForm {
   display: flex;
   flex-direction: column;
@@ -194,7 +199,6 @@
 }
 
 .formInput:focus {
-  outline: none;
   border-color: var(--primary);
 }
 
