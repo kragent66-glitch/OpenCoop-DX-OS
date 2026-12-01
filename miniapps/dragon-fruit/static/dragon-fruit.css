@@ -80,3 +80,16 @@
   --color-primary-foreground: #2A0614;
 }
 
+/* ---------- 2. Page: white flesh with faint seeds ---------- */
+body {
+  color: var(--df-seed);
+  background-color: var(--df-flesh);
+  background-image: radial-gradient(var(--df-seed-dots) 1.1px, transparent 1.6px);
+  background-size: 26px 22px;
+}
+main { max-width: 1040px; }
+h1, h2, h3 { color: var(--df-skin-deep); letter-spacing: -0.01em; }
+h2 { margin-top: var(--spacing-6); }
+a { color: var(--df-skin-deep); }
+p, td, label { color: var(--df-seed); }
+
