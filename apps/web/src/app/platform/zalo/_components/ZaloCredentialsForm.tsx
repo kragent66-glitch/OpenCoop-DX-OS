@@ -19,13 +19,19 @@ export function ZaloCredentialsForm() {
   const [accessToken, setAccessToken] = useState('')
   const [refreshToken, setRefreshToken] = useState('')
   const [expiresLocal, setExpiresLocal] = useState('')
+  const [appId, setAppId] = useState('')
+  // Write-only: never prefilled, cleared after a save.
+  const [webhookKey, setWebhookKey] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     let active = true
     zaloCall<ZaloCredentials>(CREDENTIALS_URL)
       .then((data) => {
-        if (active) setStatus(data)
+        if (active) {
+          setStatus(data)
+          setAppId(data.app_id ?? '')
+        }
       })
       .catch(() => {
         if (active) setFailed(true)
@@ -43,16 +49,23 @@ export function ZaloCredentialsForm() {
     }
     // datetime-local has no zone; the token expiry is Vietnam time (+07:00), and the route wants an offset.
     const expiresAt = `${expiresLocal.length === 16 ? `${expiresLocal}:00` : expiresLocal}+07:00`
+    // The webhook fields are optional: an empty one keeps what is stored (the server coalesces it).
+    const webhook = {
+      ...(appId.trim() ? { app_id: appId.trim() } : {}),
+      ...(webhookKey.trim() ? { webhook_secret: webhookKey.trim() } : {}),
+    }
     setBusy(true)
     try {
       const next = await zaloCall<ZaloCredentials>(CREDENTIALS_URL, {
         method: 'PUT',
         headers: JSON_HEADERS,
-        body: JSON.stringify({ access_token: accessToken.trim(), refresh_token: refreshToken.trim(), expires_at: expiresAt }),
+        body: JSON.stringify({ access_token: accessToken.trim(), refresh_token: refreshToken.trim(), expires_at: expiresAt, ...webhook }),
       })
       setStatus(next)
+      setAppId(next.app_id ?? '')
       setAccessToken('')
       setRefreshToken('')
+      setWebhookKey('')
       toast.success('Đã lưu token Zalo.')
     } catch {
       toast.error('Không lưu được token. Thử lại sau.')
@@ -73,6 +86,9 @@ export function ZaloCredentialsForm() {
               : 'Chưa có token'}
           </p>
         )}
+        {status && (
+          <p className={styles.meta}>{status.webhook_secret_configured ? 'Đã lưu khoá webhook' : 'Chưa lưu khoá webhook'}</p>
+        )}
         <form className={styles.form} onSubmit={save} autoComplete="off">
           <label className={styles.field}>
             Access token
@@ -85,6 +101,14 @@ export function ZaloCredentialsForm() {
           <label className={styles.field}>
             Hết hạn lúc
             <input className={styles.input} type="datetime-local" value={expiresLocal} onChange={(e) => setExpiresLocal(e.target.value)} />
+          </label>
+          <label className={styles.field}>
+            App ID Zalo
+            <input className={styles.input} type="text" value={appId} onChange={(e) => setAppId(e.target.value)} autoComplete="off" />
+          </label>
+          <label className={styles.field}>
+            Khoá ký webhook
+            <input className={styles.input} type="password" value={webhookKey} onChange={(e) => setWebhookKey(e.target.value)} autoComplete="off" />
           </label>
           <div className={styles.actions}>
             <button type="submit" className={kit.primary} disabled={busy}>Lưu token</button>
