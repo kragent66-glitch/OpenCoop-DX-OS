@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { hashLinkCode, LINK_CODE_TTL_MS, newLinkCode } from '@/domain/telegram/link-code'
+import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { logger } from '@/lib/logger'
 import type { ZaloInboundRepository } from '@/domain/zalo/ports/ZaloInboundRepository'
 
 export interface ZaloLinkActor {
@@ -13,7 +15,12 @@ export interface ZaloLinkActor {
 
 /** One-time codes (96 bit, the Telegram generator) that tie a Zalo user to a member. Only the hash is stored. */
 export class ZaloLinkService {
-  constructor(private readonly repo: ZaloInboundRepository, private readonly now: () => Date = () => new Date()) {}
+  constructor(
+    private readonly repo: ZaloInboundRepository,
+    private readonly now: () => Date = () => new Date(),
+    /** Erases the raw chat messages of the member when the link goes (summaries stay). */
+    private readonly sessions?: Pick<ChatSessionService, 'eraseForUser'>
+  ) {}
 
   async createUserCode(actor: ZaloLinkActor): Promise<{ code: string; expiresAt: Date }> {
     const code = newLinkCode()
@@ -28,6 +35,8 @@ export class ZaloLinkService {
   }
 
   async unlink(userId: string): Promise<boolean> {
-    return (await this.repo.unlinkUser(userId, this.now())) > 0
+    const removed = (await this.repo.unlinkUser(userId, this.now())) > 0
+    await this.sessions?.eraseForUser('zalo', { userId }).catch((err) => logger.error('Zalo: could not erase the chat messages of an unlinked member', { err }))
+    return removed
   }
 }

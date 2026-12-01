@@ -71,7 +71,7 @@ export function telegramNotifier(): TelegramNotifier {
 }
 
 export function telegramLinkService(): TelegramLinkService {
-  return new TelegramLinkService(telegramRepository(), telegramNotifier())
+  return new TelegramLinkService(telegramRepository(), telegramNotifier(), undefined, chatSessionService())
 }
 
 /** The chat assistant's registries and adapters: the tools and actions of W2, photos, requests and households. */
@@ -139,6 +139,7 @@ export function assistantRequests(): AssistantRequests {
     const conversations = new PrismaZaloConversationRepository()
     for (const row of rows) {
       await conversations.delete(row.zaloUserId)
+      await chatSessionService().endFlow(row.htxCode, 'zalo', row.zaloUserId)
       await zaloCsOutbox().enqueue([{ htxCode: row.htxCode, zaloUserId: row.zaloUserId, kind: 'chat', text: ZALO_TEXT.timeout }])
     }
   }, chatSessionService())
@@ -167,6 +168,7 @@ export function assistantResultUseCase(): AssistantResultUseCase {
     proposalMessages: services.proposalMessages,
     appActions: services.appActions,
     warmApps: services.warmApps,
+    sessions: chatSessionService(),
   })
   return new AssistantResultUseCase({
     requests: services.requests,

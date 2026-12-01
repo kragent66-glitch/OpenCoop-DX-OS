@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { logger } from '@/lib/logger'
 import { hashLinkCode, LINK_CODE_TTL_MS, newLinkCode } from '@/domain/telegram/link-code'
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import type { TelegramNotifier } from './TelegramNotifier'
@@ -27,7 +29,9 @@ export class TelegramLinkService {
   constructor(
     private readonly repo: TelegramRepository,
     private readonly notifier: Pick<TelegramNotifier, 'healthStatus'>,
-    private readonly now: () => Date = () => new Date()
+    private readonly now: () => Date = () => new Date(),
+    /** Erases the raw chat messages of the member when the link goes (summaries stay). */
+    private readonly sessions?: Pick<ChatSessionService, 'eraseForUser'>
   ) {}
 
   async createUserCode(actor: LinkActor): Promise<{ code: string; expiresAt: Date }> {
@@ -62,6 +66,7 @@ export class TelegramLinkService {
 
   async unlink(userId: string): Promise<void> {
     await this.repo.unlinkUser({ userId })
+    await this.sessions?.eraseForUser('telegram', { userId }).catch((err) => logger.error('Telegram: could not erase the chat messages of an unlinked member', { err }))
   }
 
   async status(actor: LinkActor): Promise<LinkStatus> {

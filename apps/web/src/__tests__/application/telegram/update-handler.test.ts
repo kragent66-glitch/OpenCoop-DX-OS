@@ -166,6 +166,7 @@ function build(options: {
   }
   const decide = jest.fn(async () => options.outcome ?? { outcome: 'executed', result: { approved_count: 1 } })
   const notifier = { syncDecision: jest.fn(async () => undefined) }
+  const sessions = { recordUserTurnAndBuildContext: jest.fn(), endFlow: jest.fn(async () => undefined), eraseForUser: jest.fn(async () => 0) }
   const handler = new TelegramUpdateHandler({
     repo: repo as unknown as TelegramRepository,
     proposals: {
@@ -184,10 +185,11 @@ function build(options: {
       requests: { create: jest.fn(async () => 'req-1') } as never,
       householdId: async () => null,
       proposalMessages: proposalMessages,
+      sessions: sessions as never,
     },
     now: () => NOW,
   })
-  return { handler, repo, decide, notifier, current, campaigns, roles, proposalMessages }
+  return { handler, repo, decide, notifier, current, campaigns, roles, proposalMessages, sessions }
 }
 
 let updateId = 1000
@@ -431,10 +433,12 @@ describe('TelegramUpdateHandler', () => {
   })
 
   test('/stop unlinks, and the old button stops working', async () => {
-    const { handler, repo, decide } = build()
+    const { handler, repo, decide, sessions } = build()
     await linkManager(handler, repo)
     const stopped = await handler.handle(text('/stop'))
     expect(stopped.replies[0].text).toBe(TELEGRAM_TEXT.unlinked)
+    // The raw chat messages of the person are erased when the link goes (summaries stay).
+    expect(sessions.eraseForUser).toHaveBeenCalledWith('telegram', { externalUserId: expect.any(String) })
 
     const res = await handler.handle(callback(approveData))
     expect(res.answer_callback?.text).toBe(TELEGRAM_TEXT.notLinked)
