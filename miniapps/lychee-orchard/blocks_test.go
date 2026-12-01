@@ -188,3 +188,21 @@ func TestAnotherCooperativeCannotReachTheBlocksOfThisOne(t *testing.T) {
 		t.Errorf("audits = %v", core.ops())
 	}
 }
+
+func TestBlockNumbersAndNamesAreCheckedBeforeAnyAudit(t *testing.T) {
+	server, store, core, _ := seeded(t)
+	for name, change := range map[string]func(url.Values){
+		"area over int4": func(f url.Values) { f.Set("area_m2", "3000000000") }, "trees over int4": func(f url.Values) { f.Set("tree_count", "2147483648") },
+		"long name": func(f url.Values) { f.Set("name", strings.Repeat("x", 81)) },
+	} {
+		form := blockForm("B1", "hh2") // a household change: the audit must not be written for a block that is refused
+		change(form)
+		mustStatus(t, do(server, "POST", "/blocks", officer, form), 422)
+		if len(core.audits) != 0 {
+			t.Fatalf("%s: audited %v", name, core.ops())
+		}
+		if b, _, _ := store.Block(context.Background(), "LN", "B1"); b.HouseholdID != "hh1" {
+			t.Fatalf("%s: block changed %+v", name, b)
+		}
+	}
+}

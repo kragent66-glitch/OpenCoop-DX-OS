@@ -7,10 +7,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 )
+
+// parseFinite reads a decimal number; NaN and Inf parse without an error, so they are refused here.
+func parseFinite(text string) (float64, error) {
+	x, err := strconv.ParseFloat(text, 64)
+	if err == nil && (math.IsNaN(x) || math.IsInf(x, 0)) {
+		err = errors.New("not a finite number")
+	}
+	return x, err
+}
 
 // viDay writes an ISO day (YYYY-MM-DD) as dd/mm/yyyy; anything else comes back unchanged.
 func viDay(iso string) string {

@@ -236,7 +236,7 @@ func (f *fakeStore) RecordSpray(ctx context.Context, htx string, in SprayInput, 
 	if !inWindow(in.SprayedOn, today, sprayBackDays) {
 		return SprayResult{}, &WindowError{"sprayed_on", addDays(today, -sprayBackDays), today}
 	}
-	if in.DoseAmount <= 0 || (in.DoseUnit != "ML_PER_16L" && in.DoseUnit != "G_PER_16L") || in.Tanks < 1 || in.Tanks > 500 {
+	if !sprayDoseOK(in.DoseAmount) || (in.DoseUnit != "ML_PER_16L" && in.DoseUnit != "G_PER_16L") || in.Tanks < 1 || in.Tanks > 500 {
 		return SprayResult{}, &RuleError{"Liều pha phải lớn hơn 0, đơn vị ml hoặc g trên bình 16 lít, số bình từ 1 đến 500."}
 	}
 	var result SprayResult
@@ -483,7 +483,7 @@ func (f *fakeStore) RemoveLot(_ context.Context, htx, batch, lot string) error {
 func (f *fakeStore) SaveIrradiation(_ context.Context, htx, batch string, r Irradiation) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if r.On == "" || r.DoseKgy <= 0 || r.DoseKgy >= 1000 || strings.TrimSpace(r.Facility) == "" || strings.TrimSpace(r.CertNo) == "" {
+	if !irradiationDayOK(r.On) || !irradiationDoseOK(r.DoseKgy) || strings.TrimSpace(r.Facility) == "" || strings.TrimSpace(r.CertNo) == "" {
 		return &RuleError{"Hồ sơ chiếu xạ cần đủ bốn mục: cơ sở (tối đa 120 ký tự), ngày, liều kGy (lớn hơn 0), số giấy chứng nhận (tối đa 60 ký tự)."}
 	}
 	i, err := f.openBatch(htx, batch)

@@ -84,7 +84,7 @@ func (s *Server) listSprays(w http.ResponseWriter, r *http.Request, c Claims) {
 // addSpray records a spray. A farmer writes only on the block of their own household, which the store checks again on the
 // locked block row; a spray that puts an earlier lot inside its period flags the lot and audits PHI_BREACH_FOUND.
 func (s *Server) addSpray(w http.ResponseWriter, r *http.Request, c Claims) {
-	dose, doseErr := strconv.ParseFloat(trimmed(r.Form.Get("dose_amount")), 64)
+	dose, doseErr := parseFinite(trimmed(r.Form.Get("dose_amount")))
 	tanks, tanksErr := strconv.Atoi(trimmed(r.Form.Get("tanks")))
 	if doseErr != nil || tanksErr != nil {
 		s.spraysPage(w, r, c, http.StatusUnprocessableEntity, "Liều pha và số bình là số.")

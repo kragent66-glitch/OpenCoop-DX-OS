@@ -143,6 +143,11 @@ func (s *Server) saveBlock(w http.ResponseWriter, r *http.Request, c Claims) {
 			}
 		}
 	}
+	if err := validateBlock(&block); err != nil { // before the audit: a refused block must leave no entry behind
+		status, msg := failure(err)
+		s.blocksPage(w, r, c, status, msg)
+		return
+	}
 	// A change of household changes who may write on the block: it is audited first, so nothing changes when the core does not take it.
 	if before.HouseholdID != block.HouseholdID {
 		callCtx, cancel := context.WithTimeout(ctx, coreHookTimeout)

@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -160,6 +161,22 @@ var blockCodePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$`)
 
 const defaultVariety = "Vải thiều Thanh Hà"
 
+const maxInt4 = 2147483647 // the largest value of the int4 columns (area_m2, tree_count)
+
+// sprayDoseOK and irradiationDoseOK are written so that NaN and Inf fail: every comparison with NaN is false, and the
+// values must also survive the rounding to the column scale (numeric(10,2) and numeric(6,3)) as something above 0.
+func sprayDoseOK(x float64) bool { return math.Round(x*100) >= 1 && x <= 99999999 }
+
+func irradiationDoseOK(x float64) bool { return math.Round(x*1000) >= 1 && x <= 999 }
+
+// irradiationDayOK: a real day from the year 2000 to 2100 (Go reads year 0, the database refuses it).
+func irradiationDayOK(day string) bool {
+	if _, err := time.Parse(dateFormat, day); err != nil {
+		return false
+	}
+	return day >= "2000-01-01" && day <= "2100-12-31"
+}
+
 // validateBlock checks the block the way its table does (so the form gets a message, not a constraint error) and fills the default variety.
 func validateBlock(b *Block) error {
 	if b.Variety == "" {
@@ -170,8 +187,8 @@ func validateBlock(b *Block) error {
 		return &RuleError{"Mã khối gồm chữ, số, gạch ngang hoặc gạch dưới, tối đa 40 ký tự."}
 	case utf8.RuneCountInString(b.Name) < 1 || utf8.RuneCountInString(b.Name) > 80:
 		return &RuleError{"Tên khối từ 1 đến 80 ký tự."}
-	case b.AreaM2 < 0 || b.TreeCount < 0:
-		return &RuleError{"Diện tích và số cây không âm."}
+	case b.AreaM2 < 0 || b.TreeCount < 0 || b.AreaM2 > maxInt4 || b.TreeCount > maxInt4:
+		return &RuleError{"Diện tích và số cây từ 0 đến 2147483647."}
 	case utf8.RuneCountInString(b.Variety) > 60 || utf8.RuneCountInString(b.PUC) > 40 || utf8.RuneCountInString(b.GlobalGAP) > 60:
 		return &RuleError{"Giống tối đa 60, mã vùng trồng tối đa 40, số GlobalGAP tối đa 60 ký tự."}
 	}

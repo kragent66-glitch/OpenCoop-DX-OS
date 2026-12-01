@@ -214,3 +214,14 @@ func TestValidateBlock(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockSizesStayUnderInt4(t *testing.T) {
+	for name, b := range map[string]Block{"area": {Code: "B1", Name: "x", AreaM2: 2147483648}, "trees": {Code: "B1", Name: "x", TreeCount: 2147483648}} {
+		if validateBlock(&b) == nil {
+			t.Errorf("%s over int4 accepted", name)
+		}
+	}
+	if b := (Block{Code: "B1", Name: "x", AreaM2: 2147483647, TreeCount: 2147483647}); validateBlock(&b) != nil {
+		t.Error("the int4 maximum was refused")
+	}
+}

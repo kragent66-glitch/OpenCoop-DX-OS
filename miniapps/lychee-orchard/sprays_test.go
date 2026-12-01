@@ -117,3 +117,21 @@ func TestCoreFailureOnASprayIs502AndStoresNothing(t *testing.T) {
 		t.Error("the flag survived the rollback")
 	}
 }
+
+// NaN and Inf parse without an error and slip past `<= 0 || > max`; the forms must refuse them and store nothing.
+func TestNonFiniteSprayDoseIsRefused(t *testing.T) {
+	server, store, core, product := seeded(t)
+	for _, dose := range []string{"NaN", "Inf", "-Inf", "+Inf", "1e999", "0.004"} {
+		form := sprayForm("B1", "2026-12-01", product.ID)
+		form.Set("dose_amount", dose)
+		rec := do(server, "POST", "/sprays", officer, form)
+		mustStatus(t, rec, 422)
+		contains(t, rec, "Liều pha")
+		if sprays, _ := store.Sprays(context.Background(), "LN", "", 10); len(sprays) != 0 {
+			t.Fatalf("dose %q stored %+v", dose, sprays)
+		}
+	}
+	if len(core.audits) != 0 {
+		t.Errorf("audits = %v", core.ops())
+	}
+}
