@@ -139,7 +139,8 @@ insert into app_tea.fresh_leaf_tickets (id, htx_profile_id, ticket_no, household
   select 'rt-ticket', h.htx_profile_id, 'RT-TKT', h.id, p.id, (select id from app_tea.leaf_grades order by id limit 1), now(), 10, 0, 10, 1000, 10000, 'rt-user'
   from app_tea.parcels p join core.households h on h.id = p.household_id order by p.id limit 1;
 insert into app_tea.settlement_periods (id, htx_profile_id, code, date_from, date_to, created_by_id)
-  select 'rt-period', id, 'RT-PERIOD', date '2026-01-01', date '2026-01-31', 'rt-user' from core.htx_profiles order by htx_code limit 1;
+  select 'rt-period', p.id, 'RT-PERIOD', date '2026-01-01', date '2026-01-31', 'rt-user' from core.htx_profiles p
+  where exists (select 1 from core.households h where h.htx_profile_id = p.id) order by p.htx_code limit 1;  -- a cooperative with households (BT and ST have none), for the settlement below
 insert into app_tea.member_settlements (id, period_id, household_id, leaf_net_kg, leaf_amount_vnd, advances_vnd, debt_in_vnd, payable_vnd, debt_out_vnd)
   select 'rt-settlement', 'rt-period', h.id, 10, 10000, 0, 0, 10000, 0 from core.households h join core.htx_profiles x on x.id = h.htx_profile_id
   where x.id = (select htx_profile_id from app_tea.settlement_periods where id = 'rt-period') order by h.id limit 1;

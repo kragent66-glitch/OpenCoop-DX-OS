@@ -1,0 +1,73 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Đóng gói và lô xuất</h1>
+{{with .Data}}<h2>Phiếu chưa đóng gói</h2>
+<p>Một mẻ chỉ gồm phiếu của đúng một thị trường: hàng nội địa không trộn vào mẻ xuất. Khối lượng đầu vào là tổng các phiếu đã chọn; thành phẩm không được lớn hơn. Hao hụt quá {{printf "%.2f" .Threshold}}% thì phải ghi lý do, và trưởng HTX được báo.</p>
+{{if .Open}}<form method="post" action="{{$.Action "/intake/batches"}}">
+<table>
+<thead><tr><th></th><th>Thị trường</th><th>Vườn</th><th>Ngày thu</th><th>Loại</th><th>Khối lượng (kg)</th></tr></thead>
+<tbody>
+{{range .Open}}<tr>
+<td><label><input type="checkbox" name="ticket" value="{{.ID}}"> Chọn</label></td>
+<td data-label="Thị trường">{{.Market}}</td>
+<td data-label="Vườn">{{.OrchardCode}}</td>
+<td data-label="Ngày thu">{{day .HarvestedOn}}</td>
+<td data-label="Loại">{{.Grade}}</td>
+<td data-label="Khối lượng (kg)">{{number .WeightKg}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+<label>Thị trường của mẻ <select name="market_code" required>
+{{range .Markets}}<option value="{{.Code}}">{{.Code}} – {{.NameVI}}</option>
+{{end}}</select></label>
+<label>Cơ sở đóng gói <select name="facility_code">
+<option value="">Không ghi</option>
+{{range .Facilities}}<option value="{{.Code}}">{{.Code}} – {{.Name}}</option>
+{{end}}</select></label>
+<label>Ngày đóng gói <input name="packed_on" type="date" max="{{.Today}}" value="{{.Today}}" required></label>
+<label>Khối lượng thành phẩm (kg) <input name="kg_out" type="number" min="0.1" step="0.1" required></label>
+<label>Số thùng <input name="box_count" type="number" min="1" step="1" required></label>
+<label>Quy cách thùng <input name="box_spec" maxlength="60" placeholder="ví dụ thùng 10 kg, 12 quả"></label>
+<label>Lý do hao hụt (khi vượt ngưỡng) <input name="shrinkage_reason" maxlength="200"></label>
+<button type="submit">Lưu mẻ đóng gói</button>
+</form>
+{{else}}<p class="empty">Không còn phiếu nào chờ đóng gói.</p>
+{{end}}<h2>Mẻ đóng gói</h2>
+{{if .Batches}}<table>
+<thead><tr><th>Ngày</th><th>Thị trường</th><th>Cơ sở</th><th>Vào / ra (kg)</th><th>Hao hụt</th><th>Thùng</th><th>Lô xuất</th></tr></thead>
+<tbody>
+{{range .Batches}}<tr>
+<td data-label="Ngày">{{day .PackedOn}}</td>
+<td data-label="Thị trường">{{.Market}}</td>
+<td data-label="Cơ sở">{{if .FacilityCode}}{{.FacilityCode}}{{else}}Không ghi{{end}}</td>
+<td data-label="Vào / ra (kg)">{{number .KgIn}} / {{number .KgOut}} ({{.TicketCount}} phiếu)</td>
+<td data-label="Hao hụt">{{printf "%.2f" .ShrinkagePct}}%{{if .ShrinkageReason}} – {{.ShrinkageReason}}{{end}}</td>
+<td data-label="Thùng">{{.BoxCount}}{{if .BoxSpec}} × {{.BoxSpec}}{{end}}</td>
+<td data-label="Lô xuất">{{if .LotCode}}<a href="{{$.Href (printf "/intake/lots/%s/label" .LotCode)}}">{{.LotCode}}</a>{{else}}<form method="post" action="{{$.Action "/intake/lots"}}">
+<input type="hidden" name="batch_id" value="{{.ID}}">
+<label>Kho lạnh <select name="cold_room_code">
+<option value="">Không ghi</option>
+{{range $.Data.ColdRooms}}<option value="{{.Code}}">{{.Code}} – {{.Name}}</option>
+{{end}}</select></label>
+<button type="submit">Kiểm mã số và tạo lô</button>
+</form>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">Chưa có mẻ đóng gói nào.</p>
+{{end}}<h2>Lô xuất</h2>
+{{if .Lots}}<table>
+<thead><tr><th>Mã lô</th><th>Thị trường</th><th>Mã vùng trồng</th><th>Cơ sở đóng gói</th><th>Kho lạnh</th><th></th></tr></thead>
+<tbody>
+{{range .Lots}}<tr>
+<td data-label="Mã lô" class="ready">{{.LotCode}}</td>
+<td data-label="Thị trường">{{.Market}}</td>
+<td data-label="Mã vùng trồng">{{if .PUCCodes}}{{join .PUCCodes ", "}}{{else}}Không có{{end}}</td>
+<td data-label="Cơ sở đóng gói">{{if .PHCCode}}{{.PHCCode}}{{else}}Không có{{end}}</td>
+<td data-label="Kho lạnh">{{if .ColdRoomCode}}{{.ColdRoomCode}}{{else}}Không ghi{{end}}</td>
+<td><a href="{{$.Href (printf "/intake/lots/%s/label" .LotCode)}}">In tem</a> · <a href="{{$.Href (printf "/public/%s/lot/%s" $.Data.Htx .QRToken)}}">Trang công khai</a></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">Chưa có lô xuất nào.</p>
+{{end}}{{end}}{{end}}

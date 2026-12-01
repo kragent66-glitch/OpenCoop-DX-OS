@@ -19,8 +19,12 @@ describe('demo cooperatives of the seed', () => {
     expect(byCode('ST')).toMatchObject({ name: 'HTX Nuôi Tôm Sóc Trăng', cropTypes: ['Tôm thẻ chân trắng'], enabledPacks: [] })
   })
 
-  it('has exactly TC, LB and ST', () => {
-    expect(DEMO_COOPERATIVES.map((c) => c.code).sort()).toEqual(['LB', 'ST', 'TC'])
+  it('adds BT, a dragon fruit cooperative, with no pack', () => {
+    expect(byCode('BT')).toMatchObject({ name: 'HTX Thanh Long Hàm Thuận Nam', cropTypes: ['Thanh long ruột trắng'], enabledPacks: [] })
+  })
+
+  it('has exactly TC, LB, ST and BT', () => {
+    expect(DEMO_COOPERATIVES.map((c) => c.code).sort()).toEqual(['BT', 'LB', 'ST', 'TC'])
   })
 
   it('names only packs that exist', () => {
@@ -28,7 +32,7 @@ describe('demo cooperatives of the seed', () => {
   })
 
   it('uses distinct ids and phones', () => {
-    expect(new Set(DEMO_COOPERATIVES.map((c) => c.id)).size).toBe(3)
-    expect(new Set(DEMO_COOPERATIVES.map((c) => c.phone)).size).toBe(3)
+    expect(new Set(DEMO_COOPERATIVES.map((c) => c.id)).size).toBe(4)
+    expect(new Set(DEMO_COOPERATIVES.map((c) => c.phone)).size).toBe(4)
   })
 })

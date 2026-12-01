@@ -1,0 +1,58 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Mã vùng trồng và cơ sở đóng gói</h1>
+{{with .Data}}<h2>Mã vùng trồng (PUC)</h2>
+{{if .Areas}}<table>
+<thead><tr><th>Mã</th><th>Thị trường</th><th>Hiệu lực</th><th>Chứng nhận</th></tr></thead>
+<tbody>
+{{range .Areas}}<tr>
+<td data-label="Mã">{{.Code}}</td>
+<td data-label="Thị trường">{{if .AllowedMarkets}}{{join .AllowedMarkets ", "}}{{else}}Chưa có{{end}}</td>
+<td data-label="Hiệu lực">{{day .ValidFrom}} đến {{day .ValidTo}}{{if .ValidTo.Before $.Data.Today}} <span class="pill danger">Hết hạn</span>{{end}}</td>
+<td data-label="Chứng nhận">{{if .CertFileKey}}<a href="{{$.Href (printf "/manage/codes/puc/%s/certificate" .Code)}}">Tải chứng nhận</a>{{else}}Chưa có tệp{{end}}
+<form method="post" enctype="multipart/form-data" action="{{$.Action (printf "/manage/codes/puc/%s/certificate" .Code)}}">
+<label>Tệp scan (PDF, JPEG, PNG, WebP; tối đa 10 MB) <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label>
+<button type="submit" class="secondary">Tải lên</button>
+</form></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">Chưa có mã vùng trồng nào.</p>
+{{end}}<form method="post" action="{{$.Action "/manage/codes/puc"}}">
+<label>Mã vùng trồng <input name="code" maxlength="40" required></label>
+<label>Hiệu lực từ <input name="valid_from" type="date" required></label>
+<label>Đến <input name="valid_to" type="date" required></label>
+<fieldset><legend>Thị trường được phép</legend>
+{{range .Markets}}<label><input type="checkbox" name="markets" value="{{.Code}}"> {{.Code}} – {{.NameVI}}</label>
+{{else}}<p>Hãy khai thị trường trước ở mục Thị trường.</p>
+{{end}}</fieldset>
+<button type="submit">Lưu mã vùng trồng</button>
+</form>
+<h2>Cơ sở đóng gói (PHC)</h2>
+{{if .Facilities}}<table>
+<thead><tr><th>Mã</th><th>Tên</th><th>Thị trường</th><th>Hết hạn</th><th>Chứng nhận</th></tr></thead>
+<tbody>
+{{range .Facilities}}<tr>
+<td data-label="Mã">{{.Code}}</td>
+<td data-label="Tên">{{.Name}}</td>
+<td data-label="Thị trường">{{if .AllowedMarkets}}{{join .AllowedMarkets ", "}}{{else}}Chưa có{{end}}</td>
+<td data-label="Hết hạn">{{day .ValidTo}}{{if .ValidTo.Before $.Data.Today}} <span class="pill danger">Hết hạn</span>{{end}}</td>
+<td data-label="Chứng nhận">{{if .CertFileKey}}<a href="{{$.Href (printf "/manage/codes/phc/%s/certificate" .Code)}}">Tải chứng nhận</a>{{else}}Chưa có tệp{{end}}
+<form method="post" enctype="multipart/form-data" action="{{$.Action (printf "/manage/codes/phc/%s/certificate" .Code)}}">
+<label>Tệp scan (PDF, JPEG, PNG, WebP; tối đa 10 MB) <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label>
+<button type="submit" class="secondary">Tải lên</button>
+</form></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">Chưa có cơ sở đóng gói nào.</p>
+{{end}}<form method="post" action="{{$.Action "/manage/codes/phc"}}">
+<label>Mã cơ sở đóng gói <input name="code" maxlength="40" required></label>
+<label>Tên cơ sở <input name="name" maxlength="80" required></label>
+<label>Hết hạn <input name="valid_to" type="date" required></label>
+<fieldset><legend>Thị trường được phép</legend>
+{{range .Markets}}<label><input type="checkbox" name="markets" value="{{.Code}}"> {{.Code}} – {{.NameVI}}</label>
+{{end}}</fieldset>
+<button type="submit">Lưu cơ sở đóng gói</button>
+</form>
+{{end}}{{end}}

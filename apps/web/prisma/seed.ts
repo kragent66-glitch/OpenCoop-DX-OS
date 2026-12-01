@@ -39,7 +39,8 @@ interface HouseholdSeed {
   parcels: ParcelSeed[]
 }
 
-// Households and parcels by cooperative code; profile and packs come from demo-cooperatives.ts. ST has none: its data is the shrimp-farm demo.
+// Households and parcels by cooperative code; profile and packs come from demo-cooperatives.ts. ST and BT have none: their data is the
+// shrimp-farm and dragon-fruit demos.
 const HOUSEHOLDS: Record<string, HouseholdSeed[]> = {
   TC: [
     {

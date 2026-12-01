@@ -17,6 +17,9 @@ DEMO_USERS = {
     "manager_st": ("manager", "ST"),
     "officer_st": ("officer", "ST"),
     "farmer_st": ("farmer", "ST"),
+    "manager_bt": ("manager", "BT"),
+    "officer_bt": ("officer", "BT"),
+    "farmer_bt": ("farmer", "BT"),
     "accountant_tc": ("accountant", "TC"),
     "platform_admin": ("platform_admin", None),
 }

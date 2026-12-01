@@ -1,0 +1,34 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Bảng giá ngày</h1>
+<p>Giá công bố theo ngày, thị trường và loại quả (đồng mỗi kg). Lúc cân, đơn giá được chép cứng vào phiếu, nên sửa bảng giá sau đó không đổi phiếu đã cân.</p>
+{{with .Data}}<form method="get" class="toolbar" action="{{$.Action "/manage/prices"}}">
+<label>Ngày <input name="day" type="date" value="{{day2 .Day}}"></label>
+<button type="submit" class="secondary">Xem</button>
+</form>
+{{if .Grades}}<table>
+<thead><tr><th>Loại quả</th>{{range .Markets}}<th>{{.Code}}</th>{{end}}</tr></thead>
+<tbody>
+{{range $g := .Grades}}<tr>
+<td data-label="Loại quả">{{$g.Code}} – {{$g.NameVI}}{{if $g.MinWeightG}} (từ {{$g.MinWeightG}} g){{end}}</td>
+{{range $m := $.Data.Markets}}<td data-label="{{$m.Code}}">{{with $.Data.PriceOf $m.Code $g.Code}}{{.}}{{else}}Chưa công bố{{end}}</td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+<h2>Công bố giá ngày {{day .Day}}</h2>
+<form method="post" action="{{$.Action "/manage/prices"}}">
+<input type="hidden" name="price_date" value="{{day2 .Day}}">
+<label>Thị trường <select name="market_code" required>
+{{range .Markets}}<option value="{{.Code}}">{{.Code}} – {{.NameVI}}</option>
+{{end}}</select></label>
+<label>Loại quả <select name="grade_code" required>
+{{range .Grades}}<option value="{{.Code}}">{{.Code}} – {{.NameVI}}</option>
+{{end}}</select></label>
+<label>Giá (đồng/kg) <input name="price_vnd" type="number" min="0" max="10000000" step="1" required></label>
+<button type="submit">Công bố giá</button>
+</form>
+{{else}}<p class="empty">HTX chưa có loại quả nào.</p>
+<form method="post" action="{{$.Action "/manage/grades/defaults"}}">
+<button type="submit">Thêm bốn loại thường dùng (G1, G2, G3, loại bỏ)</button>
+</form>
+{{end}}{{end}}{{end}}
