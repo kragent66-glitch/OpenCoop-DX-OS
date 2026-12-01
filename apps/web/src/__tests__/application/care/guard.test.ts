@@ -65,9 +65,20 @@ describe('care reply rendering: one pass, a grounding value is never scanned aga
   })
 })
 
+describe('care reply rendering: a product with no URL (the real tea-shop catalogue)', () => {
+  const shop: CareGrounding = { ...G, products: G.products.map((p) => ({ ...p, url: null })) }
+  it('renders {product_link} as the shop link and does not hand off', () => {
+    const out = renderCareReply(['Dạ, {product:P1} giá {price:P1} ạ, xem thêm tại {product_link:P1}.'], shop, SID)
+    expect(out).toEqual({ ok: true, parts: ['Dạ, Chè Shan 100g giá 120.000đ ạ, xem thêm tại https://x.test/apps/tea-shop/public/TC?care=sess-1.'], products: ['P1'] })
+  })
+  it('still refuses it when there is no shop link either', () => {
+    expect(renderCareReply(['{product_link:P1}'], { ...shop, shop_url: null }, SID).ok).toBe(false)
+  })
+})
+
 describe('care reply rendering: unknown placeholders fail', () => {
   it.each([
-    '{price:P9}', '{product:P9}', '{lot:TC-CHE-1}', '{lot_link:X}', '{product_link:P2}', '{cert:VG-1}', '{price:}', '{foo:P1}', '{price}', '{phone2}',
+    '{price:P9}', '{product:P9}', '{lot:TC-CHE-1}', '{lot_link:X}', '{product_link:P9}', '{cert:VG-1}', '{price:}', '{foo:P1}', '{price}', '{phone2}',
     '{shop} {price:p1}', '{{shop}}', 'Giá {price:P1', 'Giá price:P1}', '{ shop }',
   ])('refuses "%s"', (text) => {
     expect(render(text).ok).toBe(false)
@@ -86,7 +97,7 @@ const REFUSED: Record<string, string[]> = {
   'currency symbols': ['$50', '50$', '€5', '£5', '¥500', '₫50', '₩500', '₹50', '₿', '฿5', 'giá ¢', '¤'],
   'currency and scale words': [
     'năm mươi nghìn', 'năm chục', 'hai chục', 'một triệu', 'một tỷ', 'hai tỉ', 'một trăm', 'ba trăm nghìn', 'bốn ngàn', 'một đồng', 'tám vnđ', 'chín vnd', 'mười usd', 'vài xu', 'hai nghin', 'ba trieu',
-    'NGHÌN', 'Triệu', 'ĐỒNG', 'USD', 'giá năm mươi', 'giá một', 'giá mười ạ', 'giá hai', 'bốn k', 'năm k', 'mười K', 'rưỡi triệu', 'giá  ba', 'tri\u1ec7u',
+    'NGHÌN', 'Triệu', 'ĐỒNG', 'USD', 'giá năm mươi', 'giá một', 'giá mười ạ', 'giá hai', 'bốn k', 'năm k', 'mười K', 'mười lăm k', 'hai lăm k', 'mốt k', 'tư nghìn', 'ba mươi ka', 'rưỡi triệu', 'giá  ba', 'tri\u1ec7u',
   ],
   'handles, domains and schemes': [
     '@evilshop', 'liên hệ @ai_do', 'a@b', 'evil.com', 'bit.ly/x', 't.ly', 'is.gd/abc', 'evil.cc', 'evil.ru', 'shop.example/evil', 'www.evil', 'x.test', 'đặt tại shop.vn', 'vào zalo.me',

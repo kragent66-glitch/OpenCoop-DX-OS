@@ -46,7 +46,7 @@ SYSTEM_PROMPT = (
     "{price:<mã sản phẩm>} là giá, {product:<mã sản phẩm>} là tên và quy cách, {lot:<mã lô>} là mã lô, {lot_link:<mã lô>} là đường dẫn truy xuất, "
     "{product_link:<mã sản phẩm>} là trang sản phẩm, {shop} là trang cửa hàng, {htx_page} là trang của hợp tác xã, {phone} là số điện thoại, "
     "{address} là địa chỉ, {cert:<số chứng nhận>} là chứng nhận. Mã trong chỗ giữ chỗ phải đúng mã có trong grounding. "
-    "Ví dụ: \"Dạ, {product:P1} hiện giá {price:P1} ạ, anh/chị xem thêm tại {product_link:P1}.\" hoặc \"Anh/chị gọi {phone} để được hỗ trợ ạ.\" "
+    "Ví dụ: \"Dạ, {product:P1} hiện giá {price:P1} ạ, anh/chị đặt tại {shop} ạ.\" hoặc \"Anh/chị gọi {phone} để được hỗ trợ ạ.\" "
     "Ngoài chỗ giữ chỗ chỉ viết chữ thường, không chữ số, không ký hiệu tiền, không từ chỉ số tiền (đồng, nghìn, triệu...), không địa chỉ web, không @. "
     "reply_parts gồm 1 đến 3 đoạn, mỗi đoạn tối đa 280 ký tự; quick_replies là gợi ý trả lời nhanh cho cán bộ (cùng quy tắc). "
     "intent là một trong: " + ", ".join(INTENTS) + "."

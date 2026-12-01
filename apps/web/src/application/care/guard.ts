@@ -16,19 +16,20 @@ const PLACEHOLDER = re('\\{(?:(price|product|lot|lot_link|product_link|cert):([^
 /** The mask the redactor writes (`providers/redaction.py` MASK): a model that saw masked data may echo it. */
 const REDACTION_MARK = '[đã ẩn]'
 
+const DIGIT_WORD = '(?:không|một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín|mười|linh|lẻ)'
 const NUMBER_WORD = '(?:một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|mươi|lẻ|rưỡi)'
 // Words that make an amount, as whole words. `đồng ý`, `xu hướng` and `năm nay` are ordinary speech and stay allowed.
 const AMOUNT_WORDS = re(
   [
     '(?<!\\p{L})(?:đồng(?! (?:ý|thời|bộ|nghiệp))|vnđ|vnd|usd|nghìn|nghin|ngàn|triệu|trieu|tỷ|tỉ|chục|trăm|xu(?! hướng))(?!\\p{L})',
     `(?<!\\p{L})giá\\s+${NUMBER_WORD}(?!\\p{L})(?!\\s+(?:nay|ngoái|sau|trước|mới|qua))`,
-    `(?<!\\p{L})${NUMBER_WORD}\\s+k(?!\\p{L})`,
+    // A number word before a unit letter (`mười lăm k`, `hai lăm ka`): the union also takes lăm, mốt, tư, linh.
+    `(?<!\\p{L})(?:${NUMBER_WORD}|${DIGIT_WORD})\\s+(?:k|ka|đ|tr|củ)(?!\\p{L})`,
     // English number and currency words (whole words).
     '(?<![\\p{L}])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|dollars?|dong)(?![\\p{L}])',
   ].join('|')
 )
 // Four or more Vietnamese digit words in a row, in any spacing: a number or a phone read out in words.
-const DIGIT_WORD = '(?:không|một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín|mười|linh|lẻ)'
 const DIGIT_RUN = re(`(?<!\\p{L})${DIGIT_WORD}(?:[\\s,.-]*${DIGIT_WORD}){3,}(?!\\p{L})`)
 const NUMBER = re('\\p{N}')
 const CURRENCY = re('[\\p{Sc}$€£¥]')
@@ -82,9 +83,12 @@ function renderOne(part: string, g: CareGrounding, sessionId: string, products: 
       case 'product': return `${p!.name} ${p!.pack}`
       case 'lot': return l!.code
       case 'lot_link': return l!.url
-      case 'product_link':
-        if (!p!.url) unknown = true
-        return p!.url ? withCareRef(p!.url, sessionId) : ''
+      case 'product_link': {
+        // The catalogue has no product pages yet: fall back to the shop link, with the same rule as {shop}.
+        const link = p!.url ?? g.shop_url
+        if (!link) unknown = true
+        return link ? withCareRef(link, sessionId) : ''
+      }
       default: return `${c!.kind} số ${c!.number}, hạn ${fmtDay(c!.expires_on)}`
     }
   })
