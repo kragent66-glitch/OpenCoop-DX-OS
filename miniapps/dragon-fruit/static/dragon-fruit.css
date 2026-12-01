@@ -328,3 +328,13 @@ input[name="weight_kg"], input[name="kg_out"] { font-size: 1.35rem; font-weight:
   .df-journey li + li { border-left: 0; }
 }
 
+/* ---------- 16. Small fixes of the shared look inside the plugin ---------- */
+/* A form inside a tile or a card is just its button, not a second card. */
+.df-stat form, .df-cycle form, .df-card form { padding: 0; background: none; border: 0; box-shadow: none; }
+/* Notes and empty states in the soft pink of the fruit instead of the shared blue. */
+.notice, .empty { color: var(--df-skin-deep); background: var(--df-blush); border-color: var(--df-line); }
+/* A key and value table (trace page, label): on a phone the shared stylesheet stacks the cells and prints each cell's
+   label before it, so the key column would show twice. */
+@media (max-width: 640px) {
+  table.df-facts th { display: none; }
+}
