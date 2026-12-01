@@ -821,6 +821,8 @@ services:
 
   mattermost:
     image: mattermost/mattermost-team-edition:12.1.0
+    # Mattermost publishes amd64 images only: on an arm64 host (Apple Silicon) Docker runs it under emulation; no effect on amd64.
+    platform: linux/amd64
     container_name: opentea-mattermost
     restart: always
 

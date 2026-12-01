@@ -3,6 +3,8 @@
 
 -- docker/postgres-init.sql
 CREATE DATABASE keycloak;
+-- Mattermost (make up-chat) keeps its own database; on an existing volume make up-chat creates it (this file runs only on initdb).
+CREATE DATABASE mattermost;
 
 -- Keycloak requires its own db and user
 CREATE USER keycloak WITH PASSWORD 'keycloak';
