@@ -44,8 +44,12 @@ class FakeStore implements WorkflowCoreStore {
   async release(key: WorkflowRunKey) {
     this.runs.delete(this.k(key))
   }
+  careOff = false
   async careHtxCodes() {
-    return ['TC']
+    return this.careOff ? [] : ['TC']
+  }
+  async htxName() {
+    return 'HTX Thử'
   }
   async careSession(htxCode: string, id: string) {
     const found = this.sessions.get(id)
@@ -77,7 +81,7 @@ function setup(session: Partial<CareSessionFacts> | null = {}) {
   const sent: AppNotification[] = []
   let result: AppNotifyResult = { limited: false, queued: { in_app: 1, telegram: 0 } }
   const notifier = { send: jest.fn(async (_c: unknown, n: AppNotification, _budget?: unknown) => { sent.push(n); return result }) }
-  const sessions = { recordAssistantTurn: jest.fn(async (..._args: unknown[]) => undefined) }
+  const sessions = { recordAssistantTurn: jest.fn(async (..._args: unknown[]) => undefined), markEntered: jest.fn(async (..._args: unknown[]) => undefined) }
   const telegram = { enqueue: jest.fn(async (..._args: unknown[]) => undefined) }
   const service = new WorkflowCoreService({ store, notifier, sessions, telegram, now: () => NOW })
   // The events the outbox holds: 1 idle, 2 handed off, 3 delivered (of order-1), 4 delivered of another cooperative.
@@ -162,6 +166,15 @@ describe('care.handoff_notify', () => {
     await manager.service.run('care.handoff_notify', ctx, { eventId: 2 })
     expect(manager.sent[0].link).toBe(`/manager/conversations/${SESSION}`)
   })
+  it('does not notify the person who clicked the takeover, but does notify the one a manager reassigned it to', async () => {
+    const t = setup({ status: 'handed_off', assignedTo: 'user-7' })
+    t.store.events.set(8, { topic: 'chat.session.handed_off', htxCode: 'TC', subject: SESSION, payload: { session_id: SESSION, assigned_to: 'user-7', actor: 'user-7' } })
+    t.store.events.set(9, { topic: 'chat.session.handed_off', htxCode: 'TC', subject: SESSION, payload: { session_id: SESSION, assigned_to: 'user-7', actor: 'manager-1' } })
+    expect(await t.service.run('care.handoff_notify', ctx, { eventId: 8 })).toMatchObject({ status: 'skipped', reason: 'self_takeover' })
+    expect(t.sent).toHaveLength(0)
+    expect((await t.service.run('care.handoff_notify', ctx, { eventId: 9 })).status).toBe('done')
+    expect(t.sent[0].audience).toEqual({ users: ['user-7'] })
+  })
   it('notifies the officers when nobody took it', async () => {
     const t = setup({ status: 'handed_off', assignedTo: null })
     await t.service.run('care.handoff_notify', ctx, { eventId: 2 })
@@ -176,13 +189,30 @@ describe('care.handoff_notify', () => {
   })
 })
 
+describe('care off for the cooperative', () => {
+  it.each([
+    ['care.nudge_staff', { eventId: 1 }],
+    ['care.handoff_notify', { eventId: 2 }],
+    ['care.feedback_request', { eventId: 3, subject: 'order-1' }],
+  ] as const)('%s skips with care_off, sends nothing and frees the run', async (op, input) => {
+    const t = setup()
+    t.store.careOff = true
+    expect(await t.service.run(op, ctx, input)).toMatchObject({ status: 'skipped', reason: 'care_off' })
+    expect(t.sent).toHaveLength(0)
+    expect(t.telegram.enqueue).not.toHaveBeenCalled()
+    expect(t.store.runs.size).toBe(0)
+  })
+})
+
 describe('care.feedback_request', () => {
   const input = { eventId: 3, subject: 'order-1' }
   it('asks one fixed polite question in the telegram chat and records the session as asked', async () => {
     const t = setup()
     expect((await t.service.run('care.feedback_request', ctx, input)).status).toBe('done')
     expect(t.sessions.recordAssistantTurn).toHaveBeenCalledWith('TC', SESSION, expect.stringContaining('ý kiến'), null, 'open')
-    expect(t.telegram.enqueue).toHaveBeenCalledWith([expect.objectContaining({ htxCode: 'TC', chatId: '555', op: 'send', purpose: 'reply' })])
+    expect(t.telegram.enqueue).toHaveBeenCalledWith([expect.objectContaining({ htxCode: 'TC', chatId: '555', op: 'send', purpose: 'reply', text: expect.stringMatching(/^\[HTX Thử\] Cảm ơn/) })])
+    // The customer's next message goes to this cooperative.
+    expect(t.sessions.markEntered).toHaveBeenCalledWith('TC', SESSION)
     expect(await t.store.wasAsked('TC', SESSION)).toBe(true)
   })
   it('does not ask the same session twice, even for another order', async () => {
@@ -259,6 +289,12 @@ describe('care.daily_digest', () => {
     expect(t.sent[0].body).toContain('2')
     expect(t.sent[0].body.split('\n').filter((l) => l.startsWith('- '))).toHaveLength(5)
     expect(t.sent[0].body.length).toBeLessThanOrEqual(500)
+  })
+  it('drops a digest line that fails the reply allowlist (a digit, a phone, a link) before it reaches the manager', async () => {
+    const t = setup()
+    t.store.digest = { sessions: 3, waiting: 0, lines: ['hỏi về chè shan', 'khách Lan gọi 0912345678', 'xem evil.com', 'giá 120k ạ', 'cần thêm quà tặng'] }
+    await t.service.run('care.daily_digest', ctx, {})
+    expect(t.sent[0].body.split('\n').filter((l) => l.startsWith('- '))).toEqual(['- hỏi về chè shan', '- cần thêm quà tặng'])
   })
   it('runs once a day and says nothing on a quiet day', async () => {
     const t = setup()

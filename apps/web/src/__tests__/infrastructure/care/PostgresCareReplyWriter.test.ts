@@ -16,7 +16,7 @@ function sqlOf(call: unknown[]): { text: string; values: unknown[] } {
   return { text: strings.reduce((acc, part, i) => acc + part + (i < values.length ? '?' : ''), '').replace(/\s+/g, ' '), values }
 }
 const statements = () => [...executeRaw.mock.calls, ...queryRaw.mock.calls].map(sqlOf)
-const lockRow = (over: Record<string, unknown> = {}) => ({ status: 'handed_off', channel: 'telegram', external_user_id: '555', turn_count: 4, assigned_to: 'u1', ...over })
+const lockRow = (over: Record<string, unknown> = {}) => ({ status: 'handed_off', channel: 'telegram', external_user_id: '555', turn_count: 4, assigned_to: 'u1', htx_name: 'HTX Thử', ...over })
 const SECRET = 'Số điện thoại 0912345678'
 const writer = new PostgresCareReplyWriter()
 const input = { htxCode: 'TC', sessionId: 's-1', staffId: 'u1', text: SECRET }
@@ -46,11 +46,17 @@ describe('sendStaff', () => {
     expect(message.values).toEqual(['s-1', 'TC', 5, 'staff', SECRET, null])
     const outbox = all.find((s) => s.text.includes('INSERT INTO platform.telegram_outbox'))!
     expect(outbox.text).toContain("'send', ?, 'reply'")
-    expect(outbox.values).toEqual(['TC', '555', SECRET])
+    expect(outbox.values).toEqual(['TC', '555', `[HTX Thử] ${SECRET}`]) // the customer sees who is speaking; the stored turn is what staff wrote
     const audit = all.find((s) => s.text.includes('audit.record_event'))!
     expect(audit.text).toContain("'care.session.staff_message'")
     expect(JSON.stringify(audit.values)).not.toContain('0912345678')
     expect(JSON.parse(audit.values[1] as string)).toEqual({ actor: 'u1', session_id: 's-1' })
+  })
+
+  it('moves the customer to this cooperative: entered_at of the session is set, so the next message is routed here', async () => {
+    await writer.sendStaff(input)
+    const update = statements().find((s) => s.text.includes('UPDATE platform.chat_sessions SET turn_count'))!
+    expect(update.text).toContain('entered_at = now()')
   })
 
   it('a Zalo session goes to zalo_cs_outbox kind chat and never to Telegram', async () => {
@@ -60,7 +66,7 @@ describe('sendStaff', () => {
     expect(all.some((s) => s.text.includes('platform.telegram_outbox'))).toBe(false)
     const outbox = all.find((s) => s.text.includes('INSERT INTO platform.zalo_cs_outbox'))!
     expect(outbox.text).toContain("'chat'")
-    expect(outbox.values).toEqual(['TC', 'z-9', SECRET])
+    expect(outbox.values).toEqual(['TC', 'z-9', `[HTX Thử] ${SECRET}`])
   })
 
   it.each([
@@ -81,6 +87,15 @@ describe('sendStaff', () => {
 })
 
 describe('the AI send', () => {
+  it('parts of one reply are queued in order: each outbox row gets a later next_attempt_at', async () => {
+    queryRaw.mockResolvedValue([lockRow({ status: 'open' })])
+    await writer.send({ htxCode: 'TC', sessionId: 's-1', parts: [{ text: 'a', intent: 'other' }, { text: 'b', intent: 'other' }] })
+    const outbox = statements().filter((s) => s.text.includes('INSERT INTO platform.telegram_outbox'))
+    expect(outbox).toHaveLength(2)
+    for (const o of outbox) expect(o.text).toContain('next_attempt_at')
+    expect(outbox[0].text).toContain('clock_timestamp()')
+  })
+
   it('writes only into an open session', async () => {
     queryRaw.mockResolvedValue([lockRow()])
     expect(await writer.send({ htxCode: 'TC', sessionId: 's-1', parts: [{ text: 'Chào', intent: 'other' }] })).toBe('not_open')
@@ -99,6 +114,8 @@ describe('transitions: one transaction with the audit row, as the staff user', (
     expect(all.find((s) => s.text.includes("set_config('dxos.actor'"))!.values).toEqual(['user:u2'])
     expect(all.some((s) => s.text.includes("status = 'handed_off', assigned_to = ?"))).toBe(true)
     expect(JSON.stringify(all.map((s) => s.values))).toContain('chat.session.handed_off')
+    // The payload names who clicked, so the handoff notice does not go to that person.
+    expect(JSON.stringify(all.map((s) => s.values))).toMatch(/assigned_to\\":\\"u2\\",\\"actor\\":\\"u2/)
     const audit = all.find((s) => s.text.includes('audit.record_event'))!
     expect(audit.values[0]).toBe('care.session.takeover')
     expect(JSON.parse(audit.values[2] as string)).toEqual({ actor: 'u2', session_id: 's-1' })

@@ -221,6 +221,19 @@ describe('customer entry: one live care session per customer and cooperative', (
     expect(await repo.findLiveCareSession('zalo', '9')).toBeNull()
   })
 
+  it('finds the last care session of any status, and marks one entered only within its own cooperative', async () => {
+    queryRaw.mockResolvedValueOnce([sessionRow])
+    expect(await repo.findLastCareSession('telegram', '42')).toMatchObject({ id: 's-1' })
+    const q = sqlOf(queryRaw.mock.calls[0])
+    expect(q.text).toContain("workflow_kind IN ('sales', 'cs')")
+    expect(q.text).not.toContain('status IN')
+    executeRaw.mockResolvedValue(1)
+    await repo.markEntered('TC', 's-1')
+    const u = sqlOf(executeRaw.mock.calls[0])
+    expect(u.text).toContain('SET entered_at = now()')
+    expect(u.text).toContain('htx_code =')
+  })
+
   it('closes only this cooperative\'s handed_off care sessions that are silent since the cutoff', async () => {
     queryRaw.mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }])
     const cutoff = new Date('2026-11-25T00:00:00Z')

@@ -74,6 +74,11 @@ export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
     return rows.length > 0
   }
 
+  async htxName(htxCode: string): Promise<string | null> {
+    const rows = await prisma.$queryRaw<{ name: string }[]>`SELECT name FROM htx_profiles WHERE htx_code = ${htxCode} LIMIT 1`
+    return rows[0]?.name ?? null
+  }
+
   async memberRoles(htxCode: string, userId: string): Promise<string[]> {
     const rows = await prisma.$queryRaw<{ roles: string[] }[]>`
       SELECT m.roles FROM htx_memberships m JOIN htx_profiles p ON p.id = m.htx_profile_id

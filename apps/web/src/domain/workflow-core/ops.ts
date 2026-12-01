@@ -71,6 +71,8 @@ export interface WorkflowCoreStore {
   customerOptedOut(htxCode: string, channel: string, externalUserId: string): Promise<boolean>
   /** True when `care.feedback_request` has already asked this session (on any day). */
   wasAsked(htxCode: string, sessionId: string): Promise<boolean>
+  /** The cooperative's name, or null when it has none. */
+  htxName(htxCode: string): Promise<string | null>
   /** The roles the person holds in this cooperative (`htx_memberships`); empty when unknown. */
   memberRoles(htxCode: string, userId: string): Promise<string[]>
   dayDigest(htxCode: string, since: Date): Promise<DayDigest>

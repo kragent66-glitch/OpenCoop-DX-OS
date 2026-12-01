@@ -44,9 +44,10 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
       // Only the person who took the session over speaks for it; an automatic handoff must be taken over first.
       if (session.assigned_to !== input.staffId) return 'not_yours' as const
       const turn = session.turn_count + 1
-      await writeTurn(tx, input.htxCode, input.sessionId, session, turn, 'staff', input.text, null)
+      // The customer may be in two cooperatives: the text names the one speaking, and the session becomes the one their next message goes to.
+      await writeTurn(tx, input.htxCode, input.sessionId, session, turn, 'staff', input.text, null, session.htx_name ? `[${session.htx_name}] ${input.text}` : input.text)
       await tx.$executeRaw`
-        UPDATE platform.chat_sessions SET turn_count = ${turn}, last_message_at = now(), updated_at = now()
+        UPDATE platform.chat_sessions SET turn_count = ${turn}, last_message_at = now(), entered_at = now(), updated_at = now()
         WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
       `
       await tx.$executeRaw`
@@ -66,7 +67,7 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
         UPDATE platform.chat_sessions SET status = 'handed_off', assigned_to = ${actor.id}, handed_off_at = now(), updated_at = now()
         WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode}
       `
-      await emitEvent(tx, { topic: 'chat.session.handed_off', htxCode, subject: sessionId, payload: { session_id: sessionId, assigned_to: actor.id } })
+      await emitEvent(tx, { topic: 'chat.session.handed_off', htxCode, subject: sessionId, payload: { session_id: sessionId, assigned_to: actor.id, actor: actor.id } })
       return 'ok'
     })
   }
@@ -123,32 +124,34 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
 }
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
-interface LockedSession { status: string; channel: string; external_user_id: string; turn_count: number; assigned_to: string | null }
+interface LockedSession { status: string; channel: string; external_user_id: string; turn_count: number; assigned_to: string | null; htx_name: string | null }
 
 async function lockSession(tx: Tx, htxCode: string, sessionId: string): Promise<LockedSession | undefined> {
   const locked = await tx.$queryRaw<LockedSession[]>`
-    SELECT status, channel, external_user_id, turn_count, assigned_to FROM platform.chat_sessions
+    SELECT status, channel, external_user_id, turn_count, assigned_to,
+           (SELECT p.name FROM htx_profiles p WHERE p.htx_code = chat_sessions.htx_code) AS htx_name
+    FROM platform.chat_sessions
     WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode} AND workflow_kind IN ('sales', 'cs')
     FOR UPDATE
   `
   return locked[0]
 }
 
-/** One message of the session plus its outbox row on the session's own channel and chat. */
-async function writeTurn(tx: Tx, htxCode: string, sessionId: string, session: LockedSession, turn: number, role: 'assistant' | 'staff', text: string, intent: string | null): Promise<void> {
+/** One message of the session plus its outbox row on the session's own channel and chat. `clock_timestamp()` gives the parts of one reply increasing due times, which is the order the relay sends in. */
+async function writeTurn(tx: Tx, htxCode: string, sessionId: string, session: LockedSession, turn: number, role: 'assistant' | 'staff', text: string, intent: string | null, outboxText = text): Promise<void> {
   await tx.$executeRaw`
     INSERT INTO platform.chat_messages (session_id, htx_code, turn_index, role, content, intent)
     VALUES (${sessionId}::uuid, ${htxCode}, ${turn}, ${role}, ${text.slice(0, 2000)}, ${intent}::jsonb)
   `
   if (session.channel === 'telegram') {
     await tx.$executeRaw`
-      INSERT INTO platform.telegram_outbox (htx_code, chat_id, op, text, purpose)
-      VALUES (${htxCode}, ${session.external_user_id}::bigint, 'send', ${text}, 'reply')
+      INSERT INTO platform.telegram_outbox (htx_code, chat_id, op, text, purpose, next_attempt_at)
+      VALUES (${htxCode}, ${session.external_user_id}::bigint, 'send', ${outboxText}, 'reply', clock_timestamp())
     `
   } else if (session.channel === 'zalo') {
     await tx.$executeRaw`
-      INSERT INTO platform.zalo_cs_outbox (htx_code, zalo_user_id, kind, text)
-      VALUES (${htxCode}, ${session.external_user_id}, 'chat', ${text.slice(0, 2000)})
+      INSERT INTO platform.zalo_cs_outbox (htx_code, zalo_user_id, kind, text, next_attempt_at)
+      VALUES (${htxCode}, ${session.external_user_id}, 'chat', ${outboxText.slice(0, 2000)}, clock_timestamp())
     `
   }
 }

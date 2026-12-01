@@ -6,6 +6,7 @@ import type { TelegramRepository } from '@/domain/telegram/ports/TelegramReposit
 import { ForbiddenError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
 import { EVENT_OPS, FEEDBACK_ASKED_OP, type WorkflowCoreOp, type WorkflowCoreStore, type WorkflowRunKey } from '@/domain/workflow-core/ops'
+import { isPlainText } from '@/application/care/guard'
 import { conversationPath } from '@/application/care/conversation-link'
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 
@@ -34,7 +35,7 @@ export const FEEDBACK_TEXT =
 type Deps = {
   store: WorkflowCoreStore
   notifier: AppNotifier
-  sessions: Pick<ChatSessionService, 'recordAssistantTurn'>
+  sessions: Pick<ChatSessionService, 'recordAssistantTurn' | 'markEntered'>
   telegram: Pick<TelegramRepository, 'enqueue'>
   now?: () => Date
 }
@@ -58,9 +59,11 @@ export class WorkflowCoreService {
         ? { op, htxCode: ctx.htxCode, subject: `event:${input.eventId}`, day: EVENT_DAY }
         : { op, htxCode: ctx.htxCode, subject: op === 'care.daily_digest' ? 'digest' : 'demand', day: op === 'care.demand_signals' ? mondayOf(day) : day }
     if (event !== null && sessionId === null) return skipped(ctx, 'no_session')
+    // The sessions stay open after the switch is turned off, but the cooperative asked for no care: nothing is sent for them.
+    if (event !== null && !(await this.deps.store.careHtxCodes()).includes(ctx.htxCode)) return skipped(ctx, 'care_off')
     if (!(await this.deps.store.claim(key))) return { htxCode: ctx.htxCode, status: 'duplicate' }
     try {
-      const outcome = await this.perform(op, ctx, sessionId, now, key)
+      const outcome = await this.perform(op, ctx, sessionId, now, key, event)
       if ('skip' in outcome) {
         await this.deps.store.release(key)
         return skipped(ctx, outcome.skip)
@@ -91,12 +94,13 @@ export class WorkflowCoreService {
     return event
   }
 
-  private async perform(op: WorkflowCoreOp, ctx: Ctx, sessionId: string | null, now: Date, key: WorkflowRunKey): Promise<Outcome> {
+  private async perform(op: WorkflowCoreOp, ctx: Ctx, sessionId: string | null, now: Date, key: WorkflowRunKey, event: { payload: Record<string, unknown> } | null): Promise<Outcome> {
     const { store } = this.deps
     if (op === 'care.daily_digest') {
       const digest = await store.dayDigest(ctx.htxCode, new Date(now.getTime() - DAY_MS))
       if (digest.sessions === 0 && digest.waiting === 0) return { skip: 'nothing_to_report' }
-      const lines = digest.lines.slice(0, 5).map((l) => `- ${l}`)
+      // The lines are the model's summaries of customer text: they pass the allowlist of a reply, and one that fails is dropped.
+      const lines = digest.lines.filter(isPlainText).slice(0, 5).map((l) => `- ${l}`)
       const head = `Trong ngày có ${digest.sessions} phiên tư vấn, ${digest.waiting} phiên đang chờ trả lời.`
       return notify(['manager'], 'Tóm tắt chăm sóc khách hôm nay', [head, ...lines].join('\n'))
     }
@@ -117,6 +121,8 @@ export class WorkflowCoreService {
     }
     if (op === 'care.handoff_notify') {
       if (session.assignedTo) {
+        // The person who clicked the takeover knows; a manager's reassignment names another actor.
+        if (event?.payload.actor === session.assignedTo) return { skip: 'self_takeover' }
         const role = (await store.memberRoles(ctx.htxCode, session.assignedTo)).includes('manager') ? 'manager' : 'officer'
         return { notify: [{ ...notification({ users: [session.assignedTo] }, 'Bạn có một phiên tư vấn cần trả lời', 'Một phiên tư vấn khách vừa được giao cho bạn. Hãy mở trang Hội thoại để trả lời.'), link: conversationPath(role, session.id) }] }
       }
@@ -134,17 +140,21 @@ export class WorkflowCoreService {
     if (session.status !== 'open') return { skip: 'session_not_open' }
     if (await store.customerOptedOut(ctx.htxCode, session.channel, session.externalUserId)) return { skip: 'opted_out' }
     if (await store.wasAsked(ctx.htxCode, session.id)) return { skip: 'already_asked' }
+    const name = await store.htxName(ctx.htxCode)
+    // The customer may be in two cooperatives: the text names this one, and their next message goes to it.
+    const text = name ? `[${name}] ${FEEDBACK_TEXT}` : FEEDBACK_TEXT
     const asked: WorkflowRunKey = { op: FEEDBACK_ASKED_OP, htxCode: ctx.htxCode, subject: session.id, day: key.day }
     if (!(await store.claim(asked))) return { skip: 'already_asked' }
     try {
-      await this.deps.telegram.enqueue([{ htxCode: ctx.htxCode, chatId: session.externalUserId, op: 'send', text: FEEDBACK_TEXT, purpose: 'reply' }])
+      await this.deps.sessions.markEntered(ctx.htxCode, session.id)
+      await this.deps.telegram.enqueue([{ htxCode: ctx.htxCode, chatId: session.externalUserId, op: 'send', text, purpose: 'reply' }])
     } catch (error) {
       await store.release(asked)
       throw error
     }
     // The message is queued, so the session stays "asked" whatever happens next: a failure here must never lead to a second send.
     try {
-      await this.deps.sessions.recordAssistantTurn(ctx.htxCode, session.id, FEEDBACK_TEXT, null, 'open')
+      await this.deps.sessions.recordAssistantTurn(ctx.htxCode, session.id, text, null, 'open')
     } catch (error) {
       logger.error('care.feedback_request: queued, but the assistant turn was not recorded', { sessionId: session.id, error })
     }

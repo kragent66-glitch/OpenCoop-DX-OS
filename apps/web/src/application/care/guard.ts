@@ -53,6 +53,12 @@ function plainWords(outside: string): boolean {
   return !(CURRENCY.test(folded) || AMOUNT_WORDS.test(folded) || DIGIT_RUN.test(folded) || folded.indexOf('@') >= 0 || DOMAIN.test(folded) || SCHEME.test(folded))
 }
 
+/** True when a text passes the same allowlist as a reply: plain words, no placeholder or brace, nothing an amount, link or contact can hide in. */
+export function isPlainText(text: string): boolean {
+  const clean = text.replace(FORMAT_CHARS, '').normalize('NFKC')
+  return text.trim().length > 0 && !BRACES.test(clean) && clean.toLowerCase().indexOf(REDACTION_MARK.normalize('NFKC')) < 0 && plainWords(text)
+}
+
 function renderOne(part: string, g: CareGrounding, sessionId: string, products: string[]): string | { reason: Exclude<RenderResult, { ok: true }>['reason'] } {
   if (!part.trim()) return { reason: 'empty' }
   const outside = part.replace(PLACEHOLDER, ' ')

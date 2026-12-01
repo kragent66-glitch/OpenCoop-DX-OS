@@ -108,6 +108,16 @@ export class ChatSessionService {
     return this.repo.findLiveCareSession(channel, externalUserId)
   }
 
+  /** The customer's latest care session in any status: it says which cooperative a stop word is about once nothing is live. */
+  findLastCareSession(channel: ChatSessionChannel, externalUserId: string): Promise<ChatSession | null> {
+    return this.repo.findLastCareSession(channel, externalUserId)
+  }
+
+  /** The session becomes the one the customer's next message goes to (the cooperative just wrote to them). */
+  markEntered(htxCode: string, sessionId: string): Promise<void> {
+    return this.repo.markEntered(htxCode, sessionId)
+  }
+
   /** The customer's message joins its session whatever the status: a handed-off session keeps its person, the AI is not asked. */
   async recordCustomerMessage(session: ChatSession, text: string): Promise<void> {
     await this.repo.appendMessage({ htxCode: session.htxCode, sessionId: session.id, role: 'user', content: text.slice(0, 2000) })

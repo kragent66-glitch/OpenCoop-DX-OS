@@ -15,12 +15,13 @@ export interface CareEntryDeps {
   /** The cooperative's name and contact phone; null when it does not exist. */
   profileOf(htxCode: string): Promise<{ name: string; phone: string | null } | null>
   enabled(htxCode: string): Promise<boolean>
-  sessions: Pick<ChatSessionService, 'openCareSession' | 'findLiveCareSession' | 'recordCustomerMessage' | 'close'>
+  sessions: Pick<ChatSessionService, 'openCareSession' | 'findLiveCareSession' | 'findLastCareSession' | 'recordCustomerMessage' | 'close'>
   enqueueReply(htxCode: string, sessionId: string, text: string): Promise<string | null>
   /** Closes the customer's care sessions and records that they want no more care messages (`care_opt_out`). */
   optOutCustomer(htxCode: string, channel: CareChannel, externalUserId: string): Promise<void>
 }
 
+export const NOTHING_TO_STOP_TEXT = 'Hiện không có cuộc trò chuyện tư vấn nào để dừng.'
 export const OPT_OUT_FAILED_TEXT = 'Rất tiếc, yêu cầu dừng nhận tin chưa được ghi lại. Bạn vui lòng thử lại sau ít phút.'
 
 /** The stop word of each channel: `/dung` on Telegram (also `/dung@bot`), `dừng` on Zalo. */
@@ -51,7 +52,12 @@ export class CareEntry {
    */
   async route(channel: CareChannel, externalUserId: string, text: string): Promise<{ handled: boolean; reply?: string; htxCode?: string }> {
     const session = await this.deps.sessions.findLiveCareSession(channel, externalUserId)
-    if (!session) return { handled: false }
+    if (!session) {
+      if (!OPT_OUT_WORD[channel].test(text.normalize('NFC').trim())) return { handled: false }
+      // The stop word works after the session closed too: the last session says which cooperative the customer wants to stop.
+      const last = await this.deps.sessions.findLastCareSession(channel, externalUserId)
+      return last ? this.optOut(last.htxCode, channel, externalUserId) : { handled: true, reply: NOTHING_TO_STOP_TEXT }
+    }
     if (OPT_OUT_WORD[channel].test(text.normalize('NFC').trim())) return this.optOut(session.htxCode, channel, externalUserId)
     if (!(await this.deps.enabled(session.htxCode))) {
       const phone = (await this.deps.profileOf(session.htxCode))?.phone?.trim()
