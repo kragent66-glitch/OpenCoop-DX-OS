@@ -90,7 +90,7 @@ def test_makefile_has_the_lychee_target_and_demo_up_runs_it_before_shrimp():
 
 def test_sector_acceptance_job_has_a_timeout_and_runs_the_smoke_first():
     job = ci_job("sector-acceptance")
-    assert re.search(r"^    timeout-minutes: 45$", job, re.M)
+    assert re.search(r"^    timeout-minutes: 25$", job, re.M)
     assert "runs-on: ubuntu-latest" in job
     steps = [job.index(s) for s in ("run: bash platform/tests/smoke-sectors.sh", "run: bash platform/demo/seed-shrimp.sh",
                                     "run: bash platform/demo/seed-lychee.sh", "name: Lychee Orchard Story Browser Test",
