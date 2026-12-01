@@ -34,3 +34,25 @@ func TestPaletteIsAStylesheetOfTheApp(t *testing.T) {
 	mustStatus(t, do(server, "GET", "/public/BT/dragon-fruit.css", "", nil), http.StatusOK)
 	mustStatus(t, do(server, "GET", "/public/b%20t/dragon-fruit.css", "", nil), http.StatusNotFound)
 }
+
+// Be Vietnam Pro comes from the app itself (the proxy's CSP allows fonts from 'self' only), for signed-in pages only.
+func TestFontsAreServedBySignedInPagesOnly(t *testing.T) {
+	server, store, _ := lotsFixture(t)
+	page := do(server, "GET", "/field/orchards", farmer, nil)
+	mustContain(t, page, `<link rel="stylesheet" href="/apps/dragon-fruit/field/dragon-fruit-fonts.css">`)
+	css := do(server, "GET", "/field/dragon-fruit-fonts.css", farmer, nil)
+	mustStatus(t, css, http.StatusOK)
+	mustContain(t, css, `url("fonts/BeVietnamPro-Regular.woff2")`, "Be Vietnam Pro")
+	font := do(server, "GET", "/field/fonts/BeVietnamPro-Bold.woff2", farmer, nil)
+	mustStatus(t, font, http.StatusOK)
+	if font.Header().Get("Content-Type") != "font/woff2" || font.Body.Len() < 10000 {
+		t.Errorf("font: %q, %d bytes", font.Header().Get("Content-Type"), font.Body.Len())
+	}
+	for _, bad := range []string{"OFL.txt", "nope.woff2", "..%2fdragon-fruit.css"} {
+		mustStatus(t, do(server, "GET", "/field/fonts/"+bad, farmer, nil), http.StatusNotFound)
+	}
+	mustStatus(t, do(server, "GET", "/field/fonts/BeVietnamPro-Bold.woff2", "", nil), http.StatusUnauthorized)
+	// The public page spends no request of the visitor's limit on fonts.
+	lot := lotOfFixture(t, server, store)
+	mustNotContain(t, do(server, "GET", "/public/BT/lot/"+lot.QRToken, "", nil), "dragon-fruit-fonts.css")
+}
