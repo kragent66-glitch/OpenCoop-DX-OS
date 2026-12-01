@@ -918,7 +918,8 @@ Kênh tin nhắn Zalo cấp nền tảng: web giữ mọi logic, relay `dxos-zal
 - **`platform.zalo_links`** (giai đoạn 3, có trigger `dxos_audit_row`): `id`, `zalo_user_id`, `user_id`, `user_name`, `role`, `htx_code`, `linked_at`, `unlinked_at`. Chỉ mục duy nhất từng phần theo `zalo_user_id` và theo `user_id` khi `unlinked_at IS NULL`: một người dùng Zalo một xã viên đang hoạt động.
 - **`platform.zalo_link_codes`**: `code_hash` (SHA-256, khoá chính), `user_id`, `user_name`, `role`, `htx_code`, `expires_at`, `used_at`. Mã 96 bit hạn 10 phút, dùng một lần; không audit.
 - **`platform.zalo_inbound`**: `msg_id` (khoá chính, chống lặp), `zalo_user_id`, `kind` ∈ `text|image`, `image_url`, `media_status` ∈ `none|pending|leased|done|failed`, `lease_until`, `received_at`. Giữ 7 ngày: mỗi lần chèn xoá dòng cũ hơn. Không audit.
-- **`platform.zalo_conversations`**: `zalo_user_id` (khoá chính), `htx_code`, `kind` ∈ `flow`, `expires_at`, `flow`, `step`, `state` jsonb, `token`, `options` jsonb (các lựa chọn đánh số vừa gửi). Giống `telegram_conversations`; do việc 6b dùng; không audit.
+- **`platform.zalo_conversations`**: `zalo_user_id` (khoá chính), `htx_code`, `kind` ∈ `flow`, `expires_at`, `flow`, `step`, `state` jsonb, `token`, `options` jsonb (các lựa chọn đánh số vừa gửi). Giống `telegram_conversations`; dùng từ 1.37.0 cho chat chữ trên Zalo (`flow` rỗng khi câu đang chờ trợ lý, `state.__source_ref = zalo:<msg_id>`); không audit.
+- **`platform.zalo_cs_outbox`** (1.37.0): hàng đợi trả lời của chat Zalo. `id` uuid, `htx_code`, `zalo_user_id`, `kind` ∈ `chat|result|plugin_notify`, `text` 1–2000 ký tự, `status` ∈ `pending|leased|sent|failed|skipped` (mặc định `pending`), `attempts` (tối đa 6), `next_attempt_at`, `lease_until`, `zalo_msg_id`, `last_error`, `created_at`, `sent_at`; chỉ mục `(status, next_attempt_at)`. Không audit (như `zalo_outbox`).
 
 ---
 

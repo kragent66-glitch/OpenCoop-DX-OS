@@ -81,15 +81,17 @@ maybeZalo('Zalo inbound on a real Postgres', () => {
     const cs = new PrismaZaloCsOutboxRepository()
     const text = `Đã ghi: cho ăn ${run}`
     await cs.insert([{ htxCode: 'ST', zaloUserId: user, kind: 'result', text }, { htxCode: 'ST', zaloUserId: user, kind: 'chat', text: `${text} 2` }])
-    const mine = (rows: { zaloUserId: string }[]) => rows.filter((r) => r.zaloUserId === user)
-    const first = mine(await cs.claimDue(50, new Date(), 60))
-    expect(first.map((r: { text: string; attempts: number }) => `${r.text}|${r.attempts}`).sort()).toEqual([`${text} 2|1`, `${text}|1`])
+    type CsRow = { id: string; text: string; attempts: number; zaloUserId: string }
+    const mine = (rows: CsRow[]) => rows.filter((r) => r.zaloUserId === user)
+    // The container clock may trail this process by a moment: claim a few seconds ahead so both fresh rows are due.
+    const first = mine(await cs.claimDue(50, new Date(Date.now() + 5_000), 60))
+    expect(first.map((r) => `${r.text}|${r.attempts}`).sort()).toEqual([`${text} 2|1`, `${text}|1`])
     expect(mine(await cs.claimDue(50, new Date(), 60))).toHaveLength(0)
     const [a, b] = first
     await cs.markRetry(a.id, 'HTTP 503', new Date(Date.now() + 3_600_000))
     expect(mine(await cs.claimDue(50, new Date(), 60))).toHaveLength(0)
     // Two hours on: the retried row is due again, and the row whose lease ended is taken again too, each with its second attempt.
-    const later = mine(await cs.claimDue(50, new Date(Date.now() + 2 * 3_600_000), 60)).map((r: { id: string; attempts: number }) => [r.id, r.attempts])
+    const later = mine(await cs.claimDue(50, new Date(Date.now() + 2 * 3_600_000), 60)).map((r) => [r.id, r.attempts])
     expect(later).toEqual(expect.arrayContaining([[a.id, 2], [b.id, 2]]))
     expect(later).toHaveLength(2)
     await cs.markSent(a.id, 'cs-1')
