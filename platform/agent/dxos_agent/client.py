@@ -405,8 +405,9 @@ class CoreGatewayClient:
         summary: str,
         summarized_turn: int,
         run_id: str | None = None,
+        summary_parts: Mapping[str, str] | None = None,
     ) -> bool:
-        """Store an updated rolling summary for one chat session. False when 404."""
+        """Store an updated rolling summary for one chat session, with the four parts of a customer session. False when 404."""
         body: dict[str, Any] = {
             "session_id": session_id,
             "summary": summary,
@@ -414,6 +415,8 @@ class CoreGatewayClient:
         }
         if run_id is not None:
             body["run_id"] = run_id
+        if summary_parts is not None:
+            body["summary_parts"] = dict(summary_parts)
         try:
             self._request_json("POST", "/api/internal/agent/sessions/summaries", body)
         except GatewayHTTPError as exc:

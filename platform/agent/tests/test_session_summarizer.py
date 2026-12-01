@@ -3,7 +3,7 @@
 """Tests for the rolling chat session summarizer (v2.5 Wave 1)."""
 from datetime import datetime, timedelta, timezone
 
-from dxos_agent.agents.session_summarizer import run_session_summaries_once
+from dxos_agent.agents.session_summarizer import PROMPT_VERSION, run_session_summaries_once
 from dxos_agent.providers.base import LLMResult, ProviderError
 from dxos_agent.settings import AgentChoice, AgentSettings
 
@@ -16,7 +16,7 @@ class FakeProvider:
     default_model = "vendor/model-x"
     external = True
 
-    def __init__(self, answer: str, fail_on: str | None = None) -> None:
+    def __init__(self, answer, fail_on: str | None = None) -> None:
         self.answer = answer
         self.fail_on = fail_on
         self.calls: list[list] = []
@@ -28,7 +28,7 @@ class FakeProvider:
             raise ProviderError("provider down")
         return LLMResult(
             provider=self.name,
-            data={"summary_vi": self.answer},
+            data=self.answer if isinstance(self.answer, dict) else {"summary_vi": self.answer},
             model=self.model,
             tokens_in=50,
             tokens_out=30,
@@ -39,6 +39,7 @@ class FakeGateway:
     def __init__(self, sessions):
         self._sessions = sessions
         self.posted: list[tuple[str, str, int, str | None]] = []
+        self.parts: list = []
         self.runs: list[tuple[str, str]] = []
 
     def get_unsummarized_sessions(self, limit=5):
@@ -52,8 +53,9 @@ class FakeGateway:
     def finish_run(self, **kwargs):
         self.runs.append((kwargs["run_id"], kwargs["status"]))
 
-    def post_session_summary(self, session_id, summary, summarized_turn, run_id=None):
+    def post_session_summary(self, session_id, summary, summarized_turn, run_id=None, summary_parts=None):
         self.posted.append((session_id, summary, summarized_turn, run_id))
+        self.parts.append(summary_parts)
         return True
 
 
@@ -103,7 +105,7 @@ def test_summarizer_fences_transcript_and_posts_summary():
 
 def test_summarizer_returns_zero_when_no_sessions():
     gw = FakeGateway([])
-    assert run_session_summaries_once(gw, {"anthropic": FakeProvider("x")}, _settings(), NOW, default_provider="anthropic") == 0
+    assert run_session_summaries_once(gw, {"ollama": FakeProvider("unused"), "anthropic": FakeProvider("x")}, _settings(), NOW, default_provider="anthropic") == 0
     assert gw.posted == []
 
 
@@ -200,3 +202,43 @@ def test_care_idle_scan_runs_every_15_minutes_and_a_failed_scan_is_retried():
     assert run_care_idle_scan(gw, schedule, NOW + timedelta(minutes=14)) == 0
     assert run_care_idle_scan(gw, schedule, NOW + timedelta(minutes=15)) == 2
     assert gw.calls == 2
+
+
+PARTS = {"chu_de": "Hỏi giá chè Shan", "yeu_cau": "Muốn mua 2 hộp 100g", "trang_thai": "Đã báo giá, khách đang cân nhắc", "viec_can_lam": "Gọi lại khách chiều nay"}
+
+
+def _care_slice(kind: str) -> dict:
+    return {**_slice("care-1", "Giá chè Shan?"), "workflow_kind": kind}
+
+
+def test_customer_sessions_get_four_parts_stored_beside_a_text_summary():
+    for kind in ("sales", "cs"):
+        gw = FakeGateway([_care_slice(kind)])
+        provider = FakeProvider(dict(PARTS))
+        assert run_session_summaries_once(gw, {"ollama": FakeProvider("unused"), "anthropic": provider}, _settings(), NOW, default_provider="anthropic") == 1
+        assert gw.parts == [PARTS]
+        text = gw.posted[0][1]
+        assert 0 < len(text) <= 1200
+        assert "Hỏi giá chè Shan" in text and "Gọi lại khách chiều nay" in text
+        assert "chu_de" in provider.calls[0][0].content  # the care prompt asks for the four fields
+
+
+def test_other_sessions_keep_the_text_summary_only():
+    gw = FakeGateway([_slice("a", "ao A1")])
+    run_session_summaries_once(gw, {"ollama": FakeProvider("unused"), "anthropic": FakeProvider("tóm tắt")}, _settings(), NOW, default_provider="anthropic")
+    assert gw.parts == [None]
+
+
+def test_parts_are_cut_to_300_and_a_missing_or_empty_part_fails_the_session():
+    gw = FakeGateway([_care_slice("sales")])
+    run_session_summaries_once(gw, {"ollama": FakeProvider("unused"), "anthropic": FakeProvider({**PARTS, "chu_de": "x" * 400})}, _settings(), NOW, default_provider="anthropic")
+    assert gw.parts[0]["chu_de"] == "x" * 300
+    for bad in ({**PARTS, "viec_can_lam": "  "}, {"chu_de": "a", "yeu_cau": "b", "trang_thai": "c"}):
+        gw = FakeGateway([_care_slice("cs")])
+        backoff: dict = {}
+        assert run_session_summaries_once(gw, {"ollama": FakeProvider("unused"), "anthropic": FakeProvider(bad)}, _settings(), NOW, default_provider="anthropic", backoff=backoff) == 0
+        assert gw.posted == [] and "care-1" in backoff
+
+
+def test_prompt_version_is_bumped_for_the_four_part_summary():
+    assert PROMPT_VERSION == "v2-5-summary-v2"

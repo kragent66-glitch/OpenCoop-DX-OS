@@ -6,10 +6,12 @@ import { localDay } from '@/domain/shared/local-day'
 import { PostgresCareRequestRepository } from '@/infrastructure/db/agent/PostgresCareRequestRepository'
 import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
+import { PostgresCareAudit } from '@/infrastructure/db/care/PostgresCareAudit'
 import { PostgresCareReplyWriter } from '@/infrastructure/db/care/PostgresCareReplyWriter'
 import { PrismaCareGroundingSource } from '@/infrastructure/db/care/PrismaCareGroundingSource'
 import { CareEntry } from './CareEntry'
 import { CareService } from './CareService'
+import { ConversationService } from './ConversationService'
 import { CareGroundingBuilder } from './grounding'
 
 function origin(): string {
@@ -46,4 +48,14 @@ export function careEntry(): CareEntry {
  */
 export function enqueueCareReply(htxCode: string, sessionId: string, text: string): Promise<string | null> {
   return careService().enqueueForCustomerMessage(htxCode, sessionId, text)
+}
+
+/** The conversations screen's service: list, detail, takeover, release, close and staff replies, with audit. */
+export function conversationService(): ConversationService {
+  const writer = new PostgresCareReplyWriter()
+  return new ConversationService({
+    sessions: new ChatSessionService(new PostgresChatSessionRepository()),
+    staffReplies: writer,
+    audit: new PostgresCareAudit(),
+  })
 }

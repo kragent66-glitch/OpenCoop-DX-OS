@@ -226,3 +226,24 @@ describe('customer entry: one live care session per customer and cooperative', (
     expect(q.values).toEqual(['TC', cutoff])
   })
 })
+
+describe('customer care: summaries', () => {
+  it('stores the four parts with the text, and leaves the stored parts alone when none are given', async () => {
+    queryRaw.mockResolvedValue([{ id: 's-1' }])
+    const parts = { chu_de: 'a', yeu_cau: 'b', trang_thai: 'c', viec_can_lam: 'd' }
+    await repo.saveSummary('TC', 's-1', 'text', 9, parts)
+    await repo.saveSummary('TC', 's-1', 'text', 10)
+    const withParts = sqlOf(queryRaw.mock.calls[0])
+    expect(withParts.text).toContain('summary_parts = COALESCE(?::jsonb, summary_parts)')
+    expect(flat(withParts.values)).toContain('"chu_de":"a"')
+    expect(sqlOf(queryRaw.mock.calls[1]).values).toContain(null)
+  })
+
+  it('picks handed-off customer sessions for a summary as well as open ones, after 3 new turns instead of 8', async () => {
+    queryRaw.mockResolvedValueOnce([])
+    await repo.listUnsummarized('TC', 8, 5, 20)
+    const picked = sqlOf(queryRaw.mock.calls[0])
+    expect(picked.text).toContain("status = 'open' OR (status = 'handed_off' AND workflow_kind IN ('sales', 'cs'))")
+    expect(picked.text).toContain("CASE WHEN workflow_kind IN ('sales', 'cs') THEN LEAST(?::int, 3) ELSE ?::int END")
+  })
+})

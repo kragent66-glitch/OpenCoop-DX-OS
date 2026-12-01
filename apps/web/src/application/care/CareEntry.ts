@@ -16,7 +16,12 @@ export interface CareEntryDeps {
   enabled(htxCode: string): Promise<boolean>
   sessions: Pick<ChatSessionService, 'openCareSession' | 'findLiveCareSession' | 'recordCustomerMessage'>
   enqueueReply(htxCode: string, sessionId: string, text: string): Promise<string | null>
+  /** Closes the customer's care sessions and records that they want no more care messages (`care_opt_out`). Not wired yet: the command is then an ordinary message. */
+  optOutCustomer?(htxCode: string, channel: CareChannel, externalUserId: string): Promise<void>
 }
+
+/** The stop word of each channel: `/dung` on Telegram (also `/dung@bot`), `dừng` on Zalo. */
+const OPT_OUT_WORD: Record<CareChannel, RegExp> = { telegram: /^\/dung(@\w+)?$/i, zalo: /^d(ừ|u)ng$/i }
 
 /** How an unlinked customer enters a cooperative's care chat and how their later messages are routed (spec 2.1); same for both channels. */
 export class CareEntry {
@@ -40,6 +45,10 @@ export class CareEntry {
   async route(channel: CareChannel, externalUserId: string, text: string): Promise<boolean> {
     const session = await this.deps.sessions.findLiveCareSession(channel, externalUserId)
     if (!session) return false
+    if (this.deps.optOutCustomer && OPT_OUT_WORD[channel].test(text.normalize('NFC').trim())) {
+      await this.deps.optOutCustomer(session.htxCode, channel, externalUserId)
+      return true
+    }
     await this.deps.sessions.recordCustomerMessage(session, text)
     if (session.status === 'open') await this.deps.enqueueReply(session.htxCode, session.id, text)
     return true

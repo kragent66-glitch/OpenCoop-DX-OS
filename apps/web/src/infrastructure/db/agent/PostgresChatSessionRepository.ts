@@ -8,6 +8,7 @@ import type {
   ChatSession,
   ChatSessionChannel,
   ChatSessionStatus,
+  SummaryParts,
   ChatWorkflowKind,
   CareSessionDetail,
   CareSessionFilter,
@@ -312,8 +313,9 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
       WITH picked AS (
         SELECT id AS picked_id FROM platform.chat_sessions
         WHERE htx_code = ${htxCode}
-          AND status = 'open'
-          AND (turn_count - summarized_turn) >= ${minDelta}
+          AND (status = 'open' OR (status = 'handed_off' AND workflow_kind IN (${CARE_KINDS_SQL})))
+          -- A customer conversation is summarised sooner: a person taking it over needs the summary.
+          AND (turn_count - summarized_turn) >= CASE WHEN workflow_kind IN (${CARE_KINDS_SQL}) THEN LEAST(${minDelta}::int, 3) ELSE ${minDelta}::int END
           AND (summary_claimed_at IS NULL OR summary_claimed_at < now() - interval '10 minutes')
         ORDER BY last_message_at ASC
         LIMIT ${safeLimit}
@@ -349,10 +351,12 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
     return out
   }
 
-  async saveSummary(htxCode: string, sessionId: string, summary: string, summarizedTurn: number): Promise<boolean> {
+  async saveSummary(htxCode: string, sessionId: string, summary: string, summarizedTurn: number, parts?: SummaryParts): Promise<boolean> {
+    const partsJson = parts ? JSON.stringify(parts) : null
     const updated = await prisma.$queryRaw<{ id: string }[]>`
       UPDATE platform.chat_sessions
       SET summary = ${summary},
+          summary_parts = COALESCE(${partsJson}::jsonb, summary_parts),
           summarized_turn = ${summarizedTurn},
           summary_claimed_at = NULL,
           updated_at = now()

@@ -10,10 +10,15 @@ import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/Postgre
 import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
+const part = z.string().trim().min(1).max(300)
+/** The four-part summary of a customer conversation; exactly these keys, each at most 300 characters. */
+const summaryPartsSchema = z.object({ chu_de: part, yeu_cau: part, trang_thai: part, viec_can_lam: part }).strict()
+
 const summaryPostSchema = z.object({
   session_id: z.string().uuid(),
   summary: z.string().trim().min(1).max(1200),
   summarized_turn: z.number().int().min(1),
+  summary_parts: summaryPartsSchema.optional(),
   run_id: z.string().uuid().nullable().optional(),
 })
 
@@ -52,7 +57,7 @@ async function postSessionSummary(request: Request) {
   if (body.run_id && !(await new PrismaAgentRunRepository().existsForHtx(caller.htxCode, body.run_id))) {
     throw new ValidationError('INVALID_RUN_ID')
   }
-  const ok = await sessionService().applySummary(caller.htxCode, body.session_id, body.summary, body.summarized_turn)
+  const ok = await sessionService().applySummary(caller.htxCode, body.session_id, body.summary, body.summarized_turn, body.summary_parts)
   if (!ok) {
     return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'Không tìm thấy phiên hội thoại' } }, { status: 404 })
   }

@@ -111,6 +111,10 @@ describe('ChatSessionService', () => {
     const ok = await service.applySummary('ST', 'sess-1', '  tóm tắt  ', 10)
     expect(ok).toBe(true)
     expect(repo.saveSummary).toHaveBeenCalledWith('ST', 'sess-1', 'tóm tắt', 10)
+
+    const parts = { chu_de: 'a', yeu_cau: 'b', trang_thai: 'c', viec_can_lam: 'd' }
+    await service.applySummary('ST', 'sess-1', 'tóm tắt', 12, parts)
+    expect(repo.saveSummary).toHaveBeenLastCalledWith('ST', 'sess-1', 'tóm tắt', 12, parts)
   })
 
   describe('lifecycle', () => {

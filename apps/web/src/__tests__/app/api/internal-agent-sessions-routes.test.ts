@@ -97,6 +97,24 @@ describe('Internal agent chat session routes', () => {
     expect((await post({ session_id: SESSION, summary: 's', summarized_turn: 2 })).status).toBe(404)
   })
 
+  test('POST stores the four-part summary of a customer session next to the text, and refuses a part that is too long, missing or extra', async () => {
+    const parts = { chu_de: 'Giá chè Shan', yeu_cau: 'Mua 2 hộp', trang_thai: 'Chờ báo giá', viec_can_lam: 'Gọi lại khách' }
+    saveSummary.mockResolvedValue(true)
+    expect((await post({ session_id: SESSION, summary: 'Giá chè Shan', summarized_turn: 8, summary_parts: { ...parts, chu_de: 'a'.repeat(300) } })).status).toBe(200)
+    expect(saveSummary).toHaveBeenLastCalledWith('ST', SESSION, 'Giá chè Shan', 8, { ...parts, chu_de: 'a'.repeat(300) })
+    saveSummary.mockClear()
+    for (const bad of [
+      { ...parts, chu_de: 'a'.repeat(301) },
+      { ...parts, viec_can_lam: '   ' },
+      { chu_de: 'a', yeu_cau: 'b', trang_thai: 'c' },
+      { ...parts, extra: 'x' },
+      'not an object',
+    ]) {
+      expect((await post({ session_id: SESSION, summary: 's', summarized_turn: 8, summary_parts: bad })).status).toBe(400)
+    }
+    expect(saveSummary).not.toHaveBeenCalled()
+  })
+
   test('retention deletes the messages older than 90 days of the cooperative of the token and returns the count', async () => {
     deleteMessagesOlderThan.mockResolvedValue(7)
     const res = await retention()
