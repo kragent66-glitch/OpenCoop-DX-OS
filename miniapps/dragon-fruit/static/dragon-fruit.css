@@ -320,3 +320,11 @@ input[name="weight_kg"], input[name="kg_out"] { font-size: 1.35rem; font-weight:
   .df-label { border-color: #000000; }
 }
 
+/* ---------- 15. Phones ---------- */
+@media (max-width: 640px) {
+  .df-hero { margin-bottom: var(--spacing-6); padding: var(--spacing-4) var(--spacing-4) var(--spacing-6); }
+  .df-hero-title { font-size: 1.25rem; }
+  .df-logo { width: 44px; height: 44px; }
+  .df-journey li + li { border-left: 0; }
+}
+
