@@ -280,3 +280,24 @@ input[name="weight_kg"], input[name="kg_out"] { font-size: 1.35rem; font-weight:
 .df-cycle h3 { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); margin: 0 0 var(--spacing-2); font-size: 1.05rem; }
 .df-cycle p { margin: 0 0 var(--spacing-1); font-size: 0.9rem; }
 
+/* ---------- 13. Public trace page: the lot presented like the product ---------- */
+.df-hero-public { padding-bottom: var(--spacing-10); }
+.df-hero-public .df-hero-title { font-size: 1.9rem; }
+.df-lot-code { margin: var(--spacing-1) 0 0; color: #FFE4F0; font-family: var(--font-family-mono); font-size: 0.95rem; }
+.df-journey { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0; margin: 0 0 var(--spacing-6); padding: 0; list-style: none; }
+.df-journey li {
+  position: relative;
+  padding: var(--spacing-3) var(--spacing-3) var(--spacing-3) var(--spacing-5);
+  border-top: 4px solid var(--df-bract);
+  background: var(--df-card);
+}
+.df-journey li + li { border-left: 1px solid var(--df-line); }
+.df-journey b { display: block; color: var(--df-skin-deep); font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.df-journey span { display: block; color: var(--df-seed); font-weight: 600; }
+.df-temp { display: block; width: 100%; max-width: 520px; height: auto; margin: var(--spacing-2) 0 var(--spacing-1); }
+.df-temp .df-temp-scale { fill: var(--df-blush); }
+.df-temp .df-temp-safe { fill: color-mix(in srgb, var(--df-stem) 30%, transparent); }
+.df-temp .df-temp-range { fill: var(--df-skin); }
+.df-temp text { fill: var(--df-grey); font-size: 11px; }
+.df-qr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-4); padding: var(--spacing-4); background: var(--df-card); border: 1px solid var(--df-line); border-radius: 10px; }
+
