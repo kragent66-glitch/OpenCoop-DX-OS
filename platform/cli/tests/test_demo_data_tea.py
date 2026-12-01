@@ -413,6 +413,7 @@ def runner(monkeypatch):
     monkeypatch.setattr(demo_data, "already_generated", lambda cur, htx: htx in state["generated"])
     monkeypatch.setattr(demo_data, "write_plan", lambda conn, plan: calls.append(("write", plan.htx)) or {"core.households": 2, "app_tea.lots": 1})
     monkeypatch.setattr(demo_data, "reset_plan", lambda conn, htx, tables: calls.append(("reset", htx)) or {"app_tea.lots": 4, "core.households": 0})
+    monkeypatch.setattr(demo_data, "SECTORS", {"tea": tea})  # the runner tests are about tea and the sectors that are not written, whatever is registered later
     return calls, state
 
 
