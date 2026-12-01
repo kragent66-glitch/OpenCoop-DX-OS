@@ -69,6 +69,8 @@ export interface ChatSessionRepository {
   release(htxCode: string, sessionId: string): Promise<ChatSession | null>
   /** `open`/`handed_off` -> `closed`. Null when refused. */
   closeCareSession(htxCode: string, sessionId: string): Promise<ChatSession | null>
+  /** The customer asked to hear nothing more: flags every care session of this customer and closes the live one. Returns how many sessions were flagged. */
+  optOutCustomer(htxCode: string, channel: ChatSessionChannel, externalUserId: string): Promise<number>
   /**
    * The idle scan: sessions `open`/`handed_off` whose last customer message is at or before `idleBefore`, with no assistant or staff
    * message since, and not yet notified in this waiting episode. Marks them and emits `chat.session.idle`. Returns how many.

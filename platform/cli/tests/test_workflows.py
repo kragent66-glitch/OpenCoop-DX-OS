@@ -41,8 +41,8 @@ def test_a_node_type_outside_the_allow_list_is_rejected_by_name(valid, kind):
     assert len(errs) == 1 and "Run" in errs[0] and f"n8n-nodes-base.{kind}" in errs[0]
 
 
-def test_the_five_allowed_types_are_exactly_these():
-    assert workflows.ALLOWED_NODES == {"n8n-nodes-base.scheduleTrigger", "n8n-nodes-base.webhook",
+def test_the_allowed_types_are_exactly_these():
+    assert workflows.ALLOWED_NODES == {"n8n-nodes-base.scheduleTrigger", "n8n-nodes-base.webhook", "n8n-nodes-base.wait",
                                        "n8n-nodes-base.respondToWebhook", "n8n-nodes-base.httpRequest", "n8n-nodes-base.noOp"}
 
 
@@ -596,3 +596,179 @@ def test_nan_and_infinity_are_invalid_json_anywhere_in_the_file(valid, constant)
     assert len(errs) == 1 and "JSON" in errs[0] and constant in errs[0]
     in_parameter = json.dumps(with_node(valid, GOOD_NODES[0])).replace('"timeout": 5000', f'"timeout": {constant}')
     assert any("JSON" in e for e in errors(in_parameter, ["/hooks"]))
+
+
+# --- workflow core operations and the wait node (v2.5 batch 2, spec 2.5) -------------------------------------------------
+
+CORE_URL = "http://apisix:9081/workflow-core/workflow-app/care.nudge_staff"
+PASS = "={{ $json.body }}"
+
+
+def core_call(url=CORE_URL, body=PASS, **extra):
+    params = {"method": "POST", "url": url, "sendBody": True, "contentType": "json", "specifyBody": "json", "jsonBody": body}
+    return one_node(HTTP, 4.2, params, **extra)
+
+
+def core_errors(valid, node_dict, ops=("care.nudge_staff",), public=None):
+    text = json.dumps(with_node(valid, node_dict))
+    return workflows.workflow_errors("workflow-app", "ping", text, public, ops)
+
+
+def wait_node(amount, unit, **params):
+    return one_node("n8n-nodes-base.wait", 1.1, {"resume": "timeInterval", "amount": amount, "unit": unit, **params})
+
+
+@pytest.mark.parametrize("body", [PASS, '{"htx_code": "TC"}', '{}'])
+def test_a_workflow_core_call_with_a_declared_op_and_a_safe_body_is_accepted(valid, body):
+    assert core_errors(valid, core_call(body=body)) == []
+    assert core_errors(valid, core_call(body=body), public=["/hooks"]) == []  # not limited by routes.public
+
+
+@pytest.mark.parametrize("ops", [None, [], ["care.daily_digest"]])
+def test_an_op_that_the_workflow_did_not_declare_is_refused(valid, ops):
+    errs = core_errors(valid, core_call(), ops=ops)
+    assert errs and "care.nudge_staff" in " ".join(errs)
+
+
+@pytest.mark.parametrize("url", [
+    "http://apisix:9081/workflow-core/other-app/care.nudge_staff",  # a foreign app id
+    "http://apisix:9081/workflow-core/workflow-app/care.nudge_staff/x", "http://apisix:9081/workflow-core/workflow-app/",
+    "http://apisix:9081/workflow-core/workflow-app/care.nudge_staff?x=1", "http://apisix:9081/workflow-core/workflow-app/..%2Fx",
+    "http://apisix:9081/workflow-core/workflow-app/../apps/workflow-app/hooks/ping",
+    "http://apisix:9080/workflow-core/workflow-app/care.nudge_staff", "http://web:3000/api/internal/workflow-core/workflow-app/care.nudge_staff",
+    "={{ 'http://apisix:9081/workflow-core/workflow-app/care.nudge_staff' }}"])
+def test_a_workflow_core_url_other_than_own_id_and_declared_op_is_refused(valid, url):
+    assert core_errors(valid, core_call(url=url)) != []
+
+
+@pytest.mark.parametrize("body", ["={{ $json.body.htx_code }}", "={{ $json }}", "= {{ $json.body }}", "={{ $json.body }} ", "={{$json.body}}",
+                                  "={{ $json.body }}{{ $json.x }}", '={"a": "{{ $json.body }}"}'])
+def test_every_body_expression_but_the_exact_pass_through_is_refused(valid, body):
+    assert core_errors(valid, core_call(body=body)) != []
+
+
+def test_the_pass_through_body_is_refused_on_a_call_to_the_app_itself(valid):
+    node_dict = one_node(HTTP, 4.2, {"method": "POST", "url": HOOK, "sendBody": True, "contentType": "json", "specifyBody": "json", "jsonBody": PASS})
+    assert errors(with_node(valid, node_dict)) != []
+
+
+def test_the_pass_through_is_accepted_only_in_json_body(valid):
+    node_dict = core_call()
+    node_dict["parameters"]["bodyParameters"] = {"parameters": [{"name": "a", "value": PASS}]}
+    assert core_errors(valid, node_dict) != []
+
+
+def test_a_workflow_core_call_still_refuses_credentials(valid):
+    assert any("credentials" in e for e in core_errors(valid, core_call(credentials={"httpBasicAuth": {"id": "1", "name": "x"}})))
+
+
+@pytest.mark.parametrize("amount,unit", [(2, "days"), (7, "days"), (168, "hours"), (10080, "minutes"), (604800, "seconds"), (0.5, "days")])
+def test_a_wait_of_at_most_seven_days_is_accepted(valid, amount, unit):
+    assert errors(with_node(valid, wait_node(amount, unit))) == []
+
+
+@pytest.mark.parametrize("amount,unit", [(8, "days"), (7.01, "days"), (169, "hours"), (10081, "minutes"), (604801, "seconds"), (0, "days"), (-1, "days")])
+def test_a_wait_over_seven_days_or_not_positive_is_refused(valid, amount, unit):
+    assert errors(with_node(valid, wait_node(amount, unit))) != []
+
+
+@pytest.mark.parametrize("params", [{"resume": "webhook"}, {"resume": "specificTime", "dateTime": "2030-01-01"}, {"unit": "weeks"},
+                                    {"amount": "2"}, {"amount": True}, {"amount": "={{ 2 }}"}, {"limitWaitTime": True}, {"webhookSuffix": "x"}])
+def test_a_wait_with_any_other_resume_unit_or_option_is_refused(valid, params):
+    node_dict = wait_node(2, "days")
+    node_dict["parameters"].update(params)
+    assert errors(with_node(valid, node_dict)) != []
+
+
+def test_a_wait_with_the_wrong_version_is_refused(valid):
+    assert errors(with_node(valid, {**wait_node(2, "days"), "typeVersion": 2})) != []
+
+
+def test_checked_passes_the_ops_of_each_workflow_item(tmp_path, valid):
+    (tmp_path / "workflows").mkdir()
+    (tmp_path / "workflows" / "ping.json").write_text(json.dumps(with_node(valid, core_call())), encoding="utf-8")
+    manifest = {"id": "workflow-app", "workflows": [{"name": "ping", "file": "workflows/ping.json"}]}
+    assert workflows.check_files(tmp_path, manifest) != []
+    manifest["workflows"][0]["ops"] = ["care.nudge_staff"]
+    assert workflows.check_files(tmp_path, manifest) == []
+
+
+def test_the_core_ops_are_the_schema_enum():
+    schema = json.loads((Path(__file__).resolve().parents[2] / "apps" / "manifest.schema.json").read_text(encoding="utf-8"))
+    assert list(workflows.CORE_OPS) == schema["properties"]["workflows"]["items"]["properties"]["ops"]["items"]["enum"]
+
+
+# --- the five tea-shop care workflows (spec 2.6) ----------------------------------------------------------------------------
+
+TEA_SHOP = Path(__file__).resolve().parents[3] / "miniapps" / "tea-shop"
+CARE_WORKFLOWS = {
+    "care-idle": ("chat.session.idle", "care.nudge_staff"), "care-handoff": ("chat.session.handed_off", "care.handoff_notify"),
+    "care-delivered-feedback": ("app.tea-shop.order.delivered", "care.feedback_request"),
+    "care-daily-digest": (None, "care.daily_digest"), "care-weekly-demand": (None, "care.demand_signals"),
+}
+
+
+def test_tea_shop_declares_the_five_care_workflows_with_topics_and_ops():
+    manifest = load_manifest(TEA_SHOP)
+    declared = {w["name"]: (w.get("on"), w.get("ops")) for w in manifest["workflows"]}
+    assert declared == {name: (topic, [op]) for name, (topic, op) in CARE_WORKFLOWS.items()}
+
+
+def test_the_tea_shop_manifest_and_all_five_workflow_files_pass_the_validator():
+    manifest = load_manifest(TEA_SHOP)
+    assert validate_manifest(manifest, "1.43.0", set()) == []
+    assert workflows.check_files(TEA_SHOP, manifest) == []
+    assert manifest["requires"]["core"] == ">=1.43.0"
+
+
+@pytest.mark.parametrize("name", sorted(CARE_WORKFLOWS))
+def test_each_care_workflow_calls_only_its_own_op_and_the_scheduled_ones_have_no_webhook(name):
+    data = json.loads((TEA_SHOP / "workflows" / f"{name}.json").read_text(encoding="utf-8"))
+    calls = [n["parameters"]["url"] for n in data["nodes"] if n["type"].endswith("httpRequest")]
+    assert calls == [f"http://apisix:9081/workflow-core/tea-shop/{CARE_WORKFLOWS[name][1]}"]
+    kinds = {n["type"].split(".")[1] for n in data["nodes"]}
+    assert ("webhook" in kinds) == (CARE_WORKFLOWS[name][0] is not None) and ("scheduleTrigger" in kinds) == (CARE_WORKFLOWS[name][0] is None)
+    assert ("wait" in kinds) == (name == "care-delivered-feedback")
+
+
+# --- graph rules: no cycle, and the waits along any path add up to 7 days at most ---------------------------------------------
+
+def graph(valid, nodes, edges):
+    named = [{**n, "name": n["name"]} for n in nodes]
+    connections = {}
+    for a, b in edges:
+        connections.setdefault(a, {"main": [[]]})["main"][0].append({"node": b, "type": "main", "index": 0})
+    return {**valid, "nodes": named, "connections": connections}
+
+
+def w(name, amount, unit="days"):
+    return {**wait_node(amount, unit), "name": name}
+
+
+def call_node(name):
+    return {**core_call(), "name": name}
+
+
+def test_a_chain_of_waits_over_seven_days_in_total_is_refused(valid):
+    data = graph(valid, [w("A", 4), w("B", 4), call_node("C")], [("A", "B"), ("B", "C")])
+    errs = core_errors_data(data)
+    assert any("7 ngày" in e for e in errs)
+
+
+def test_a_chain_of_waits_within_seven_days_in_total_is_accepted(valid):
+    assert core_errors_data(graph(valid, [w("A", 3), w("B", 4), call_node("C")], [("A", "B"), ("B", "C")])) == []
+
+
+def test_only_the_longest_path_counts_not_the_sum_of_branches(valid):
+    data = graph(valid, [w("A", 4), w("B", 4), call_node("C")], [("A", "C"), ("B", "C")])
+    assert core_errors_data(data) == []
+
+
+@pytest.mark.parametrize("edges", [[("A", "B"), ("B", "A")], [("A", "A")], [("A", "B"), ("B", "C"), ("C", "B")]])
+def test_a_workflow_with_a_cycle_is_refused(valid, edges):
+    data = graph(valid, [w("A", 1), w("B", 1), call_node("C")], edges)
+    assert any("vòng" in e for e in core_errors_data(data))
+
+
+def core_errors_data(data):
+    return workflows.workflow_errors("workflow-app", "ping", json.dumps(data), None, ("care.nudge_staff",))

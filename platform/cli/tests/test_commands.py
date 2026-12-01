@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -854,3 +855,73 @@ def test_without_the_htx_profiles_table_the_existence_check_is_skipped_and_says_
     assert main(["commit", "tea-tour", "--enable-for", "ZZ"]) == 0
     assert "Không có bảng htx_profiles: bỏ qua" in capsys.readouterr().err
     assert all_enablements(root) == ["ZZ"]
+
+
+# --- workflows[].on subscribes the workflow to the event box (v2.5 batch 2, spec 2.5) -----------------------------------------
+
+@pytest.fixture
+def event_box(pg_url):
+    """The event box tables and no subscription."""
+    from conftest import INIT_DIR
+    with psycopg.connect(pg_url, autocommit=True) as c:
+        script = (INIT_DIR / "15-core-outbox.sql").read_text(encoding="utf-8")
+        c.execute(script.split("\\if :migrated\n", 1)[1].rsplit("\\endif", 1)[0])
+        c.execute("DELETE FROM core.outbox_subscriptions")
+        c.execute("DELETE FROM core.outbox_cursors")
+
+
+@pytest.fixture
+def care_app(root, workflow_app, event_box):
+    """The workflow fixture with `on` and `ops` (core 1.43.0)."""
+    package = root / "apps" / "web" / "package.json"  # the core of this repo copy is 1.43.0, the first with workflows[].on
+    package.write_text(re.sub(r'"version": "[^"]+"', '"version": "1.43.0"', package.read_text(encoding="utf-8"), count=1), encoding="utf-8")
+    app_yaml = Path(workflow_app) / "app.yaml"
+    app_yaml.write_text(app_yaml.read_text(encoding="utf-8").replace(">=1.27.0", ">=1.43.0").replace(
+        "{ name: ping, file: workflows/ping.json }",
+        "{ name: ping, file: workflows/ping.json, on: chat.session.idle, ops: [care.nudge_staff] }"), encoding="utf-8")
+    return workflow_app
+
+
+def subscriptions(pg_url):
+    with psycopg.connect(pg_url) as c:
+        return c.execute("SELECT name, topic_pattern, target_url FROM core.outbox_subscriptions ORDER BY name").fetchall()
+
+
+def test_install_subscribes_the_workflow_to_its_topic(root, care_app, pg_url):
+    assert main(["prepare", care_app]) == 0
+    assert subscriptions(pg_url) == []  # nothing before commit: the app is not installed yet
+    assert main(["commit", "workflow-app"]) == 0
+    assert subscriptions(pg_url) == [("app-workflow-app-ping", "chat.session.idle", "http://n8n:5678/webhook/app-workflow-app/ping")]
+
+
+def test_a_workflow_without_on_is_not_subscribed(root, workflow_app, event_box, pg_url):
+    assert main(["prepare", workflow_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    assert subscriptions(pg_url) == []
+
+
+def test_remove_unsubscribes_the_workflow(root, care_app, pg_url):
+    assert main(["prepare", care_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    assert main(["remove", "workflow-app"]) == 0
+    assert subscriptions(pg_url) == []
+    assert main(["remove", "workflow-app"]) == 0  # again: nothing to unsubscribe, no failure
+
+
+def test_upgrade_moves_the_subscription_and_drops_the_one_that_went_away(root, care_app, pg_url):
+    assert main(["prepare", care_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    app = Path(care_app)
+    text = (app / "app.yaml").read_text(encoding="utf-8").replace("version: 0.1.0", "version: 0.2.0").replace("on: chat.session.idle", "on: chat.session.handed_off")
+    (app / "app.yaml").write_text(text, encoding="utf-8")
+    assert main(["upgrade-prepare", care_app]) == 0 and main(["upgrade-commit", "workflow-app"]) == 0
+    assert subscriptions(pg_url) == [("app-workflow-app-ping", "chat.session.handed_off", "http://n8n:5678/webhook/app-workflow-app/ping")]
+    (app / "app.yaml").write_text(text.replace("version: 0.2.0", "version: 0.3.0").replace(", on: chat.session.handed_off", ""), encoding="utf-8")
+    assert main(["upgrade-prepare", care_app]) == 0 and main(["upgrade-commit", "workflow-app"]) == 0
+    assert subscriptions(pg_url) == []
+
+
+def test_a_subscription_that_fails_leaves_the_app_unregistered(root, care_app, pg_url, monkeypatch, capsys):
+    monkeypatch.setenv("DXOS_OUTBOX_ALLOWED_HOSTS", "web")  # n8n is no allowed target any more
+    assert main(["prepare", care_app]) == 0
+    assert main(["commit", "workflow-app"]) == 1
+    assert "n8n" in capsys.readouterr().err
+    with psycopg.connect(pg_url) as c:
+        assert c.execute("SELECT count(*) FROM platform.installed_apps").fetchone()[0] == 0

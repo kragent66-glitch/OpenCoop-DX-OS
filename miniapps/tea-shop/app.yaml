@@ -4,10 +4,10 @@ apiVersion: dxos/v1
 id: tea-shop
 name: Cửa hàng chè
 description: Giới thiệu sản phẩm chè, nhận đơn đặt hàng và theo dõi đơn.
-version: 0.4.1
+version: 0.5.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.32.0", services: [events] }
+requires: { core: ">=1.43.0", services: [events] }
 pack: tea-core
 runtime:
   build: .
@@ -15,6 +15,12 @@ runtime:
   health: /healthz
 database:
   migrations: migrations/
+workflows:
+  - { name: care-idle, file: workflows/care-idle.json, on: chat.session.idle, ops: [care.nudge_staff] }
+  - { name: care-handoff, file: workflows/care-handoff.json, on: chat.session.handed_off, ops: [care.handoff_notify] }
+  - { name: care-delivered-feedback, file: workflows/care-delivered-feedback.json, on: app.tea-shop.order.delivered, ops: [care.feedback_request] }
+  - { name: care-daily-digest, file: workflows/care-daily-digest.json, ops: [care.daily_digest] }
+  - { name: care-weekly-demand, file: workflows/care-weekly-demand.json, ops: [care.demand_signals] }
 routes:
   public: [/public/]
   protected:

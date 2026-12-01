@@ -405,3 +405,18 @@ CREATE TABLE IF NOT EXISTS platform.care_requests (
 ALTER TABLE platform.care_requests ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS care_requests_htx_status
   ON platform.care_requests (htx_code, status, created_at);
+
+-- Core operations that n8n workflows of plugins call (v2.5 batch 2): one row per (op, cooperative, subject, Vietnam day),
+-- so an event delivered twice, or a schedule that fires twice, does its work once. `care.feedback_asked` rows mark a session already asked.
+CREATE TABLE IF NOT EXISTS platform.workflow_core_runs (
+  op         text        NOT NULL,
+  htx_code   text        NOT NULL,
+  subject    text        NOT NULL,
+  day        date        NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (op, htx_code, subject, day)
+);
+CREATE INDEX IF NOT EXISTS workflow_core_runs_subject ON platform.workflow_core_runs (op, htx_code, subject);
+
+-- A customer who told the shop to stop (the /dung command): no proactive message (care.feedback_request) reaches them again.
+ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS care_opt_out boolean NOT NULL DEFAULT false;

@@ -11,6 +11,11 @@ def installed_ids(conn: psycopg.Connection) -> set[str]:
     return {row[0] for row in conn.execute("SELECT id FROM platform.installed_apps")}
 
 
+def manifest_of(conn: psycopg.Connection, app_id: str) -> dict | None:
+    row = conn.execute("SELECT manifest FROM platform.installed_apps WHERE id = %s", (app_id,)).fetchone()
+    return row[0] if row else None
+
+
 def register(conn: psycopg.Connection, manifest: dict) -> None:
     # Plain INSERT: a second commit of the same id fails loudly instead of overwriting an installed app.
     conn.execute(

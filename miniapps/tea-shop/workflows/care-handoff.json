@@ -1,0 +1,58 @@
+{
+  "name": "care-handoff",
+  "nodes": [
+    {
+      "id": "55c2aeea-053e-5344-ac88-f37a81b6616b",
+      "name": "Nhận sự kiện",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "03165ca8-a617-52c7-b70a-02852188e09e",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "app-tea-shop/care-handoff",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "d70ff1e2-a23e-5e13-850e-f295f0593b65",
+      "name": "Gọi lõi",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://apisix:9081/workflow-core/tea-shop/care.handoff_notify",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Nhận sự kiện": {
+      "main": [
+        [
+          {
+            "node": "Gọi lõi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
