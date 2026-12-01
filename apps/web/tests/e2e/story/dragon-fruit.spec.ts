@@ -121,10 +121,10 @@ test.describe('dragon-fruit installed for BT', () => {
     await menuLink(manager, 'Vườn thanh long').first().click()
     await manager.waitForURL(`**${BASE}/field/orchards`)
     const app = appFrame(manager, APP_NAME)
-    await app.getByRole('link', { name: 'A', exact: true }).click()
+    await app.getByRole('link', { name: 'Vườn A', exact: true }).click()
     await expect(app.getByRole('heading', { name: /^Vườn A:/, level: 1 })).toBeVisible()
-    await expect(app.locator('td[data-label="Loại"]', { hasText: 'Tự nhiên' })).toHaveCount(1)
-    await expect(app.locator('td[data-label="Loại"]', { hasText: 'Chong đèn' })).toHaveCount(1)
+    await expect(app.locator('li.df-cycle h3', { hasText: 'Tự nhiên' })).toHaveCount(1)
+    await expect(app.locator('li.df-cycle h3', { hasText: 'Chong đèn' })).toHaveCount(1)
     await expect(app.locator('span.pill', { hasText: 'Đang ra hoa' })).toHaveCount(2)
 
     await menuLink(manager, 'Phiếu cân').first().click()
