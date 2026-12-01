@@ -158,8 +158,10 @@ tg_text "$TG_CUSTOMER" "smokebad hỏi giá $CA_MARK"
 wait_psql "select status from platform.chat_sessions where id='$CA_SID'" "handed_off" 45 || fail "(d) the session was not handed off after the refused reply"
 assert_eq "$(care_llm_saw "smokebad")" "1" "(d) the handoff came from the agent's answer, not from the 60 s expiry"
 assert_eq "$(psql_app "select status from platform.care_requests where session_id='$CA_SID' order by created_at desc limit 1")" "done" "(d) the refused request is finished as done, not expired"
-assert_eq "$(psql_app "select count(*) from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply'")" "$CA_REPLIES" "(d) a reply with a digit queued nothing for the customer"
-assert_eq "$(psql_app "select count(*) from platform.chat_messages where session_id='$CA_SID' and role='assistant'")" "1" "(d) a reply with a digit stored no assistant message"
+# The refused text never reaches the customer: the only new reply is the fixed handoff note (CARE_HANDOFF_NOTE), sent once.
+assert_eq "$(psql_app "select count(*) from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply'")" "$((CA_REPLIES + 1))" "(d) a reply with a digit queued only the handoff note for the customer"
+assert_eq "$(psql_app "select text from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply' order by created_at desc limit 1")" "Dạ, em đã chuyển tin nhắn của anh/chị tới cán bộ HTX. Anh/chị vui lòng chờ trong giây lát ạ." "(d) the customer gets the handoff note, not the refused reply"
+assert_eq "$(psql_app "select count(*) || ' ' || count(*) filter (where content like '%50000%') from platform.chat_messages where session_id='$CA_SID' and role='assistant'")" "2 0" "(d) the refused reply is not stored: the assistant turns are the first reply and the handoff note"
 assert_eq "$(psql_app "select status || ' ' || coalesce(assigned_to, '-') from platform.chat_sessions where id='$CA_SID'")" "handed_off -" "(d) the session is handed_off and held by nobody yet"
 
 # (e) Staff: list, takeover (a second person gets 409), reply (only the holder).
