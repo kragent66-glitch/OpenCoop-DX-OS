@@ -301,3 +301,22 @@ input[name="weight_kg"], input[name="kg_out"] { font-size: 1.35rem; font-weight:
 .df-temp text { fill: var(--df-grey); font-size: 11px; }
 .df-qr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-4); padding: var(--spacing-4); background: var(--df-card); border: 1px solid var(--df-line); border-radius: 10px; }
 
+/* ---------- 14. Label: pink frame, a slice in the corner, clear in black and white ---------- */
+.df-label {
+  position: relative;
+  max-width: 640px;
+  padding: var(--spacing-6);
+  background: #FFFFFF;
+  color: #1F1A1C;
+  border: 3px solid #D6246E;
+  border-radius: 12px;
+}
+.df-label .df-slice { position: absolute; top: -26px; right: -26px; background-color: #FFFFFF; }
+.df-label h1 { margin-right: 40px; color: #1F1A1C; }
+.df-label table, .df-label th, .df-label td { color: #1F1A1C; background: #FFFFFF; }
+@media print {
+  body { background: #FFFFFF; padding: 0; }
+  .df-hero, .actions { display: none; }
+  .df-label { border-color: #000000; }
+}
+
