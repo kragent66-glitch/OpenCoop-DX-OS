@@ -25,7 +25,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](./LICENSE)
   [![OSI Core](https://img.shields.io/badge/Core-100%25_OSI_(MIT%2FApache--2.0%2FPostgreSQL)-2E7D32?style=for-the-badge)](./DEPENDENCIES.md)
   [![REUSE 3.3](https://img.shields.io/badge/REUSE-3.3-2E7D32?style=for-the-badge)](./REUSE.toml)
-  [![Release](https://img.shields.io/badge/Release-v1.42.0-0D47A1?style=for-the-badge)](./CHANGELOG.md)
+  [![Release](https://img.shields.io/badge/Release-v1.43.0-0D47A1?style=for-the-badge)](./CHANGELOG.md)
   [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](./docker/docker-compose.yml)
   [![SDK](https://img.shields.io/badge/SDK-Go_%7C_Python_%7C_Node-009688?style=for-the-badge)](./platform/cli)
 
@@ -120,8 +120,8 @@ make platform-up && make web-up
 make demo-seed && make demo-seed-shrimp && make demo-seed-lychee && make demo-seed-rice
 ./dxos demo accounts
 
-# 3. Or run prebuilt release images (v1.42.0)
-make demo-up OPENTEA_VERSION=1.42.0
+# 3. Or run prebuilt release images (v1.43.0)
+make demo-up OPENTEA_VERSION=1.43.0
 
 # 4. Run headless Core only (no web UI)
 make up-headless
@@ -150,5 +150,5 @@ pytest platform/cli/tests/test_sdk.py
 - [docs/judging-guide.md](./docs/judging-guide.md) — OLP PMNM 2026 PoF checklist (50 pts) & 4 verifiable DX-OS commands (Vietnamese).
 - [docs/demo-and-qa.md](./docs/demo-and-qa.md) — 12-minute single-flow demo script, 3-member ownership map & jury Q&A (Vietnamese).
 - [docs/product-roadmap-v2.md](./docs/product-roadmap-v2.md) & [ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md) — v2.0 Multi-Cooperative Core architecture.
-- [CHANGELOG.md](./CHANGELOG.md) — Release history up to `v1.42.0`.
+- [CHANGELOG.md](./CHANGELOG.md) — Release history up to `v1.43.0`.
 - [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
