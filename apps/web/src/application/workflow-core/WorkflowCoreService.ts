@@ -6,6 +6,7 @@ import type { TelegramRepository } from '@/domain/telegram/ports/TelegramReposit
 import { ForbiddenError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
 import { EVENT_OPS, FEEDBACK_ASKED_OP, type WorkflowCoreOp, type WorkflowCoreStore, type WorkflowRunKey } from '@/domain/workflow-core/ops'
+import { conversationPath } from '@/application/care/conversation-link'
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 
 export type WorkflowCoreResult = { htxCode: string; status: 'done' | 'duplicate' | 'skipped' | 'failed'; reason?: string }
@@ -32,7 +33,7 @@ type Deps = {
   now?: () => Date
 }
 type Ctx = AppNotifyContext & { appId: string }
-type Outcome = { skip: string } | { notify: AppNotification } | { done: true }
+type Outcome = { skip: string } | { notify: AppNotification[] } | { done: true }
 
 /** The five fixed operations n8n workflows call. Each is idempotent by (op, cooperative, subject, Vietnam day). */
 export class WorkflowCoreService {
@@ -59,10 +60,12 @@ export class WorkflowCoreService {
         return skipped(ctx, outcome.skip)
       }
       if ('notify' in outcome) {
-        const sent = await this.deps.notifier.send(ctx, outcome.notify)
-        if (sent.limited) {
-          await this.deps.store.release(key)
-          return skipped(ctx, 'rate_limited')
+        for (const notification of outcome.notify) {
+          const sent = await this.deps.notifier.send(ctx, notification)
+          if (sent.limited) {
+            await this.deps.store.release(key)
+            return skipped(ctx, 'rate_limited')
+          }
         }
       }
       return { htxCode: ctx.htxCode, status: 'done' }
@@ -102,11 +105,15 @@ export class WorkflowCoreService {
     if (op === 'care.nudge_staff') {
       if (session.status === 'closed') return { skip: 'session_closed' }
       if (session.lastRole !== 'user') return { skip: 'already_answered' }
-      return notify(['officer', 'manager'], 'Khách đang chờ trả lời', 'Một phiên tư vấn khách đã chờ từ 4 giờ trở lên mà chưa có ai trả lời. Hãy mở trang Hội thoại để tiếp nhận.')
+      // One notification per role, because each role has its own conversations screen.
+      return notifyRoles(['officer', 'manager'], session.id, 'Khách đang chờ trả lời', 'Một phiên tư vấn khách đã chờ từ 4 giờ trở lên mà chưa có ai trả lời. Hãy mở trang Hội thoại để tiếp nhận.')
     }
     if (op === 'care.handoff_notify') {
-      if (session.assignedTo) return { notify: { ...notification({ users: [session.assignedTo] }, 'Bạn có một phiên tư vấn cần trả lời', 'Một phiên tư vấn khách vừa được giao cho bạn. Hãy mở trang Hội thoại để trả lời.') } }
-      return notify(['officer'], 'Có phiên tư vấn cần người thật', 'Một phiên tư vấn khách cần người thật trả lời và chưa có ai nhận. Hãy mở trang Hội thoại để tiếp nhận.')
+      if (session.assignedTo) {
+        const role = (await store.memberRoles(ctx.htxCode, session.assignedTo)).includes('manager') ? 'manager' : 'officer'
+        return { notify: [{ ...notification({ users: [session.assignedTo] }, 'Bạn có một phiên tư vấn cần trả lời', 'Một phiên tư vấn khách vừa được giao cho bạn. Hãy mở trang Hội thoại để trả lời.'), link: conversationPath(role, session.id) }] }
+      }
+      return notifyRoles(['officer'], session.id, 'Có phiên tư vấn cần người thật', 'Một phiên tư vấn khách cần người thật trả lời và chưa có ai nhận. Hãy mở trang Hội thoại để tiếp nhận.')
     }
     return this.askFeedback(ctx, session, now, key)
   }
@@ -147,7 +154,11 @@ function notification(audience: AppNotification['audience'], title: string, body
 }
 
 function notify(roles: ('officer' | 'manager')[], title: string, body: string): Outcome {
-  return { notify: notification({ roles }, title, body) }
+  return { notify: [notification({ roles }, title, body)] }
+}
+
+function notifyRoles(roles: ('officer' | 'manager')[], sessionId: string, title: string, body: string): Outcome {
+  return { notify: roles.map((role) => ({ ...notification({ roles: [role] }, title, body), link: conversationPath(role, sessionId) })) }
 }
 
 /** The session an event is about: its payload says so; the subject of a `chat.session.*` event is the session id too. */

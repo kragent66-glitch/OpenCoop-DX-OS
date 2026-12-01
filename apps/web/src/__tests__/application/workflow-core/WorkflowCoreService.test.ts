@@ -32,6 +32,7 @@ class FakeStore implements WorkflowCoreStore {
   sessions = new Map<string, CareSessionFacts>()
   events = new Map<number, OutboxEventFacts>()
   optedOut = new Set<string>()
+  roles = new Map<string, string[]>()
   digest: DayDigest = { sessions: 0, waiting: 0, lines: [] }
   demand: DemandSignals = { products: [], intents: [] }
   private k = (key: WorkflowRunKey) => [key.op, key.htxCode, key.subject, key.day].join('|')
@@ -58,6 +59,9 @@ class FakeStore implements WorkflowCoreStore {
   }
   async wasAsked(_htx: string, id: string) {
     return Array.from(this.runs).some((r) => r.startsWith(`${FEEDBACK_ASKED_OP}|TC|${id}|`))
+  }
+  async memberRoles(_htx: string, userId: string) {
+    return this.roles.get(userId) ?? []
   }
   async dayDigest() {
     return this.digest
@@ -89,11 +93,14 @@ describe('care.nudge_staff', () => {
   it('notifies the officers and the manager, once a day for one session', async () => {
     const t = setup()
     expect(await t.service.run('care.nudge_staff', ctx, { eventId: 1 })).toEqual({ htxCode: 'TC', status: 'done' })
-    expect(t.sent).toHaveLength(1)
-    expect(t.sent[0].audience).toEqual({ roles: ['officer', 'manager'] })
+    // One notification per role: each role opens its own screen.
+    expect(t.sent.map((n) => [n.audience, n.link])).toEqual([
+      [{ roles: ['officer'] }, `/officer/conversations/${SESSION}`],
+      [{ roles: ['manager'] }, `/manager/conversations/${SESSION}`],
+    ])
     expect(t.sent[0].channels).toEqual(['in_app', 'telegram'])
     expect(await t.service.run('care.nudge_staff', ctx, { eventId: 1 })).toEqual({ htxCode: 'TC', status: 'duplicate' })
-    expect(t.sent).toHaveLength(1)
+    expect(t.sent).toHaveLength(2)
   })
   it('skips a session that was answered since the idle event', async () => {
     const t = setup({ lastRole: 'staff' })
@@ -105,7 +112,7 @@ describe('care.nudge_staff', () => {
     await t.service.run('care.nudge_staff', ctx, { eventId: 1 })
     const late = new WorkflowCoreService({ store: t.store, notifier: t.notifier, sessions: t.sessions, telegram: t.telegram, now: () => new Date('2026-12-03T18:00:00Z') })
     expect((await late.run('care.nudge_staff', ctx, { eventId: 1 })).status).toBe('duplicate')
-    expect(t.sent).toHaveLength(1)
+    expect(t.sent).toHaveLength(2) // the officer's and the manager's, from the first run only
   })
   it.each([
     ['a session of another cooperative or one that does not exist', null],
@@ -145,10 +152,21 @@ describe('care.handoff_notify', () => {
     expect((await t.service.run('care.handoff_notify', ctx, { eventId: 2 })).status).toBe('done')
     expect(t.sent[0].audience).toEqual({ users: ['user-7'] })
   })
+  it('links the assignee to the screen of their own role: manager if they hold it, else officer', async () => {
+    const officer = setup({ status: 'handed_off', assignedTo: 'user-7' })
+    officer.store.roles.set('user-7', ['officer'])
+    await officer.service.run('care.handoff_notify', ctx, { eventId: 2 })
+    expect(officer.sent[0].link).toBe(`/officer/conversations/${SESSION}`)
+    const manager = setup({ status: 'handed_off', assignedTo: 'user-7' })
+    manager.store.roles.set('user-7', ['officer', 'manager'])
+    await manager.service.run('care.handoff_notify', ctx, { eventId: 2 })
+    expect(manager.sent[0].link).toBe(`/manager/conversations/${SESSION}`)
+  })
   it('notifies the officers when nobody took it', async () => {
     const t = setup({ status: 'handed_off', assignedTo: null })
     await t.service.run('care.handoff_notify', ctx, { eventId: 2 })
     expect(t.sent[0].audience).toEqual({ roles: ['officer'] })
+    expect(t.sent[0].link).toBe(`/officer/conversations/${SESSION}`)
   })
   it('is idempotent for the same session and day', async () => {
     const t = setup({ status: 'handed_off' })

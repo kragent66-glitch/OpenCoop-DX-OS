@@ -331,11 +331,11 @@ Thân yêu cầu: `{ "id"?: <id sự kiện>, "htx_code"?: "TC", "subject"?: "<i
 
 | Thao tác | Việc lõi làm | Bỏ qua (`skipped`) khi |
 | --- | --- | --- |
-| `care.nudge_staff` | Thông báo cán bộ (`officer`) và trưởng HTX: một phiên đang chờ | không có phiên của HTX, phiên đã đóng, hoặc đã có người trả lời |
-| `care.handoff_notify` | Thông báo người đã nhận phiên, hoặc cán bộ nếu chưa ai nhận | không có phiên của HTX |
+| `care.nudge_staff` | Thông báo cán bộ (`officer`) và trưởng HTX (mỗi vai một thông báo, kèm đường dẫn `/<vai>/conversations/<mã phiên>`): một phiên đang chờ | không có phiên của HTX, phiên đã đóng, hoặc đã có người trả lời |
+| `care.handoff_notify` | Thông báo người đã nhận phiên (đường dẫn theo vai của họ: trưởng HTX nếu họ giữ vai đó, không thì cán bộ), hoặc cán bộ nếu chưa ai nhận, kèm đường dẫn `/<vai>/conversations/<mã phiên>` | không có phiên của HTX |
 | `care.feedback_request` | Một câu hỏi ý kiến cố định, lịch sự, gửi vào phiên Telegram của khách | sự kiện không có `session_id` của HTX, phiên không còn `open`, quá 30 ngày, đã được hỏi, khách đã từ chối, kênh không phải Telegram |
 | `care.daily_digest` | Thông báo trưởng HTX: số phiên, phiên chờ và tối đa 5 dòng từ `summary_parts` | ngày không có phiên nào |
-| `care.demand_signals` | Thông báo trưởng HTX hằng tuần: sản phẩm và nhu cầu khách hỏi nhiều (từ `intent.product` và `intent.intent` của tin khách) | tuần không có dữ liệu |
+| `care.demand_signals` | Thông báo trưởng HTX hằng tuần: sản phẩm và nhu cầu khách hỏi nhiều (từ `intent.product` và `intent.intent` mà A13 ghi trên các tin trả lời của trợ lý, mỗi câu trả lời tính một lần) | tuần không có dữ liệu |
 
 Thao tác theo sự kiện chạy một lần cho mỗi `(thao tác, id sự kiện)`; thao tác theo lịch chạy một lần cho mỗi `(thao tác, HTX, subject, ngày Việt Nam)` (bảng `platform.workflow_core_runs`; thao tác hằng tuần lấy thứ Hai của tuần làm ngày), nên sự kiện giao hai lần hay lịch chạy hai lần chỉ làm việc một lần. Thông báo đi qua dịch vụ thông báo của lõi (trong ứng dụng và Telegram), chung hạn mức 30 thông báo mỗi giờ cho mỗi app và HTX; chạm hạn mức thì kết quả là `skipped` với `reason: rate_limited` và lần gọi sau chạy lại được. Thao tác hỏng giữa chừng thì lượt chạy được trả lại để n8n thử lại.
 

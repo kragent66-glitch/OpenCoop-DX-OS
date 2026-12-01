@@ -72,6 +72,14 @@ export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
     return rows.length > 0
   }
 
+  async memberRoles(htxCode: string, userId: string): Promise<string[]> {
+    const rows = await prisma.$queryRaw<{ roles: string[] }[]>`
+      SELECT m.roles FROM htx_memberships m JOIN htx_profiles p ON p.id = m.htx_profile_id
+      WHERE p.htx_code = ${htxCode} AND m.keycloak_user_id = ${userId} LIMIT 1
+    `
+    return rows[0]?.roles ?? []
+  }
+
   async dayDigest(htxCode: string, since: Date): Promise<DayDigest> {
     const counts = await prisma.$queryRaw<{ sessions: number; waiting: number }[]>`
       SELECT count(*) FILTER (WHERE last_message_at >= ${since})::int AS sessions,
@@ -88,12 +96,17 @@ export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
   }
 
   async demandSignals(htxCode: string, since: Date): Promise<DemandSignals> {
-    // Best effort: the classifier of the customer agent writes `intent` and, when it knows one, `product` into the message intent.
+    // A13's writer stores `intent` and, when the reply names a product, `product` on each assistant part (`PostgresCareReplyWriter.send`);
+    // customer messages carry no intent. Only the first part of an answer counts, so a three-part answer is one question, not three.
     const top = async (key: 'product' | 'intent') => {
       const rows = await prisma.$queryRaw<{ name: string; count: number }[]>`
         SELECT lower(m.intent ->> ${key}::text) AS name, count(*)::int AS count
         FROM platform.chat_messages m JOIN platform.chat_sessions s ON s.id = m.session_id
-        WHERE m.htx_code = ${htxCode} AND s.workflow_kind IN ('sales', 'cs') AND m.role = 'user' AND m.created_at >= ${since}
+        WHERE m.htx_code = ${htxCode} AND s.workflow_kind IN ('sales', 'cs') AND m.role = 'assistant' AND m.created_at >= ${since}
+          AND NOT EXISTS (
+            SELECT 1 FROM platform.chat_messages p
+            WHERE p.session_id = m.session_id AND p.turn_index = m.turn_index - 1 AND p.role = 'assistant' AND p.intent IS NOT NULL
+          )
           AND m.intent ->> ${key}::text IS NOT NULL AND m.intent ->> ${key}::text <> ''
         GROUP BY 1 ORDER BY count DESC, name LIMIT ${TOP}
       `

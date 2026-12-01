@@ -120,7 +120,8 @@ describe('POST /api/internal/workflow-core/[appId]/[op]', () => {
     const res = await call('care.nudge_staff', { id: 41, htx_code: 'TC', subject: SESSION, topic: 'ignored', payload: { session_id: 'forged' } })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ data: { op: 'care.nudge_staff', results: [{ htxCode: 'TC', status: 'done' }] } })
-    expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({ appId: 'tea-shop', htxCode: 'TC', htxProfileId: 'htx-tc' }), expect.objectContaining({ audience: { roles: ['officer', 'manager'] } }))
+    expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({ appId: 'tea-shop', htxCode: 'TC', htxProfileId: 'htx-tc' }), expect.objectContaining({ audience: { roles: ['officer'] }, link: expect.stringMatching(/^\/officer\/conversations\//) }))
+    expect(mockSend).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ audience: { roles: ['manager'] }, link: expect.stringMatching(/^\/manager\/conversations\//) }))
   })
 
   it('reads the session in the cooperative of the body only (a session of another cooperative is skipped)', async () => {
@@ -135,7 +136,7 @@ describe('POST /api/internal/workflow-core/[appId]/[op]', () => {
     await call('care.nudge_staff', { id: 41, htx_code: 'TC', subject: SESSION })
     const second = await call('care.nudge_staff', { id: 41, htx_code: 'TC', subject: SESSION })
     expect((await second.json()).data.results[0].status).toBe('duplicate')
-    expect(mockSend).toHaveBeenCalledTimes(1)
+    expect(mockSend).toHaveBeenCalledTimes(2) // one per role, from the first run only
   })
 
   it('a schedule without a cooperative runs for each cooperative with care on that has the app enabled', async () => {
