@@ -209,6 +209,9 @@ up-workflow: gateway-sync
 	./dxos events subscribe n8n-notifications core.notification.created http://n8n:5678/webhook/outbox-notification
 
 up-chat: gateway-sync
+	@# postgres-init.sql creates the database only on a fresh volume, so an older stack gets it here (idempotent).
+	@$(COMPOSE) exec -T postgres psql -U agrimarket -d agrimarket -tAc "select 1 from pg_database where datname='mattermost'" | grep -q 1 \
+		|| $(COMPOSE) exec -T postgres psql -U agrimarket -d agrimarket -c "create database mattermost"
 	$(COMPOSE) up -d --no-deps $(EXTRAS_CHAT)
 
 up-agent: gateway-sync

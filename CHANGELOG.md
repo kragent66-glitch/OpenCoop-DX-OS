@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`make up-chat` starts Mattermost.** It never could: no script created the `mattermost` database (only `keycloak`), so the container restarted forever on `database "mattermost" does not exist`, and on an arm64 host (Apple Silicon) the pull failed first because Mattermost publishes amd64 images only. `docker/postgres-init.sql` now creates the database on a fresh volume, `make up-chat` creates it on an existing one (idempotent), and the `mattermost` service sets `platform: linux/amd64` (Docker Desktop runs it under emulation; no effect on amd64 hosts).
+
 ## [1.42.0] - 2026-12-01
 
 ### Added
