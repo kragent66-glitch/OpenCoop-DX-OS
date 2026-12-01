@@ -7,9 +7,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
 <link rel="stylesheet" href="/dxos-app.css">
-<link rel="stylesheet" href="{{.Style}}">
+{{if .Fonts}}<link rel="stylesheet" href="{{.Fonts}}">
+{{end}}<link rel="stylesheet" href="{{.Style}}">
 </head>
 <body>
+<header class="df-hero{{if .Public}} df-hero-public{{end}}">
+{{template "fruit"}}
+<div>
+<p class="df-brand">{{if .Public}}Thanh long xuất khẩu{{else}}OpenCoop · Ngành thanh long{{end}}</p>
+<p class="df-hero-title">{{if .Public}}Truy xuất nguồn gốc lô hàng{{else}}HTX Thanh long{{end}}</p>
+</div>
+<svg class="df-hero-edge" viewBox="0 0 1200 18" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+<defs><pattern id="df-bracts" width="36" height="18" patternUnits="userSpaceOnUse"><path d="M0 0H36L18 17Z"/></pattern></defs>
+<rect width="1200" height="18" fill="url(#df-bracts)"/>
+</svg>
+</header>
 <main>
 {{if .Error}}<p class="error{{if .Blocked}} gate{{end}}" role="alert">{{if .Blocked}}⛔ {{end}}{{.Error}}</p>
 {{end}}{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>
@@ -17,3 +29,10 @@
 </main>
 </body>
 </html>{{end}}
+{{define "fruit"}}<svg class="df-logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+<path d="M32 9c-3 4-7 6-12 6 3 3 4 6 4 9 3-2 5-2 8-2s5 0 8 2c0-3 1-6 4-9-5 0-9-2-12-6z" fill="#8CC95A"/>
+<circle cx="32" cy="38" r="22" fill="#F7A8C8"/>
+<circle cx="32" cy="38" r="17" fill="#FFFFFF"/>
+<g fill="#1F1A1C"><circle cx="25" cy="33" r="1.4"/><circle cx="31" cy="29" r="1.4"/><circle cx="38" cy="32" r="1.4"/><circle cx="27" cy="40" r="1.4"/><circle cx="34" cy="38" r="1.4"/><circle cx="40" cy="42" r="1.4"/><circle cx="29" cy="47" r="1.4"/><circle cx="36" cy="47" r="1.4"/><circle cx="22" cy="42" r="1.2"/><circle cx="42" cy="36" r="1.2"/></g>
+<path d="M12 30l-6-3 5 7zM52 30l6-3-5 7zM14 50l-7 2 8 2zM50 50l7 2-8 2z" fill="#8CC95A"/>
+</svg>{{end}}
