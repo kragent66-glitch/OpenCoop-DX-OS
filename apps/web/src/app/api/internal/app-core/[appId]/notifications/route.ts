@@ -28,7 +28,7 @@ const bodySchema = z.object({
   title_vi: z.string().min(1).max(80),
   body_vi: z.string().min(1).max(500),
   link: z.string().max(300).optional(),
-  channels: z.array(z.enum(['in_app', 'telegram'])).min(1).max(2),
+  channels: z.array(z.enum(['in_app', 'telegram', 'zalo'])).min(1).max(3),
 })
 
 const notifier = new CoreAppNotifier()

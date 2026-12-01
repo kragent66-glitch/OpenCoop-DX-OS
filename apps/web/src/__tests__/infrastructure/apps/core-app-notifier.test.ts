@@ -113,3 +113,44 @@ describe('CoreAppNotifier.send', () => {
     expect(mockTxExec.mock.calls[0].slice(1)[0]).toBe('app-notify:hello-node:TC')
   })
 })
+
+describe('CoreAppNotifier.send on the zalo channel', () => {
+  const zalo = { activeLinksByUsers: jest.fn(), enqueue: jest.fn() }
+  const withZalo = () => new CoreAppNotifier(inApp as never, telegram as never, zalo as never)
+  const zaloBase = { ...base, channels: ['zalo'] as ('in_app' | 'telegram' | 'zalo')[] }
+
+  beforeEach(() => {
+    zalo.enqueue.mockResolvedValue(undefined)
+    zalo.activeLinksByUsers.mockResolvedValue([{ userId: 'u-1', zaloUserId: 'z-1', htxCode: 'TC' }, { userId: 'u-2', zaloUserId: 'z-2', htxCode: 'LB' }])
+  })
+
+  it('reaches only linked members of this cooperative, as plugin_notify rows, under the same rate slot', async () => {
+    const res = await withZalo().send(ctx, { ...zaloBase, audience: { roles: ['manager'] } })
+    expect(zalo.activeLinksByUsers).toHaveBeenCalledWith(['u-1', 'u-2'])
+    expect(zalo.enqueue).toHaveBeenCalledWith([
+      { htxCode: 'TC', zaloUserId: 'z-1', kind: 'plugin_notify', text: '[Trại tôm] Bể T1 cạn nước\nMực nước 12 cm.' },
+    ])
+    expect(mockTxExec).toHaveBeenCalledTimes(2) // lock and slot of the 30-an-hour limit, the same as the other channels
+    expect(res).toEqual({ limited: false, queued: { in_app: 0, telegram: 0, zalo: 1 } })
+    expect(inApp.notifyRecipients).not.toHaveBeenCalled()
+    expect(telegram.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('with nobody linked nothing is queued', async () => {
+    zalo.activeLinksByUsers.mockResolvedValue([])
+    const res = await withZalo().send(ctx, { ...zaloBase, audience: { roles: ['manager'] } })
+    expect(zalo.enqueue).not.toHaveBeenCalled()
+    expect(res).toMatchObject({ limited: false, queued: { zalo: 0 } })
+  })
+
+  it('a failing queue does not fail the call', async () => {
+    zalo.enqueue.mockRejectedValue(new Error('db'))
+    expect(await withZalo().send(ctx, { ...zaloBase, channels: ['in_app', 'zalo'], audience: { roles: ['manager'] } })).toMatchObject({ limited: false, queued: { in_app: 2, zalo: 0 } })
+  })
+
+  it('the limit answers before anything is queued', async () => {
+    mockTxQuery.mockResolvedValue([{ n: 30 }])
+    expect(await withZalo().send(ctx, { ...zaloBase, audience: { roles: ['manager'] } })).toEqual({ limited: true })
+    expect(zalo.enqueue).not.toHaveBeenCalled()
+  })
+})

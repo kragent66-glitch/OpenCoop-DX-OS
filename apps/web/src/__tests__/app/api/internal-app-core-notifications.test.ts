@@ -85,6 +85,13 @@ describe('POST /notifications', () => {
     expect(mockSend.mock.calls[0][1]).toMatchObject({ audience: { users: ['u-1', 'u-2'] }, channels: ['in_app'] })
   })
 
+  it('accepts the zalo channel next to the others, and rejects a fourth kind', async () => {
+    const ok = await call({ ...valid, channels: ['in_app', 'telegram', 'zalo'] })
+    expect(ok.status).toBe(202)
+    expect(mockSend.mock.calls[0][1]).toMatchObject({ channels: ['in_app', 'telegram', 'zalo'] })
+    expect((await call({ ...valid, channels: ['zalo', 'sms'] })).status).toBe(400)
+  })
+
   it('takes the cooperative from the context: an htx_code in the body is ignored', async () => {
     await call({ ...valid, htx_code: 'LB' })
     expect(mockSend.mock.calls[0][0].htxCode).toBe('TC')
