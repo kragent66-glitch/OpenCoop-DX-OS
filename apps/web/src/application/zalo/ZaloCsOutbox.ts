@@ -5,6 +5,8 @@ import type { CsKind, ZaloCsOutboxRepository } from '@/domain/zalo/ports/ZaloCsO
 
 export const CS_MAX_ATTEMPTS = 6
 export const CS_TEXT_MAX = 2000
+/** An unlinked sender gets the link instructions at most once in this time, so they cannot fill the outbox. */
+export const LINK_HELP_WINDOW_MS = 10 * 60 * 1000
 const MAX_BACKOFF_SECONDS = 15 * 60
 const OUT_OF_WINDOW_TITLE = 'Đề xuất của bạn đã có kết quả'
 
@@ -24,7 +26,13 @@ export interface CsOutboxDeps {
 export class ZaloCsOutbox {
   constructor(private readonly deps: CsOutboxDeps) {}
 
-  async enqueue(rows: { htxCode: string; zaloUserId: string; kind: CsKind; text: string }[]): Promise<void> {
+  /** The instructions for an unlinked sender (no cooperative). False when one was already queued in the window. */
+  async enqueueLinkHelp(zaloUserId: string, text: string): Promise<boolean> {
+    const now = (this.deps.now ?? (() => new Date()))()
+    return this.deps.repo.insertLinkHelp(zaloUserId, text.slice(0, CS_TEXT_MAX), new Date(now.getTime() - LINK_HELP_WINDOW_MS))
+  }
+
+  async enqueue(rows: { htxCode: string | null; zaloUserId: string; kind: CsKind; text: string }[]): Promise<void> {
     const usable = rows.filter((r) => r.text.trim()).map((r) => ({ ...r, text: r.text.slice(0, CS_TEXT_MAX) }))
     if (usable.length) await this.deps.repo.insert(usable)
   }
@@ -53,7 +61,7 @@ export class ZaloCsOutbox {
       // A result the member is waiting for is not lost: the app tells them instead.
       if (row.kind === 'result') {
         const link = await this.deps.linkOf(row.zaloUserId)
-        if (link && link.htxCode === row.htxCode) await this.deps.inApp(link.userId, link.htxCode, OUT_OF_WINDOW_TITLE, row.text)
+        if (link && row.htxCode !== null && link.htxCode === row.htxCode) await this.deps.inApp(link.userId, link.htxCode, OUT_OF_WINDOW_TITLE, row.text)
       }
       return 'skipped'
     }

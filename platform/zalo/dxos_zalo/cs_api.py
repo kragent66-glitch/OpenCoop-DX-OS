@@ -10,8 +10,9 @@ expects, written so that the day someone reads the page, the fix is in this file
 False: `send_cs_message` refuses without any network call and the relay does not even lease the rows, so they stay queued
 (never failed, no attempt spent).
 
-To turn it on: read the page, set CS_ENDPOINT, the body in `send_cs_message`, CS_OUT_OF_WINDOW_CODES and the response
-field of the message id, then set CS_API_VERIFIED = True (and see the checklist in docs/api-contract.md)."""
+To turn it on: read the page, set CS_ENDPOINT, the body in `send_cs_message`, CS_OUT_OF_WINDOW_CODES, the response
+field of the message id and the error codes that are permanent (none sets `permanent` today: a user who does not follow
+the OA would be retried 6 times), then set CS_API_VERIFIED = True (and see the checklist in docs/api-contract.md)."""
 import json
 import urllib.error
 import urllib.request

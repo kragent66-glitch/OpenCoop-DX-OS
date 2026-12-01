@@ -38,8 +38,8 @@ function mapRequest(r: RequestDbRow): AssistantRequestRow {
   return {
     id: r.id,
     htxCode: r.htx_code,
-    telegramUserId: r.telegram_user_id ?? '',
-    chatId: r.chat_id ?? '',
+    telegramUserId: r.telegram_user_id,
+    chatId: r.chat_id,
     userId: r.user_id,
     role: r.role,
     text: r.text,
@@ -106,15 +106,16 @@ export class PrismaAssistantRequestRepository implements AssistantRequestReposit
     return rows.length > 0
   }
 
-  async expireOlderThan(cutoff: Date): Promise<ExpiredAssistantRequest[]> {
+  async expireOlderThan(cutoff: Date, channel?: 'telegram' | 'zalo'): Promise<ExpiredAssistantRequest[]> {
     const rows = await prisma.$queryRaw<{ htx_code: string; chat_id: string | null; role: AssistantRole; photo_key: string | null; channel: 'telegram' | 'zalo'; zalo_user_id: string | null }[]>`
       UPDATE platform.assistant_requests
       SET status = 'expired', finished_at = now(), text = ''
       WHERE status IN ('pending', 'claimed') AND created_at < ${cutoff}
+        AND (${channel ?? null}::text IS NULL OR channel = ${channel ?? null})
       RETURNING htx_code, chat_id::text AS chat_id, role, photo_key, channel, zalo_user_id
     `
     return rows.map((r) => ({
-      htxCode: r.htx_code, chatId: r.chat_id ?? '', role: r.role, channel: r.channel, zaloUserId: r.zalo_user_id,
+      htxCode: r.htx_code, chatId: r.chat_id, role: r.role, channel: r.channel, zaloUserId: r.zalo_user_id,
       ...(r.photo_key && { photoKey: r.photo_key }),
     }))
   }

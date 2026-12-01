@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-export type CsKind = 'chat' | 'result' | 'plugin_notify'
+/** `link_help` and `link_done` answer a sender who is not linked yet: they carry no cooperative. */
+export type CsKind = 'chat' | 'result' | 'plugin_notify' | 'link_help' | 'link_done'
 export type CsStatus = 'pending' | 'leased' | 'sent' | 'failed' | 'skipped'
 
 export interface CsOutboxRow {
   id: string
-  htxCode: string
+  htxCode: string | null
   zaloUserId: string
   kind: CsKind
   text: string
@@ -16,7 +17,9 @@ export interface CsOutboxRow {
 
 /** Persistence of `platform.zalo_cs_outbox`. */
 export interface ZaloCsOutboxRepository {
-  insert(rows: { htxCode: string; zaloUserId: string; kind: CsKind; text: string }[]): Promise<void>
+  insert(rows: { htxCode: string | null; zaloUserId: string; kind: CsKind; text: string }[]): Promise<void>
+  /** Queues a `link_help` row unless this Zalo user already got one since `since`; false when it was skipped. */
+  insertLinkHelp(zaloUserId: string, text: string, since: Date): Promise<boolean>
   /** Due pending rows and rows whose lease ended become leased and count one more attempt. */
   claimDue(limit: number, now: Date, leaseSeconds: number): Promise<CsOutboxRow[]>
   find(id: string): Promise<CsOutboxRow | null>

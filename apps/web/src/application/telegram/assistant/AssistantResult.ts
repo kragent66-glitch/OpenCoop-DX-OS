@@ -45,14 +45,15 @@ export function assistantTimeoutInserts(
   /** The enabled packs per cooperative, so the menu hides the tea buttons of a cooperative without `tea-core`. */
   packsByHtx?: ReadonlyMap<string, readonly string[]>
 ): OutboxInsert[] {
-  return expired.map((row) => ({
+  // A Zalo request has no chat: its timeout goes through the Zalo queue (AssistantRequests.expire), never here.
+  return expired.flatMap((row) => (row.chatId === null ? [] : [{
     htxCode: row.htxCode,
     chatId: row.chatId,
     op: 'send' as const,
     text: TELEGRAM_TEXT.assistantTimeout,
     buttons: callbackKey ? menuKeyboard(row.role, callbackKey, packsByHtx?.get(row.htxCode)) : null,
     purpose: 'reply' as const,
-  }))
+  }]))
 }
 
 /** Accepts the agent's intent for a claimed request: the request is finished first, then its intent runs as the user. */
@@ -75,6 +76,8 @@ export class AssistantResultUseCase {
       await this.deps.zalo?.applyIntent(row, intent, now)
       return 'ok'
     }
+    // A Telegram request always has both ids (the table's CHECK); the compiler needs the proof.
+    if (!row.telegramUserId || !row.chatId) return 'ok'
     const link = await this.deps.links.activeUserLinkByTelegramUser(row.telegramUserId)
     const user = link ? await this.deps.users.resolve(link) : null
     const sourceRef = `telegram:${row.chatId}:${row.messageId ?? row.id}`

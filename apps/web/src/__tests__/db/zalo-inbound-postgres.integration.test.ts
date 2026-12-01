@@ -123,7 +123,7 @@ maybeZalo('Zalo inbound on a real Postgres', () => {
     const id = await requests.createForZalo({ htxCode: htx, zaloUserId: user, userId: 'u', role: 'farmer', text: 'cho ăn 20 kg' })
     await requests.create({ htxCode: htx, telegramUserId: '42', chatId: '42', userId: 'u2', role: 'farmer', text: 'xin chào' })
     const claimed = await requests.claim(htx, 5, NOW)
-    expect(claimed.map((r: { channel: string; zaloUserId: string | null; chatId: string }) => [r.channel, r.zaloUserId, r.chatId])).toEqual([['zalo', user, ''], ['telegram', null, '42']])
+    expect(claimed.map((r: { channel: string; zaloUserId: string | null; chatId: string | null }) => [r.channel, r.zaloUserId, r.chatId])).toEqual([['zalo', user, null], ['telegram', null, '42']])
     expect((await requests.find(id))?.channel).toBe('zalo')
     const expired = await requests.expireOlderThan(new Date(Date.now() + 60_000))
     const ours = expired.filter((r: { htxCode: string }) => r.htxCode === htx)
@@ -138,6 +138,56 @@ maybeZalo('Zalo inbound on a real Postgres', () => {
     expect(await repo.activeLinksByUsers([])).toEqual([])
     await prisma.$executeRaw`DELETE FROM platform.zalo_links WHERE zalo_user_id = ${user}`
     await prisma.$executeRaw`DELETE FROM platform.zalo_conversations WHERE zalo_user_id = ${user}`
+  })
+
+  it('platform rows: link_help has no cooperative and is limited to one per Zalo user in 10 minutes; a chat row needs its cooperative', async () => {
+    const { PrismaZaloCsOutboxRepository } = require('@/infrastructure/db/zalo/PrismaZaloCsOutboxRepository')
+    const cs = new PrismaZaloCsOutboxRepository()
+    const who = `help-${run}`
+    const since = new Date(Date.now() - 600_000)
+    expect(await cs.insertLinkHelp(who, 'Hãy liên kết', since)).toBe(true)
+    expect(await cs.insertLinkHelp(who, 'Hãy liên kết', since)).toBe(false)
+    expect(await cs.insertLinkHelp(`${who}-2`, 'Hãy liên kết', since)).toBe(true)
+    // the same sender after the window: allowed again
+    expect(await cs.insertLinkHelp(who, 'Hãy liên kết', new Date(Date.now() + 60_000))).toBe(true)
+    const leased = (await cs.claimDue(50, new Date(Date.now() + 5_000), 60)).filter((r: { zaloUserId: string }) => r.zaloUserId.startsWith(who))
+    expect(leased.length).toBe(3)
+    expect(leased.every((r: { htxCode: string | null; kind: string }) => r.htxCode === null && r.kind === 'link_help')).toBe(true)
+    await expect(prisma.$executeRaw`INSERT INTO platform.zalo_cs_outbox (htx_code, zalo_user_id, kind, text) VALUES (NULL, ${who}, 'chat', 'x')`).rejects.toThrow()
+    await prisma.$executeRaw`INSERT INTO platform.zalo_cs_outbox (htx_code, zalo_user_id, kind, text) VALUES ('ST', ${who}, 'link_done', 'Đã liên kết')`
+    await prisma.$executeRaw`DELETE FROM platform.zalo_cs_outbox WHERE zalo_user_id LIKE ${`${who}%`}`
+  })
+
+  it('the DDL moves an existing table: htx_code nullable and the wider kind list, twice in a row', async () => {
+    const fs = require('fs')
+    const sql: string = fs.readFileSync(require('path').join(process.cwd(), '..', '..', 'platform/postgres/init/10-zalo.sql'), 'utf8')
+    const start = sql.indexOf('CREATE TABLE IF NOT EXISTS platform.zalo_cs_outbox')
+    const end = sql.indexOf('-- Row audit only on the consents')
+    expect(start).toBeGreaterThan(0)
+    await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS platform.zalo_cs_outbox_old')
+    await prisma.$executeRawUnsafe(`CREATE TABLE platform.zalo_cs_outbox_old (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), htx_code text NOT NULL, kind text NOT NULL CHECK (kind IN ('chat','result','plugin_notify')))`)
+    // the statements that follow CREATE TABLE are applied to the old shape too (renamed in the copy), then again
+    const upgrade = sql.slice(start, end).replace(/zalo_cs_outbox/g, 'zalo_cs_outbox_old').split('\n').filter((line) => !line.startsWith('--')).join('\n')
+    await prisma.$executeRawUnsafe('DROP TABLE platform.zalo_cs_outbox_old')
+    await prisma.$executeRawUnsafe(`CREATE TABLE platform.zalo_cs_outbox_old (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), htx_code text NOT NULL, zalo_user_id text NOT NULL DEFAULT 'z', kind text NOT NULL CHECK (kind IN ('chat','result','plugin_notify')), text text NOT NULL DEFAULT 'x', status text NOT NULL DEFAULT 'pending', attempts integer NOT NULL DEFAULT 0, next_attempt_at timestamptz NOT NULL DEFAULT now(), lease_until timestamptz, zalo_msg_id text, last_error text, created_at timestamptz NOT NULL DEFAULT now(), sent_at timestamptz)`)
+    for (let i = 0; i < 2; i += 1) for (const statement of upgrade.split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await prisma.$executeRawUnsafe(statement)
+    await prisma.$executeRawUnsafe(`INSERT INTO platform.zalo_cs_outbox_old (htx_code, kind) VALUES (NULL, 'link_help')`)
+    await expect(prisma.$executeRawUnsafe(`INSERT INTO platform.zalo_cs_outbox_old (htx_code, kind) VALUES (NULL, 'chat')`)).rejects.toThrow()
+    await prisma.$executeRawUnsafe('DROP TABLE platform.zalo_cs_outbox_old')
+  })
+
+  it('expiry by channel: a Zalo-only expiry leaves a Telegram request pending', async () => {
+    const { PrismaAssistantRequestRepository } = require('@/infrastructure/db/telegram/PrismaAssistantRequestRepository')
+    const requests = new PrismaAssistantRequestRepository()
+    const htx = `E${run.slice(-6)}`
+    await requests.createForZalo({ htxCode: htx, zaloUserId: user, userId: 'u', role: 'farmer', text: 'a' })
+    const tgId = await requests.create({ htxCode: htx, telegramUserId: '42', chatId: '42', userId: 'u2', role: 'farmer', text: 'b' })
+    const expired = (await requests.expireOlderThan(new Date(Date.now() + 60_000), 'zalo')).filter((r: { htxCode: string }) => r.htxCode === htx)
+    expect(expired.map((r: { channel: string }) => r.channel)).toEqual(['zalo'])
+    expect((await requests.find(tgId))?.status).toBe('pending')
+    await requests.expireOlderThan(new Date(Date.now() + 60_000))
+    expect((await requests.find(tgId))?.status).toBe('expired')
+    await prisma.$executeRaw`DELETE FROM platform.assistant_requests WHERE htx_code = ${htx}`
   })
 
   it('keeps the app id and signing key when the relay saves refreshed tokens', async () => {

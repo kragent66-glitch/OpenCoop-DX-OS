@@ -4,12 +4,20 @@
 import { prisma } from '@/infrastructure/db/prisma.client'
 import type { CsKind, CsOutboxRow, CsStatus, ZaloCsOutboxRepository } from '@/domain/zalo/ports/ZaloCsOutboxRepository'
 
-type DbRow = { id: string; htx_code: string; zalo_user_id: string; kind: CsKind; text: string; status: CsStatus; attempts: number }
+type DbRow = { id: string; htx_code: string | null; zalo_user_id: string; kind: CsKind; text: string; status: CsStatus; attempts: number }
 const map = (r: DbRow): CsOutboxRow => ({ id: r.id, htxCode: r.htx_code, zaloUserId: r.zalo_user_id, kind: r.kind, text: r.text, status: r.status, attempts: r.attempts })
 
 /** Persistence adapter for `platform.zalo_cs_outbox` (not audited, like the template outbox). */
 export class PrismaZaloCsOutboxRepository implements ZaloCsOutboxRepository {
-  async insert(rows: { htxCode: string; zaloUserId: string; kind: CsKind; text: string }[]): Promise<void> {
+  async insertLinkHelp(zaloUserId: string, text: string, since: Date): Promise<boolean> {
+    const inserted = await prisma.$executeRaw`
+      INSERT INTO platform.zalo_cs_outbox (htx_code, zalo_user_id, kind, text)
+      SELECT NULL, ${zaloUserId}, 'link_help', ${text}
+      WHERE NOT EXISTS (SELECT 1 FROM platform.zalo_cs_outbox WHERE zalo_user_id = ${zaloUserId} AND kind = 'link_help' AND created_at >= ${since})`
+    return inserted > 0
+  }
+
+  async insert(rows: { htxCode: string | null; zaloUserId: string; kind: CsKind; text: string }[]): Promise<void> {
     for (const r of rows) {
       await prisma.$executeRaw`INSERT INTO platform.zalo_cs_outbox (htx_code, zalo_user_id, kind, text) VALUES (${r.htxCode}, ${r.zaloUserId}, ${r.kind}, ${r.text})`
     }

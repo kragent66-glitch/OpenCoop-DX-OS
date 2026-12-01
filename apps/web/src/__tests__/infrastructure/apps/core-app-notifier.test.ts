@@ -153,4 +153,10 @@ describe('CoreAppNotifier.send on the zalo channel', () => {
     expect(await withZalo().send(ctx, { ...zaloBase, audience: { roles: ['manager'] } })).toEqual({ limited: true })
     expect(zalo.enqueue).not.toHaveBeenCalled()
   })
+
+  it('nobody to notify still answers zalo: 0 when the channel was asked for', async () => {
+    mockMembers.mockResolvedValue([])
+    expect(await withZalo().send(ctx, { ...zaloBase, channels: ['in_app', 'zalo'], audience: { roles: ['manager'] } })).toEqual({ limited: false, queued: { in_app: 0, telegram: 0, zalo: 0 } })
+    expect(await withZalo().send(ctx, { ...base, audience: { roles: ['manager'] } })).toEqual({ limited: false, queued: { in_app: 0, telegram: 0 } })
+  })
 })

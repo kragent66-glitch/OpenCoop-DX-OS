@@ -16,11 +16,18 @@ const CODE_SHAPE = /^[A-Za-z0-9_-]{16}$/
 
 export type ZaloWebhookResult =
   | { outcome: 'duplicate' | 'stale_timestamp' | 'ignored' | 'intake' | 'image_pending' }
-  | { outcome: 'linked' | 'link_instructions'; reply: string }
+  | { outcome: 'link_instructions'; reply: string }
+  | { outcome: 'linked'; reply: string; htxCode: string }
 
 /** The seam Task 6b fills: text from a linked sender goes to the plugin intake and the Zalo chat flow. */
 export interface ZaloIntake {
   onText(link: ZaloLink, msgId: string, text: string): Promise<void>
+}
+
+/** Where the replies of the webhook go (the CS queue): the instructions for an unlinked sender and the linked confirmation. */
+export interface ZaloReplySink {
+  linkHelp(zaloUserId: string, text: string): Promise<unknown>
+  linkDone(htxCode: string, zaloUserId: string, text: string): Promise<unknown>
 }
 
 export const noZaloIntake: ZaloIntake = { onText: async () => undefined }
@@ -34,10 +41,19 @@ export class ZaloWebhookService {
   constructor(
     private readonly repo: ZaloInboundRepository,
     private readonly intake: ZaloIntake = noZaloIntake,
-    private readonly now: () => Date = () => new Date()
+    private readonly now: () => Date = () => new Date(),
+    private readonly replies?: ZaloReplySink
   ) {}
 
+  /** One verified event; a reply it calls for is queued here, and a queue failure never fails the event. */
   async handleEvent(event: ZaloInboundEvent): Promise<ZaloWebhookResult> {
+    const result = await this.decide(event)
+    if (result.outcome === 'link_instructions') await this.replies?.linkHelp(event.zaloUserId, result.reply).catch(() => undefined)
+    if (result.outcome === 'linked') await this.replies?.linkDone(result.htxCode, event.zaloUserId, result.reply).catch(() => undefined)
+    return result
+  }
+
+  private async decide(event: ZaloInboundEvent): Promise<ZaloWebhookResult> {
     if (!event.msgId || event.msgId.length > MSG_ID_MAX) return { outcome: 'ignored' }
     const now = this.now()
     if (!Number.isFinite(event.timestampMs) || Math.abs(now.getTime() - event.timestampMs) > TIMESTAMP_WINDOW_MS) return { outcome: 'stale_timestamp' }
@@ -71,7 +87,7 @@ export class ZaloWebhookService {
       const owner = await this.repo.consumeLinkCode(hashLinkCode(body), now)
       if (owner) {
         await this.repo.replaceLink({ zaloUserId, userId: owner.userId, userName: owner.userName, role: owner.role, htxCode: owner.htxCode }, now)
-        return { outcome: 'linked', reply: LINKED_REPLY }
+        return { outcome: 'linked', reply: LINKED_REPLY, htxCode: owner.htxCode }
       }
     }
     const link = await this.repo.activeLinkByZaloUser(zaloUserId)
