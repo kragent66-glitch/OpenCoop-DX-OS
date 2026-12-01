@@ -58,6 +58,15 @@
 .counter { font-size: 12.5px; color: var(--color-ink-secondary); font-variant-numeric: tabular-nums; }
 .note { margin: 0; font-size: 13px; color: var(--color-ink-secondary); }
 
+.careSection { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; padding: 16px 18px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-card); }
+.careHeading { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-ink-heading); }
+.careRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.careToggle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.careToggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--color-primary); }
+.careToggle input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.careToggle input:disabled { cursor: not-allowed; }
+.careState { font-size: 13px; font-weight: 600; color: var(--color-ink-secondary); }
+
 .summary { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 14px 18px; }
 .summary dt { font-size: 12.5px; font-weight: 600; color: var(--color-ink-secondary); }
 .summary dd { margin: 2px 0 0; font-size: 14px; color: var(--color-foreground); overflow-wrap: anywhere; }
