@@ -184,3 +184,24 @@ func TestDoseBoundsStayUnderTheColumnTypes(t *testing.T) {
 		t.Errorf("dose 999.5 kGy: %v", err)
 	}
 }
+
+// M4: the guard of the Postgres tests reads the parsed DSN, so ?host= or a fallback host cannot point it elsewhere.
+func TestLocalDSNRefusesEverythingButLocalHosts(t *testing.T) {
+	for dsn, want := range map[string]bool{
+		"postgresql://u:p@127.0.0.1:5432/db":                true,
+		"postgresql://u:p@localhost/db":                     true,
+		"postgresql://u:p@db.example.com:5432/db":           false,
+		"postgresql://u:p@127.0.0.1/db?host=db.example.com": false,
+		"postgresql://u:p@localhost/db?host=10.0.0.5":       false,
+		"postgresql://u:p@127.0.0.1/db?hostaddr=10.0.0.5":   false,
+		"postgresql://u:p@127.0.0.1,db.example.com/db":      false,
+		"host=db.example.com user=u dbname=db":              false,
+		"host=127.0.0.1 user=u dbname=db":                   true,
+		"postgresql://u:p@/db?host=/var/run/postgresql":     false,
+		"not a dsn \x00": false,
+	} {
+		if got := localDSN(dsn); got != want {
+			t.Errorf("localDSN(%q) = %v, want %v", dsn, got, want)
+		}
+	}
+}

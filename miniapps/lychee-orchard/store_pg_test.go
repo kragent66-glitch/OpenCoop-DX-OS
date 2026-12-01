@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"sync"
 	"testing"
@@ -29,9 +28,8 @@ func pgStore(t *testing.T) *PgStore {
 	if raw == "" {
 		t.Skip("LYCHEE_TEST_DB_URL is not set")
 	}
-	parsed, err := url.Parse(raw)
-	if err != nil || (parsed.Hostname() != "127.0.0.1" && parsed.Hostname() != "localhost") {
-		t.Fatal("LYCHEE_TEST_DB_URL must point at 127.0.0.1 or localhost: this test creates and drops a schema")
+	if !localDSN(raw) {
+		t.Fatal("LYCHEE_TEST_DB_URL must point at 127.0.0.1 or localhost only (no ?host=, no fallback host): this test creates and drops a schema")
 	}
 	ctx := context.Background()
 	schema := fmt.Sprintf("lychee_t_%d", time.Now().UnixNano())
