@@ -879,11 +879,11 @@ def test_a_generated_app_may_use_none_of_the_new_keys(valid):
 
 
 def test_shrimp_farm_stays_valid():
-    # 0.3.0 needs core 1.36.0 (its `origins`, `starters`, `intake` and `photo` keys; 0.2.0 added `on` and `alert`); the manifest is read
+    # 0.7.0 needs core 1.38.0 (certificate upload uses `PUT /files/content`; 0.3.0 needed 1.36.0 for `origins`, `starters`, `intake`, `photo`); the manifest is read
     # from the file, so a YAML 1.1 `on:` key counts too. The older core is refused, not silently accepted.
     root = Path(__file__).resolve().parents[3]
-    assert errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.36.0") == []
-    assert any("1.36.0" in message for message in errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.35.0"))
+    assert errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.38.0") == []
+    assert any("1.38.0" in message for message in errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.37.0"))
 
 
 def test_an_unquoted_on_key_of_a_worker_is_read_as_on_not_as_true(tmp_path):

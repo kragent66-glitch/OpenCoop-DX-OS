@@ -89,6 +89,19 @@ describe('Agent proposals HTTP routes', () => {
     })
   })
 
+  test('GET /api/agent/proposals does not return the source reference or the dedupe key (they hold a sender chat id)', async () => {
+    listExecute.mockResolvedValueOnce([
+      { id: VALID_ID, htxCode: 'TC', kind: 'journal.approve', payload: { entry_ids: [] }, evidence: { rows: [], sha256: 'd' }, status: 'proposed',
+        sourceRef: 'telegram:123456:789', dedupeKey: 'user:telegram:123456:789' },
+    ])
+    findManyScoped.mockResolvedValueOnce([])
+    const res = await listProposals(new Request('http://web/api/agent/proposals?view=open'), undefined)
+    const item = (await res.json()).data[0]
+    expect(item).not.toHaveProperty('sourceRef')
+    expect(item).not.toHaveProperty('dedupeKey')
+    expect(JSON.stringify(item)).not.toContain('123456')
+  })
+
   test('GET /api/agent/proposals loads the entries of all proposals with one scoped query', async () => {
     const proposal = (id: string, ids: string[]) => ({
       id,
