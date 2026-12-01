@@ -15,6 +15,16 @@ import type {
 import { ValidationError } from '@/domain/errors'
 import { PrismaAgentSettingsRepository } from '@/infrastructure/db/agent/PrismaAgentSettingsRepository'
 
+/** Returns DXOS_AGENT_PROVIDER when it is reported available by dxos-agent, else 'ollama'. */
+export function defaultAgentProvider(
+  available: readonly AgentProvider[],
+  envProvider: string | undefined = process.env.DXOS_AGENT_PROVIDER
+): AgentProvider {
+  const candidate = envProvider?.trim() as AgentProvider | undefined
+  if (candidate && available.includes(candidate)) return candidate
+  return 'ollama'
+}
+
 export interface AgentSettingsView {
   agents: Record<ConfigurableAgent, { enabled: boolean; provider: AgentProvider; model: string | null; thresholds: Record<string, unknown> }> &
     // The cross-check agent has thresholds only; it appears once the cooperative saved some.
@@ -36,12 +46,17 @@ export class AgentSettingsUseCase {
   async read(htxCode: string, now: Date = new Date()): Promise<AgentSettingsView> {
     const snapshot = await this.settings.load(htxCode)
     const budget = await readMonthlyBudget(htxCode, now)
+    const available =
+      typeof this.settings.availableProviders === 'function'
+        ? await this.settings.availableProviders(htxCode)
+        : (['ollama'] as AgentProvider[])
+    const fallbackProvider = defaultAgentProvider(available)
     const agents = {} as AgentSettingsView['agents']
     for (const agent of CONFIGURABLE_AGENTS) {
       const row = snapshot.agents[agent]
       agents[agent] = {
         enabled: row?.enabled ?? false,
-        provider: row?.provider ?? 'ollama',
+        provider: row?.provider ?? fallbackProvider,
         model: row?.model ?? null,
         thresholds: row?.thresholds ?? {},
       }

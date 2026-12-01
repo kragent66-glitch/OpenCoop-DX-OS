@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **AHV primary LLM gateway, centralized chat session memory & multi-turn conversational intake v2 (OpenCoop DX-OS v2.5 Wave 1, Batch 1).**
+  - **Anthropic-compatible AHV primary provider (`dxos-agent` & `apps/web`):** `dxos-agent` supports `DXOS_AGENT_PROVIDER` (`ollama` default, or `anthropic` / `openai`), `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` trailing-`/v1` normalization, `"stream": false`, explicit `User-Agent`, default model `minimax/MiniMax-M3` on `ahvchat.com`, and unblocked execution when `budget.monthly_limit_usd` is `null` (`budget_has_limit=False`). `docker-compose.yml` (`web` non-secret `DXOS_AGENT_PROVIDER`, `dxos-agent` base URLs, `dxos-builder-proxy` allowlist `auto.ahvchat.com`) and `.env.local.example` keep real API keys out of git and out of the web container. `AgentSettingsUseCase.read` selects `defaultAgentProvider` when unconfigured per agent and the agent container heartbeat reports the external key.
+  - **Centralized chat session persistence & rolling Vietnamese summary:** `platform/postgres/init/08-agent.sql` adds `platform.chat_sessions` and `platform.chat_messages` (idempotent, without audit triggers so high-frequency turns do not bloat the hash chain); `09-telegram.sql` adds `session_id` and `session_context` on `platform.assistant_requests` (cleared to `NULL` on finish/expiry). `PostgresChatSessionRepository` uses transactional `$queryRaw` queries, preserving the Prisma core ratchet (27). `ChatSessionService` caps prompt context (`summary` <= 800 chars, up to 6 `recent_turns` <= 240 chars) and works with internal route `GET/POST /api/internal/agent/sessions/summaries` plus `dxos_agent/agents/session_summarizer.py` (4-point Vietnamese summary once `(turn_count - summarized_turn) >= 8`).
+  - **Multi-Turn Conversational Intake v2:** `dxos_agent/agents/assistant.py` (`PROMPT_VERSION = "m5-a7-v3"`) adds bounded `session` context fencing, natural slot merging, mid-flow natural cancellation (`reset: true`), and concise `reply_vi` replies. `ChatEngine` and `ZaloIntakeEngine` support free-form multi-turn slot filling and card edits via `submitFollowUp` while preserving deterministic fast paths, `guardrails.bounds` (`boundsReasonVi`) enforcement on both typed and AI-extracted out-of-range numbers, and seamless offline fallback.
+
 ## [1.42.0] - 2026-12-01
 
 ### Added

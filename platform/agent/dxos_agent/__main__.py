@@ -17,6 +17,7 @@ from . import __version__
 from .agents import app_builder, app_suggestions, app_workers, bulletin, cross_check, daily_campaign, disease_watch, field_watch, harvest_ready, improvement, staff_tasks, strategy
 from .agents.assistant import run_assistant_once
 from .agents.digest import DigestSchedule, run_digest
+from .agents.session_summarizer import run_session_summaries_once
 from .agents.journal_review import (
     AGENT_NAME as JOURNAL_REVIEW_AGENT,
     fetch_pending_entries,
@@ -217,7 +218,16 @@ def run_assistant_cycle(
         try:
             runtime = _assistant_runtime_for(cfg, runtimes, creds)
             providers = {name: _local_unless_busy(provider) for name, provider in runtime.providers.items()}
-            run_assistant_once(runtime.gateway, providers, lambda: fetch_settings(runtime.gateway), now)
+            if cfg.provider_name == OLLAMA:
+                run_assistant_once(runtime.gateway, providers, lambda: fetch_settings(runtime.gateway), now)
+            else:
+                run_assistant_once(
+                    runtime.gateway,
+                    providers,
+                    lambda: fetch_settings(runtime.gateway, default_provider=cfg.provider_name),
+                    now,
+                    default_provider=cfg.provider_name,
+                )
         except Exception:
             log.exception("A7 assistant failed for htx=%s", creds.htx_code)
 
@@ -268,7 +278,13 @@ def _tea_enabled(runtime: _CooperativeRuntime) -> bool | None:
         return None
 
 
-def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentSettings, tea: bool | None = True) -> None:
+def _run_m4_agents(
+    runtime: _CooperativeRuntime,
+    now: datetime,
+    settings: AgentSettings,
+    tea: bool | None = True,
+    default_provider: str = OLLAMA,
+) -> None:
     """A2 to A5, A8 to A13 (rules, plus LLM steps). `tea` is false (or None, pack list unreadable) without `tea-core`: A2, A3, A4, A5 and A13 skip.
 
     The outbox events are not handled here: `run_event_dispatch` does that first in the cycle and sets `runtime.cross_check_ran`."""
@@ -318,7 +334,7 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
     def campaign_cycle() -> None:
         if not runtime.daily_campaign.is_due(now):
             return
-        provider, fallback = choose_providers(settings, daily_campaign.AGENT_NAME, runtime.providers)
+        provider, fallback = choose_providers(settings, daily_campaign.AGENT_NAME, runtime.providers, default_provider=default_provider)
         provider, fallback = _local_unless_busy(provider), _local_unless_busy(fallback)
         chain = [provider] if fallback is None else [provider, fallback]
         daily_campaign.run_daily_campaign(gateway, now, chain)
@@ -329,7 +345,7 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
             return  # still writing the last one
         if not runtime.bulletin.is_due(now):
             return
-        provider, fallback = choose_providers(settings, bulletin.AGENT_NAME, runtime.providers)
+        provider, fallback = choose_providers(settings, bulletin.AGENT_NAME, runtime.providers, default_provider=default_provider)
         thresholds = settings.thresholds_for(bulletin.AGENT_NAME)
 
         def write() -> None:
@@ -352,7 +368,7 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
     def improvement_cycle() -> None:
         if not runtime.improvement.is_due(now):
             return
-        provider, fallback = choose_providers(settings, improvement.AGENT_NAME, runtime.providers)
+        provider, fallback = choose_providers(settings, improvement.AGENT_NAME, runtime.providers, default_provider=default_provider)
         provider, fallback = _local_unless_busy(provider), _local_unless_busy(fallback)
         chain = [provider] if fallback is None else [provider, fallback]
         improvement.run_improvement(gateway, now, chain)
@@ -360,14 +376,14 @@ def _run_m4_agents(runtime: _CooperativeRuntime, now: datetime, settings: AgentS
 
     def app_builder_cycle() -> None:
         # Cheap when no request waits: one list call, and no model is asked.
-        provider, fallback = choose_providers(settings, app_builder.AGENT_NAME, runtime.providers)
+        provider, fallback = choose_providers(settings, app_builder.AGENT_NAME, runtime.providers, default_provider=default_provider)
         provider, fallback = _local_unless_busy(provider), _local_unless_busy(fallback)
         app_builder.run_app_builder(gateway, now, [provider] if fallback is None else [provider, fallback], runtime.app_builder_backoff)
 
     def strategy_cycle() -> None:
         if not runtime.strategy.is_due(now):
             return
-        provider, fallback = choose_providers(settings, strategy.AGENT_NAME, runtime.providers)
+        provider, fallback = choose_providers(settings, strategy.AGENT_NAME, runtime.providers, default_provider=default_provider)
         provider, fallback = _local_unless_busy(provider), _local_unless_busy(fallback)
         chain = [provider] if fallback is None else [provider, fallback]
         strategy.run_strategy(gateway, now, chain)
@@ -468,21 +484,42 @@ def run_once(
     for creds in _active_credentials(cfg, runtimes):
         try:
             runtime = _runtime_for(cfg, runtimes, creds)
-            settings = fetch_settings(runtime.gateway)
+            settings = fetch_settings(runtime.gateway, default_provider=cfg.provider_name)
             _digest_and_heartbeat(runtime, now, settings)
         except Exception:
             log.exception("A1 journal-review failed for htx=%s", creds.htx_code)
             continue
         tea = _tea_enabled(runtime)
         if tea:
-            _guarded("A1 journal-review", creds.htx_code, lambda: _journal_review_cycle(runtime, now, settings))
+            _guarded(
+                "A1 journal-review",
+                creds.htx_code,
+                lambda: _journal_review_cycle(runtime, now, settings, default_provider=cfg.provider_name),
+            )
         # The M4 agents come after A1: the bulletin's LLM call can take minutes and must not delay the journal review.
-        _run_m4_agents(runtime, now, settings, tea)
+        _run_m4_agents(runtime, now, settings, tea, default_provider=cfg.provider_name)
+        if hasattr(runtime.gateway, "get_unsummarized_sessions"):
+            _guarded(
+                "session summary",
+                creds.htx_code,
+                lambda: run_session_summaries_once(
+                    runtime.gateway,
+                    runtime.providers,
+                    settings,
+                    now,
+                    default_provider=cfg.provider_name,
+                ),
+            )
         # Cheap when the mode is off; the web re-checks every condition, so a failed tick only delays the run.
         _guarded("autopilot tick", creds.htx_code, runtime.gateway.post_autopilot_tick)
 
 
-def _journal_review_cycle(runtime: _CooperativeRuntime, now: datetime, settings: AgentSettings) -> None:
+def _journal_review_cycle(
+    runtime: _CooperativeRuntime,
+    now: datetime,
+    settings: AgentSettings,
+    default_provider: str = OLLAMA,
+) -> None:
     entries = fetch_pending_entries(runtime.gateway)
     input_hash = pending_evidence_hash(entries)
     # Nothing pending means no run row and no LLM call, even on the first cycle.
@@ -490,7 +527,7 @@ def _journal_review_cycle(runtime: _CooperativeRuntime, now: datetime, settings:
     runtime.schedule.record(now, input_hash, ran=due)
     if not due:
         return
-    provider, fallback = choose_providers(settings, JOURNAL_REVIEW_AGENT, runtime.providers)
+    provider, fallback = choose_providers(settings, JOURNAL_REVIEW_AGENT, runtime.providers, default_provider=default_provider)
     provider, fallback = _local_unless_busy(provider), _local_unless_busy(fallback)
     outcome = run_journal_review(
         gateway=runtime.gateway,

@@ -140,6 +140,9 @@ ALTER TABLE platform.assistant_requests DROP CONSTRAINT IF EXISTS assistant_requ
 ALTER TABLE platform.assistant_requests ADD CONSTRAINT assistant_requests_channel_identity CHECK (
   (channel = 'telegram' AND telegram_user_id IS NOT NULL AND chat_id IS NOT NULL AND zalo_user_id IS NULL)
   OR (channel = 'zalo' AND zalo_user_id IS NOT NULL AND telegram_user_id IS NULL AND chat_id IS NULL));
+-- v2.5 Wave 1: optional chat session link & bounded session context passed to A7.
+ALTER TABLE platform.assistant_requests ADD COLUMN IF NOT EXISTS session_id uuid NULL;
+ALTER TABLE platform.assistant_requests ADD COLUMN IF NOT EXISTS session_context jsonb NULL;
 
 CREATE TABLE IF NOT EXISTS platform.service_heartbeats (
   service      text        PRIMARY KEY,

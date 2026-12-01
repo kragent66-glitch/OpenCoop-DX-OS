@@ -365,6 +365,34 @@ class CoreGatewayClient:
         res = self._request_json("POST", "/api/internal/agent/events/ack", {"last_id": int(last_id)})
         return int((res.get("data") or {}).get("cursor", 0))
 
+    def get_unsummarized_sessions(self, limit: int = 5) -> list[dict[str, Any]]:
+        """Read cooperative chat sessions that need a rolling summary (v2.5 Wave 1)."""
+        res = self._request_json("GET", f"/api/internal/agent/sessions/summaries?limit={int(limit)}")
+        return [dict(item) for item in ((res.get("data") or {}).get("sessions") or []) if isinstance(item, Mapping)]
+
+    def post_session_summary(
+        self,
+        session_id: str,
+        summary: str,
+        summarized_turn: int,
+        run_id: str | None = None,
+    ) -> bool:
+        """Store an updated rolling summary for one chat session. False when 404."""
+        body: dict[str, Any] = {
+            "session_id": session_id,
+            "summary": summary,
+            "summarized_turn": int(summarized_turn),
+        }
+        if run_id is not None:
+            body["run_id"] = run_id
+        try:
+            self._request_json("POST", "/api/internal/agent/sessions/summaries", body)
+        except GatewayHTTPError as exc:
+            if exc.status_code == 404:
+                return False
+            raise
+        return True
+
     def heartbeat(self, version: str, providers: Sequence[str]) -> None:
         """Tell the web this agent is alive and which LLM providers its keys allow (contract C3)."""
         self._request_json(

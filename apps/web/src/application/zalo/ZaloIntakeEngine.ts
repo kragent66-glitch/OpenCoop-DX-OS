@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { PHOTO_FIELD } from '@/application/agent/intake/schema-flow'
+import type { FollowUpFlowContext } from '@/application/telegram/chat/ChatEngine'
 import type { ChatAction, ChatUser, FlowStep, Intent, PhotoStore } from '@/application/telegram/chat/types'
 import { PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
 import type { ZaloChoice, ZaloConversation, ZaloConversationRepository } from '@/domain/zalo/ports/ZaloConversationRepository'
@@ -20,6 +21,8 @@ export const WAIT_TTL_MS = 3 * 60 * 1000
 const SOURCE_KEY = '__source_ref'
 /** The assistant request a waiting sentence started: only its own answer may start the flow. */
 const REQUEST_KEY = '__request_id'
+/** The follow-up assistant request submitted from inside an active flow or confirmation card. */
+const FOLLOW_UP_REQUEST_KEY = '__followup_request_id'
 
 export const ZALO_TEXT = {
   waiting: 'Mình đang xử lý tin trước của bạn, bạn đợi một chút nhé.',
@@ -50,6 +53,8 @@ export interface ZaloIntakeEngineDeps {
   actionOf(htxCode: string, name: string): ChatAction | undefined
   /** Starts an assistant request for the sentence and returns its id; null when the cooperative's agent is offline. */
   submit(user: ZaloUser, text: string, now: Date): Promise<string | null>
+  /** Starts an in-flow follow-up request with collected slots so natural-language edits work mid-conversation. */
+  submitFollowUp?(user: ZaloUser, text: string, now: Date, followUp: FollowUpFlowContext): Promise<string | null>
   photos: PhotoStore
   /** Example sentences of the actions this sender may start, for the guidance. */
   examples?(user: ZaloUser): Promise<string[]>
@@ -88,8 +93,35 @@ export class ZaloIntakeEngine {
     const action = this.deps.actionOf(user.tenant.htxCode, conv.flow)
     if (!action || !this.allowed(action, user)) return this.drop(user, ZALO_TEXT.gone)
     const index = conv.step ?? 0
-    if (index >= action.steps.length) return word === 'gui' ? this.send(user, conv, action, now) : this.card(user, conv, action, now)
+    if (index >= action.steps.length) {
+      if (word === 'gui') return this.send(user, conv, action, now)
+      if (await this.tryFollowUp(user, conv, action.name, '__card__', text, now)) return
+      return this.card(user, conv, action, now)
+    }
     return this.answer(user, conv, action, action.steps[index], index, text, now)
+  }
+
+  private async tryFollowUp(
+    user: ZaloUser,
+    conv: ZaloConversation,
+    activeFlow: string,
+    activeStep: string,
+    text: string,
+    now: Date
+  ): Promise<boolean> {
+    if (!this.deps.submitFollowUp) return false
+    const reqId = await this.deps.submitFollowUp(user, text, now, {
+      activeFlow,
+      activeStep,
+      collectedSlots: payloadOf(conv.state),
+    })
+    if (!reqId) return false
+    await this.deps.conversations.save({
+      ...conv,
+      state: { ...conv.state, [FOLLOW_UP_REQUEST_KEY]: reqId },
+      expiresAt: new Date(now.getTime() + FLOW_TTL_MS),
+    })
+    return true
   }
 
   /** An image that was downloaded and checked by the relay: it answers a photo step, nothing else. */
@@ -110,19 +142,73 @@ export class ZaloIntakeEngine {
    */
   async applyIntent(user: ZaloUser, intent: Intent, now: Date, requestId: string): Promise<void> {
     const waiting = await this.live(user, now)
-    if (!waiting || waiting.flow !== null || waiting.state[REQUEST_KEY] !== requestId) return
+    const isInitial = waiting?.flow === null && waiting.state[REQUEST_KEY] === requestId
+    const isFollowUp = waiting !== null && waiting.flow !== null && waiting.state[FOLLOW_UP_REQUEST_KEY] === requestId
+    if (!waiting || (!isInitial && !isFollowUp)) return
+
+    const cleanState = { ...waiting.state }
+    delete cleanState[FOLLOW_UP_REQUEST_KEY]
+
+    if (intent.reset) return this.drop(user, intent.replyVi ?? ZALO_TEXT.cancelled)
+
     const action = intent.type === 'action' && intent.name.startsWith('app.') ? this.deps.actionOf(user.tenant.htxCode, intent.name) : undefined
     if (intent.type !== 'action' || !action || !this.allowed(action, user)) {
-      await this.deps.conversations.delete(user.zaloUserId)
-      return this.say(user, ZALO_TEXT.guidance((await this.deps.examples?.(user)) ?? []))
+      if (isFollowUp) {
+        await this.deps.conversations.save({ ...waiting, state: cleanState, expiresAt: new Date(now.getTime() + FLOW_TTL_MS) })
+      } else {
+        await this.deps.conversations.delete(user.zaloUserId)
+      }
+      const reply = intent.replyVi ?? ZALO_TEXT.guidance((await this.deps.examples?.(user)) ?? [])
+      return this.say(user, reply)
     }
+
     const { slots, extra } = action.prefill ? action.prefill(intent.args) : { slots: {}, extra: {} }
-    const sourceRef = typeof waiting.state[SOURCE_KEY] === 'string' ? waiting.state[SOURCE_KEY] : `zalo:${now.getTime()}`
-    const conv: ZaloConversation = {
-      zaloUserId: user.zaloUserId, htxCode: user.tenant.htxCode, flow: action.name, step: null,
-      state: { ...slots, ...extra, [SOURCE_KEY]: sourceRef }, options: [], expiresAt: new Date(now.getTime() + FLOW_TTL_MS),
+    const existing = isFollowUp && waiting.flow === action.name ? payloadOf(cleanState) : {}
+    const validNew = await this.validatedSlots(user, action, slots)
+    for (const key of Object.keys(intent.args)) {
+      if (!(key in validNew)) delete existing[key]
     }
-    await this.advance(user, conv, action, now)
+    const mergedSlots = { ...existing, ...validNew }
+    const sourceRef = typeof cleanState[SOURCE_KEY] === 'string' ? cleanState[SOURCE_KEY] : `zalo:${now.getTime()}`
+    const conv: ZaloConversation = {
+      zaloUserId: user.zaloUserId,
+      htxCode: user.tenant.htxCode,
+      flow: action.name,
+      step: null,
+      state: { ...mergedSlots, ...extra, [SOURCE_KEY]: sourceRef },
+      options: [],
+      expiresAt: new Date(now.getTime() + FLOW_TTL_MS),
+    }
+    const next = action.steps.findIndex((step) => conv.state[step.slot] === undefined)
+    let note: string | undefined = intent.replyVi
+    if (next !== -1) {
+      const nextStep = action.steps[next]
+      if ((nextStep.kind === 'integer' || nextStep.kind === 'number') && typeof intent.args[nextStep.slot] === 'number') {
+        const val = intent.args[nextStep.slot] as number
+        if (val < nextStep.min || val > nextStep.max) note = this.numberRefusal(nextStep, val)
+      }
+    }
+    await this.advance(user, conv, action, now, note)
+  }
+
+  private async validatedSlots(user: ZaloUser, action: ChatAction, rawSlots: State): Promise<State> {
+    const out: State = {}
+    const chat = chatUserOf(user)
+    for (const step of action.steps) {
+      if (!(step.slot in rawSlots)) continue
+      const val = rawSlots[step.slot]
+      if (step.kind === 'integer' || step.kind === 'number') {
+        if (typeof val === 'number' && Number.isFinite(val) && val >= step.min && val <= step.max) out[step.slot] = val
+      } else if (step.kind === 'text') {
+        if (typeof val === 'string' && val.length >= (step.minLength ?? 1) && val.length <= step.maxLength) out[step.slot] = val
+      } else if (step.kind === 'choice' && typeof val === 'string') {
+        const choices = await step.choices(chat, rawSlots)
+        const wanted = normalize(val)
+        const hit = choices.find((c) => c.value === val || normalize(c.label) === wanted)
+        if (hit) out[step.slot] = hit.value
+      }
+    }
+    return out
   }
 
   private allowed(action: ChatAction, user: ZaloUser): boolean {
@@ -149,11 +235,11 @@ export class ZaloIntakeEngine {
   }
 
   /** The first step with no answer yet, or the card when every step is answered. */
-  private async advance(user: ZaloUser, conv: ZaloConversation, action: ChatAction, now: Date): Promise<void> {
+  private async advance(user: ZaloUser, conv: ZaloConversation, action: ChatAction, now: Date, note?: string): Promise<void> {
     const next = action.steps.findIndex((step) => conv.state[step.slot] === undefined)
     const base = { ...conv, expiresAt: new Date(now.getTime() + FLOW_TTL_MS) }
     if (next === -1) return this.card(user, { ...base, step: action.steps.length, options: [] }, action, now)
-    return this.ask(user, base, action, next)
+    return this.ask(user, base, action, next, note)
   }
 
   private async ask(user: ZaloUser, conv: ZaloConversation, action: ChatAction, index: number, note?: string): Promise<void> {
@@ -175,11 +261,17 @@ export class ZaloIntakeEngine {
     if (step.kind === 'choice') {
       const word = normalize(text)
       const picked = /^\d{1,3}$/.test(text) ? conv.options[Number(text) - 1] : conv.options.find((o) => normalize(o.label) === word)
-      if (!picked) return refuse()
+      if (!picked) {
+        if (!/^\d{1,3}$/.test(text) && (await this.tryFollowUp(user, conv, action.name, step.slot, text, now))) return
+        return refuse()
+      }
       value = picked.value
     } else if (step.kind === 'integer' || step.kind === 'number') {
       const normalized = text.replace(',', '.')
-      if (!(step.kind === 'number' ? /^-?\d+(\.\d{1,2})?$/ : /^-?\d+$/).test(normalized)) return refuse()
+      if (!(step.kind === 'number' ? /^-?\d+(\.\d{1,2})?$/ : /^-?\d+$/).test(normalized)) {
+        if (await this.tryFollowUp(user, conv, action.name, step.slot, text, now)) return
+        return refuse()
+      }
       const num = Number(normalized)
       if (num < step.min || num > step.max) return refuse(this.numberRefusal(step, num))
       value = num

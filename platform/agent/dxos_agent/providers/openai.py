@@ -20,7 +20,10 @@ class OpenAIProvider(JsonHttpProvider):
     def __init__(self, api_key: str, default_model: str, base_url: str = DEFAULT_BASE_URL, **transport: Any) -> None:
         super().__init__(**transport)
         self._api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        base = base_url.strip().rstrip("/")
+        if base.endswith("/v1"):
+            base = base[:-3]
+        self.base_url = base or DEFAULT_BASE_URL
         self.default_model = default_model
         self.model = default_model
 

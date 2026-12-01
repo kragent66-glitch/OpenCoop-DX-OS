@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import type { SessionPromptContext } from '@/domain/agent/chat-session'
 import type {
   AssistantRequestRepository,
   AssistantRequestRow,
@@ -9,7 +11,7 @@ import type {
 } from '@/domain/telegram/ports/AssistantRequestRepository'
 import type { ActionDefinition, StarterRole } from '@/application/agent/action-catalog'
 import { logger } from '@/lib/logger'
-import type { AssistantSubmitter } from '../chat/ChatEngine'
+import type { AssistantSubmitter, FollowUpFlowContext } from '../chat/ChatEngine'
 import type { ChatAction, ChatPack, ChatTool, ChatUser } from '../chat/types'
 
 export const ASSISTANT_TEXT_MAX = 1000
@@ -30,22 +32,92 @@ export class AssistantRequests implements AssistantSubmitter {
     /** Deletes the photo of a request that expired: no flow will ever hold it. */
     private readonly photos?: { delete(key: string): Promise<void> },
     /** Told which Zalo requests expired: their chats get the timeout reply, and their waiting state is dropped. */
-    private readonly onZaloExpired?: (rows: { htxCode: string; zaloUserId: string }[]) => Promise<void>
+    private readonly onZaloExpired?: (rows: { htxCode: string; zaloUserId: string }[]) => Promise<void>,
+    private readonly sessions?: Pick<ChatSessionService, 'recordUserTurnAndBuildContext'>
   ) {}
+
+  private async captureSession(
+    channel: 'telegram' | 'zalo',
+    htxCode: string,
+    externalUserId: string,
+    linkedUserId: string,
+    text: string,
+    followUp?: FollowUpFlowContext
+  ): Promise<{ sessionId?: string; sessionContext?: SessionPromptContext }> {
+    if (this.sessions) {
+      try {
+        const res = await this.sessions.recordUserTurnAndBuildContext({
+          htxCode,
+          channel,
+          externalUserId,
+          linkedUserId,
+          workflowKind: 'intake',
+          text,
+          ...(followUp && {
+            activeFlow: followUp.activeFlow,
+            activeStep: followUp.activeStep,
+            collectedSlots: followUp.collectedSlots,
+          }),
+        })
+        return { sessionId: res.sessionId, sessionContext: res.context }
+      } catch (err) {
+        logger.error('AssistantRequests: could not record chat session turn', { err })
+      }
+    }
+    if (followUp) {
+      return {
+        sessionContext: {
+          summary: '',
+          recent_turns: [],
+          active_flow: followUp.activeFlow,
+          active_step: followUp.activeStep,
+          collected_slots: followUp.collectedSlots,
+        },
+      }
+    }
+    return {}
+  }
 
   /** A sentence from a linked Zalo user (spec 4.6): the same request table, channel `zalo`; the request id, or null when the agent is offline. */
   async submitZalo(user: { zaloUserId: string; tenant: { htxCode: string; userId: string; role: string } }, text: string, now: Date): Promise<string | null> {
     if (text.length > ASSISTANT_TEXT_MAX) return null
     if (!(await this.agentOnline(user.tenant.htxCode, now))) return null
     if (!this.requests.createForZalo) return null
+    const session = await this.captureSession('zalo', user.tenant.htxCode, user.zaloUserId, user.tenant.userId, text)
     return this.requests.createForZalo({
-      htxCode: user.tenant.htxCode, zaloUserId: user.zaloUserId, userId: user.tenant.userId, role: user.tenant.role as AssistantRole, text,
+      htxCode: user.tenant.htxCode,
+      zaloUserId: user.zaloUserId,
+      userId: user.tenant.userId,
+      role: user.tenant.role as AssistantRole,
+      text,
+      ...session,
+    })
+  }
+
+  async submitZaloFollowUp(
+    user: { zaloUserId: string; tenant: { htxCode: string; userId: string; role: string } },
+    text: string,
+    now: Date,
+    followUp: FollowUpFlowContext
+  ): Promise<string | null> {
+    if (text.length > ASSISTANT_TEXT_MAX) return null
+    if (!(await this.agentOnline(user.tenant.htxCode, now))) return null
+    if (!this.requests.createForZalo) return null
+    const session = await this.captureSession('zalo', user.tenant.htxCode, user.zaloUserId, user.tenant.userId, text, followUp)
+    return this.requests.createForZalo({
+      htxCode: user.tenant.htxCode,
+      zaloUserId: user.zaloUserId,
+      userId: user.tenant.userId,
+      role: user.tenant.role as AssistantRole,
+      text,
+      ...session,
     })
   }
 
   async submit(user: ChatUser, text: string, now: Date, messageId?: number, photoKey?: string): Promise<boolean> {
     if (text.length > ASSISTANT_TEXT_MAX) return false
     if (!(await this.agentOnline(user.tenant.htxCode, now))) return false
+    const session = await this.captureSession('telegram', user.tenant.htxCode, user.telegramUserId, user.tenant.userId, text)
     await this.requests.create({
       htxCode: user.tenant.htxCode,
       telegramUserId: user.telegramUserId,
@@ -55,6 +127,30 @@ export class AssistantRequests implements AssistantSubmitter {
       text,
       messageId: messageId === undefined ? null : String(messageId),
       ...(photoKey && { photoKey }),
+      ...session,
+    })
+    return true
+  }
+
+  async submitFollowUp(
+    user: ChatUser,
+    text: string,
+    now: Date,
+    followUp: FollowUpFlowContext,
+    messageId?: number
+  ): Promise<boolean> {
+    if (text.length > ASSISTANT_TEXT_MAX) return false
+    if (!(await this.agentOnline(user.tenant.htxCode, now))) return false
+    const session = await this.captureSession('telegram', user.tenant.htxCode, user.telegramUserId, user.tenant.userId, text, followUp)
+    await this.requests.create({
+      htxCode: user.tenant.htxCode,
+      telegramUserId: user.telegramUserId,
+      chatId: String(user.chatId),
+      userId: user.tenant.userId,
+      role: user.tenant.role,
+      text,
+      messageId: messageId === undefined ? null : String(messageId),
+      ...session,
     })
     return true
   }
@@ -140,6 +236,8 @@ export function claimPayload(
       today,
       htx_name: cooperative.name,
       packs: cooperative.packs,
+      ...(row.sessionId && { session_id: row.sessionId }),
+      ...(row.sessionContext && { session: row.sessionContext }),
       // On Zalo the assistant picks from the plugin actions only: the tea tools and actions are Telegram-only.
       tools: isZalo(row) ? [] : toolList,
       actions: [...(isZalo(row) ? [] : actionList), ...startable(row.role)] as (
