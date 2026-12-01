@@ -1,0 +1,84 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<h1>Vườn {{.Orchard.Code}}: {{.Orchard.Name}}</h1>
+<p><a href="{{$.Href "/field/orchards"}}">Về danh sách vườn</a></p>
+<table>
+<tbody>
+<tr><th>Giống</th><td data-label="Giống" class="variety-{{.Orchard.Variety}}">{{variety .Orchard.Variety}}</td></tr>
+<tr><th>Số trụ</th><td data-label="Số trụ">{{.Orchard.PillarCount}}</td></tr>
+<tr><th>Diện tích</th><td data-label="Diện tích">{{.Orchard.AreaM2}} m²</td></tr>
+<tr><th>Năm trồng</th><td data-label="Năm trồng">{{.Orchard.PlantedYear}}</td></tr>
+<tr><th>Mã vùng trồng</th><td data-label="Mã vùng trồng">{{if .Orchard.PUCCode}}{{.Orchard.PUCCode}}{{else}}Chưa có{{end}}</td></tr>
+<tr><th>Trạng thái</th><td data-label="Trạng thái">{{if .Orchard.Active}}Đang canh tác{{else}}Đã ngừng{{end}}</td></tr>
+</tbody>
+</table>
+{{if .CanEdit}}<h2>Chứng nhận VietGAP</h2>
+<p>{{if .Orchard.VietGAPFileKey}}<a href="{{$.Href (printf "/manage/orchards/%s/certificate" .Orchard.Code)}}">Tải chứng nhận</a>{{else}}Chưa có tệp.{{end}}</p>
+<form method="post" enctype="multipart/form-data" action="{{$.Action (printf "/manage/orchards/%s/certificate" .Orchard.Code)}}">
+<label>Tệp scan (PDF, JPEG, PNG, WebP; tối đa 10 MB) <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label>
+<button type="submit" class="secondary">Tải lên</button>
+</form>
+{{end}}<h2>Đợt hoa</h2>
+<p>Một vườn có thể có nhiều đợt hoa cùng lúc, ví dụ đợt tự nhiên và đợt chong đèn chồng lên nhau.</p>
+{{if .Cycles}}<table>
+<thead><tr><th>Mã đợt</th><th>Loại</th><th>Ra hoa</th><th>Dự kiến thu</th><th>Ước tính (kg)</th><th>Trạng thái</th>{{if .CanEdit}}<th></th>{{end}}</tr></thead>
+<tbody>
+{{range .Cycles}}<tr>
+<td data-label="Mã đợt">{{.CycleCode}}</td>
+<td data-label="Loại">{{kind .Kind}}</td>
+<td data-label="Ra hoa">{{day .BloomOn}}</td>
+<td data-label="Dự kiến thu">{{day .ExpectedHarvestOn}}</td>
+<td data-label="Ước tính (kg)">{{number .EstimatedKg}}</td>
+<td data-label="Trạng thái"><span class="pill{{if eq .Status "CLOSED"}} neutral{{end}}">{{status .Status}}</span></td>
+{{if $.Data.CanEdit}}<td>{{if ne .Status "CLOSED"}}<form method="post" action="{{$.Action (printf "/manage/orchards/%s/cycles/%s/advance" $.Data.Orchard.Code .CycleCode)}}">
+<button type="submit" class="secondary">{{if eq .Status "OPEN"}}Bắt đầu thu{{else}}Đóng đợt{{end}}</button>
+</form>{{end}}</td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">Chưa có đợt hoa nào.</p>
+{{end}}{{if and .CanEdit .Orchard.Active}}<form method="post" action="{{$.Action (printf "/manage/orchards/%s/cycles" .Orchard.Code)}}">
+<label>Mã đợt <input name="cycle_code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
+<label>Loại <select name="kind" required>
+<option value="NATURAL">Tự nhiên</option>
+<option value="LIGHTING">Chong đèn</option>
+</select></label>
+<label>Ngày ra hoa <input name="bloom_on" type="date" value="{{.Today}}" required></label>
+<label>Ngày dự kiến thu <input name="expected_harvest_on" type="date" required></label>
+<label>Sản lượng ước tính (kg) <input name="estimated_kg" type="number" min="0" step="0.1" value="0" required></label>
+<button type="submit">Mở đợt hoa</button>
+</form>
+{{end}}<h2>Chong đèn</h2>
+{{if .Lighting}}<p>Cộng {{len .Lighting}} dòng gần nhất: {{number .LightingKWh}} kWh, {{vnd .LightingVND}} đồng, trong đó HTX ứng trước {{vnd .AdvancedVND}} đồng.</p>
+<table>
+<thead><tr><th>Bắt đầu</th><th>Đợt</th><th>Số đêm</th><th>Số trụ thắp</th><th>Điện (kWh)</th><th>Tiền điện (đồng)</th><th>HTX ứng</th></tr></thead>
+<tbody>
+{{range .Lighting}}<tr>
+<td data-label="Bắt đầu">{{day .StartedOn}}</td>
+<td data-label="Đợt">{{.CycleCode}}</td>
+<td data-label="Số đêm">{{.Nights}}</td>
+<td data-label="Số trụ thắp">{{.PillarsLit}}</td>
+<td data-label="Điện (kWh)">{{number .KWh}}</td>
+<td data-label="Tiền điện (đồng)">{{vnd .CostVND}}</td>
+<td data-label="HTX ứng">{{if .AdvancedByHTX}}Có{{else}}Không{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">Chưa có nhật ký chong đèn.</p>
+{{end}}{{if .Orchard.Active}}<form method="post" action="{{$.Action (printf "/field/orchards/%s/lighting" .Orchard.Code)}}">
+<label>Đợt chong đèn <select name="cycle_code" required>
+{{range .Cycles}}{{if and (eq .Kind "LIGHTING") (ne .Status "CLOSED")}}<option value="{{.CycleCode}}">{{.CycleCode}}</option>
+{{end}}{{end}}</select></label>
+<label>Ngày bắt đầu <input name="started_on" type="date" value="{{.Today}}" required></label>
+<label>Số đêm <input name="nights" type="number" min="1" max="120" step="1" value="1" required></label>
+<label>Số trụ thắp đèn <input name="pillars_lit" type="number" min="1" max="{{.Orchard.PillarCount}}" step="1" required></label>
+<label>Điện tiêu thụ (kWh) <input name="kwh_consumed" type="number" min="0" step="0.1" required></label>
+<label>Tiền điện (đồng) <input name="electricity_cost_vnd" type="number" min="0" step="1" required></label>
+{{if .CanEdit}}<label><input type="checkbox" name="advanced_by_htx"> HTX ứng trước tiền điện</label>
+{{end}}<button type="submit">Ghi chong đèn</button>
+</form>
+{{end}}{{if and .CanEdit .Orchard.Active}}<h2>Ngừng vườn</h2>
+<form method="post" action="{{$.Action (printf "/manage/orchards/%s/deactivate" .Orchard.Code)}}">
+<button type="submit" class="secondary">Ngừng vườn này</button>
+</form>
+{{end}}{{end}}{{end}}

@@ -1,0 +1,31 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Kho lạnh</h1>
+<p>Mỗi kho lạnh là một thực thể <code>cold_room</code> của lõi. Cảm biến gửi số đo qua MQTT tới chủ đề <code>htx/&lt;mã HTX&gt;/cold_room/&lt;mã kho&gt;/temperature</code> (và <code>humidity</code>), thân <code>{"value": 6.5, "ts": "&lt;ISO 8601&gt;"}</code>. Số đo chỉ được đánh giá khi mới hơn 60 phút. Cứ 30 phút, trợ lý đề xuất báo cho trưởng HTX và cán bộ khi một kho ra ngoài ngưỡng; có người duyệt thì thông báo mới được gửi.</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Mã kho</th><th>Tên</th><th>Ngưỡng (°C)</th><th>Nhiệt độ</th><th>Độ ẩm</th><th>Tình trạng</th><th></th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Mã kho"{{if eq .Status "alert"}} class="gate"{{end}}>{{.Room.Code}}</td>
+<td data-label="Tên">{{.Room.Name}}{{if not .Room.Active}} (đã ngừng){{end}}</td>
+<td data-label="Ngưỡng (°C)">{{number .Room.MinTempC}} đến {{number .Room.MaxTempC}}</td>
+<td data-label="Nhiệt độ">{{.Temperature}}</td>
+<td data-label="Độ ẩm">{{.Humidity}}</td>
+<td data-label="Tình trạng"><span class="pill{{if eq .Status "alert"}} danger{{else if ne .Status "ok"}} warn{{end}}">{{if eq .Status "alert"}}⛔ {{end}}{{.StatusLabel}}</span></td>
+<td>{{if .Room.Active}}<form method="post" action="{{$.Action (printf "/manage/cold-rooms/%s/deactivate" .Room.Code)}}">
+<button type="submit" class="secondary">Ngừng</button>
+</form>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">Chưa có kho lạnh nào.</p>
+{{end}}{{end}}<h2>Thêm hoặc sửa kho</h2>
+<p>Nhập mã kho đã có để sửa tên và ngưỡng.</p>
+<form method="post" action="{{.Action "/manage/cold-rooms"}}">
+<label>Mã kho <input name="code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
+<label>Tên kho <input name="name" maxlength="80" required></label>
+<label>Ngưỡng dưới (°C) <input name="min_temp_c" type="number" min="-30" max="50" step="0.1" value="5" required></label>
+<label>Ngưỡng trên (°C) <input name="max_temp_c" type="number" min="-30" max="50" step="0.1" value="8" required></label>
+<button type="submit">Lưu kho</button>
+</form>
+{{end}}

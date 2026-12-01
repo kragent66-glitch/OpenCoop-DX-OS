@@ -1,0 +1,50 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Nhật ký canh tác</h1>
+<p>Nhật ký không sửa được: ghi nhầm thì thêm một dòng đính chính thay cho dòng cũ. Dòng cũ vẫn còn, có đánh dấu, và khi kiểm thời gian cách ly hệ thống đọc dòng đính chính.</p>
+{{with .Data}}<form method="get" class="toolbar" action="{{$.Action "/field/logs"}}">
+<label>Vườn <select name="orchard">
+<option value="">Mọi vườn</option>
+{{range .Orchards}}<option value="{{.Code}}"{{if eq .Code $.Data.Filter}} selected{{end}}>{{.Code}} – {{.Name}}</option>
+{{end}}</select></label>
+<button type="submit" class="secondary">Lọc</button>
+</form>
+{{if .Correcting}}<h2>Đính chính dòng ngày {{day .Correcting.PerformedOn}} ({{activity .Correcting.Activity}}{{if .Correcting.PesticideName}}: {{.Correcting.PesticideName}}{{end}}, vườn {{.Correcting.OrchardCode}})</h2>
+{{else}}<h2>Ghi công việc</h2>
+{{end}}<form method="post" action="{{$.Action "/field/logs"}}">
+{{if .Correcting}}<input type="hidden" name="corrects" value="{{.Correcting.ID}}">
+{{else}}<label>Vườn <select name="orchard_code" required>
+{{range .Orchards}}<option value="{{.Code}}">{{.Code}} – {{.Name}}</option>
+{{end}}</select></label>
+{{end}}<label>Công việc <select name="activity" required>
+<option value="SPRAY">Phun thuốc</option>
+<option value="FERTILIZE">Bón phân</option>
+<option value="BAG_FRUIT">Bao trái</option>
+<option value="PRUNE">Tỉa cành</option>
+<option value="WATER">Tưới nước</option>
+</select></label>
+<label>Thuốc (khi phun) <select name="pesticide_id">
+<option value="">Không phun thuốc</option>
+{{range .Pesticides}}<option value="{{.ID}}">{{.Name}}</option>
+{{end}}</select></label>
+<label>Ngày làm <input name="performed_on" type="date" max="{{.Today}}" value="{{.Today}}" required></label>
+<label>Liều lượng <input name="dose_text" maxlength="120" placeholder="ví dụ 20 ml/bình 16 lít"></label>
+<label>Mã đợt hoa (không bắt buộc) <input name="cycle_code" maxlength="40"></label>
+<button type="submit">{{if .Correcting}}Lưu dòng đính chính{{else}}Ghi nhật ký{{end}}</button>
+</form>
+{{if .Logs}}<table>
+<thead><tr><th>Ngày</th><th>Vườn</th><th>Công việc</th><th>Thuốc</th><th>Liều</th><th>Người ghi</th><th></th></tr></thead>
+<tbody>
+{{range .Logs}}<tr>
+<td data-label="Ngày">{{day .PerformedOn}}</td>
+<td data-label="Vườn">{{.OrchardCode}}{{if .CycleCode}} / {{.CycleCode}}{{end}}</td>
+<td data-label="Công việc">{{activity .Activity}}{{if .CorrectsID}} <span class="pill">Đính chính</span>{{end}}{{if .Corrected}} <span class="pill neutral">Đã được đính chính</span>{{end}}</td>
+<td data-label="Thuốc">{{.PesticideName}}</td>
+<td data-label="Liều">{{.Dose}}</td>
+<td data-label="Người ghi">{{.RecordedByName}}</td>
+<td>{{if not .Corrected}}<a href="{{$.Href (printf "/field/logs/%s/correct" .ID)}}">Đính chính</a>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">Chưa có dòng nhật ký nào.</p>
+{{end}}{{end}}{{end}}

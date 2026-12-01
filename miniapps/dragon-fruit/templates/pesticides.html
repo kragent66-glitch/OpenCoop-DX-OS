@@ -1,0 +1,39 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Thuốc và thời gian cách ly</h1>
+<p>Mỗi thuốc có thời gian cách ly (số ngày từ lần phun cuối tới ngày được thu) riêng cho từng thị trường. Ô trống là chưa khai: khi cân, vườn đã phun thuốc đó sẽ bị chặn cho thị trường ấy, vì thiếu dữ liệu thì hệ thống không đoán.</p>
+{{with .Data}}{{if .Pesticides}}<table>
+<thead><tr><th>Thuốc</th><th>Hoạt chất</th>{{range .Markets}}<th>{{.Code}} (ngày)</th>{{end}}<th>Cấm ở</th></tr></thead>
+<tbody>
+{{range $p := .Pesticides}}<tr>
+<td data-label="Thuốc">{{$p.Name}}{{if not $p.Active}} (ngừng dùng){{end}}</td>
+<td data-label="Hoạt chất">{{$p.ActiveIngredient}}</td>
+{{range $m := $.Data.Markets}}<td data-label="{{$m.Code}} (ngày)">{{if has $p.BannedMarkets $m.Code}}<span class="pill danger">Cấm</span>{{else}}{{with $p.PHIText $m.Code}}{{.}}{{else}}<span class="pill warn">Chưa khai</span>{{end}}{{end}}</td>
+{{end}}<td data-label="Cấm ở">{{if $p.BannedMarkets}}{{join $p.BannedMarkets ", "}}{{else}}Không{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+<h2>Khai thời gian cách ly</h2>
+{{range $p := .Pesticides}}<form method="post" action="{{$.Action (printf "/manage/pesticides/%s/phis" $p.ID)}}">
+<fieldset><legend>{{$p.Name}}</legend>
+<label>Thị trường <select name="market_code" required>
+{{range $.Data.Markets}}<option value="{{.Code}}">{{.Code}} – {{.NameVI}}</option>
+{{end}}</select></label>
+<label>Số ngày cách ly <input name="phi_days" type="number" min="0" max="365" step="1" required></label>
+<button type="submit" class="secondary">Lưu</button>
+</fieldset>
+</form>
+{{end}}{{else}}<p class="empty">Chưa có thuốc nào trong danh mục.</p>
+{{end}}<h2>Thêm hoặc sửa thuốc</h2>
+<p>Nhập tên thuốc đã có để sửa.</p>
+<form method="post" action="{{$.Action "/manage/pesticides"}}">
+<label>Tên thuốc <input name="name" maxlength="80" required></label>
+<label>Hoạt chất <input name="active_ingredient" maxlength="120"></label>
+<label>Đơn vị <input name="unit" maxlength="20" placeholder="ml, g"></label>
+<fieldset><legend>Bị cấm ở thị trường</legend>
+{{range .Markets}}<label><input type="checkbox" name="markets" value="{{.Code}}"> {{.Code}} – {{.NameVI}}</label>
+{{end}}</fieldset>
+<label><input type="checkbox" name="active" checked> Đang dùng</label>
+<button type="submit">Lưu thuốc</button>
+</form>
+{{end}}{{end}}

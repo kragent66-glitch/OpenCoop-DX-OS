@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 // The demo cooperatives of seed.ts: profile and industry packs only (households and parcels stay in seed.ts).
-// TC and LB are tea cooperatives and keep `tea-core`; ST is the shrimp cooperative of the second industry and has no pack.
+// TC and LB are tea cooperatives and keep `tea-core`; ST is the shrimp cooperative of the second industry and BT the dragon fruit
+// cooperative of the third (miniapps/dragon-fruit); neither has a pack.
 export interface DemoCooperative {
   id: string
   code: string
@@ -41,6 +42,15 @@ export const DEMO_COOPERATIVES: DemoCooperative[] = [
     address: 'Xã Long Phú, Huyện Long Phú, Tỉnh Sóc Trăng',
     phone: '0900300000',
     cropTypes: ['Tôm thẻ chân trắng'],
+    enabledPacks: [],
+  },
+  {
+    id: 'htx_bt',
+    code: 'BT',
+    name: 'HTX Thanh Long Hàm Thuận Nam',
+    address: 'Xã Hàm Minh, Huyện Hàm Thuận Nam, Tỉnh Bình Thuận',
+    phone: '0900400000',
+    cropTypes: ['Thanh long ruột trắng'],
     enabledPacks: [],
   },
 ]
