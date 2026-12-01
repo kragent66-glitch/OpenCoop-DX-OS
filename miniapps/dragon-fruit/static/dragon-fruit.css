@@ -93,3 +93,28 @@ h2 { margin-top: var(--spacing-6); }
 a { color: var(--df-skin-deep); }
 p, td, label { color: var(--df-seed); }
 
+/* ---------- 3. Header: the skin, cut like the green tips of the scales ---------- */
+.df-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-4);
+  margin: calc(-1 * var(--spacing-4)) calc(-1 * var(--spacing-4)) var(--spacing-8);
+  padding: var(--spacing-5) var(--spacing-6) var(--spacing-8);
+  color: #FFFFFF;
+  background: linear-gradient(115deg, #D6246E 0%, #A3155A 70%, #8E1446 100%);
+}
+.df-hero-edge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -17px;
+  width: 100%;
+  height: 18px;
+  display: block;
+}
+.df-hero-edge path { fill: var(--df-bract); }
+.df-logo { flex: none; width: 56px; height: 56px; }
+.df-brand { margin: 0; color: #FFFFFF; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.df-hero-title { margin: 0; color: #FFFFFF; font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
+
