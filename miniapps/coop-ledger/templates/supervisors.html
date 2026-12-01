@@ -1,0 +1,18 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Ban kiểm soát</h1>
+<p>Thành viên Ban kiểm soát kiểm tra bảng phân phối thu nhập trước khi trình Đại hội. Lõi chưa có vai trò Ban kiểm soát, nên tạm chỉ định ở đây; người được chỉ định cần có tài khoản. Người lập bảng và trưởng HTX không kiểm tra được.</p>
+{{with .Data}}{{if .Supervisors}}<table>
+<thead><tr><th>Thành viên</th><th>Người chỉ định</th><th></th></tr></thead>
+<tbody>
+{{range .Supervisors}}<tr><td data-label="Thành viên">{{.HouseholdName}}</td><td data-label="Người chỉ định">{{.NamedByName}}</td>
+<td data-label=""><div class="actions"><form method="post" action="{{$.Action "/supervisors/remove"}}"><input type="hidden" name="user_id" value="{{.UserID}}"><button type="submit" class="secondary">Bỏ</button></form></div></td></tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa chỉ định ai.</p>
+{{end}}{{if .Known}}<form method="post" action="{{$.Action "/supervisors"}}">
+<label>Thành viên <select name="household_id" required>{{range .Households}}{{if .KeycloakUserID}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}</select></label>
+<button type="submit">Chỉ định</button>
+</form>
+{{else}}<p class="notice">Chưa đọc được danh sách nông hộ từ lõi.</p>
+{{end}}{{end}}{{end}}

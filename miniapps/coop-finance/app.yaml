@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: coop-finance
+name: Mua chung và cho vay nội bộ
+description: Mua chung vật tư có so giá và cho vay nội bộ thành viên theo trần của Luật Hợp tác xã 2023 và Nghị định 113/2024; dùng cho mọi HTX.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.27.0", services: [audit] }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+  healthcheck: ["CMD", "/coop-finance", "healthcheck"]
+database:
+  migrations: migrations
+routes:
+  protected:
+    /pool: [manager, accountant, officer]
+    /contracts: [manager, accountant, officer]
+    /repayments: [manager, accountant]
+    /purchases: [manager, accountant, officer]
+    /deliveries: [manager, accountant, officer, farmer]
+    /mine: [farmer]
+menu:
+  - { label: Quỹ cho vay, path: /pool, roles: [manager, accountant, officer] }
+  - { label: Hợp đồng vay, path: /contracts, roles: [manager, accountant, officer] }
+  - { label: Mua chung vật tư, path: /purchases, roles: [manager, accountant, officer] }
+  - { label: Phiếu giao vật tư, path: /deliveries, roles: [manager, accountant, officer] }
+  - { label: Vay và nhận vật tư, path: /mine, roles: [farmer] }
+store:
+  category: members
+  icon: users
+  about: |
+    Ứng dụng dùng chung cho mọi HTX, không gắn ngành. Mua chung: mỗi đợt một loại vật tư, nhiều nhà cung cấp báo giá, trưởng HTX chọn giá. Cho vay nội bộ: mỗi hộ một hợp đồng mỗi vụ (hạn mức, lãi suất, hạn trả); vật tư giao cho hộ theo hợp đồng.
+
+    Phiếu giao chỉ thành khoản giải ngân khi chính xã viên bấm "đã nhận đủ hàng"; khoản giải ngân và khoản trả được ghi vào chuỗi kiểm toán của lõi. Ba chốt chặn: dư nợ và phần chờ nhận của một hộ không vượt trần mỗi thành viên (mặc định 5 % vốn cho vay, không ai vượt được, kể cả trưởng HTX); khi nợ quá hạn vượt trần nợ quá hạn (mặc định 5 % tổng dư nợ) thì khoá mọi khoản giải ngân mới; phiếu chưa xác nhận không tính là nợ. Hai trần không đặt được quá 5 %.
+
+    Lãi và quyết toán vụ thuộc ứng dụng sổ cái HTX (coop-ledger).
+  data:
+    - Quỹ cho vay nội bộ (vốn, hai trần)
+    - Hợp đồng vay (hộ, vụ, hạn mức, lãi suất, hạn trả)
+    - Đợt mua chung và báo giá của nhà cung cấp
+    - Phiếu giao vật tư (hợp đồng, số lượng, đơn giá, thành tiền, người xác nhận)
+    - Khoản trả nợ gốc (hợp đồng, số tiền, ngày, người ghi)
+  personal_data: Tên hộ vay (chép từ lõi khi lập hợp đồng), tên người lập phiếu, người xác nhận nhận hàng và người ghi khoản trả. Chỉ người có quyền trong HTX xem được; xã viên chỉ thấy hợp đồng và phiếu giao của hộ mình.
+  core_reads:
+    - Danh sách nông hộ của HTX qua Hasura, bằng token của người dùng
+    - Ghi sự kiện giải ngân và trả nợ vào chuỗi kiểm toán

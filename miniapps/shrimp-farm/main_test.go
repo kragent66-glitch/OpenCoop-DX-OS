@@ -24,9 +24,18 @@ func TestSeedDemoFillsOneCooperativeAndIsIdempotent(t *testing.T) {
 		t.Errorf("store = %d ponds, %d feedings, %d harvests", len(store.ponds["ST"]), len(store.feedings["ST"]), len(store.harvests["ST"]))
 	}
 	for _, code := range []string{"A1", "A2", "B1"} {
-		if _, ok := store.ponds["ST"][code]; !ok {
-			t.Errorf("pond %s missing", code)
+		if p, ok := store.ponds["ST"][code]; !ok || p.CanalCode == "" {
+			t.Errorf("pond %s missing or without a canal: %+v", code, p)
 		}
+	}
+	if len(store.drugs["ST"]) != 2 || !strings.Contains(store.drugs["ST"]["MAU-A"].Name, "Mẫu") {
+		t.Errorf("drugs = %v", store.drugs["ST"])
+	}
+	if len(store.hatch["ST"]) != 2 || !store.hatch["ST"]["BL01"].Approved || store.hatch["ST"]["CM02"].Approved {
+		t.Errorf("hatcheries = %v", store.hatch["ST"])
+	}
+	if len(store.canals["ST"]) != 2 || store.ponds["ST"]["A1"].CanalCode != store.ponds["ST"]["A2"].CanalCode {
+		t.Errorf("canals = %v; A1 and A2 should share one", store.canals["ST"])
 	}
 	// Ponds go through the core in app mode, and so does the audit event of each lot.
 	if len(core.registered) != 3 || core.registered[0] != "app:A1" {

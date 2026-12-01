@@ -1,0 +1,23 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Vay và nhận vật tư của tôi</h1>
+{{with .Data}}{{if not .Known}}<p class="notice">Chưa đọc được hộ của bạn từ lõi, nên chưa hiện được hợp đồng và phiếu giao.</p>
+{{end}}<h2>Vật tư chờ bạn xác nhận</h2>
+<p>Chỉ bấm xác nhận khi đã nhận đủ hàng. Xác nhận là khoản vay được giải ngân và tính vào dư nợ của hộ.</p>
+{{if .Pending}}<table>
+<thead><tr><th>Vật tư</th><th>Số lượng</th><th>Thành tiền</th><th></th></tr></thead>
+<tbody>
+{{range .Pending}}<tr><td data-label="Vật tư">{{.ItemName}}</td><td data-label="Số lượng">{{num .Quantity}} {{.Unit}}</td><td data-label="Thành tiền">{{money .AmountVND}}</td>
+<td data-label=""><div class="actions"><form method="post" action="{{$.Action (printf "/deliveries/%s/confirm" .ID)}}"><button type="submit">Tôi đã nhận đủ hàng</button></form></div></td></tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Không có phiếu giao nào chờ xác nhận.</p>
+{{end}}<h2>Hợp đồng vay</h2>
+{{if .Contracts}}<table>
+<thead><tr><th>Vụ</th><th>Hạn mức</th><th>Hạn trả</th><th>Đã nhận</th><th>Đã trả</th><th>Dư nợ</th></tr></thead>
+<tbody>
+{{range .Contracts}}<tr><td data-label="Vụ">{{.Contract.SeasonCode}}</td><td data-label="Hạn mức">{{money .Contract.LimitVND}}</td><td data-label="Hạn trả">{{day .Contract.DueOn}}{{if .Overdue}} <span class="pill">Quá hạn</span>{{end}}</td><td data-label="Đã nhận">{{money .Contract.ConfirmedVND}}</td><td data-label="Đã trả">{{money .Contract.RepaidVND}}</td><td data-label="Dư nợ">{{money .Outstanding}}</td></tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Bạn chưa có hợp đồng vay nào.</p>
+{{end}}{{end}}{{end}}

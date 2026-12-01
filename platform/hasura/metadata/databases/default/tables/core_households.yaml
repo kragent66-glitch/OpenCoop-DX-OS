@@ -63,3 +63,12 @@ select_permissions:
         - updated_at
       allow_aggregations: true
       filter: {htx_profile: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}}
+  # coop-finance and coop-ledger list the households of the cooperative with the accountant's own token.
+  - role: accountant
+    permission:
+      columns:
+        - id
+        - name
+        - keycloak_user_id
+        - htx_profile_id
+      filter: {htx_profile: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}}

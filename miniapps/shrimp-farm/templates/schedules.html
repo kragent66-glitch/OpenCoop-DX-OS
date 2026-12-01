@@ -1,0 +1,28 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Lịch thu hoạch</h1>
+<p>Báo thu trước 2 đến 3 tuần để HTX gom lô và mời thương lái báo giá. Ngày thu không được rơi vào thời gian ngưng thuốc của ao (khoá đỏ).</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Ngày thu dự kiến</th><th>Ao</th><th>Sản lượng dự kiến</th><th>Cỡ dự kiến</th><th>Trạng thái</th><th>Người báo</th>{{if .CanEdit}}<th></th>{{end}}</tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Ngày thu dự kiến">{{day .Schedule.PlannedOn}}</td>
+<td data-label="Ao">{{.Schedule.PondCode}}</td>
+<td data-label="Sản lượng dự kiến">{{kg .Schedule.ExpectedG}}</td>
+<td data-label="Cỡ dự kiến">{{.Schedule.ExpectedSize}} con/kg</td>
+<td data-label="Trạng thái"><span class="pill">{{.State}}</span>{{if .Schedule.RfqID}} <a href="{{$.Href (printf "/lots/%s" .Schedule.RfqID)}}">Xem lô</a>{{end}}</td>
+<td data-label="Người báo">{{.Schedule.CreatedByName}}</td>
+{{if $.Data.CanEdit}}<td data-label="">{{if eq .Schedule.Status "PLANNED"}}<div class="actions"><form method="post" action="{{$.Action (printf "/harvest-schedules/%s/cancel" .Schedule.ID)}}"><button type="submit" class="secondary">Huỷ</button></form></div>{{end}}</td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có lịch thu nào.</p>
+{{end}}{{if .CanEdit}}<h2>Báo thu</h2>
+<form method="post" action="{{$.Action "/harvest-schedules"}}">
+<label>Ao <select name="pond_code" required>{{range .Ponds}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Ngày thu dự kiến <input name="planned_on" type="date" min="{{day2 .Today}}" required></label>
+<label>Sản lượng dự kiến (kg) <input name="expected_kg" inputmode="decimal" required placeholder="520,5"></label>
+<label>Cỡ dự kiến (con/kg) <input name="expected_size" type="number" min="1" max="1000" step="1" required></label>
+<button type="submit">Báo thu</button>
+</form>
+{{end}}{{end}}{{end}}

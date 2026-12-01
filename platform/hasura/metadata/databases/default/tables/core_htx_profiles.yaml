@@ -43,3 +43,10 @@ select_permissions:
         - enabled_packs
       allow_aggregations: true
       filter: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}
+  - role: accountant
+    permission:
+      columns:
+        - id
+        - name
+        - htx_code
+      filter: {_and: [{'htx_code': {'_eq': 'X-Hasura-Htx-Code'}}, {'htx_code': {'_neq': ''}}]}

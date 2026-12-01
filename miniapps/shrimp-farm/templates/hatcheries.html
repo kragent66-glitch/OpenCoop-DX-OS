@@ -1,0 +1,30 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Trại giống</h1>
+<p>Chỉ nhận giống từ trại đã được trưởng HTX duyệt. Tỉ lệ sống là trung bình các lô đã ghi kết quả cuối vụ.</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Mã trại</th><th>Tên trại</th><th>Địa chỉ</th><th>Giấy phép</th><th>Duyệt</th><th>Số lô</th><th>Tỉ lệ sống</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Mã trại">{{.Hatchery.Code}}</td>
+<td data-label="Tên trại">{{.Hatchery.Name}}</td>
+<td data-label="Địa chỉ">{{if .Hatchery.Address}}{{.Hatchery.Address}}{{else}}Chưa ghi{{end}}</td>
+<td data-label="Giấy phép">{{if .Hatchery.LicenseNo}}{{.Hatchery.LicenseNo}}{{else}}Chưa ghi{{end}}</td>
+<td data-label="Duyệt"><span class="pill">{{if .Hatchery.Approved}}Đã duyệt{{else}}Chưa duyệt{{end}}</span></td>
+<td data-label="Số lô">{{.Batches}}</td>
+<td data-label="Tỉ lệ sống">{{if .Survival}}{{.Survival}} ({{.Scored}} lô){{else}}Chưa có{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có trại giống nào.</p>
+{{end}}<h2>Thêm hoặc sửa trại giống</h2>
+<p>Nhập mã trại đã có để sửa.{{if not .CanApprove}} Chỉ trưởng HTX duyệt được trại.{{end}}</p>
+<form method="post" action="{{$.Action "/hatcheries"}}">
+<label>Mã trại <input name="code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
+<label>Tên trại <input name="name" maxlength="120" required></label>
+<label>Địa chỉ <input name="address" maxlength="200"></label>
+<label>Số giấy phép sản xuất giống <input name="license_no" maxlength="60"></label>
+{{if .CanApprove}}<label><input type="checkbox" name="approved"> Đã duyệt, được nhận giống từ trại này</label>
+{{end}}<button type="submit">Lưu trại giống</button>
+</form>
+{{end}}{{end}}

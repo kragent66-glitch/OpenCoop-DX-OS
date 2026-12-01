@@ -1,0 +1,27 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Bán chung</h1>
+<p>Gom các lịch thu cùng đợt thành một lô, mời nhiều thương lái báo giá theo cỡ, chọn giá tốt nhất, cân tại bờ có xác nhận hai bên, rồi đóng lô.</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Lô</th><th>Ngày thu</th><th>Trạng thái</th><th>Thương lái</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Lô"><a href="{{$.Href (printf "/lots/%s" .RFQ.ID)}}">{{.RFQ.Title}}</a></td>
+<td data-label="Ngày thu">{{day .RFQ.HarvestOn}}</td>
+<td data-label="Trạng thái"><span class="pill">{{.State}}</span></td>
+<td data-label="Thương lái">{{if .RFQ.AwardedBuyer}}{{.RFQ.AwardedBuyer}}{{else}}Chưa chọn{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có lô bán chung nào.</p>
+{{end}}{{if .CanEdit}}<h2>Gom lô mới</h2>
+{{if .Schedules}}<form method="post" action="{{$.Action "/lots"}}">
+<label>Tên lô <input name="title" maxlength="80" required placeholder="Lô tuyến K1 đầu tháng 12"></label>
+<label>Ngày thu của lô <input name="harvest_on" type="date" min="{{day2 .Today}}" required></label>
+<fieldset><legend>Lịch thu đưa vào lô</legend>
+{{range .Schedules}}<label><input type="checkbox" name="schedule_id" value="{{.ID}}"> Ao {{.PondCode}}, thu {{day .PlannedOn}}, khoảng {{kg .ExpectedG}}, cỡ {{.ExpectedSize}} con/kg</label>
+{{end}}</fieldset>
+<button type="submit">Gom lô</button>
+</form>
+{{else}}<p class="notice">Chưa có lịch thu nào đang chờ gom lô. Báo thu ở trang Lịch thu hoạch trước.</p>
+{{end}}{{end}}{{end}}{{end}}

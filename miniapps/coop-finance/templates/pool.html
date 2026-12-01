@@ -1,0 +1,29 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Quỹ cho vay nội bộ</h1>
+<p>Hai trần theo cách đặc tả đọc Nghị định 113/2024, Điều 19 (chưa được người am hiểu luật xác nhận): mỗi thành viên nợ không quá một tỉ lệ vốn cho vay, và khi nợ quá hạn vượt một tỉ lệ tổng dư nợ thì khoá mọi khoản giải ngân mới. Hệ thống không cho đặt trần nào quá 5 %.</p>
+{{with .Data}}{{if .HasPool}}<table>
+<tbody>
+<tr><th scope="row">Vốn dùng cho vay nội bộ</th><td>{{money .Pool.EquityVND}}</td></tr>
+<tr><th scope="row">Trần mỗi thành viên</th><td>{{bp .Pool.MaxMemberBP}} = {{money .MemberCap}}</td></tr>
+<tr><th scope="row">Tổng dư nợ</th><td>{{money .Exposure.Outstanding}}</td></tr>
+<tr><th scope="row">Nợ quá hạn</th><td>{{money .Exposure.Overdue}} ({{bp .OverdueBP}} dư nợ; trần {{bp .Pool.MaxOverdueBP}})</td></tr>
+<tr><th scope="row">Giải ngân mới</th><td><span class="pill">{{if .Blocked}}Đang khoá{{else}}Được phép{{end}}</span></td></tr>
+</tbody>
+</table>
+{{if .Households}}<h2>Dư nợ và chờ nhận theo hộ</h2>
+<table>
+<thead><tr><th>Hộ</th><th>Đang nợ và chờ nhận</th><th>So với trần</th></tr></thead>
+<tbody>
+{{range .Households}}<tr><td data-label="Hộ">{{.Name}}</td><td data-label="Đang nợ và chờ nhận">{{money .Committed}}</td><td data-label="So với trần">{{if .Over}}Vượt trần{{else}}Trong trần{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}{{else}}<p class="notice">HTX chưa khai quỹ cho vay nội bộ.</p>
+{{end}}{{if .CanEdit}}<h2>Khai quỹ</h2>
+<form method="post" action="{{$.Action "/pool"}}">
+<label>Vốn dùng cho vay nội bộ (đồng) <input name="equity_pool_vnd" inputmode="numeric" required value="{{if .HasPool}}{{num .Pool.EquityVND}}{{end}}"></label>
+<label>Trần mỗi thành viên (%, tối đa 5) <input name="max_member_pct" inputmode="decimal" required value="{{if .HasPool}}{{bpnum .Pool.MaxMemberBP}}{{else}}5{{end}}"></label>
+<label>Trần nợ quá hạn (%, tối đa 5) <input name="max_overdue_pct" inputmode="decimal" required value="{{if .HasPool}}{{bpnum .Pool.MaxOverdueBP}}{{else}}5{{end}}"></label>
+<button type="submit">Lưu quỹ</button>
+</form>
+{{end}}{{end}}{{end}}

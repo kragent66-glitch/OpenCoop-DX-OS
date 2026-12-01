@@ -71,9 +71,10 @@ Mọi Epic và User Story trong lộ trình v2.0 bám sát 4 nguyên lý cốt l
 * **Nghiệm thu (DoD):** Chạy khép kín luồng không chạm form nhập liệu: *Tin nhắn/Ảnh/MQTT → AI tạo Draft → Guardrails kiểm tra → Duyệt 1 chạm → Ghi DB Plugin + Audit SHA-256 + Phản hồi Zalo*.
 
 ### PHASE 4: Nhân rộng Hệ sinh thái Đa ngành & SDK Cộng đồng
-* **Mục tiêu PO:** Mở rộng ra nhiều ngành nông-lâm-thủy sản Việt Nam và thu hút cộng đồng viết plugin.
+* **Mục tiêu PO:** Mở rộng ra nhiều ngành nông-lâm-thủy sản Việt Nam theo mô hình ma trận **Plugin Ngành Dọc + Plugin Bổ trợ Ngang** và thu hút cộng đồng viết plugin.
 * **Epics & User Stories:**
-  * **Epic 4.1 (Bộ Plugin Chính thức Mở rộng):** Phát hành `lychee-orchard` (Vải thiều xuất khẩu/GlobalGAP/chiếu xạ) và `rice-coop` (Lúa gạo/lịch thời vụ/tín chỉ carbon/lúa-tôm).
+  * **Epic 4.0 (Hoàn thiện `shrimp-farm` v1.0 & Bộ Plugin Tài chính HTX dùng chung — [đặc tả chi tiết](./specs/2026-11-30-shrimp-farm-v1-and-coop-plugins-design.md)):** Nâng cấp `shrimp-farm` lên trọn quy trình `Q0 → Q9` (tuyến kênh, giống kiểm dịch, thuốc thủy sản & Khóa đỏ 3 điểm, cân cỡ `con/kg`), đồng thời phát hành 2 plugin bổ trợ ngang bằng Go dùng chung cho mọi HTX theo Luật HTX 2023 & NĐ 113/2024: **`coop-finance`** (mua chung & cho vay nội bộ trần 5%) và **`coop-ledger`** (quyết toán cấn trừ & chia thu nhập Điều 86).
+  * **Epic 4.1 (Bộ Plugin Chính thức Mở rộng):** Phát hành `lychee-orchard` (Vải thiều xuất khẩu/GlobalGAP/chiếu xạ) và `rice-coop` (Lúa gạo/lịch thời vụ/tín chỉ carbon/lúa-tôm) cắm chung vào `coop-finance` và `coop-ledger`.
   * **Epic 4.2 (`dxos-sdk` Độc lập):** Đóng gói CLI `dxos init --template python|node|go`, bộ giả lập Gateway/SSO local và kiểm tra chuẩn `REUSE 3.3` + `manifest.schema.json` tự động.
 * **Nghiệm thu (DoD):** Ít nhất 4 ngành chạy độc lập trên cùng 1 Lõi; dev ngoài tạo xong khung 1 plugin chạy được dưới 5 phút.
 

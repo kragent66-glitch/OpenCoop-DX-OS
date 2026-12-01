@@ -1,0 +1,31 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Báo bệnh</h1>
+<p>Khi tôm có dấu hiệu lạ, báo ngay kèm ảnh. Ao bị khoá xả nước cho tới khi báo bệnh được đóng. Các hộ khác cùng tuyến kênh nhận cảnh báo, không kèm tên ao hay tên hộ.</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Ngày</th><th>Ao</th><th>Dấu hiệu</th><th>Nghi bệnh</th><th>Báo thú y</th><th>Ảnh</th><th>Trạng thái</th>{{if .CanEdit}}<th></th>{{end}}</tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Ngày">{{day .Incident.ReportedOn}}</td>
+<td data-label="Ao">{{.Incident.PondCode}}</td>
+<td data-label="Dấu hiệu">{{.Incident.Symptoms}}</td>
+<td data-label="Nghi bệnh">{{if .Incident.Suspected}}{{.Incident.Suspected}}{{else}}Chưa rõ{{end}}</td>
+<td data-label="Báo thú y">{{if .Incident.VetReported}}Đã báo{{else}}Chưa{{end}}</td>
+<td data-label="Ảnh">{{$id := .Incident.ID}}{{range .Photos}}<a href="{{$.Href (printf "/incidents/%s/photos/%d" $id .)}}">Ảnh {{.}}</a> {{else}}Không có{{end}}</td>
+<td data-label="Trạng thái"><span class="pill">{{if .Open}}Đang khoá ao{{else}}Đã đóng{{end}}</span></td>
+{{if $.Data.CanEdit}}<td data-label="">{{if .Open}}<div class="actions"><form method="post" action="{{$.Action (printf "/incidents/%s/close" .Incident.ID)}}"><button type="submit" class="secondary">Đóng báo bệnh</button></form></div>{{end}}</td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có báo bệnh nào.</p>
+{{end}}<h2>Báo tôm bất thường</h2>
+{{if .Ponds}}<form method="post" action="{{$.Action "/incidents"}}" enctype="multipart/form-data">
+<label>Ao <select name="pond_code" required>{{range .Ponds}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Dấu hiệu <input name="symptoms" maxlength="500" required placeholder="Ví dụ: tôm nổi đầu, gan tụy nhạt màu, chết rải rác"></label>
+<label>Nghi bệnh <input name="suspected" maxlength="120" placeholder="Ví dụ: hoại tử gan tụy cấp"></label>
+<label><input type="checkbox" name="vet_reported"> Đã khai báo với cơ quan thú y</label>
+<label>Ảnh (tối đa 3 ảnh, mỗi ảnh 10 MB) <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+<button type="submit">Gửi báo bệnh</button>
+</form>
+{{else}}<p class="notice">Bạn chưa có ao nào để báo.</p>
+{{end}}{{end}}{{end}}

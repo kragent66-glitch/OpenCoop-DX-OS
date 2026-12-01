@@ -1,0 +1,26 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Quyết toán và lợi ích của tôi</h1>
+{{with .Data}}{{if not .Known}}<p class="notice">Chưa đọc được hộ của bạn từ lõi.</p>
+{{end}}{{if .Supervisor}}<p>Bạn là thành viên Ban kiểm soát: <a href="{{$.Href "/distributions"}}">xem các bảng phân phối thu nhập</a>.</p>
+{{end}}<h2>Quyết toán vụ</h2>
+{{if .Settlements}}<table>
+<thead><tr><th>Vụ</th><th>Tiền bán</th><th>Trừ nợ, lãi, phí</th><th>Thực lĩnh</th><th>Trạng thái</th><th>Hạn trả</th></tr></thead>
+<tbody>
+{{range .Settlements}}<tr><td data-label="Vụ">{{.Settlement.SeasonCode}}</td><td data-label="Tiền bán">{{money .Settlement.SalesVND}}</td>
+<td data-label="Trừ nợ, lãi, phí">{{money (deductions .Settlement)}}</td>
+<td data-label="Thực lĩnh">{{money .Settlement.NetVND}}{{if lt .Settlement.NetVND 0}} (còn nợ HTX){{end}}</td>
+<td data-label="Trạng thái"><span class="pill">{{.State}}</span>{{if .Late}} <span class="pill">Quá 7 ngày</span>{{end}}</td>
+<td data-label="Hạn trả">{{if .Settlement.DueOn}}{{dayp .Settlement.DueOn}}{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có bảng quyết toán nào.</p>
+{{end}}<h2>Phiếu lợi ích HTX</h2>
+{{if .Slips}}<table>
+<thead><tr><th>Năm</th><th>Giá trị sử dụng dịch vụ của hộ</th><th>Được chia</th></tr></thead>
+<tbody>
+{{range .Slips}}<tr><td data-label="Năm">{{.FiscalYear}}</td><td data-label="Giá trị sử dụng dịch vụ của hộ">{{money .UsageVND}}</td><td data-label="Được chia">{{money .AmountVND}}</td></tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có phiếu lợi ích nào được Đại hội duyệt.</p>
+{{end}}{{end}}{{end}}

@@ -141,12 +141,80 @@ type PondRow struct {
 	DO, PH      string
 	Salinity    string
 	WaterTemp   string
+	Household   string // the household's name, "" when none is set or the core did not answer
+	ModeLabel   string
+}
+
+// PondForm is what the add and edit forms of a pond offer: the canal routes and the households to choose from.
+type PondForm struct {
+	Canals          []CanalRoute
+	Households      []Household
+	HouseholdsKnown bool // false when the core did not answer: the household can then not be changed
+	Modes           []Option
 }
 
 // PondsPage is the data of the pond list.
 type PondsPage struct {
 	Rows    []PondRow
 	CanEdit bool
+	Form    PondForm
+}
+
+// Option is one choice of a select.
+type Option struct{ Value, Label string }
+
+var (
+	farmingModes = []Option{{ModeIntensive, "Thâm canh"}, {ModeExtensive, "Quảng canh cải tiến"}}
+	modeLabels   = map[string]string{ModeIntensive: "Thâm canh", ModeExtensive: "Quảng canh cải tiến"}
+)
+
+const maxRegNoChars = 40
+
+// hasuraRole is the role the households query is sent with: the highest the caller has, since Hasura reads one role.
+func hasuraRole(c Claims) string {
+	for _, role := range []string{"manager", "officer", "farmer"} {
+		if c.Has(role) {
+			return role
+		}
+	}
+	return ""
+}
+
+// households reads the households the caller may see; a core that does not answer is logged and gives none.
+func (s *Server) households(r *http.Request, c Claims) ([]Household, bool) {
+	list, err := s.core.Households(r.Context(), r.Header.Get("Authorization"), hasuraRole(c))
+	if err != nil {
+		s.logf("households: %v", err)
+		return nil, false
+	}
+	return list, true
+}
+
+func findHousehold(list []Household, id string) (Household, bool) {
+	for _, h := range list {
+		if h.ID == id {
+			return h, true
+		}
+	}
+	return Household{}, false
+}
+
+func householdName(list []Household, id string) string {
+	for _, h := range list {
+		if h.ID == id {
+			return h.Name
+		}
+	}
+	return ""
+}
+
+// pondForm gathers what the pond forms offer. Only the manager and the officer edit ponds, so only they pay for it.
+func (s *Server) pondForm(r *http.Request, c Claims, households []Household, known bool) (PondForm, error) {
+	canals, err := s.store.ListCanals(r.Context(), c.Htx)
+	if err != nil {
+		return PondForm{}, err
+	}
+	return PondForm{Canals: canals, Households: households, HouseholdsKnown: known, Modes: farmingModes}, nil
 }
 
 // pondRows joins the ponds with their newest readings. The core being down is not fatal: the rows come without readings.
@@ -163,7 +231,7 @@ func (s *Server) pondRows(r *http.Request, c Claims) ([]PondRow, bool, error) {
 	for _, p := range ponds {
 		l, now := latest[p.Code], s.cfg.Now()
 		row := PondRow{Pond: p, Status: Assess(l, now), DO: describe(l.DissolvedOxygen, now), PH: describe(l.PH, now),
-			Salinity: describe(l.Salinity, now), WaterTemp: describe(l.WaterTemp, now)}
+			Salinity: describe(l.Salinity, now), WaterTemp: describe(l.WaterTemp, now), ModeLabel: modeLabels[p.FarmingMode]}
 		row.StatusLabel = statusLabels[row.Status]
 		rows = append(rows, row)
 	}
@@ -180,7 +248,18 @@ func (s *Server) pondsPage(w http.ResponseWriter, r *http.Request, c Claims, sta
 	if !coreOK {
 		notice = "Chưa lấy được số đo từ lõi, nên chưa đánh giá được tình trạng nước."
 	}
-	s.render(w, r, status, "ponds", "Ao nuôi", errMsg, notice, PondsPage{Rows: rows, CanEdit: c.Has("manager") || c.Has("officer")})
+	households, known := s.households(r, c)
+	for i := range rows {
+		rows[i].Household = householdName(households, rows[i].Pond.HouseholdID)
+	}
+	page := PondsPage{Rows: rows, CanEdit: c.Has("manager") || c.Has("officer")}
+	if page.CanEdit {
+		if page.Form, err = s.pondForm(r, c, households, known); err != nil {
+			s.serverError(w, "list canals", err)
+			return
+		}
+	}
+	s.render(w, r, status, "ponds", "Ao nuôi", errMsg, notice, page)
 }
 
 func (s *Server) listPonds(w http.ResponseWriter, r *http.Request, c Claims) {
@@ -202,16 +281,96 @@ func (s *Server) savePond(w http.ResponseWriter, r *http.Request, c Claims) {
 		s.pondsPage(w, r, c, http.StatusUnprocessableEntity, "Diện tích là số nguyên mét vuông, từ 0 trở lên.")
 		return
 	}
+	pond, msg, status := s.readPondFacts(r, c, Pond{Code: code, Name: name, AreaM2: area})
+	if msg != "" {
+		s.pondsPage(w, r, c, status, msg)
+		return
+	}
 	if err := s.core.RegisterPond(r.Context(), userCaller(r), code, name, area); err != nil {
 		s.logf("register pond: %v", err)
 		s.pondsPage(w, r, c, http.StatusBadGateway, "Lõi chưa nhận ao này, thử lại sau.")
 		return
 	}
-	if err := s.store.SavePond(r.Context(), c.Htx, Pond{Code: code, Name: name, AreaM2: area}); err != nil {
+	if err := s.store.SavePond(r.Context(), c.Htx, pond); err != nil {
 		s.serverError(w, "save pond", err)
 		return
 	}
 	s.redirect(w, r, "/ponds")
+}
+
+// readPondFacts reads the facts of spec Q0 from the form into pond and checks them. A message comes back with the
+// status to answer when one is wrong; a failed query comes back as status 500 with a generic message.
+//
+// A form without the hidden field "facts" (one written for 0.1.0) changes only the name and the area: the pond keeps
+// its facts, and a new pond starts as intensive with nothing else set. A form without "household_id" (the forms leave
+// it out when the core did not answer) keeps the household.
+func (s *Server) readPondFacts(r *http.Request, c Claims, pond Pond) (Pond, string, int) {
+	ctx := r.Context()
+	before, existed, err := s.store.GetPond(ctx, c.Htx, pond.Code)
+	if err != nil {
+		s.logf("get pond: %v", err)
+		return pond, "Hệ thống chưa xử lý được yêu cầu.", http.StatusInternalServerError
+	}
+	pond.FarmingMode = ModeIntensive
+	if existed {
+		pond.HouseholdID, pond.HouseholdUserID, pond.CanalCode, pond.FarmingMode, pond.RegNo, pond.VietGAP =
+			before.HouseholdID, before.HouseholdUserID, before.CanalCode, before.FarmingMode, before.RegNo, before.VietGAP
+	}
+	if r.Form.Get("facts") != "1" {
+		return pond, "", 0
+	}
+	pond.FarmingMode = r.Form.Get("farming_mode")
+	pond.CanalCode = r.Form.Get("canal_route_code")
+	if _, sent := r.Form["household_id"]; sent {
+		pond.HouseholdID = r.Form.Get("household_id")
+	}
+	pond.RegNo = strings.TrimSpace(r.Form.Get("aquaculture_reg_no"))
+	pond.VietGAP = r.Form.Get("vietgap_certified") == "on"
+	if _, ok := modeLabels[pond.FarmingMode]; !ok {
+		return pond, "Hình thức nuôi là thâm canh hoặc quảng canh cải tiến.", http.StatusUnprocessableEntity
+	}
+	if utf8.RuneCountInString(pond.RegNo) > maxRegNoChars {
+		return pond, "Mã đăng ký nuôi tối đa 40 ký tự.", http.StatusUnprocessableEntity
+	}
+	if pond.CanalCode != "" {
+		if !ValidPondCode(pond.CanalCode) {
+			return pond, "Tuyến kênh không có trong danh sách.", http.StatusUnprocessableEntity
+		}
+		_, found, err := s.store.GetCanal(ctx, c.Htx, pond.CanalCode)
+		if err != nil {
+			s.logf("get canal: %v", err)
+			return pond, "Hệ thống chưa xử lý được yêu cầu.", http.StatusInternalServerError
+		}
+		if !found {
+			return pond, "Tuyến kênh không có trong danh sách.", http.StatusUnprocessableEntity
+		}
+	}
+	// A pond that changes canal would take its plans to the new canal without the overlap check: cancel them first.
+	if existed && before.CanalCode != pond.CanalCode {
+		open, err := s.store.OpenPlans(ctx, c.Htx, pond.Code, vietnamDay(s.cfg.Now()))
+		if err != nil {
+			s.logf("open plans: %v", err)
+			return pond, "Hệ thống chưa xử lý được yêu cầu.", http.StatusInternalServerError
+		}
+		if open > 0 {
+			return pond, "Ao còn lịch thả chưa xong trên tuyến kênh hiện tại. Huỷ các lịch đó trước khi đổi tuyến kênh.", http.StatusConflict
+		}
+	}
+	// The household must be one the caller can read in the core, so a household of another cooperative never gets in.
+	if pond.HouseholdID == "" {
+		pond.HouseholdUserID = ""
+	} else if !(existed && before.HouseholdID == pond.HouseholdID) {
+		list, known := s.households(r, c)
+		if !known {
+			return pond, "Chưa đọc được danh sách nông hộ từ lõi, nên chưa đổi được hộ nuôi. Thử lại sau.", http.StatusBadGateway
+		}
+		chosen, ok := findHousehold(list, pond.HouseholdID)
+		if !ok {
+			return pond, "Hộ nuôi không có trong danh sách nông hộ của HTX.", http.StatusUnprocessableEntity
+		}
+		pond.HouseholdUserID = chosen.KeycloakUserID // the account that will hear the canal's warnings
+	}
+	return pond, "", 0
 }
 
 // SensorView is one sensor of the pond page.
@@ -230,6 +389,11 @@ type PondPage struct {
 	StatusLabel string
 	Sensors     []SensorView
 	CanEdit     bool
+	Canal       *CanalRoute // nil when the pond has no canal route
+	IntakeLabel string
+	Household   string
+	ModeLabel   string
+	Form        PondForm
 }
 
 func (s *Server) showPond(w http.ResponseWriter, r *http.Request, c Claims) {
@@ -247,7 +411,25 @@ func (s *Server) showPond(w http.ResponseWriter, r *http.Request, c Claims) {
 		http.NotFound(w, r)
 		return
 	}
-	page := PondPage{Pond: pond, CanEdit: c.Has("manager") || c.Has("officer")}
+	page := PondPage{Pond: pond, CanEdit: c.Has("manager") || c.Has("officer"), ModeLabel: modeLabels[pond.FarmingMode]}
+	if pond.CanalCode != "" {
+		canal, found, err := s.store.GetCanal(r.Context(), c.Htx, pond.CanalCode)
+		if err != nil {
+			s.serverError(w, "get canal", err)
+			return
+		}
+		if found {
+			page.Canal, page.IntakeLabel = &canal, intakeLabels[canal.IntakeStatus]
+		}
+	}
+	households, known := s.households(r, c)
+	page.Household = householdName(households, pond.HouseholdID)
+	if page.CanEdit {
+		if page.Form, err = s.pondForm(r, c, households, known); err != nil {
+			s.serverError(w, "list canals", err)
+			return
+		}
+	}
 	// The four sensors are read at the same time, so a slow core costs one wait, not four.
 	type answer struct {
 		readings []Reading
