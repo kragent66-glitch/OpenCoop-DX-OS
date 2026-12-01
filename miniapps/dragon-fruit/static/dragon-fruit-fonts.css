@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: MIT
+   SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+/* Be Vietnam Pro (OFL-1.1, the same files as apps/web/src/app/fonts), served by the app itself: the web proxy's CSP
+   (default-src 'self') loads fonts from the app's own origin only. Linked by the pages of signed-in users; the public
+   trace page keeps the system fonts, since every public request counts against the proxy's limit per visitor. */
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/BeVietnamPro-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/BeVietnamPro-SemiBold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/BeVietnamPro-Bold.woff2") format("woff2");
+}
+body { font-family: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif; }
