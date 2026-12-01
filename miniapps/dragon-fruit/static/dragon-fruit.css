@@ -149,3 +149,28 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   outline-offset: 2px;
 }
 
+/* ---------- 6. Variety: a slice of the fruit (pink skin, flesh, seeds) ---------- */
+.df-slice {
+  display: inline-block;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  vertical-align: middle;
+  border: 4px solid #D6246E;
+  border-radius: 50%;
+  background-color: #FFFFFF;
+  background-image: radial-gradient(#1F1A1C 1px, transparent 1.4px);
+  background-size: 6px 6px;
+  box-shadow: 0 0 0 2px var(--df-card);
+}
+.df-slice-red { background-color: #B0174F; background-image: radial-gradient(#1F1A1C 1.1px, transparent 1.5px); }
+.df-slice-yellow { border-color: #F2C230; }
+.df-slice-lg { width: 64px; height: 64px; border-width: 7px; background-size: 9px 9px; }
+.df-variety { display: inline-flex; align-items: center; gap: var(--spacing-2); font-weight: 600; }
+
+/* The left edge of a row or card names the variety, as before. */
+.variety-white { box-shadow: inset 6px 0 #D6246E; }
+.variety-red { box-shadow: inset 6px 0 #8E1446; }
+.variety-yellow { box-shadow: inset 6px 0 #F2C230; }
+.ready { box-shadow: inset 6px 0 var(--df-stem); }
+
