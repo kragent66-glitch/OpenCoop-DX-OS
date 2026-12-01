@@ -24,10 +24,10 @@ describe('the factory actions in the catalogue (contract C3)', () => {
     for (const kind of ['miniapp.install', 'miniapp.remove']) expect(ACTION_CATALOG[kind]).toMatchObject({ risk: 'high', autonomy: 'unlockable', approverRoles: ['manager'] })
   })
 
-  it('never run on their own until the kind is unlocked, for install and remove', () => {
+  it('never run on their own, for install and remove: they are not low risk, and unlocking opens nothing (Phase 3)', () => {
     const evidence = { rows: [], sha256: evidenceDigest([]) }
     for (const def of [miniappInstallAction, miniappRemoveAction] as unknown as Parameters<typeof autoEligibility>[1][]) {
-      expect(autoEligibility({ origin: 'agent', payload: {}, evidence }, def, { unlockedKinds: [] }).reason).toBe('not_unlocked')
+      expect(autoEligibility({ origin: 'agent', payload: {}, evidence }, def, { unlockedKinds: [def.kind] }).reason).toBe('not_low')
     }
   })
 

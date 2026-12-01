@@ -21,9 +21,10 @@ import (
 const agentClientPrefix = "dxos-agent-" // the azp of a cooperative's agent token is dxos-agent-<htx>
 
 const (
-	appPrefix     = "/apps/dragon-fruit" // every link and form goes back through the web proxy and the gateway
-	maxFormBody   = 16 << 10
-	maxUploadBody = 10 << 20 // a certificate scan; the core accepts up to 50 MB, a scan of one certificate needs far less
+	appPrefix        = "/apps/dragon-fruit" // every link and form goes back through the web proxy and the gateway
+	maxFormBody      = 16 << 10
+	maxCertFileBytes = 10 << 20 // a certificate scan; the core accepts up to 10 MB through PUT /files/content
+	maxUploadBody    = maxCertFileBytes + 64<<10
 )
 
 //go:embed templates/*.html

@@ -38,6 +38,7 @@ async function unscheduledLine(user: ChatUser): Promise<string[]> {
  */
 export const harvestScheduleTool: ChatTool = {
   name: 'harvest_schedule',
+  pack: 'tea-core',
   titleVi: 'Lịch thu hoạch',
   roles: ['farmer', 'officer', 'manager'],
   routes: ['GET /api/schedule/harvest', 'GET /api/schedule/unscheduled'],

@@ -8,6 +8,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path"
+	"strconv"
+	"strings"
 )
 
 // Certificate scans (VietGAP of an orchard, the PUC and PHC certificates) go to the core's file store, which a scanner
@@ -50,7 +53,7 @@ func (s *Server) certTargets() map[string]certTarget {
 	}
 }
 
-// readUpload streams the one file field of a multipart form into memory, up to maxUploadBody (the root file system is
+// readUpload streams the one file field of a multipart form into memory, up to maxCertFileBytes (the root file system is
 // read-only, so nothing may spill to a temporary file). It answers the content type sniffed from the bytes.
 func readUpload(r *http.Request) ([]byte, string, error) {
 	reader, err := r.MultipartReader()
@@ -66,11 +69,11 @@ func readUpload(r *http.Request) ([]byte, string, error) {
 			_ = part.Close()
 			continue
 		}
-		data, err := io.ReadAll(io.LimitReader(part, maxUploadBody+1))
+		data, err := io.ReadAll(io.LimitReader(part, maxCertFileBytes+1))
 		if err != nil {
 			return nil, "", err
 		}
-		if len(data) == 0 || len(data) > maxUploadBody {
+		if len(data) == 0 || len(data) > maxCertFileBytes {
 			return nil, "", errors.New("the file is empty or too large")
 		}
 		return data, http.DetectContentType(data), nil
@@ -120,7 +123,8 @@ func (s *Server) uploadCertificate(kind string) func(http.ResponseWriter, *http.
 	}
 }
 
-// downloadCertificate sends the viewer to a short-lived address of the file, only when the scanner found it clean.
+// downloadCertificate streams the clean file from the core as an attachment; the web proxy refuses a redirect outside
+// /apps/dragon-fruit/, so the app serves the bytes directly once the scanner found them clean.
 func (s *Server) downloadCertificate(kind string) func(http.ResponseWriter, *http.Request, Claims) {
 	return func(w http.ResponseWriter, r *http.Request, c Claims) {
 		target := s.certTargets()[kind]
@@ -153,19 +157,49 @@ func (s *Server) downloadCertificate(kind string) func(http.ResponseWriter, *htt
 			s.certificateMessage(w, r, http.StatusConflict, "Tệp đang được quét virus, thử lại sau ít phút.", target.back)
 			return
 		}
-		address, err := s.core.DownloadURL(r.Context(), userCaller(r), key)
+		content, contentType, err := s.core.FileContent(r.Context(), userCaller(r), key)
 		var failure *CoreError
 		if errors.As(err, &failure) && failure.Status == http.StatusConflict {
 			s.certificateMessage(w, r, http.StatusConflict, "Tệp đang được quét virus, thử lại sau ít phút.", target.back)
 			return
 		}
-		if err != nil || address == "" {
-			s.logf("download url: %v", err)
-			s.certificateMessage(w, r, http.StatusBadGateway, "Lõi chưa cấp được đường dẫn tải, thử lại sau.", target.back)
+		if err != nil {
+			s.logf("file content: %v", err)
+			s.certificateMessage(w, r, http.StatusBadGateway, "Kho tệp của lõi chưa trả được tệp này, thử lại sau.", target.back)
 			return
 		}
-		http.Redirect(w, r, address, http.StatusSeeOther)
+		serveAttachment(w, key, contentType, content)
 	}
+}
+
+func serveAttachment(w http.ResponseWriter, key, contentType string, content []byte) {
+	name := attachmentName(path.Base(key))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
+}
+
+func attachmentName(base string) string {
+	var b strings.Builder
+	for _, r := range base {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	if name := strings.Trim(b.String(), "."); name != "" && len(name) <= 120 {
+		return name
+	}
+	return "chung-nhan"
 }
 
 // MessagePage is a short page with one message and a way back.

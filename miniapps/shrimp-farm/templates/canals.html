@@ -1,0 +1,49 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Tuyến kênh</h1>
+<p>Mỗi ao gắn với tuyến kênh cấp nước của nó. Các ao cùng một tuyến lấy nước vào những ngày lệch nhau (xem Lịch thả giống).</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Mã tuyến</th><th>Tên tuyến</th><th>Vùng triều</th><th>Lấy nước</th><th>Ao trên tuyến</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Mã tuyến">{{.Canal.Code}}</td>
+<td data-label="Tên tuyến">{{.Canal.Name}}</td>
+<td data-label="Vùng triều">{{if .Canal.TideZone}}{{.Canal.TideZone}}{{else}}Chưa ghi{{end}}</td>
+<td data-label="Lấy nước"><span class="pill">{{.IntakeLabel}}</span></td>
+<td data-label="Ao trên tuyến">{{if .Ponds}}{{range $i, $p := .Ponds}}{{if $i}}, {{end}}{{$p}}{{end}}{{else}}Chưa có ao{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có tuyến kênh nào.</p>
+{{end}}{{if .Rows}}<h2>Khuyến cáo theo tuyến</h2>
+<p>Ghi kết quả quan trắc của Chi cục Thủy sản thành việc cần làm cho cả tuyến. Lưu khuyến cáo sẽ đổi tình trạng lấy nước của tuyến và báo cho các hộ có ao trên tuyến.</p>
+{{if .Advisories}}<table>
+<thead><tr><th>Ngày</th><th>Tuyến</th><th>Lấy nước</th><th>Nội dung</th><th>Nguồn</th><th>Người ghi</th></tr></thead>
+<tbody>
+{{range .Advisories}}<tr>
+<td data-label="Ngày">{{day .Advisory.IssuedOn}}</td>
+<td data-label="Tuyến">{{.Advisory.CanalCode}}</td>
+<td data-label="Lấy nước"><span class="pill">{{.IntakeLabel}}</span></td>
+<td data-label="Nội dung">{{.Advisory.Message}}</td>
+<td data-label="Nguồn">{{if .Advisory.Source}}{{.Advisory.Source}}{{else}}HTX{{end}}</td>
+<td data-label="Người ghi">{{.Advisory.CreatedByName}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{end}}<form method="post" action="{{$.Action "/advisories"}}">
+<label>Tuyến kênh <select name="canal_code" required>{{range .Rows}}<option value="{{.Canal.Code}}">{{.Canal.Code}}: {{.Canal.Name}}</option>{{end}}</select></label>
+<label>Lấy nước <select name="intake_status">{{range .States}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<label>Nội dung <input name="message" maxlength="300" required placeholder="Ví dụ: độ mặn đầu kênh 28‰, lấy nước qua ao lắng ít nhất 3 ngày"></label>
+<label>Nguồn <input name="source" maxlength="120" placeholder="Chi cục Thủy sản"></label>
+<button type="submit">Lưu khuyến cáo</button>
+</form>
+{{end}}<h2>Thêm hoặc sửa tuyến kênh</h2>
+<p>Nhập mã tuyến đã có để sửa tên, vùng triều và tình trạng lấy nước.</p>
+<form method="post" action="{{$.Action "/canals"}}">
+<label>Mã tuyến <input name="code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
+<label>Tên tuyến <input name="name" maxlength="80" required></label>
+<label>Vùng triều <input name="tide_zone" maxlength="80"></label>
+<label>Lấy nước <select name="water_intake_status">{{range .States}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<button type="submit">Lưu tuyến kênh</button>
+</form>
+{{end}}{{end}}

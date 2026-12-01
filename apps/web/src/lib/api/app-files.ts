@@ -15,7 +15,70 @@ export const APP_FILE_TYPES = [
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ] as const
 
-export const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/**
+ * The largest body `PUT /files/content` takes. Smaller than the 50 MB of an upload URL: the bytes go through the web,
+ * which holds them in memory while it writes them to the bucket.
+ */
+export const MAX_APP_FILE_CONTENT_BYTES = 10 * 1024 * 1024
+
+export type AppFileType = (typeof APP_FILE_TYPES)[number]
+
+export function isAppFileType(value: string): value is AppFileType {
+  return (APP_FILE_TYPES as readonly string[]).includes(value)
+}
+
+const startsWith = (bytes: Uint8Array, ...prefix: number[]) => prefix.every((b, i) => bytes[i] === b)
+
+/**
+ * True when the first bytes look like the declared type: a cheap guard so a body labelled image/jpeg is a JPEG. It is not
+ * a malware check (the scanner does that). CSV has no signature, so it only has to be free of NUL bytes in its first 4 KB.
+ */
+export function bytesMatchType(type: AppFileType, bytes: Uint8Array): boolean {
+  switch (type) {
+    case 'image/jpeg':
+      return startsWith(bytes, 0xff, 0xd8, 0xff)
+    case 'image/png':
+      return startsWith(bytes, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+    case 'image/webp':
+      return startsWith(bytes, 0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    case 'application/pdf':
+      return startsWith(bytes, 0x25, 0x50, 0x44, 0x46, 0x2d) // %PDF-
+    case 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':
+      return startsWith(bytes, 0x50, 0x4b, 0x03, 0x04) // a zip archive
+    case 'text/csv':
+      return bytes.length > 0 && !bytes.subarray(0, 4096).includes(0)
+  }
+}
+
+/**
+ * Reads the whole request body, refusing it as soon as it passes `max` bytes (a Content-Length can lie or be missing).
+ * Returns null when the body is too large.
+ */
+export async function readBodyAtMost(request: Request, max: number): Promise<Uint8Array | null> {
+  if (request.body === null) return new Uint8Array()
+  const reader = request.body.getReader()
+  const parts: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > max) {
+      await reader.cancel()
+      return null
+    }
+    parts.push(value)
+  }
+  const out = new Uint8Array(total)
+  let at = 0
+  for (const part of parts) {
+    out.set(part, at)
+    at += part.byteLength
+  }
+  return out
+}
+
+export const escapeRe =(s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const fold = (s: string) =>
   s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()

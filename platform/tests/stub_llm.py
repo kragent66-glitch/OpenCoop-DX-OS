@@ -8,6 +8,7 @@ with fake keys only: the recorded headers are kept in memory for the smoke to re
 """
 import json
 import os
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -74,7 +75,25 @@ def _sentence(messages):
     return ""
 
 
+def _plugin_feeding_intent(messages):
+    """A feeding sentence ("cho ăn ao A1 12 kg") picks the first plugin action the web listed, with the pond and the amount."""
+    plugin = next((a for a in _user_payload(messages).get("actions") or [] if str(a.get("name", "")).startswith("app.")), None)
+    sentence = _sentence(messages)
+    # The demo sentence "ao A1 cho ăn 12 kg thức ăn số 2" also names the feed; the older "cho ăn ao A1 12 kg" has pond and amount only.
+    demo = re.search(r"ao\s+(\w+)\s+cho ăn\s+(\d+)\s*kg\s+(\S.*)", sentence, re.IGNORECASE)
+    if plugin is not None and demo is not None:
+        args = {"pond_code": demo.group(1), "feed_type": demo.group(3).strip(), "amount_kg": int(demo.group(2))}
+        return {"type": "action", "name": plugin["name"], "args": args}
+    found = re.search(r"ao\s+(\w+)\s+(\d+)", sentence, re.IGNORECASE)
+    if plugin is None or found is None:
+        return None
+    return {"type": "action", "name": plugin["name"], "args": {"pond_code": found.group(1), "amount_kg": int(found.group(2))}}
+
+
 def _intent_text(messages):
+    feeding = _plugin_feeding_intent(messages) if "cho ăn" in _sentence(messages).lower() else None
+    if feeding:
+        return json.dumps(feeding, ensure_ascii=False)
     # A sentence containing "mai" is a weather question; anything else is not understood.
     if "mai" in _sentence(messages).lower():
         return json.dumps(INTENT_WEATHER, ensure_ascii=False)

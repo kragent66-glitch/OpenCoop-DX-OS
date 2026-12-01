@@ -4,8 +4,14 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -136,19 +142,92 @@ func TestCertificateIsHandedOutOnlyWhenClean(t *testing.T) {
 	server, store, core := newTestServer(t)
 	_ = store.SaveGrowingArea(bg, "BT", GrowingArea{Code: "A", ValidFrom: day("2026-01-01"), ValidTo: day("2027-01-01")})
 	mustStatus(t, do(server, "GET", "/manage/codes/puc/A/certificate", manager, nil), http.StatusNotFound) // no file yet
-	_, _ = store.SetGrowingAreaCert(bg, "BT", "A", "k1")
-	core.fileStatus = map[string]string{"k1": FilePending}
+	_, _ = store.SetGrowingAreaCert(bg, "BT", "A", "apps/dragon-fruit/BT/0000/puc-A.pdf")
+	core.fileStatus = map[string]string{"apps/dragon-fruit/BT/0000/puc-A.pdf": FilePending}
 	mustStatus(t, do(server, "GET", "/manage/codes/puc/A/certificate", manager, nil), http.StatusConflict)
-	core.fileStatus["k1"] = FileQuarantined
+	core.fileStatus["apps/dragon-fruit/BT/0000/puc-A.pdf"] = FileQuarantined
 	mustContain(t, do(server, "GET", "/manage/codes/puc/A/certificate", manager, nil), "cách ly")
-	core.fileStatus["k1"] = FileClean
+	core.fileStatus["apps/dragon-fruit/BT/0000/puc-A.pdf"] = FileClean
 	rec := do(server, "GET", "/manage/codes/puc/A/certificate", manager, nil)
-	mustStatus(t, rec, http.StatusSeeOther)
-	if rec.Header().Get("Location") != "https://files.example.org/k1" {
-		t.Errorf("location = %q", rec.Header().Get("Location"))
+	mustStatus(t, rec, http.StatusOK)
+	if loc := rec.Header().Get("Location"); loc != "" {
+		t.Errorf("location = %q, want direct attachment stream (no external redirect)", loc)
+	}
+	if got := rec.Header().Get("Content-Disposition"); got != `attachment; filename="puc-A.pdf"` {
+		t.Errorf("Content-Disposition = %q", got)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "application/pdf" {
+		t.Errorf("Content-Type = %q", got)
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q", got)
+	}
+	if !bytes.Equal(rec.Body.Bytes(), pdfBytes) {
+		t.Errorf("body = %q, want pdfBytes", rec.Body.Bytes())
 	}
 	core.downloadErr = &CoreError{Status: http.StatusConflict, Code: "FILE_NOT_CLEAN"}
 	mustStatus(t, do(server, "GET", "/manage/codes/puc/A/certificate", manager, nil), http.StatusConflict)
+}
+
+func TestCoreClientUploadsAndReadsCleanFilesThroughGatewayContentRoutes(t *testing.T) {
+	type seen struct {
+		method, path, query, contentType, auth, gateway string
+		body                                            []byte
+	}
+	var calls []seen
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		calls = append(calls, seen{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Content-Type"), r.Header.Get("Authorization"), r.Header.Get("X-Dxos-App-Gateway"), body})
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/internal/apps/core/files":
+			w.WriteHeader(http.StatusCreated)
+			// upload_url points to an unreachable external host on purpose: the plugin on dxos-apps-net must ignore it.
+			_, _ = io.WriteString(w, `{"key":"apps/dragon-fruit/BT/u1/puc-bt-htn-001.pdf","upload_url":"http://127.0.0.1:1/unreachable","expires_in":300}`)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/internal/apps/core/files/content":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"status":"pending"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/internal/apps/core/files/content":
+			if r.URL.Query().Get("key") == "dirty" {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"error":{"code":"FILE_NOT_CLEAN","message":"pending"}}`)
+				return
+			}
+			w.Header().Set("Content-Type", "application/pdf")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(pdfBytes)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	client := NewCoreClient(upstream.URL, testSecret)
+	who := Caller{Authorization: "Bearer user-jwt"}
+	key, err := client.UploadFile(context.Background(), who, "puc-BT-HTN-001.pdf", "application/pdf", pdfBytes)
+	if err != nil || key != "apps/dragon-fruit/BT/u1/puc-bt-htn-001.pdf" {
+		t.Fatalf("UploadFile = %q, %v", key, err)
+	}
+	if len(calls) != 2 {
+		t.Fatalf("calls = %d, want POST /files then PUT /files/content", len(calls))
+	}
+	if calls[0].method != http.MethodPost || calls[0].path != "/api/internal/apps/core/files" || calls[0].gateway != testSecret || calls[0].auth != "Bearer user-jwt" {
+		t.Errorf("first call = %+v", calls[0])
+	}
+	if calls[1].method != http.MethodPut || calls[1].path != "/api/internal/apps/core/files/content" ||
+		calls[1].contentType != "application/pdf" || !bytes.Equal(calls[1].body, pdfBytes) ||
+		calls[1].gateway != testSecret || !strings.Contains(calls[1].query, "key=apps%2Fdragon-fruit%2FBT%2Fu1%2Fpuc-bt-htn-001.pdf") {
+		t.Errorf("second call = %+v", calls[1])
+	}
+
+	content, contentType, err := client.FileContent(context.Background(), who, key)
+	if err != nil || contentType != "application/pdf" || !bytes.Equal(content, pdfBytes) {
+		t.Fatalf("FileContent = %q (%d bytes), %v", contentType, len(content), err)
+	}
+	_, _, err = client.FileContent(context.Background(), who, "dirty")
+	var coreErr *CoreError
+	if !errors.As(err, &coreErr) || coreErr.Status != http.StatusConflict || coreErr.Code != "FILE_NOT_CLEAN" {
+		t.Errorf("dirty FileContent err = %v", err)
+	}
 }
 
 func TestUploadBodyLimitOnlyForUploads(t *testing.T) {

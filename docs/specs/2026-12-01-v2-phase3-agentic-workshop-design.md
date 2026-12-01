@@ -310,6 +310,11 @@ Không có luật tự chạy trong module này: `eligibility.ts` vẫn là nơi
 
 **CI:** stub `dxos_zalo/stub_zns_api.py` mở rộng cho webhook (có ký) và tin tư vấn.
 
+**Ghi chú sau phát hành (1.37.0, việc 6a và 6b):** code khác spec ở ba điểm, đều vì không đọc được tài liệu chính thức của Zalo (các trang `developers.zalo.me` dựng bằng JavaScript; lấy tự động chỉ ra tiêu đề).
+- Nhận tin đóng: `verifyAndParseZaloEvent` trả `503 ZALO_INBOUND_NOT_VERIFIED`, cờ `ZALO_INBOUND_VERIFIED = false`, `ZALO_MEDIA_HOSTS` rỗng.
+- Gửi tin tư vấn đóng: `send_cs_message` (`platform/zalo/dxos_zalo/cs_api.py`) từ chối không gọi mạng khi `CS_API_VERIFIED = False`; relay không thuê dòng nào nên dòng ở lại `pending`. Trang cần đọc: `https://developers.zalo.me/docs/official-account/tin-nhan/tin-tu-van/gui-tin-tu-van-dang-van-ban`.
+- Smoke Zalo đầu cuối hoãn (cần sự kiện có chữ ký). Để bật: điền `verifyAndParseZaloEvent` và đặt cờ nhận tin; điền `ZALO_MEDIA_HOSTS`; xác nhận API tin tư vấn (địa chỉ, thân, mã "ngoài khung", mã lỗi vĩnh viễn: hiện chưa lỗi nào được báo `permanent`) rồi đặt `CS_API_VERIFIED`; viết bước smoke (liên kết `farmer_st`, câu nói, các bước đánh số, "Gửi", duyệt ở Telegram, dòng `feedings`, tin "Đã ghi: …" tới Zalo id của nông dân ở stub, người chưa liên kết nhận hướng dẫn). Phần còn lại (hàng đợi, engine, kênh, relay với stub) có test đơn vị và tích hợp.
+
 Không xác minh được hình dạng API (chữ ký, tin tư vấn, host ảnh) từ tài liệu chính thức thì phần Zalo dừng ở mức webhook + stub, ghi rõ trong ghi chú triển khai, không đoán.
 
 ### 4.7 Trung tâm duyệt v2 (Epic 3.4, giao diện)

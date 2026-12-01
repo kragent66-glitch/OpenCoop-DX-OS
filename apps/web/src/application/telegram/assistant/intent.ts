@@ -6,7 +6,7 @@ import type { Intent } from '../chat/types'
 
 const intentSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tool'), name: z.string().min(1).max(64), args: z.record(z.unknown()).optional() }),
-  z.object({ type: z.literal('action'), name: z.string().min(1).max(64), args: z.record(z.unknown()).optional() }),
+  z.object({ type: z.literal('action'), name: z.string().min(1).max(80), args: z.record(z.unknown()).optional() }),
   z.object({ type: z.literal('unknown') }),
 ])
 

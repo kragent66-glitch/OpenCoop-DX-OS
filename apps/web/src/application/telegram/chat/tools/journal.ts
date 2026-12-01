@@ -23,6 +23,7 @@ function journalLine(entry: JournalEntryData): string {
 /** Routes: `GET /api/journal`; a farmer's rows are filtered to their household again, as a guard. */
 export const journalTool: ChatTool = {
   name: 'journal',
+  pack: 'tea-core',
   titleVi: 'Nhật ký',
   roles: ['farmer', 'officer', 'manager'],
   routes: ['GET /api/journal'],

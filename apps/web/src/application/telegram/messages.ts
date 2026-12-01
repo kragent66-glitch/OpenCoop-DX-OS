@@ -68,10 +68,12 @@ export const TELEGRAM_TEXT = {
   notUnderstood: 'Chưa hiểu câu này. Bạn chọn một mục trong menu, hoặc nhắn lại ngắn hơn.',
   noPermission: (title: string) => `Tài khoản của bạn không có quyền: ${title}.`,
   notYet: 'Việc này chưa làm được qua Telegram. Bạn dùng trang web nhé.',
+  packMissing: (title: string) => `HTX của bạn chưa dùng gói có tính năng: ${title}.`,
   flowCancelled: 'Đã huỷ. Không có gì được ghi.',
   nothingToCancel: 'Không có việc nào đang làm dở.',
   flowExpired: 'Phiên nhập đã hết hạn. Gửi /menu để bắt đầu lại.',
   staleButton: 'Nút này đã cũ. Gửi /menu để bắt đầu lại.',
+  cardBlocked: 'Không gửi được việc này. Bấm Huỷ rồi nói lại với số khác nhé.',
   cardFooter: 'Thẻ hết hạn sau 10 phút. Không bấm Xác nhận thì không có gì được ghi.',
   secondCardTitle: 'Xác nhận lần cuối',
   secondCardFooter: 'Nút hết hạn sau 10 phút.',
@@ -80,6 +82,11 @@ export const TELEGRAM_TEXT = {
   expectText: 'Bước này cần nhắn chữ.',
   expectPhoto: 'Bước này cần một ảnh.',
   invalidNumber: (min: number, max: number) => `Nhập một số nguyên từ ${min} đến ${max}.`,
+  invalidAnyNumber: 'Nhập một số.',
+  atMost: (max: number) => `Nhập một số không lớn hơn ${max}.`,
+  atLeast: (min: number) => `Nhập một số không nhỏ hơn ${min}.`,
+  tooShort: (min: number) => `Nhập ít nhất ${min} ký tự.`,
+  invalidDecimal: (min: number, max: number) => `Nhập một số từ ${min} đến ${max}, tối đa hai chữ số thập phân.`,
   tooLong: (max: number) => `Tối đa ${max} ký tự.`,
   noMatch: 'Không có trong danh sách. Bạn nhập lại nhé.',
   photoTooLarge: 'Ảnh lớn hơn 5 MB. Bạn gửi ảnh nhỏ hơn nhé.',
@@ -193,7 +200,7 @@ export function autopilotStoppedText(reason: StopReason, returned: number, daily
 }
 
 export function autopilotEnabledText(byName: string, openedTitles: string[], dailyCap: number): string {
-  const lines = [`Tự vận hành đã được bật bởi ${byName}. Các đề xuất đủ điều kiện sẽ tự chạy sau thời gian chờ để mọi người chặn.`]
+  const lines = [`Tự vận hành đã được bật bởi ${byName}. Các đề xuất rủi ro thấp đủ điều kiện sẽ tự chạy ở lượt kế tiếp; ai cũng có thể từ chối hoặc chặn trước đó.`]
   if (openedTitles.length > 0) lines.push(`Đã mở thêm: ${openedTitles.join(', ')}.`)
   lines.push(`Tối đa ${dailyCap} việc tự chạy mỗi ngày. Gửi /dung để dừng ngay.`)
   return lines.join('\n')

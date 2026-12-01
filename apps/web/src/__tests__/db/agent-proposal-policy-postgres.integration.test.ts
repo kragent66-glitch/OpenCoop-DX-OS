@@ -47,11 +47,12 @@ maybe('the policy columns of platform.agent_proposals on a real Postgres', () =>
     expect(await repo.findById(HTX, created!.id)).toMatchObject({ policy: null, requestedByName: null, requestedByRole: null, replyChannel: null, sourceRef: null })
   })
 
-  it('refuses a reply channel or role outside the allowed set, and a second row with the same source_ref', async () => {
+  it('refuses a reply channel or role outside the allowed set, and answers null for a second row with the same source_ref', async () => {
     await expect(repo.create(record(3, { replyChannel: 'sms' }))).rejects.toThrow()
     await expect(repo.create(record(4, { requestedByRole: 'admin' }))).rejects.toThrow()
     await repo.create(record(5, { sourceRef: 'zalo:dup' }))
-    await expect(repo.create(record(6, { sourceRef: 'zalo:dup' }))).rejects.toThrow()
+    // The source index is the dedupe of a user draft, so a repeat is "already there" (null), never an error.
+    expect(await repo.create(record(6, { sourceRef: 'zalo:dup' }))).toBeNull()
     await repo.create({ ...record(7, { sourceRef: 'zalo:dup' }), htxCode: `${HTX}X` })
   })
 
@@ -73,5 +74,33 @@ maybe('the policy columns of platform.agent_proposals on a real Postgres', () =>
       SELECT op, new_data FROM audit.events WHERE row_id = ${id} AND op IN ('agent.proposal.approved', 'agent.proposal.executed') ORDER BY id`
     expect(rows.map((r) => r.op)).toEqual(['agent.proposal.approved', 'agent.proposal.executed'])
     expect(rows.map((r) => r.new_data.policy)).toEqual([policy, policy])
+  })
+
+  it('one source message is one draft even after the first was decided; another source is another draft (Review Focus 4)', async () => {
+    const first = (await repo.create(record(11, { sourceRef: 'telegram:42:900', dedupeKey: 'user:telegram:42:900' })))!.id
+    await repo.claim(HTX, first, { userId: 'm1', userName: 'Trưởng', role: 'manager', channel: 'web', note: null, editedPayload: null })
+    await repo.markExecuted(first, { ok: true }, { actorId: 'm1' })
+    expect((await repo.findById(HTX, first))?.status).toBe('executed')
+    expect(await repo.create(record(12, { sourceRef: 'telegram:42:900', dedupeKey: 'user:telegram:42:900' }))).toBeNull()
+    expect(await repo.create(record(13, { sourceRef: 'telegram:42:901', dedupeKey: 'user:telegram:42:901' }))).not.toBeNull()
+  })
+
+  it('an assistant request keeps the Telegram message id and accepts the accountant role', async () => {
+    const { PrismaAssistantRequestRepository } = require('@/infrastructure/db/telegram/PrismaAssistantRequestRepository')
+    const requests = new PrismaAssistantRequestRepository()
+    const id = await requests.create({ htxCode: HTX, telegramUserId: '99001', chatId: '99001', userId: 'u1', role: 'accountant', text: 'cho ao A1 ăn 12 kg', messageId: '7001' })
+    expect(await requests.find(id)).toMatchObject({ role: 'accountant', messageId: '7001' })
+    const bare = await requests.create({ htxCode: HTX, telegramUserId: '99001', chatId: '99001', userId: 'u1', role: 'farmer', text: 'x' })
+    expect((await requests.find(bare))?.messageId).toBeNull()
+    expect((await requests.find(bare))?.photoKey).toBeNull()
+    const KEY = 'intake/ST/11111111-1111-1111-1111-111111111111.jpg'
+    const withPhoto = await requests.create({ htxCode: HTX, telegramUserId: '99001', chatId: '99001', userId: 'u1', role: 'farmer', text: 'x', messageId: '7002', photoKey: KEY })
+    expect(await requests.find(withPhoto)).toMatchObject({ photoKey: KEY })
+    // Expiry hands back the photo key, so the photo can be deleted; a request without a photo returns none.
+    const expired = await requests.expireOlderThan(new Date(Date.now() + 60_000))
+    expect(expired.filter((r: { photoKey?: string }) => r.photoKey === KEY)).toHaveLength(1)
+    expect(expired.filter((r: { photoKey?: string }) => r.photoKey === undefined).length).toBeGreaterThanOrEqual(1)
+    await expect(requests.create({ htxCode: HTX, telegramUserId: '99001', chatId: '99001', userId: 'u1', role: 'admin', text: 'x' })).rejects.toThrow()
+    await prisma.$executeRaw`DELETE FROM platform.assistant_requests WHERE htx_code = ${HTX}`
   })
 })

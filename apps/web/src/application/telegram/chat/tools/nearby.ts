@@ -23,6 +23,7 @@ function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): num
 /** Routes: `GET /api/farm/parcels` and `GET /api/weather`, for the parcel nearest to a shared location. */
 export const nearbyTool: ChatTool = {
   name: 'nearby',
+  pack: 'tea-core',
   titleVi: 'Thửa gần đây',
   roles: ['farmer', 'officer', 'manager'],
   routes: ['GET /api/farm/parcels', 'GET /api/weather'],

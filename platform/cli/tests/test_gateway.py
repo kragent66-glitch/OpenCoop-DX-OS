@@ -51,6 +51,19 @@ def merged_routes(base_text, fragments):
     return by_id(yaml.safe_load(render_gateway(base_text, fragments))["routes"])
 
 
+def test_every_plugin_of_the_generated_routes_is_loaded_by_apisix(agent_manifest):
+    # What gateway-sync writes must also use only plugins that platform/gateway/config.yaml loads, or APISIX drops the route.
+    agent_manifest["requires"]["services"] = ["audit"]
+    agent_manifest["agent"]["actions"][0]["guardrails"] = {"checks": ["pond_active"]}
+    agent_manifest["agent"]["checks_path"] = "/agent/checks"
+    named = set()
+    for route in app_routes(agent_manifest, SECRET):
+        named |= set(route["plugins"])
+    loaded = set(yaml.safe_load((BASE_PATH.parent / "config.yaml").read_text(encoding="utf-8"))["plugins"])
+    assert {"proxy-rewrite", "openid-connect", "limit-count"} <= named
+    assert named <= loaded, sorted(named - loaded)
+
+
 def test_public_route_has_no_auth(manifest):
     route = by_id(app_routes(manifest, SECRET))["app-tea-tour-public-1"]
     assert route["uri"] == "/apps/tea-tour/public/*"

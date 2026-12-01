@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "platform" / "tests"
 SHELL_SCRIPTS = [
     "smoke-telegram.sh", "smoke-zalo.sh", "lib-zalo.sh", "smoke-platform.sh", "smoke-agent.sh", "smoke-llm.sh", "smoke-agents.sh", "smoke-assistant.sh",
-    "smoke-campaign.sh", "smoke-improvement.sh", "smoke-mcp.sh", "smoke-staff.sh", "smoke-autopilot.sh", "smoke-app-actions.sh", "smoke-builder.sh", "smoke-strategy.sh", "smoke-voice.sh", "smoke-agentic.sh", "lib.sh", "lib-telegram.sh", "tokens.sh",
+    "smoke-campaign.sh", "smoke-improvement.sh", "smoke-mcp.sh", "smoke-staff.sh", "smoke-autopilot.sh", "smoke-app-actions.sh", "smoke-builder.sh", "smoke-strategy.sh", "smoke-voice.sh", "smoke-intake.sh", "smoke-nolabs.sh", "smoke-agentic.sh", "lib.sh", "lib-telegram.sh", "tokens.sh",
 ]
 
 
@@ -279,9 +279,15 @@ def test_autopilot_smoke_restores_the_mode_and_its_rows_on_exit():
         assert needle in text, needle
 
 
-def test_autopilot_smoke_presses_the_button_the_stub_recorded_and_signs_nothing():
+def test_autopilot_smoke_runs_low_risk_only_and_signs_nothing():
     text = (TESTS / "smoke-autopilot.sh").read_text(encoding="utf-8")
-    for needle in ("m12_block_data_for", "stub_calls", "/api/internal/agent/proposals", "/dung",
+    # Phase 3: a medium proposal gets no window, so there is no Chặn button to press any more (the block route has its own unit test).
+    assert "m12_block_data_for" not in text and "Sẽ tự chạy lúc" not in text
+    # The block and the tick by hand: the agent is stopped, the proposal blocked through the web and then called by tick.
+    for needle in ("$COMPOSE stop dxos-agent", "/block\" POST body", "m12_tick", "true:true:proposed", "up -d --no-deps dxos-agent"):
+        assert needle in text, needle
+    assert text.index("m12_tick() {") < text.index("m12_tick >/dev/null")  # defined above its first use
+    for needle in ("/api/internal/agent/proposals", "/dung", "true:false:proposed",
                    "executed:autopilot", "test 31", "Đã dừng tự vận hành. Các việc đang chờ chuyển về chờ duyệt."):
         assert needle in text, needle
     assert "callback_sign" not in text and "hmac" not in text
@@ -417,6 +423,43 @@ def test_voice_smoke_uses_the_stt_stub_and_never_the_real_server():
     # The assertions the plan names: three buttons, Đúng starts the journal flow, test 40 (no row before Xác nhận).
     for needle in ('"Đúng" "Sửa" "Huỷ"', "Chọn thửa:", "test 40", "Tin thoại dài quá 60 giây", "Chưa nghe được tin thoại lúc này"):
         assert needle in text, needle
+
+
+def test_intake_smoke_runs_last_and_stays_out_of_the_platform_count():
+    text = (TESTS / "smoke-agentic.sh").read_text(encoding="utf-8")
+    assert text.index("source platform/tests/smoke-app-actions.sh") < text.index("source platform/tests/smoke-voice.sh") < text.index("source platform/tests/smoke-intake.sh")
+    # smoke-apps.sh counts the PASS lines of make platform-smoke, so the intake checks must not run there.
+    for name in ("smoke-platform.sh", "smoke-agent.sh", "smoke-telegram.sh", "smoke-assistant.sh", "smoke-app-actions.sh", "smoke-voice.sh"):
+        assert "smoke-intake.sh" not in (TESTS / name).read_text(encoding="utf-8"), name
+
+
+def test_intake_smoke_chains_every_earlier_cleanup_on_exit():
+    text = (TESTS / "smoke-intake.sh").read_text(encoding="utf-8")
+    assert "trap 'intake_cleanup; voice_cleanup; strategy_cleanup; app_actions_cleanup; autopilot_cleanup; staff_cleanup; mcp_cleanup; improvement_cleanup; campaign_cleanup; assistant_cleanup; m4_cleanup; llm_cleanup' EXIT" in text
+
+
+def test_intake_smoke_defines_every_helper_above_its_first_use():
+    import re
+    text = "\n".join(line for line in (TESTS / "smoke-intake.sh").read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+    for name in re.findall(r"^(intake_[a-z_]+)\(\) \{", text, re.MULTILINE):
+        defined = text.index(f"{name}() {{")
+        calls = [m.start() for m in re.finditer(rf"(?<![\w]){name}(?![\w])", text)]
+        assert min(calls) == defined, name
+
+
+def test_intake_smoke_never_waits_for_a_photo_step():
+    # photo: optional is not a step (only photo: required is), so the sentence goes straight to the card.
+    text = (TESTS / "smoke-intake.sh").read_text(encoding="utf-8")
+    assert "Gửi một ảnh minh chứng" not in text and '"Bỏ qua"' not in text
+
+
+def test_intake_smoke_covers_the_done_when_and_the_refusals():
+    text = (TESTS / "smoke-intake.sh").read_text(encoding="utf-8")
+    for needle in ("ao A1 cho ăn 12 kg thức ăn số 2", "recorded_by_sub", "audit.verify_chain()", "Đã ghi:", "intake_approve",
+                   "ao A1 cho ăn 250 kg thức ăn số 2", "Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg.",
+                   "tg_photo_caption", "intake/ST/", "đã được gửi để duyệt trước đó"):
+        assert needle in text, needle
+    assert "hmac" not in text.lower() and "callback_sign" not in text  # the signed button comes from the keyboard the stub recorded
 
 
 def test_builder_smoke_checks_the_owner_cooperative_through_the_web_proxy():
@@ -615,6 +658,16 @@ def test_app_actions_smoke_drives_the_shrimp_chain_and_cleans_it_up():
     assert "M9S_WAS_INSTALLED" in cleanup and "M9S_AGENT_WAS" in cleanup and "created_at >= '$M9_T0'" in cleanup  # restores only what it changed
 
 
+def test_app_actions_smoke_waits_for_a_proposal_of_an_event_run_for_a_pond_that_was_never_scheduled():
+    text = code_of(TESTS / "smoke-app-actions.sh")
+    event = text[text.index("htx/ST/pond/A1/dissolved_oxygen"):]
+    assert text.rindex("Ao B1 thiếu oxy") < text.index("htx/ST/pond/A1/dissolved_oxygen")  # after the B1 checks: no proposal of another pond is asserted there
+    assert ":3.2}" in event
+    assert "r.trigger = 'event'" in event and "p.payload->>'pond_code'='A1'" in event and '"1" 45' in event  # 45 tries of 2 s: 90 s
+    assert "delete from telemetry.alert_state where htx_code='ST'" in text
+    assert "outbox rows" in event and "alert_state" in event and "agent_runs" in event  # a timeout prints its diagnosis  # a rerun within 15 minutes is not debounced
+
+
 def test_shrimp_seed_counts_only_the_hour_grid_when_it_decides_to_publish():
     text = code_of(SEED_SHRIMP)
     stored = text[text.index("stored() {"):text.index("stored_now() {")]
@@ -753,6 +806,29 @@ def test_makefile_runs_the_dragon_seed_after_the_shrimp_seed_in_demo_up():
     assert "\ndemo-seed-dragon-fruit: gateway-sync\n\tbash platform/demo/seed-dragon-fruit.sh\n" in makefile
     recipe = makefile.split("\ndemo-up:", 1)[1].split("\n\n", 1)[0]
     assert recipe.index("$(MAKE) demo-seed-shrimp") < recipe.index("$(MAKE) demo-seed-dragon-fruit")
+
+
+# --- the no-labs smoke (v2 phase 3, task 3) -----------------------------------------------------------------------------------------
+
+
+def test_nolabs_smoke_is_the_last_step_of_the_platform_smoke_job_and_restores_the_web():
+    script = TESTS / "smoke-nolabs.sh"
+    assert script.stat().st_mode & 0o111
+    text = script.read_text(encoding="utf-8")
+    for needle in ('restart_web ""', "/api/agent/autopilot", "/api/agent/app-requests", "/api/mcp/tools", "trap restore_web EXIT", "LABS_BEFORE", "web_status_as", "chưa mở"):
+        assert needle in text, needle
+    # The user API is asked of the web with a session cookie: the gateway has no route for it and a bearer token is not read.
+    assert "$GATEWAY" not in text and "Authorization: Bearer" not in text
+    assert text.index('LABS_BEFORE="${DXOS_LABS-}"') < text.index("source docker/.env.local")  # read before the env file can change it
+    # The web has no healthcheck: both restarts wait for /api/health (up to 60 s) before anything asks it.
+    assert text.index("wait_web() {") < text.index("restart_web() {") and 'curl -sf -o /dev/null "${WEB:-http://localhost:3000}/api/health"' in text
+    assert "seq 1 30" in text and "  wait_web\n}" in text and 'restart_web "" || fail' in text
+    assert "smoke-nolabs.sh" not in (TESTS / "smoke-agentic.sh").read_text(encoding="utf-8")
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    job = ci.split("\n  platform-smoke:", 1)[1].split("\n  browser-core:", 1)[0]
+    steps = [line.split("run: ", 1)[1] for line in job.splitlines() if "run: " in line and "smoke" in line]
+    assert steps[-1] == "bash platform/tests/smoke-nolabs.sh"
+    assert job.index("smoke-outbox.sh") < job.index("smoke-nolabs.sh") < job.index("Docker Logs on Failure")
 
 
 # --- the event box smoke (v2 phase 2, task 5) ----------------------------------------------------------------------------------------

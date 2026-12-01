@@ -1,0 +1,8 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<h1>Mã QR phiếu cân ao {{.Ticket.PondCode}}</h1>
+<p>Đưa thương lái {{.Ticket.BuyerName}} quét mã này để xem và xác nhận phiếu: cân tịnh {{kg .Ticket.NetG}}, thành tiền {{money .Ticket.AmountVND}}.</p>
+{{if .QR}}<div class="qr">{{.QR}}</div>
+{{else}}<p class="notice">Hệ thống chưa khai địa chỉ công khai nên không vẽ được mã QR. Gửi link dưới đây cho thương lái.</p>
+{{end}}<p><a href="{{.Link}}">Link phiếu cho thương lái</a> · <a href="{{$.Href (printf "/lots/%s" .Ticket.RfqID)}}">Về lô</a></p>
+{{end}}{{end}}

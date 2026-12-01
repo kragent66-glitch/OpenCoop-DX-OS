@@ -14,7 +14,9 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,7 +36,7 @@ var (
 	htxPattern  = regexp.MustCompile(`^[A-Z0-9_-]{1,20}$`) // the core's rule for X-Dxos-Htx
 	knownRoles  = []string{"farmer", "officer", "accountant", "manager", "agent"}
 	requestedAt = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$`)
-	pageNames   = []string{"ponds", "pond", "feedings", "feeding", "harvests", "trace"}
+	pageNames   = []string{"ponds", "pond", "feedings", "feeding", "harvests", "trace", "canals", "plans", "hatcheries", "certificates", "batches", "drugs", "pondlog", "incidents", "schedules", "lots", "lot", "buyer_ticket", "ticket_qr"}
 	actorClient = "dxos-apps-actor" // the web's executor of an approved proposal
 )
 
@@ -94,9 +96,49 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /feedings/{id}", s.protected(userRoute, farm, s.editFeeding))
 	mux.HandleFunc("GET /harvests", s.protected(userRoute, office, s.listHarvests))
 	mux.HandleFunc("POST /harvests", s.protected(userRoute, office, s.addHarvest))
+	mux.HandleFunc("GET /canals", s.protected(userRoute, office, s.listCanals))
+	mux.HandleFunc("POST /canals", s.protected(userRoute, office, s.saveCanal))
+	mux.HandleFunc("GET /plans", s.protected(userRoute, farm, s.listPlans))
+	mux.HandleFunc("POST /plans", s.protected(userRoute, office, s.addPlan))
+	mux.HandleFunc("POST /plans/{id}/cancel", s.protected(userRoute, office, s.cancelPlan))
+	mux.HandleFunc("GET /hatcheries", s.protected(userRoute, office, s.listHatcheries))
+	mux.HandleFunc("POST /hatcheries", s.protected(userRoute, office, s.saveHatchery))
+	mux.HandleFunc("GET /certificates", s.protected(userRoute, office, s.listCerts))
+	mux.HandleFunc("POST /certificates", s.protected(userRoute, office, s.addCert))
+	mux.HandleFunc("GET /certificates/{id}/file", s.protected(userRoute, office, s.certFile))
+	mux.HandleFunc("GET /seed-batches", s.protected(userRoute, farm, s.listBatches))
+	mux.HandleFunc("POST /seed-batches", s.protected(userRoute, office, s.addBatch))
+	mux.HandleFunc("POST /seed-batches/{id}/survival", s.protected(userRoute, office, s.setSurvival))
+	mux.HandleFunc("GET /drugs", s.protected(userRoute, office, s.listDrugs))
+	mux.HandleFunc("POST /drugs", s.protected(userRoute, office, s.saveDrug))
+	mux.HandleFunc("GET /pond-log", s.protected(userRoute, farm, s.listPondLog))
+	mux.HandleFunc("POST /pond-log", s.protected(userRoute, farm, s.addPondEvent))
+	mux.HandleFunc("GET /incidents", s.protected(userRoute, farm, s.listIncidents))
+	mux.HandleFunc("POST /incidents", s.protected(userRoute, farm, s.addIncident))
+	mux.HandleFunc("POST /incidents/{id}/close", s.protected(userRoute, office, s.closeIncident))
+	mux.HandleFunc("GET /incidents/{id}/photos/{n}", s.protected(userRoute, farm, s.incidentPhoto))
+	mux.HandleFunc("POST /advisories", s.protected(userRoute, office, s.addAdvisory))
+	mux.HandleFunc("GET /harvest-schedules", s.protected(userRoute, farm, s.listSchedules))
+	mux.HandleFunc("POST /harvest-schedules", s.protected(userRoute, office, s.addSchedule))
+	mux.HandleFunc("POST /harvest-schedules/{id}/cancel", s.protected(userRoute, office, s.cancelSchedule))
+	mux.HandleFunc("GET /lots", s.protected(userRoute, farm, s.listLots))
+	mux.HandleFunc("POST /lots", s.protected(userRoute, office, s.addLot))
+	mux.HandleFunc("GET /lots/{id}", s.protected(userRoute, farm, s.showLot))
+	mux.HandleFunc("POST /lots/{id}/quotes", s.protected(userRoute, office, s.addQuote))
+	mux.HandleFunc("POST /lots/{id}/award", s.protected(userRoute, []string{"manager"}, s.awardLot))
+	mux.HandleFunc("POST /lots/{id}/tickets", s.protected(userRoute, office, s.addTicket))
+	mux.HandleFunc("POST /lots/{id}/tickets/{tid}/confirm", s.protected(userRoute, farm, s.confirmTicket))
+	mux.HandleFunc("GET /lots/{id}/tickets/{tid}/qr", s.protected(userRoute, office, s.ticketQR))
+	mux.HandleFunc("POST /lots/{id}/tickets/{tid}/void", s.protected(userRoute, office, s.voidTicket))
+	mux.HandleFunc("POST /lots/{id}/close", s.protected(userRoute, office, s.closeLot))
+	mux.HandleFunc("GET /public/{htx}/ticket/{token}", s.buyerTicket) // the buyer: no account, the address is the key
+	mux.HandleFunc("POST /public/{htx}/ticket/{token}", s.buyerTicket)
 	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
 	mux.HandleFunc("GET /agent/pond-watch", s.protected(agentRoute, []string{"agent"}, s.pondWatch))
 	mux.HandleFunc("POST /agent/actions/notify-low-oxygen", s.protected(actorRoute, office, s.notifyLowOxygen))
+	mux.HandleFunc("POST /agent/actions/notify-pond-reminder", s.protected(actorRoute, office, s.notifyPondReminder))
+	mux.HandleFunc("POST /agent/actions/record-feeding", s.protected(actorRoute, office, s.recordFeeding))
+	mux.HandleFunc("GET /agent/checks/pond_active", s.protected(checkRoute, append(farm, "accountant"), s.checkPondActive))
 	mux.HandleFunc("GET /public/{htx}/lot/{code}", s.traceLot) // a visitor: no token, no cooperative but the path's
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +159,13 @@ func (s *Server) Handler() http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		r = r.WithContext(ctx)
-		r.Body = http.MaxBytesReader(w, r.Body, maxFormBody)
+		limit := int64(maxFormBody)
+		if r.Method == http.MethodPost && r.URL.Path == "/certificates" {
+			limit = maxUploadBody // the forms that carry files; each is read by ParseMultipartForm in its handler
+		} else if r.Method == http.MethodPost && r.URL.Path == "/incidents" {
+			limit = maxIncidentBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "Yêu cầu không hợp lệ", http.StatusBadRequest)
 			return
@@ -322,9 +370,14 @@ func (v View) PublicHref(htx, lotCode string) string {
 
 // templateFuncs are the helpers of the page templates. Dates are calendar dates (midnight UTC); moments are shown in Vietnam time.
 var templateFuncs = template.FuncMap{
-	"number": number,
-	"day":    func(t time.Time) string { return t.Format("02/01/2006") },
-	"day2":   func(t time.Time) string { return t.Format(dateLayout) }, // the value of a date input
+	"number":  number,
+	"day":     func(t time.Time) string { return t.Format("02/01/2006") },
+	"grouped": grouped,
+	"kg":      kgText,
+	"money":   moneyText,
+	"pct":     pctText,
+	"dayp":    func(t *time.Time) string { return t.Format("02/01/2006") }, // a nullable date; the template checks nil first
+	"day2":    func(t time.Time) string { return t.Format(dateLayout) },    // the value of a date input
 	// groups splits a long hash into words of 8, so it wraps on a phone instead of widening the page.
 	"groups": func(hash string) string {
 		var words []string
@@ -333,6 +386,28 @@ var templateFuncs = template.FuncMap{
 		}
 		return strings.Join(append(words, hash), " ")
 	},
+}
+
+// grouped writes a whole number with dots between thousands, as Vietnamese text does: 460000 is "460.000".
+func grouped(n any) string {
+	var v int64
+	switch x := n.(type) {
+	case int:
+		v = int64(x)
+	case int64:
+		v = x
+	default:
+		return ""
+	}
+	sign := ""
+	if v < 0 {
+		sign, v = "-", -v
+	}
+	digits := strconv.FormatInt(v, 10)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + "." + digits[i:]
+	}
+	return sign + digits
 }
 
 func themeOf(r *http.Request) string {
@@ -368,4 +443,37 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// serveAttachment hands a stored file to the browser as a download. The web keeps Content-Disposition only for an
+// attachment, and adds its own CSP; the name is the last segment of the key, which the core already made safe, cut
+// down to plain characters again here so the header can never carry a quote or a line break.
+func serveAttachment(w http.ResponseWriter, key, contentType string, content []byte) {
+	name := attachmentName(path.Base(key))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
+}
+
+func attachmentName(base string) string {
+	var b strings.Builder
+	for _, r := range base {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	if name := strings.Trim(b.String(), "."); name != "" && len(name) <= 120 {
+		return name
+	}
+	return "tep"
 }

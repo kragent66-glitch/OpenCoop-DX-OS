@@ -1,0 +1,19 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<h1>Phiếu cân</h1>
+<p>Phiếu cân tại bờ ao {{.Ticket.PondCode}} của HTX {{.Htx}}, cho thương lái {{.Ticket.BuyerName}}.</p>
+<table>
+<tbody>
+<tr><th scope="row">Cân tổng</th><td>{{kg .Ticket.GrossG}}</td></tr>
+<tr><th scope="row">Trừ băng đá</th><td>{{pct .Ticket.IcePctX10}}</td></tr>
+<tr><th scope="row">Cân tịnh</th><td>{{kg .Ticket.NetG}}</td></tr>
+<tr><th scope="row">Cỡ</th><td>{{.Ticket.SizePerKg}} con/kg</td></tr>
+<tr><th scope="row">Giá</th><td>{{money .Ticket.PriceVNDPerKg}}/kg</td></tr>
+<tr><th scope="row">Thành tiền</th><td>{{money .Ticket.AmountVND}}</td></tr>
+</tbody>
+</table>
+{{if .Done}}<p class="notice" role="status">Bạn đã xác nhận phiếu cân này.</p>
+{{else}}<form method="post" action="{{$.Href (printf "/public/%s/ticket/%s" .Htx .Ticket.BuyerToken)}}">
+<button type="submit">Tôi xác nhận số cân và thành tiền</button>
+</form>
+{{end}}{{end}}{{end}}

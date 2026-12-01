@@ -5,11 +5,12 @@ import type { CampaignRepository } from '@/domain/agent/ports/CampaignRepository
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import type { ImprovementRepository, ImprovementSettlement } from '@/domain/agent/ports/ImprovementRepository'
 import type { DecisionChannel, Proposal, ProposalStatus } from '@/domain/agent/proposal'
-import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
+import { DomainError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
-import { ensureAppActions, getAction, type ActionDefinition, type ApproverRole } from './action-catalog'
+import { ensureAppActions, getAction, type ActionDefinition, type ApproverRole, type ExecuteContext } from './action-catalog'
 import type { EvidenceLoaders } from './actions/journal-evidence'
 import { appActorCheck } from './app-actions/default-app-actions'
+import type { ProposalReplyNotifier, ReplyOutcome } from './intake/ProposalReplyNotifier'
 import { evaluateProposalPolicy, policyDigest, type PolicyDeps, type PolicyReason, type PolicyRule } from './policy'
 
 const GENERIC_EXECUTION_FAILURE = 'Không thể thực hiện đề xuất. Vui lòng thử lại sau.'
@@ -46,24 +47,50 @@ export class DecideProposalUseCase {
     private readonly runExecute?: (
       definition: ActionDefinition<any>,
       payload: Record<string, unknown>,
-      tenant: Tenant
+      tenant: Tenant,
+      /** Present only for a user draft: who asked for it (actor v2). */
+      ctx?: ExecuteContext
     ) => Promise<Record<string, unknown>>,
     /** When an item of a draft campaign is decided, that campaign becomes partial (M7). */
     private readonly campaigns?: Pick<CampaignRepository, 'itemOfDraftCampaign' | 'setStatus'>,
     /** An improvement follows its proposal: adopted when executed, declined when rejected (M8). */
     private readonly improvements?: Pick<ImprovementRepository, 'settleProposal'>,
     /** The plugin check of the policy layer (3 s, fails closed). */
-    private readonly check: PolicyDeps['check'] = appActorCheck
+    private readonly check: PolicyDeps['check'] = appActorCheck,
+    /** Tells the sender of a user draft how it ended; never called for an auto-run. */
+    private readonly replies?: Pick<ProposalReplyNotifier, 'notify'>
   ) {}
 
   async execute(input: DecideProposalInput): Promise<DecideProposalOutcome> {
-    const outcome = await this.decide(input)
+    const seen: { proposal?: Proposal; titleVi?: string } = {}
+    const outcome = await this.decide(input, seen)
+    await this.reply(input, outcome, seen)
     // A refused decision (the policy said no, nothing was decided) moves neither the campaign nor an improvement.
     if (!['already_decided', 'policy_blocked', 'self_approval', 'check_unavailable'].includes(outcome.outcome)) {
       await this.markCampaignPartial(input.tenant.htxCode, input.proposalId)
       await this.settleImprovement(input, outcome)
     }
     return outcome
+  }
+
+  /** Never changes the outcome: a failure here is logged, the decision already stands. */
+  private async reply(input: DecideProposalInput, outcome: DecideProposalOutcome, seen: { proposal?: Proposal; titleVi?: string }): Promise<void> {
+    const { proposal } = seen
+    if (!this.replies || !proposal || proposal.origin !== 'user' || input.channel === 'autopilot') return
+    const detail: Partial<Record<DecideProposalOutcome['outcome'], [ReplyOutcome, string]>> = {
+      executed: ['executed', seen.titleVi ?? proposal.kind],
+      rejected: ['rejected', input.note?.trim() ?? ''],
+      failed: ['failed', outcome.outcome === 'failed' ? outcome.error : ''],
+      stale: ['stale', outcome.outcome === 'stale' ? (outcome.reasonVi ?? 'dữ liệu đã thay đổi') : ''],
+      expired: ['expired', ''],
+    }
+    const entry = detail[outcome.outcome]
+    if (!entry) return
+    try {
+      await this.replies.notify(proposal, entry[0], entry[1])
+    } catch (err) {
+      console.error('[DecideProposal] could not tell the sender of proposal', proposal.id, err)
+    }
   }
 
   /** Never changes the outcome: a failure here is logged, the decision already stands. */
@@ -101,11 +128,12 @@ export class DecideProposalUseCase {
     }
   }
 
-  private async decide(input: DecideProposalInput): Promise<DecideProposalOutcome> {
+  private async decide(input: DecideProposalInput, seen: { proposal?: Proposal; titleVi?: string }): Promise<DecideProposalOutcome> {
     const proposal = await this.repo.findById(input.tenant.htxCode, input.proposalId)
     if (!proposal) {
       throw new NotFoundError('Không tìm thấy đề xuất')
     }
+    seen.proposal = proposal
 
     await ensureAppActions(proposal.kind)
     const definition = getAction(proposal.kind, input.tenant.htxCode)
@@ -115,6 +143,7 @@ export class DecideProposalUseCase {
       throw new ValidationError('UNKNOWN_KIND')
     }
 
+    seen.titleVi = definition.titleVi
     if (!definition.approverRoles.includes(input.tenant.role as ApproverRole)) {
       throw new ForbiddenError('Bạn không có quyền duyệt loại đề xuất này')
     }
@@ -174,14 +203,21 @@ export class DecideProposalUseCase {
       throw new ValidationError('INVALID_PAYLOAD')
     }
 
-    const stale = await definition.isStale(parsedPayload.data, proposal.evidence, {
-      htxCode: input.tenant.htxCode,
-      loaders: this.loaders,
-    })
+    let stale: boolean | string
+    try {
+      stale = await definition.isStale(parsedPayload.data, proposal.evidence, {
+        htxCode: input.tenant.htxCode,
+        loaders: this.loaders,
+      })
+    } catch (err) {
+      if (err instanceof PolicyCheckUnavailableError) return { outcome: 'check_unavailable' }
+      throw err
+    }
     if (stale) {
-      const changed = await this.repo.markStale(input.tenant.htxCode, proposal.id, { actorId: input.tenant.userId, autopilot })
+      const reasonVi = typeof stale === 'string' ? stale : undefined
+      const changed = await this.repo.markStale(input.tenant.htxCode, proposal.id, { actorId: input.tenant.userId, autopilot, ...(reasonVi && { reasonVi }) })
       // Nothing changed means someone decided it first, which is the more useful answer.
-      return changed ? { outcome: 'stale' } : this.readConflict(input.tenant.htxCode, proposal.id)
+      return changed ? { outcome: 'stale', ...(reasonVi && { reasonVi }) } : this.readConflict(input.tenant.htxCode, proposal.id)
     }
 
     // Re-judged now, after the stale check and before the claim; a proposal from before 1.34.0 simply has no stored verdicts.
@@ -239,8 +275,12 @@ export class DecideProposalUseCase {
     }
     let result: Record<string, unknown>
     try {
-      const executor = this.runExecute ?? ((def, payload, approver) => def.execute(payload, approver))
-      result = await executor(definition, parsedPayload.data, input.tenant)
+      const executor = this.runExecute ?? ((def, payload, approver, ctx) => def.execute(payload, approver, ctx))
+      // A user draft tells the app who asked for it; an agent proposal has no requester to name.
+      const requestedBy = this.requesterOf(proposal)
+      result = await (requestedBy
+        ? executor(definition, parsedPayload.data, input.tenant, { requestedBy })
+        : executor(definition, parsedPayload.data, input.tenant))
     } catch (err) {
       // Domain errors are meant for the user; anything else is logged and shown as a generic message.
       const message = err instanceof DomainError ? err.message : GENERIC_EXECUTION_FAILURE
@@ -258,6 +298,11 @@ export class DecideProposalUseCase {
       console.error('[DecideProposal] could not record execution of proposal', proposal.id, err)
     }
     return { outcome: 'executed', result }
+  }
+
+  private requesterOf(proposal: Proposal): ExecuteContext['requestedBy'] {
+    if (proposal.origin !== 'user' || !proposal.requestedBy || !proposal.requestedByName || !proposal.requestedByRole) return null
+    return { sub: proposal.requestedBy, name: proposal.requestedByName, role: proposal.requestedByRole, at: proposal.createdAt.toISOString() }
   }
 
   private async expireOfGoneApp(input: DecideProposalInput, proposal: Proposal): Promise<DecideProposalOutcome> {

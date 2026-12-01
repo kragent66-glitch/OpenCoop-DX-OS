@@ -11,6 +11,8 @@ import type { TelegramConversation, TelegramRepository } from '@/domain/telegram
 import { TELEGRAM_BUTTON, TELEGRAM_TEXT } from '../messages'
 import type { OutboxReply, UpdateResponse } from '../TelegramUpdateHandler'
 import type { ReplyButton } from '../TelegramUpdateHandler'
+import { PHOTO_FIELD } from '@/application/agent/intake/schema-flow'
+import { intakePhotoKey } from '@/infrastructure/storage/intake-photo-key'
 import { menuKeyboard, MENU_LABEL, type MenuKey } from './menu'
 import { editButton } from './mini-app'
 import { normalizeText } from './normalize'
@@ -18,11 +20,13 @@ import { commandOf, routeText } from './router'
 import type { BulletinSpeech } from './speech'
 import type {
   ActionName,
+  AppActionKind,
   ArgHint,
   Choice,
   ChatAction,
   ChatTool,
   ChatUser,
+  ExecuteMeta,
   Intent,
   PhotoStore,
   ToolName,
@@ -44,6 +48,13 @@ const MENU_KEYS = Object.keys(MENU_LABEL) as MenuKey[]
 
 /** Keys of a flow state that are the engine's own bookkeeping, never answers (the payload is built without them). */
 const CHOICES_KEY = '__choices'
+/** The message that started a plugin flow; it survives in the flow state so the draft it makes is named after it. */
+const SOURCE_KEY = '__source_ref'
+/** What the sentence filled for a plugin action, kept so the steps after the first question are not asked again. */
+const PREFILL_KEY = '__prefill'
+/** The photo of a plugin draft (a key under `intake/`): sent with the sentence, or answered at the photo step. */
+const PHOTO_KEY = PHOTO_FIELD
+const KEPT_META = [SOURCE_KEY, PREFILL_KEY, PHOTO_KEY]
 const CARD_FIRST = -1
 const CARD_SECOND = -2
 
@@ -55,7 +66,8 @@ export type ConversationStore = Pick<TelegramRepository, 'conversationOf' | 'set
 
 /** Starts a request for the assistant; false when the cooperative's agent is offline or the text is too long. */
 export interface AssistantSubmitter {
-  submit(user: ChatUser, text: string, now: Date): Promise<boolean>
+  /** `messageId` is the Telegram message of the sentence; it names the draft a plugin action may produce. `photoKey` is the photo sent with it. */
+  submit(user: ChatUser, text: string, now: Date, messageId?: number, photoKey?: string): Promise<boolean>
 }
 
 export interface ProposalMessage {
@@ -76,6 +88,12 @@ export interface ChatEngineDeps {
   appRequests?: { submit(user: ChatUser, text: string): Promise<string> }
   /** Approver messages of open proposals, for the tool `pending` (built the way the notifier builds them). */
   proposalMessages: (htxCode: string, proposalIds: string[]) => Promise<ProposalMessage[]>
+  /** The plugin action `app.<id>.<action>` of this cooperative that accepts user drafts; they are reached by sentence only. */
+  appActions?: (htxCode: string, name: string) => ChatAction | undefined
+  /** True when a plugin action of this sender's cooperative takes a photo from their role: only then is a captioned photo kept for the draft. */
+  photoIntake?: (user: ChatUser) => Promise<boolean>
+  /** Loads the plugin actions before a flow of one is resumed (the catalogue of a fresh process starts empty). */
+  warmApps?: () => Promise<void>
 }
 
 export interface CallbackPress {
@@ -87,6 +105,9 @@ export interface CallbackPress {
   chatId: number
   messageId: number
 }
+
+/** An image that came with a sentence. */
+type AttachedPhoto = Extract<IncomingPhoto, { kind: 'image' }>
 
 export type IncomingPhoto =
   | { kind: 'image'; bytes: Buffer; mimeType: 'image/jpeg' | 'image/png' }
@@ -125,10 +146,23 @@ const flowInputOf = (row: TelegramConversation) => ({
   cardMessageId: row.cardMessageId,
   expiresAt: row.expiresAt,
 })
-const withoutMeta = (state: Meta): Meta => Object.fromEntries(Object.entries(state).filter(([key]) => !key.startsWith('__')))
+const withoutMeta = (state: Meta): Meta =>
+  Object.fromEntries(Object.entries(state).filter(([key]) => KEPT_META.includes(key) || !key.startsWith('__')))
 /** The action's payload: no meta keys, and a skipped step (stored as null so it is not asked again) left out. */
 const payloadOf = (state: Meta): Meta =>
   Object.fromEntries(Object.entries(state).filter(([key, value]) => !key.startsWith('__') && value !== null))
+
+/** What to say when a typed number is not accepted: the plugin's reason when it crossed the plugin's own bound, else the range. */
+function numberRefusal(step: { min: number; max: number; boundsReasonVi?: string; bound?: { min?: number; max?: number } }, value: number, decimal: boolean): string {
+  const { bound } = step
+  if (step.boundsReasonVi && bound && ((bound.min !== undefined && value < bound.min) || (bound.max !== undefined && value > bound.max))) return step.boundsReasonVi
+  const lowOpen = step.min === Number.NEGATIVE_INFINITY
+  const highOpen = step.max === Number.POSITIVE_INFINITY
+  if (lowOpen && highOpen) return TELEGRAM_TEXT.invalidAnyNumber
+  if (lowOpen) return TELEGRAM_TEXT.atMost(step.max)
+  if (highOpen) return TELEGRAM_TEXT.atLeast(step.min)
+  return decimal ? TELEGRAM_TEXT.invalidDecimal(step.min, step.max) : TELEGRAM_TEXT.invalidNumber(step.min, step.max)
+}
 
 const rowsOfTwo = <T>(items: T[]): T[][] => {
   const rows: T[][] = []
@@ -158,14 +192,15 @@ export class ChatEngine {
 
   async menu(user: ChatUser): Promise<UpdateResponse> {
     await this.discard(user.telegramUserId)
-    return only([send(user.chatId, TELEGRAM_TEXT.menuPrompt, menuKeyboard(user.tenant.role, this.deps.callbackKey))])
+    return only([send(user.chatId, TELEGRAM_TEXT.menuPrompt, menuKeyboard(user.tenant.role, this.deps.callbackKey, user.packs))])
   }
 
   /** A private text message from a linked user, after the M2 reject reason has had its turn in the handler. */
-  async onText(user: ChatUser, rawText: string, now: Date): Promise<UpdateResponse> {
+  async onText(user: ChatUser, rawText: string, now: Date, messageId?: number, photo?: AttachedPhoto): Promise<UpdateResponse> {
     const text = rawText.trim()
     const command = commandOf(text)
     const open = await this.deps.repo.conversationOf(user.telegramUserId)
+    await this.warm(open?.flow)
     if (open?.kind === 'flow') {
       if (command) {
         // A command replaces the flow it interrupts.
@@ -189,22 +224,27 @@ export class ChatEngine {
       if (!isLabsEnabled()) return only([send(user.chatId, TELEGRAM_TEXT.featureNotOpen)])
       return only([send(user.chatId, await this.deps.appRequests.submit(user, text))])
     }
-    return this.askAssistant(user, text, now)
+    return this.askAssistant(user, text, now, messageId, photo)
   }
 
   /** A photo's caption is the message text unless a flow waits for this photo: inside a photo step the photo wins. */
-  async onPhoto(user: ChatUser, photo: IncomingPhoto, now: Date, caption = ''): Promise<UpdateResponse> {
+  async onPhoto(user: ChatUser, photo: IncomingPhoto, now: Date, caption = '', messageId?: number): Promise<UpdateResponse> {
     const chat = user.chatId
     const open = await this.deps.repo.conversationOf(user.telegramUserId)
     const text = caption.trim()
-    if (text && !this.waitsForPhoto(open, now)) return this.onText(user, text, now)
+    if (text && !this.waitsForPhoto(open, now, user.tenant.htxCode)) {
+      // The caption is the sentence; an image that came through is kept for the draft it may produce.
+      const fits = photo.kind === 'image' && photo.bytes.length <= PHOTO_MAX_BYTES
+      const attached = fits && (await this.deps.photoIntake?.(user)) ? photo : undefined
+      return this.onText(user, text, now, messageId, attached)
+    }
     if (open?.kind !== 'flow' || open.flow === null) return only([send(chat, TELEGRAM_TEXT.photoOutsideFlow)])
     if (expired(open, now)) {
       await this.discard(user.telegramUserId)
       return only([send(chat, TELEGRAM_TEXT.flowExpired)])
     }
     if (open.flow === 'ask') return only([send(chat, TELEGRAM_TEXT.expectText)])
-    const action = this.actionNamed(open.flow)
+    const action = this.actionNamed(open.flow, user.tenant.htxCode)
     if (!action || open.step === null) {
       await this.discard(user.telegramUserId)
       return only([send(chat, TELEGRAM_TEXT.flowExpired)])
@@ -220,7 +260,7 @@ export class ChatEngine {
     }
     if (photo.bytes.length > PHOTO_MAX_BYTES) return only([send(chat, TELEGRAM_TEXT.photoTooLarge)])
 
-    const key = step.photoKey(user)
+    const key = step.photoKey(user, photo.mimeType)
     await this.deps.photos.put(key, photo.bytes, photo.mimeType)
     return this.advance(user, action, { ...open.state, [step.slot]: key }, open.step + 1, now)
   }
@@ -284,16 +324,18 @@ export class ChatEngine {
     }
 
     const row = await this.deps.repo.conversationOf(press.telegramUserId)
+    await this.warm(row?.flow)
     if (row?.kind === 'voice' && row.token === press.c) return this.voicePress(user, row, press, now)
     if (row?.kind === 'flow' && row.token === press.c && VOICE_IN_FLOW_OPS.includes(press.s)) {
       return this.voiceInFlowPress(user, row, press, now)
     }
     if (!row || row.kind !== 'flow' || row.token !== press.c) return callbackOnly([], TELEGRAM_TEXT.staleButton, true)
-    const action = this.actionNamed(row.flow)
+    const action = this.actionNamed(row.flow, user?.tenant.htxCode)
     if (!action) return callbackOnly([], TELEGRAM_TEXT.staleButton, true)
     if (!user || !action.roles.includes(user.tenant.role)) {
       return callbackOnly([], TELEGRAM_TEXT.noPermission(action.titleVi), true)
     }
+    if (this.lacksPack(user, action)) return callbackOnly([], TELEGRAM_TEXT.packMissing(action.titleVi), true)
 
     const isCard = row.step !== null && row.step < 0
     if (expired(row, now)) {
@@ -342,16 +384,36 @@ export class ChatEngine {
   }
 
   /** Runs an intent the assistant returned (contract C7). The caller sends the replies through the outbox. */
-  async applyIntent(user: ChatUser, intent: Intent, now: Date): Promise<OutboxReply[]> {
+  async applyIntent(user: ChatUser, intent: Intent, now: Date, sourceRef?: string, photoKey?: string): Promise<OutboxReply[]> {
+    const replies = await this.runIntent(user, intent, now, sourceRef, photoKey)
+    if (photoKey) await this.dropPhotoUnlessHeld(user, photoKey)
+    return replies
+  }
+
+  /** The photo sent with a sentence belongs to the flow it started; when no flow holds it, it is deleted. */
+  private async dropPhotoUnlessHeld(user: ChatUser, photoKey: string): Promise<void> {
+    const open = await this.deps.repo.conversationOf(user.telegramUserId)
+    if (open?.state[PHOTO_KEY] === photoKey) return
+    try {
+      await this.deps.photos.delete(photoKey)
+    } catch (err) {
+      logger.error('Telegram: could not delete an orphan photo', { err })
+    }
+  }
+
+  private async runIntent(user: ChatUser, intent: Intent, now: Date, sourceRef?: string, photoKey?: string): Promise<OutboxReply[]> {
     if (intent.type === 'tool') {
       const tool = this.toolNamed(intent.name)
       if (!tool) return [this.notUnderstood(user)]
       return (await this.runTool(user, tool.name, sanitizeArgs(tool.args, intent.args), now)).replies
     }
     if (intent.type === 'action') {
-      const action = this.actionNamed(intent.name)
+      if (intent.name.startsWith('app.')) await this.deps.warmApps?.()
+      const action = this.actionNamed(intent.name, user.tenant.htxCode)
       if (!action) return [this.notUnderstood(user)]
-      return (await this.startAction(user, action.name, sanitizeArgs(action.args, intent.args), now)).replies
+      const { slots, extra } = action.prefill ? action.prefill(intent.args) : { slots: sanitizeArgs(action.args, intent.args), extra: {} }
+      const takesPhoto = action.photo !== undefined
+      return (await this.startAction(user, action.name, slots, now, { extra: { ...extra, ...(photoKey && takesPhoto && { [PHOTO_KEY]: photoKey }) }, sourceRef })).replies
     }
     return [this.notUnderstood(user)]
   }
@@ -373,25 +435,35 @@ export class ChatEngine {
       await this.deps.repo.deleteConversation(user.telegramUserId)
       return this.askAssistant(user, text, now)
     }
-    const action = this.actionNamed(row.flow)
+    const action = this.actionNamed(row.flow, user.tenant.htxCode)
     if (!action || row.step === null) {
       await this.discard(user.telegramUserId)
       return only([send(chat, TELEGRAM_TEXT.flowExpired)])
     }
     if (row.step < 0) return only([send(chat, TELEGRAM_TEXT.expectChoice)])
     if (!action.roles.includes(user.tenant.role)) return only([send(chat, TELEGRAM_TEXT.noPermission(action.titleVi))])
+    if (this.lacksPack(user, action)) return only([send(chat, TELEGRAM_TEXT.packMissing(action.titleVi))])
 
     const step = action.steps[row.step]
     const state: Meta = { ...row.state }
     switch (step.kind) {
       case 'text':
         if (text.length > step.maxLength) return only([send(chat, TELEGRAM_TEXT.tooLong(step.maxLength))])
+        if (step.minLength !== undefined && text.length < step.minLength) return only([send(chat, TELEGRAM_TEXT.tooShort(step.minLength))])
         state[step.slot] = text
         break
       case 'integer': {
         const value = /^-?\d+$/.test(text) ? Number(text) : NaN
         if (!(value >= step.min && value <= step.max)) {
-          return only([send(chat, TELEGRAM_TEXT.invalidNumber(step.min, step.max))])
+          return only([send(chat, numberRefusal(step, value, false))])
+        }
+        state[step.slot] = value
+        break
+      }
+      case 'number': {
+        const value = /^-?\d+([.,]\d{1,2})?$/.test(text) ? Number(text.replace(',', '.')) : NaN
+        if (!(value >= step.min && value <= step.max)) {
+          return only([send(chat, numberRefusal(step, value, true))])
         }
         state[step.slot] = value
         break
@@ -491,15 +563,21 @@ export class ChatEngine {
       return callbackOnly([edit(chat, press.messageId, TELEGRAM_TEXT.executeFailed('Thiếu thông tin'))], '', true)
     }
     let line: string
+    let meta: ExecuteMeta | undefined
     try {
-      line = await action.execute(payload.data, user, { photos: this.deps.photos }, now)
+      const sourceRef = typeof row.state[SOURCE_KEY] === 'string' ? (row.state[SOURCE_KEY] as string) : undefined
+      const photoKey = typeof row.state[PHOTO_KEY] === 'string' ? (row.state[PHOTO_KEY] as string) : undefined
+      meta = sourceRef || photoKey ? { ...(sourceRef && { sourceRef }), ...(photoKey && { photoKey }) } : undefined
+      line = await (meta
+        ? action.execute(payload.data, user, { photos: this.deps.photos }, now, meta)
+        : action.execute(payload.data, user, { photos: this.deps.photos }, now))
     } catch (err) {
       // Nothing was made from the photo, so it is an orphan (an executed action keeps its photo).
       await this.dropPhotos(row)
       const message = err instanceof DomainError ? err.message : SYSTEM_FAILURE_VI
       return callbackOnly([edit(chat, press.messageId, TELEGRAM_TEXT.executeFailed(message))], '', true)
     }
-    await this.deps.repo.auditEvent(user.tenant.userId, 'telegram.action.executed', user.tenant.htxCode, {
+    if (!meta?.skipAudit) await this.deps.repo.auditEvent(user.tenant.userId, 'telegram.action.executed', user.tenant.htxCode, {
       kind: action.name,
       htx_code: user.tenant.htxCode,
       channel: 'telegram',
@@ -514,6 +592,7 @@ export class ChatEngine {
     if (!tool || !tool.roles.includes(user.tenant.role)) {
       return callbackOnly([], TELEGRAM_TEXT.noPermission(tool?.titleVi ?? 'Bản tin'), true)
     }
+    if (this.lacksPack(user, tool)) return callbackOnly([], TELEGRAM_TEXT.packMissing(tool.titleVi), true)
     const speech = this.deps.speech
     if (!speech || !(await speech.ready())) return callbackOnly([send(chat, TELEGRAM_TEXT.listenUnavailable)])
     const bulletin = await speech.latest(user.tenant.htxCode)
@@ -559,9 +638,26 @@ export class ChatEngine {
     return only([send(user.chatId, TELEGRAM_TEXT.askPrompt)])
   }
 
-  private async askAssistant(user: ChatUser, text: string, now: Date): Promise<UpdateResponse> {
-    const accepted = await this.deps.requests.submit(user, text, now)
-    if (!accepted) return only([this.notUnderstood(user)])
+  private async askAssistant(user: ChatUser, text: string, now: Date, messageId?: number, photo?: AttachedPhoto): Promise<UpdateResponse> {
+    let photoKey: string | undefined
+    if (photo) {
+      photoKey = intakePhotoKey(user.tenant.htxCode, photo.mimeType)
+      try {
+        await this.deps.photos.put(photoKey, photo.bytes, photo.mimeType)
+      } catch (err) {
+        logger.error('Telegram: could not store the photo of a sentence', { err })
+        return only([send(user.chatId, TELEGRAM_TEXT.photoFailed)])
+      }
+    }
+    const accepted = await (photoKey !== undefined
+      ? this.deps.requests.submit(user, text, now, messageId, photoKey)
+      : messageId === undefined
+        ? this.deps.requests.submit(user, text, now)
+        : this.deps.requests.submit(user, text, now, messageId))
+    if (!accepted) {
+      if (photoKey) await this.deps.photos.delete(photoKey).catch((err) => logger.error('Telegram: could not delete an orphan photo', { err }))
+      return only([this.notUnderstood(user)])
+    }
     return only([send(user.chatId, TELEGRAM_TEXT.thinking)])
   }
 
@@ -570,6 +666,7 @@ export class ChatEngine {
     const tool = this.toolNamed(name)
     if (!tool) return only([send(chat, TELEGRAM_TEXT.notYet)])
     if (!tool.roles.includes(user.tenant.role)) return only([send(chat, TELEGRAM_TEXT.noPermission(tool.titleVi))])
+    if (this.lacksPack(user, tool)) return only([send(chat, TELEGRAM_TEXT.packMissing(tool.titleVi))])
 
     const result = await tool.run(user, args, now)
     const body = result.lines.length ? result.lines.slice(0, TOOL_LINE_MAX) : [NO_DATA_VI]
@@ -583,20 +680,33 @@ export class ChatEngine {
     return only(replies)
   }
 
-  private async startAction(user: ChatUser, name: ActionName, prefilled: Meta, now: Date): Promise<UpdateResponse> {
+  private async startAction(
+    user: ChatUser,
+    name: ActionName | AppActionKind,
+    prefilled: Meta,
+    now: Date,
+    plugin: { extra?: Meta; sourceRef?: string } = {}
+  ): Promise<UpdateResponse> {
     const chat = user.chatId
-    const action = this.actionNamed(name)
+    const action = this.actionNamed(name, user.tenant.htxCode)
     if (!action) return only([send(chat, TELEGRAM_TEXT.notYet)])
     if (!action.roles.includes(user.tenant.role)) return only([send(chat, TELEGRAM_TEXT.noPermission(action.titleVi))])
+    if (this.lacksPack(user, action)) return only([send(chat, TELEGRAM_TEXT.packMissing(action.titleVi))])
 
     await this.discard(user.telegramUserId)
     const started = action.start ? await action.start(user, now) : { state: {} }
     if ('replyVi' in started) return only([send(chat, started.replyVi)])
-    return this.promptFrom(user, action, started.state, 0, now, prefilled)
+    const state: Meta = {
+      ...started.state,
+      ...plugin.extra,
+      ...(plugin.sourceRef && action.prefill && { [SOURCE_KEY]: plugin.sourceRef }),
+      ...(action.prefill && { [PREFILL_KEY]: prefilled }),
+    }
+    return this.promptFrom(user, action, state, 0, now, prefilled)
   }
 
   private advance(user: ChatUser, action: ChatAction, state: Meta, from: number, now: Date): Promise<UpdateResponse> {
-    return this.promptFrom(user, action, state, from, now, {})
+    return this.promptFrom(user, action, state, from, now, (state[PREFILL_KEY] as Meta | undefined) ?? {})
   }
 
   /**
@@ -615,6 +725,7 @@ export class ChatEngine {
     for (; index < action.steps.length; index++) {
       const step = action.steps[index]
       if (step.when && !step.when(withoutMeta(state))) continue
+      if (step.kind === 'photo' && typeof state[step.slot] === 'string') continue // the photo came with the sentence
       if (step.slot in prefilled) {
         const value = await this.prefillValue(user, step, prefilled[step.slot], state)
         if (value !== undefined) {
@@ -666,12 +777,14 @@ export class ChatEngine {
       return only([send(chat, TELEGRAM_TEXT.executeFailed('Thiếu thông tin'))])
     }
     const preview = await action.preview(payload.data, user)
+    const review = action.review ? await action.review(payload.data, user) : null
     const token = newToken()
-    const buttons: Buttons =
-      action.risk === 'high'
+    const buttons: Buttons = review?.blocked
+      ? [[this.button(token, 'cancel', TELEGRAM_BUTTON.cancel)]]
+      : action.risk === 'high'
         ? [[this.button(token, 'next', TELEGRAM_BUTTON.next), this.button(token, 'cancel', TELEGRAM_BUTTON.cancel)]]
         : [[this.button(token, 'ok', TELEGRAM_BUTTON.confirm), this.button(token, 'cancel', TELEGRAM_BUTTON.cancel)]]
-    const edit = editButton(action.name, payload.data, user.tenant.role)
+    const edit = review?.blocked ? null : editButton(action.name, payload.data, user.tenant.role)
     if (edit) buttons.push([edit])
 
     await this.deps.repo.setFlow({
@@ -683,7 +796,7 @@ export class ChatEngine {
       cardMessageId: null,
       expiresAt: new Date(now.getTime() + CARD_TTL_MS),
     })
-    const text = [action.titleVi, ...preview, TELEGRAM_TEXT.cardFooter].join('\n')
+    const text = [action.titleVi, ...preview, ...(review?.lines ?? []), review?.blocked ? TELEGRAM_TEXT.cardBlocked : TELEGRAM_TEXT.cardFooter].join('\n')
     return only([send(chat, text, buttons)])
   }
 
@@ -694,6 +807,8 @@ export class ChatEngine {
         return typeof value === 'string' && value.length > 0 && value.length <= step.maxLength ? value : undefined
       case 'integer':
         return typeof value === 'number' && Number.isInteger(value) && value >= step.min && value <= step.max ? value : undefined
+      case 'number':
+        return typeof value === 'number' && Number.isFinite(value) && value >= step.min && value <= step.max ? value : undefined
       case 'choice': {
         if (typeof value !== 'string') return undefined
         const choices = await step.choices(user, withoutMeta(state))
@@ -706,15 +821,18 @@ export class ChatEngine {
   }
 
   /** True when the open flow is at an unexpired photo step. */
-  private waitsForPhoto(row: TelegramConversation | null, now: Date): boolean {
+  private waitsForPhoto(row: TelegramConversation | null, now: Date, htxCode: string): boolean {
     if (row?.kind !== 'flow' || expired(row, now) || row.step === null || row.step < 0) return false
-    return this.actionNamed(row.flow)?.steps[row.step]?.kind === 'photo'
+    return this.actionNamed(row.flow, htxCode)?.steps[row.step]?.kind === 'photo'
   }
 
   /** The photos a flow holds: the answers of its photo steps. */
   private photoKeysOf(row: TelegramConversation): string[] {
     const steps = this.actionNamed(row.flow)?.steps ?? []
-    return steps.flatMap((step) => (step.kind === 'photo' && typeof row.state[step.slot] === 'string' ? [row.state[step.slot] as string] : []))
+    const keys = steps.flatMap((step) => (step.kind === 'photo' && typeof row.state[step.slot] === 'string' ? [row.state[step.slot] as string] : []))
+    // A plugin action is not found without the cooperative, but its photo is always in the same state key.
+    const pending = row.state[PHOTO_KEY]
+    return typeof pending === 'string' && !keys.includes(pending) ? [...keys, pending] : keys
   }
 
   /** Deletes the stored photos of a dropped flow. A photo that cannot be deleted is logged and never blocks the reply. */
@@ -736,15 +854,28 @@ export class ChatEngine {
   }
 
   private notUnderstood(user: ChatUser): OutboxReply {
-    return send(user.chatId, TELEGRAM_TEXT.notUnderstood, menuKeyboard(user.tenant.role, this.deps.callbackKey))
+    return send(user.chatId, TELEGRAM_TEXT.notUnderstood, menuKeyboard(user.tenant.role, this.deps.callbackKey, user.packs))
   }
 
   private button(token: string, step: string, text: string): { text: string; callback_data: string } {
     return { text, callback_data: signCallbackDataV2(this.deps.callbackKey, token, step) }
   }
 
-  private actionNamed(name: string | null): ChatAction | undefined {
-    return name === null ? undefined : this.deps.actions.find((action) => action.name === name)
+  /** Tea work (a `pack` on the tool or action) is for a cooperative that has the pack; a user without a packs list is not limited. */
+  private lacksPack(user: ChatUser, entry: { pack?: string }): boolean {
+    return entry.pack !== undefined && user.packs !== undefined && !user.packs.includes(entry.pack)
+  }
+
+  /** A built-in action by name, or a plugin action of the cooperative (`htxCode` is needed for those). */
+  private actionNamed(name: string | null, htxCode?: string): ChatAction | undefined {
+    if (name === null) return undefined
+    const builtIn = this.deps.actions.find((action) => action.name === name)
+    if (builtIn || !name.startsWith('app.')) return builtIn
+    return htxCode === undefined ? undefined : this.deps.appActions?.(htxCode, name)
+  }
+
+  private async warm(flow: string | null | undefined): Promise<void> {
+    if (flow?.startsWith('app.')) await this.deps.warmApps?.()
   }
 
   private toolNamed(name: string): ChatTool | undefined {

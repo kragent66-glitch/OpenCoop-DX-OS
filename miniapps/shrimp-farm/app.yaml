@@ -3,11 +3,11 @@
 apiVersion: dxos/v1
 id: shrimp-farm
 name: Nuôi tôm
-description: Quản lý ao nuôi tôm của HTX, gồm số đo nước, nhật ký cho ăn, thu hoạch và truy xuất lô.
-version: 0.1.0
+description: Quản lý ao nuôi tôm của HTX, gồm tuyến kênh, lịch thả giống, trại và lô giống có giấy kiểm dịch, nhật ký ao, báo bệnh, bán chung có phiếu cân, số đo nước, nhật ký cho ăn, thu hoạch và truy xuất lô.
+version: 0.7.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.29.0", services: [audit, notify] }
+requires: { core: ">=1.36.0", services: [audit, files, notify] }
 runtime:
   build: .
   port: 8080
@@ -21,7 +21,7 @@ telemetry:
       label_vi: Ao nuôi
       ngsi_type: FishContainment
       sensors:
-        - { name: dissolved_oxygen, unit: mg/L, min: 0, max: 20 }
+        - { name: dissolved_oxygen, unit: mg/L, min: 0, max: 20, alert: { below: 4 } }
         - { name: ph, unit: pH, min: 0, max: 14 }
         - { name: salinity, unit: ppt, min: 0, max: 50 }
         - { name: water_temp, unit: "°C", min: 0, max: 45 }
@@ -31,9 +31,21 @@ routes:
     /ponds: [manager, officer, farmer]
     /feedings: [manager, officer, farmer]
     /harvests: [manager, officer]
+    /canals: [manager, officer]
+    /plans: [manager, officer, farmer]
+    /hatcheries: [manager, officer]
+    /certificates: [manager, officer]
+    /seed-batches: [manager, officer, farmer]
+    /drugs: [manager, officer]
+    /pond-log: [manager, officer, farmer]
+    /incidents: [manager, officer, farmer]
+    /advisories: [manager, officer]
+    /harvest-schedules: [manager, officer, farmer]
+    /lots: [manager, officer, farmer]
     /dashboards: [manager, officer]
     /agent: [manager, officer]
 agent:
+  checks_path: /agent/checks
   actions:
     - name: notify_low_oxygen
       title_vi: Báo thiếu oxy ở ao nuôi
@@ -47,27 +59,93 @@ agent:
         additionalProperties: false
         properties:
           pond_code: { type: string, minLength: 1, maxLength: 40 }
-      preview_vi: "Báo quản lý và cán bộ: ao {pond_code} thiếu oxy, trung bình {avg_do} mg/L trong 60 phút qua"
+      preview_vi: "Báo quản lý và cán bộ: ao {pond_code} thiếu oxy ({avg_do} mg/L)"
+    - name: record_feeding
+      title_vi: Ghi nhật ký cho ăn
+      risk: low
+      approver_roles: [officer, manager]
+      money: false
+      path: /agent/actions/record-feeding
+      origins: [user]
+      starters: [farmer, officer, manager]
+      editable: [amount_kg]
+      photo: optional
+      payload:
+        type: object
+        required: [pond_code, feed_type, amount_kg]
+        additionalProperties: false
+        properties:
+          pond_code: { type: string, minLength: 1, maxLength: 40 }
+          feed_type: { type: string, minLength: 1, maxLength: 60 }
+          amount_kg: { type: integer, minimum: 1 }
+      preview_vi: "Ao {pond_code}: {amount_kg} kg {feed_type}"
+      guardrails:
+        bounds:
+          amount_kg: { max: 200, reason_vi: "Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg." }
+        checks: [pond_active]
+      intake:
+        examples_vi: ["ao A1 cho ăn 12 kg thức ăn số 2"]
+        fields:
+          pond_code: { description_vi: "Mã ao nuôi, ví dụ A1" }
+          feed_type: { description_vi: "Loại thức ăn hoặc chế phẩm, chữ tự do" }
+          amount_kg: { description_vi: "Số kg cho ăn, số nguyên" }
+    - name: notify_pond_reminder
+      title_vi: Nhắc việc ao nuôi
+      risk: low
+      approver_roles: [manager, officer]
+      money: false
+      path: /agent/actions/notify-pond-reminder
+      payload:
+        type: object
+        required: [pond_code, reminder]
+        additionalProperties: false
+        properties:
+          pond_code: { type: string, minLength: 1, maxLength: 40 }
+          reminder: { type: string, enum: [MILESTONE_20, MILESTONE_60, WITHDRAWAL_HARVEST] }
+      preview_vi: "Nhắc trưởng HTX, cán bộ và hộ nuôi ao {pond_code}: {reminder}"
   workers:
-    - { name: pond-watch, path: /agent/pond-watch, every_minutes: 30 }
+    - { name: pond-watch, path: /agent/pond-watch, every_minutes: 30, on: [telemetry.reading.threshold_crossed] }
 dashboards:
   - { id: overview, title_vi: Tổng quan ao nuôi, path: /dashboards/overview, roles: [manager, officer] }
 menu:
   - { label: Ao nuôi, path: /ponds, roles: [manager, officer, farmer] }
   - { label: Nhật ký cho ăn, path: /feedings, roles: [manager, officer, farmer] }
   - { label: Thu hoạch, path: /harvests, roles: [manager, officer] }
+  - { label: Lịch thu hoạch, path: /harvest-schedules, roles: [manager, officer, farmer] }
+  - { label: Bán chung, path: /lots, roles: [manager, officer, farmer] }
+  - { label: Tuyến kênh, path: /canals, roles: [manager, officer] }
+  - { label: Lịch thả giống, path: /plans, roles: [manager, officer, farmer] }
+  - { label: Lô giống, path: /seed-batches, roles: [manager, officer, farmer] }
+  - { label: Nhật ký ao, path: /pond-log, roles: [manager, officer, farmer] }
+  - { label: Báo bệnh, path: /incidents, roles: [manager, officer, farmer] }
+  - { label: Danh mục thuốc, path: /drugs, roles: [manager, officer] }
+  - { label: Trại giống, path: /hatcheries, roles: [manager, officer] }
+  - { label: Giấy kiểm dịch, path: /certificates, roles: [manager, officer] }
 store:
   category: production
   icon: clipboard-list
   about: |
-    Ứng dụng cho HTX nuôi tôm. Mỗi ao nuôi được đăng ký thành một thực thể của lõi, nên cảm biến nước (oxy hòa tan, pH, độ mặn, nhiệt độ) gửi số đo qua MQTT đến đúng ao và trang ao hiện số đo mới nhất cùng số liệu 24 giờ qua. Số đo ngoài ngưỡng an toàn (oxy dưới 4 mg/L, pH ngoài 7,5 đến 8,5) được đánh dấu cảnh báo.
+    Ứng dụng cho HTX nuôi tôm. Mỗi ao là một thực thể của lõi: cảm biến (oxy, pH, độ mặn, nhiệt độ) gửi số đo qua MQTT, trang ao hiện số mới nhất và 24 giờ qua; oxy dưới 4 mg/L hay pH ngoài 7,5 đến 8,5 là cảnh báo. Cứ 30 phút ứng dụng đề xuất báo thiếu oxy khi trung bình giờ gần nhất dưới 4 mg/L và nhắc các mốc giám sát cùng lịch thu vướng ngưng thuốc; khi một số đo oxy tụt xuống dưới 4 mg/L, lõi báo ngay để ứng dụng đề xuất theo số đo mới nhất mà không chờ 30 phút. Ứng dụng chỉ đề xuất, người duyệt rồi mới có thông báo.
 
-    Nông hộ xem ao và ghi nhật ký cho ăn; nhật ký chỉ sửa được trong ngày ghi, sang ngày khác chỉ thêm dòng đính chính. Trưởng HTX và cán bộ quản lý ao và tạo lô thu hoạch. Mỗi lô có mã dạng ST-20261130-1, được ghi vào chuỗi kiểm toán của lõi và có một trang truy xuất công khai, không hiện tên người, kèm mã QR của chính địa chỉ đó. Cứ 30 phút, ứng dụng xem số đo oxy một giờ gần nhất của từng ao và đề xuất báo cho quản lý khi trung bình dưới 4 mg/L; ứng dụng chỉ đề xuất, người duyệt rồi mới có thông báo.
+    Ao gắn tuyến kênh, hình thức nuôi, hộ nuôi, mã đăng ký và VietGAP. Lịch thả giống: các ao cùng tuyến không lấy nước trùng ngày; tổng số giống mỗi vụ là nhu cầu mua chung. Giống chỉ từ trại đã duyệt, kèm giấy kiểm dịch được lõi quét virus sạch.
+
+    Nhật ký ao ghi việc chăm sóc và thuốc (chỉ thuốc đã duyệt), tự tính ngày hết ngưng thuốc; còn ngưng thuốc thì không xếp lịch thu, không cân bán, không đóng lô (khoá đỏ). Báo bệnh kèm ảnh khoá xả nước của ao và cảnh báo các hộ cùng tuyến mà không nêu tên ao hay tên hộ.
+
+    Bán chung: báo thu trước 2 đến 3 tuần, gom lô, nhiều thương lái báo giá theo cỡ, trưởng HTX chọn giá. Phiếu cân tại bờ trừ băng đá và lấy giá theo cỡ; xã viên xác nhận trong ứng dụng, thương lái quét mã QR để xác nhận. Chỉ đóng lô khi mọi phiếu đủ hai xác nhận; mỗi ao thành một lô có trang truy xuất công khai (không hiện tên người, có mã QR) và được ghi vào chuỗi kiểm toán của lõi.
+
+    Nhật ký cho ăn chỉ sửa trong ngày ghi, sau đó chỉ thêm dòng đính chính. Xã viên có thể nhắn cho bot Telegram một câu như "ao A1 cho ăn 12 kg thức ăn số 2" (kèm ảnh nếu có); trưởng HTX hoặc cán bộ duyệt một chạm thì dòng nhật ký được ghi dưới tên người nhắn.
   data:
-    - Ao nuôi (mã, tên, diện tích)
-    - Nhật ký cho ăn (ngày, ao, thức ăn, khối lượng, người ghi)
-    - Lô thu hoạch (mã lô, ao, ngày, khối lượng, cỡ tôm)
-  personal_data: Tên người ghi nhật ký cho ăn, chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai.
+    - Tuyến kênh và khuyến cáo theo tuyến (tình trạng lấy nước, nội dung, nguồn)
+    - Ao nuôi (mã, tên, diện tích, tuyến kênh, hình thức nuôi, hộ nuôi và tài khoản của hộ, mã đăng ký, VietGAP)
+    - Lịch thả giống (ao, mã vụ, ngày lấy nước, ngày thả, số lượng giống, người xếp lịch)
+    - Trại giống, giấy kiểm dịch (khoá tệp trong kho tệp của lõi) và lô giống (số lượng, cỡ, SPF, tỉ lệ sống)
+    - Danh mục thuốc (tên, hoạt chất, số ngày ngưng thuốc, đã duyệt chưa)
+    - Nhật ký ao và nhật ký cho ăn (ngày, ao, việc, thuốc, liều lượng, người ghi, dòng đính chính)
+    - Báo bệnh (ao, dấu hiệu, bệnh nghi ngờ, ảnh trong kho tệp của lõi, người báo, người đóng)
+    - Bán chung (lịch thu, lô, báo giá theo cỡ của thương lái, phiếu cân, xác nhận hai bên) và lô thu hoạch
+  personal_data: Tên người ghi nhật ký, báo bệnh, xếp lịch, nhập lô và cân; hộ nuôi của mỗi ao (mã hộ, mã tài khoản để gửi thông báo); tên và số điện thoại thương lái. Chỉ hiện trong ứng dụng cho người có quyền, không hiện trên trang truy xuất công khai.
   core_reads:
+    - Kết quả quét virus của tệp giấy kiểm dịch, và địa chỉ tải tạm thời khi tệp đã sạch
+    - Danh sách nông hộ của HTX qua Hasura, bằng token của người dùng, để chọn hộ nuôi của ao
     - Số đo nước của ao qua API thực thể của lõi
     - Sự kiện kiểm toán của lô và tình trạng chuỗi kiểm toán

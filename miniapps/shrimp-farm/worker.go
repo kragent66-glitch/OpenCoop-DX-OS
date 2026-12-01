@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -31,7 +32,12 @@ type suggestion struct {
 // pondWatch is the worker: for each active pond it reads the last hour of dissolved oxygen, and when the average is
 // under 4 mg/L it suggests notifying the managers. It only suggests; a person approves, and then the action route runs.
 // The cooperative is the htx_code claim of the agent's token, and the core is called in app mode for it.
+// Called with `subject=pond:<code>` (the agent forwarding a threshold event) it judges that pond's newest reading instead.
 func (s *Server) pondWatch(w http.ResponseWriter, r *http.Request, c Claims) {
+	if subject := r.URL.Query().Get("subject"); subject != "" {
+		s.pondWatchEvent(w, r, c, subject)
+		return
+	}
 	ponds, err := s.store.ListPonds(r.Context(), c.Htx)
 	if err != nil {
 		s.serverError(w, "list ponds", err)
@@ -101,7 +107,61 @@ func (s *Server) pondWatch(w http.ResponseWriter, r *http.Request, c Claims) {
 		messageVI(w, http.StatusBadGateway, "Chưa đọc được số đo của ao nào từ lõi.")
 		return
 	}
+	// The reminders need no core call: they come from the app's own tables, after the oxygen alerts.
+	reminders, err := s.reminderSuggestions(r, c, active, maxSuggestions-len(found))
+	if err != nil {
+		s.logf("pond-watch: reminders: %v", err) // the oxygen alerts still go out
+	}
+	found = append(found, reminders...)
 	writeJSON(w, http.StatusOK, map[string]any{"suggestions": found})
+}
+
+// pondWatchEvent answers one threshold event: the core saw a reading below the alert, so the newest reading of the last
+// hour of that pond decides, not the average (a drop to 3.2 after 6.0 is an alert even though the hour averages 4.6).
+// A pond that is not active in the agent's cooperative, or has no reading in the hour, gets no suggestion.
+func (s *Server) pondWatchEvent(w http.ResponseWriter, r *http.Request, c Claims, subject string) {
+	code, isPond := strings.CutPrefix(subject, "pond:")
+	if !isPond || !ValidPondCode(code) {
+		messageVI(w, http.StatusBadRequest, "Chủ đề sự kiện phải có dạng pond:<mã ao>.")
+		return
+	}
+	found := []suggestion{}
+	pond, exists, err := s.store.GetPond(r.Context(), c.Htx, code)
+	if err != nil {
+		s.serverError(w, "get pond", err)
+		return
+	}
+	if exists && pond.Active {
+		since := s.cfg.Now().Add(-lowOxygenWindow)
+		readings, err := s.core.PondReadings(r.Context(), Caller{Htx: c.Htx}, pond.Code, "dissolved_oxygen", since, 0)
+		if err != nil {
+			s.logf("pond-watch: readings of %s: %v", pond.Code, err)
+			messageVI(w, http.StatusBadGateway, "Chưa đọc được số đo của ao từ lõi.")
+			return
+		}
+		if newest, ok := newestSince(readings, since); ok && newest.Value < lowOxygenMgL {
+			found = append(found, suggestion{
+				Action:   lowOxygenAction,
+				Payload:  map[string]any{"pond_code": pond.Code},
+				Labels:   map[string]string{"avg_do": number(newest.Value)},
+				ReasonVI: fmt.Sprintf("Ao %s: số đo oxy hòa tan mới nhất là %s mg/L, dưới ngưỡng %.0f mg/L.", pond.Code, number(newest.Value), lowOxygenMgL),
+				Subjects: []string{pond.Code},
+			})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"suggestions": found})
+}
+
+// newestSince is the latest reading taken at or after `since`, whatever the order of the answer.
+func newestSince(readings []Reading, since time.Time) (Reading, bool) {
+	var newest Reading
+	ok := false
+	for _, r := range readings {
+		if !r.TS.Before(since) && (!ok || r.TS.After(newest.TS)) {
+			newest, ok = r, true
+		}
+	}
+	return newest, ok
 }
 
 func messageVI(w http.ResponseWriter, status int, message string) {

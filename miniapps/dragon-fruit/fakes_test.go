@@ -277,6 +277,8 @@ type fakeCore struct {
 	uploads       []fakeUpload
 	uploadErr     error
 	fileStatus    map[string]string
+	fileData      map[string][]byte
+	fileType      map[string]string
 	downloadErr   error
 	audits        []fakeAudit
 	auditResult   AuditResult
@@ -314,7 +316,16 @@ func (c *fakeCore) UploadFile(_ context.Context, who Caller, name, ctype string,
 	if c.uploadErr != nil {
 		return "", c.uploadErr
 	}
-	return "apps/dragon-fruit/BT/0000/" + name, nil
+	key := "apps/dragon-fruit/BT/0000/" + name
+	if c.fileData == nil {
+		c.fileData = map[string][]byte{}
+	}
+	if c.fileType == nil {
+		c.fileType = map[string]string{}
+	}
+	c.fileData[key] = append([]byte(nil), data...)
+	c.fileType[key] = ctype
+	return key, nil
 }
 
 func (c *fakeCore) FileStatus(_ context.Context, _ Caller, key string) (string, error) {
@@ -324,11 +335,14 @@ func (c *fakeCore) FileStatus(_ context.Context, _ Caller, key string) (string, 
 	return FilePending, nil
 }
 
-func (c *fakeCore) DownloadURL(_ context.Context, _ Caller, key string) (string, error) {
+func (c *fakeCore) FileContent(_ context.Context, _ Caller, key string) ([]byte, string, error) {
 	if c.downloadErr != nil {
-		return "", c.downloadErr
+		return nil, "", c.downloadErr
 	}
-	return "https://files.example.org/" + key, nil
+	if data, ok := c.fileData[key]; ok {
+		return data, c.fileType[key], nil
+	}
+	return pdfBytes, "application/pdf", nil
 }
 
 // ---- helpers for the handler tests ----

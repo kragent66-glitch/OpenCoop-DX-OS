@@ -8,6 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from functools import partial
+
+from dxos_zalo.cs_api import send_cs_message
 from dxos_zalo.gateway import WebGateway
 from dxos_zalo.relay import REFRESH_MARGIN_SECONDS, OaTokens, Relay, _epoch
 from dxos_zalo.stub_zns_api import StubState, make_handler
@@ -21,7 +24,9 @@ class FakeWeb:
         self.outbox, self.results, self.saved, self.ticks, self.heartbeats = [], {}, [], 0, 0
         self.credentials = {"access_token": "acc-1", "refresh_token": "ref-1", "expires_at": NOW + 3600}
         self.save_status = 200
+        self.media, self.media_reports = [], []
         self.credential_reads = 0
+        self.cs, self.cs_results, self.cs_leases = [], {}, 0
 
 
 def serve(handler_factory):
@@ -51,6 +56,13 @@ def web_handler(web: FakeWeb):
             if self.path.startswith("/api/internal/zalo/outbox?limit="):
                 items, web.outbox = web.outbox, []
                 return self._json(200, {"data": items})
+            if self.path.startswith("/api/internal/zalo/cs-outbox?limit="):
+                items, web.cs = web.cs, []
+                web.cs_leases += 1
+                return self._json(200, {"data": {"items": items}})
+            if self.path.startswith("/api/internal/zalo/media/pending?limit="):
+                items, web.media = web.media, []
+                return self._json(200, {"data": {"items": items}})
             if self.path == "/api/internal/zalo/credentials":
                 web.credential_reads += 1
                 return self._json(200, {"data": web.credentials})
@@ -60,6 +72,12 @@ def web_handler(web: FakeWeb):
             body = self._body()
             if self.path.startswith("/api/internal/zalo/outbox/") and self.path.endswith("/result"):
                 web.results[self.path.split("/")[-2]] = body
+                return self._json(200, {"data": {}})
+            if self.path.startswith("/api/internal/zalo/cs-outbox/") and self.path.endswith("/result"):
+                web.cs_results[self.path.split("/")[-2]] = body
+                return self._json(200, {"data": {}})
+            if self.path == "/api/internal/zalo/media":
+                web.media_reports.append(body)
                 return self._json(200, {"data": {}})
             if self.path == "/api/internal/zalo/tick":
                 web.ticks += 1
@@ -86,8 +104,9 @@ def env():
     clock = [NOW]
     gateway = WebGateway(web_url, lambda: "kc-token")
     zns = ZnsApi(stub_url, f"{stub_url}/oa/access_token", "app-1", "secret-1")
-    relay = Relay(zns, gateway, "test", OaTokens(gateway, zns, lambda: clock[0]))
-    yield type("Env", (), {"web": web, "stub": stub_url, "relay": relay, "clock": clock, "state": stub_state})
+    tokens = OaTokens(gateway, zns, lambda: clock[0])
+    relay = Relay(zns, gateway, "test", tokens, ("127.0.0.1",), ("http",))
+    yield type("Env", (), {"web": web, "stub": stub_url, "relay": relay, "clock": clock, "state": stub_state, "zns": zns, "gateway": gateway, "tokens": tokens})
     for server in (web_server, stub_server):
         server.shutdown()
         server.server_close()
@@ -223,3 +242,108 @@ def test_logs_show_at_most_the_last_three_digits_of_a_phone(env, caplog):
         env.relay.run_outbox_once()
     text = caplog.text
     assert "84912345678" not in text and "acc-1" not in text
+
+
+def test_inbound_images_are_downloaded_from_the_listed_host_and_reported(env):
+    env.web.media = [{"msg_id": "m-png", "image_url": env.stub + "/media/ok.png"}, {"msg_id": "m-gif", "image_url": env.stub + "/media/x.gif"},
+                     {"msg_id": "m-big", "image_url": env.stub + "/media/big.jpg"}, {"msg_id": "m-out", "image_url": "https://evil.example/a.png"}]
+    assert env.relay.run_media_once() == 0.0
+    by_id = {r["msg_id"]: r for r in env.web.media_reports}
+    assert by_id["m-png"]["photo"]["mime_type"] == "image/png" and by_id["m-png"]["photo"]["data_base64"]
+    assert by_id["m-gif"] == {"msg_id": "m-gif", "photo_error": "bad_type"}
+    assert by_id["m-big"] == {"msg_id": "m-big", "photo_error": "too_large"}
+    assert by_id["m-out"] == {"msg_id": "m-out", "photo_error": "download_failed"}
+    assert env.relay.run_media_once() > 0  # nothing left: the loop pauses
+
+
+def test_without_a_host_list_there_is_no_media_loop_and_an_idle_pass_waits_ten_seconds(env):
+    from dxos_zalo.relay import MEDIA_IDLE_SECONDS
+    empty = Relay(env.relay._zns, env.relay._web, "t", env.relay._tokens)  # the real, empty ZALO_MEDIA_HOSTS
+    empty.start()
+    try:
+        assert sorted(t.name for t in empty._threads) == ["_heartbeat_loop", "_outbox_loop", "_tick_loop"]
+    finally:
+        empty.stop()
+    assert MEDIA_IDLE_SECONDS == 10.0
+    assert env.relay.run_media_once() == MEDIA_IDLE_SECONDS
+
+
+def test_images_are_handled_without_an_oa_token(env):
+    env.web.credentials = None
+    env.web.media = [{"msg_id": "m1", "image_url": env.stub + "/media/ok.jpg"}]
+    env.relay.run_media_once()
+    assert env.web.media_reports[0]["photo"]["mime_type"] == "image/jpeg"
+
+
+# --- Zalo consultation replies (task 6b) ---------------------------------------------------------------------------
+OUT_OF_WINDOW = -9001  # a stub-only code: the real one is NOT confirmed (see cs_api.py)
+
+
+def cs_item(n, text="Đã ghi: cho ăn 20 kg"):
+    return {"id": f"cs-{n}", "zalo_user_id": "z-user-1", "text": text}
+
+
+def cs_relay(env, verified=True):
+    send = partial(send_cs_message, verified=True, api_base=env.stub, out_of_window_codes={OUT_OF_WINDOW})
+    return Relay(env.zns, env.gateway, "test", env.tokens, ("127.0.0.1",), ("http",), cs_verified=verified, cs_send=send)
+
+
+def test_a_leased_reply_is_sent_to_the_user_and_reported_with_the_message_id(env):
+    env.web.cs = [cs_item(1)]
+    cs_relay(env).run_cs_once()
+    sent = calls(env)
+    assert len(sent) == 1 and sent[0]["path"] == "/v3.0/oa/message/cs" and sent[0]["access_token"] == "acc-1"
+    assert sent[0]["body"] == {"recipient": {"user_id": "z-user-1"}, "message": {"text": "Đã ghi: cho ăn 20 kg"}}
+    assert env.web.cs_results["cs-1"] == {"ok": True, "zalo_msg_id": "stub-cs-1"}
+
+
+def test_an_out_of_window_answer_is_reported_as_such_and_not_retried_by_the_relay(env):
+    fail_next(env, OUT_OF_WINDOW)
+    env.web.cs = [cs_item(1)]
+    cs_relay(env).run_cs_once()
+    result = env.web.cs_results["cs-1"]
+    assert result["ok"] is False and result["out_of_window"] is True and result["error"].startswith(f"{OUT_OF_WINDOW} ")
+    assert len(calls(env)) == 1
+
+
+def test_a_server_error_is_reported_transient_and_a_rate_limit_hint_is_passed(env):
+    fail_next(env, 503)
+    env.web.cs = [cs_item(1), cs_item(2)]
+    cs_relay(env).run_cs_once()
+    assert env.web.cs_results["cs-1"]["ok"] is False and not env.web.cs_results["cs-1"].get("permanent") and "out_of_window" not in env.web.cs_results["cs-1"]
+    assert env.web.cs_results["cs-2"]["ok"] is True
+
+
+def test_an_expired_token_is_refreshed_and_the_reply_sent_once_more(env):
+    fail_next(env, -216)
+    env.web.cs = [cs_item(1)]
+    cs_relay(env).run_cs_once()
+    assert env.web.cs_results["cs-1"]["ok"] is True
+    paths = [c["path"] for c in calls(env)]
+    assert paths.count("/v3.0/oa/message/cs") == 2 and "/oa/access_token" in paths
+
+
+def test_an_incomplete_row_is_failed_for_good_without_a_call(env):
+    env.web.cs = [{"id": "cs-1", "zalo_user_id": "", "text": "x"}]
+    cs_relay(env).run_cs_once()
+    assert env.web.cs_results["cs-1"]["permanent"] is True
+    assert calls(env) == []
+
+
+def test_unverified_the_relay_leases_nothing_and_calls_nobody(env):
+    env.web.cs = [cs_item(1)]
+    relay = cs_relay(env, verified=False)
+    relay.run_cs_once()
+    assert env.web.cs_leases == 0 and env.web.cs_results == {} and calls(env) == []
+
+
+def test_the_default_relay_is_unverified_and_the_send_function_refuses_without_a_network_call():
+    result = send_cs_message("tok", "z-1", "xin chào", urlopen_fn=lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
+    assert result.refused is True and result.ok is False
+
+
+def test_a_refused_send_through_a_verified_relay_leaves_the_row_unreported(env):
+    env.web.cs = [cs_item(1)]
+    relay = Relay(env.zns, env.gateway, "test", env.tokens, ("127.0.0.1",), ("http",), cs_verified=True, cs_send=partial(send_cs_message, verified=False))
+    relay.run_cs_once()
+    assert env.web.cs_results == {}

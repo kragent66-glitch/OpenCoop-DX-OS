@@ -139,6 +139,18 @@ describe('AppActionCatalog', () => {
     expect(autoEligibility(proposal, def, { unlockedKinds: [def.kind] }).eligible).toBe(false)
   })
 
+  it('lists the definitions of one cooperative: its apps and the "*" apps, not the others', async () => {
+    const { catalog } = setup([teaShop, { ...teaShop, appId: 'all-shop', htxCodes: ['*'] }, { ...teaShop, appId: 'other-shop', htxCodes: ['LB'] }])
+    await catalog.ensure()
+    expect(catalog.listFor('TC').map((d) => d.kind).sort()).toEqual([
+      'app.all-shop.note.add',
+      'app.all-shop.promotion.create',
+      'app.tea-shop.note.add',
+      'app.tea-shop.promotion.create',
+    ])
+    expect(catalog.listFor('NONE').map((d) => d.kind).sort()).toEqual(['app.all-shop.note.add', 'app.all-shop.promotion.create'])
+  })
+
   it('resolves only for a cooperative the app is enabled for; "*" means every cooperative', async () => {
     const { catalog } = setup([teaShop, { ...teaShop, appId: 'all-shop', htxCodes: ['*'] }])
     await catalog.ensure()

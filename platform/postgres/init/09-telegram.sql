@@ -122,6 +122,24 @@ CREATE TABLE IF NOT EXISTS platform.assistant_requests (
 );
 CREATE INDEX IF NOT EXISTS assistant_requests_htx_status
   ON platform.assistant_requests (htx_code, status, created_at);
+-- v2 phase 3: an accountant may ask too, and the Telegram message of the sentence names the draft it can produce.
+ALTER TABLE platform.assistant_requests DROP CONSTRAINT IF EXISTS assistant_requests_role_check;
+ALTER TABLE platform.assistant_requests ADD CONSTRAINT assistant_requests_role_check
+  CHECK (role IN ('farmer', 'officer', 'manager', 'accountant'));
+ALTER TABLE platform.assistant_requests ADD COLUMN IF NOT EXISTS message_id bigint;
+-- A photo sent with the sentence: its key under intake/<htx>/, kept until the answer starts a flow or the request ends.
+ALTER TABLE platform.assistant_requests ADD COLUMN IF NOT EXISTS photo_key text;
+-- v2 phase 3 (Zalo): a request may come from a Zalo user instead of a Telegram one. Exactly one identity per channel.
+ALTER TABLE platform.assistant_requests ADD COLUMN IF NOT EXISTS channel text NOT NULL DEFAULT 'telegram';
+ALTER TABLE platform.assistant_requests DROP CONSTRAINT IF EXISTS assistant_requests_channel_check;
+ALTER TABLE platform.assistant_requests ADD CONSTRAINT assistant_requests_channel_check CHECK (channel IN ('telegram', 'zalo'));
+ALTER TABLE platform.assistant_requests ADD COLUMN IF NOT EXISTS zalo_user_id text NULL;
+ALTER TABLE platform.assistant_requests ALTER COLUMN telegram_user_id DROP NOT NULL;
+ALTER TABLE platform.assistant_requests ALTER COLUMN chat_id DROP NOT NULL;
+ALTER TABLE platform.assistant_requests DROP CONSTRAINT IF EXISTS assistant_requests_channel_identity;
+ALTER TABLE platform.assistant_requests ADD CONSTRAINT assistant_requests_channel_identity CHECK (
+  (channel = 'telegram' AND telegram_user_id IS NOT NULL AND chat_id IS NOT NULL AND zalo_user_id IS NULL)
+  OR (channel = 'zalo' AND zalo_user_id IS NOT NULL AND telegram_user_id IS NULL AND chat_id IS NULL));
 
 CREATE TABLE IF NOT EXISTS platform.service_heartbeats (
   service      text        PRIMARY KEY,

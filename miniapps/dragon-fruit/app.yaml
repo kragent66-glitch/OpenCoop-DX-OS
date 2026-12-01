@@ -113,6 +113,6 @@ store:
   personal_data: Mã hộ của vườn, người ghi nhật ký canh tác và chong đèn, giá mua trên phiếu cân; chỉ hiện trong ứng dụng cho người có quyền, không bao giờ hiện trên trang truy xuất công khai hay trong chuỗi kiểm toán.
   core_reads:
     - Danh sách hộ qua Hasura bằng token của người dùng
-    - Trạng thái quét và đường dẫn tải của tệp chứng nhận
+    - Trạng thái quét và nội dung tệp chứng nhận đã quét sạch
     - Sự kiện kiểm toán của lô và tình trạng chuỗi kiểm toán
     - Số đo nhiệt độ và độ ẩm của kho lạnh qua API thực thể và NGSI-LD của lõi

@@ -2,11 +2,13 @@
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
 {{define "content"}}<h1>Ao nuôi</h1>
 {{with .Data}}{{if .Rows}}<table>
-<thead><tr><th>Mã ao</th><th>Tên ao</th><th>Tình trạng</th><th>Oxy (mg/L)</th><th>pH</th><th>Độ mặn (ppt)</th><th>Nhiệt độ (°C)</th></tr></thead>
+<thead><tr><th>Mã ao</th><th>Tên ao</th><th>Tuyến kênh</th><th>Hộ nuôi</th><th>Tình trạng</th><th>Oxy (mg/L)</th><th>pH</th><th>Độ mặn (ppt)</th><th>Nhiệt độ (°C)</th></tr></thead>
 <tbody>
 {{range .Rows}}<tr>
 <td data-label="Mã ao"><a href="{{$.Href (printf "/ponds/%s" .Pond.Code)}}">{{.Pond.Code}}</a></td>
 <td data-label="Tên ao">{{.Pond.Name}}{{if not .Pond.Active}} (đã ngừng){{end}}</td>
+<td data-label="Tuyến kênh">{{if .Pond.CanalCode}}{{.Pond.CanalCode}}{{else}}Chưa gắn{{end}}</td>
+<td data-label="Hộ nuôi">{{if .Household}}{{.Household}}{{else if .Pond.HouseholdID}}Chưa đọc được{{else}}Chưa gắn{{end}}</td>
 <td data-label="Tình trạng"><span class="pill">{{.StatusLabel}}</span></td>
 <td data-label="Oxy (mg/L)">{{.DO}}</td>
 <td data-label="pH">{{.PH}}</td>
@@ -17,11 +19,18 @@
 </table>
 {{else}}<p class="notice">Chưa có ao nào.</p>
 {{end}}{{if .CanEdit}}<h2>Thêm hoặc sửa ao</h2>
-<p>Nhập mã ao đã có để sửa tên và diện tích. Số đo cảm biến gửi vào chủ đề MQTT <code>htx/&lt;mã HTX&gt;/pond/&lt;mã ao&gt;/&lt;cảm biến&gt;</code>.</p>
+<p>Nhập mã ao đã có để sửa ao đó; mọi ô dưới đây được lưu lại. Số đo cảm biến gửi vào chủ đề MQTT <code>htx/&lt;mã HTX&gt;/pond/&lt;mã ao&gt;/&lt;cảm biến&gt;</code>.</p>
 <form method="post" action="{{$.Action "/ponds"}}">
 <label>Mã ao <input name="code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
 <label>Tên ao <input name="name" maxlength="80" required></label>
 <label>Diện tích (m²) <input name="area_m2" type="number" min="0" step="1" value="0" required></label>
+<input type="hidden" name="facts" value="1">
+<label>Hình thức nuôi <select name="farming_mode">{{range .Form.Modes}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<label>Tuyến kênh <select name="canal_route_code"><option value="">Chưa gắn</option>{{range .Form.Canals}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+{{if .Form.HouseholdsKnown}}<label>Hộ nuôi <select name="household_id"><option value="">Chưa gắn</option>{{range .Form.Households}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+{{else}}<p class="notice">Chưa đọc được danh sách nông hộ từ lõi, nên hộ nuôi giữ nguyên.</p>
+{{end}}<label>Mã đăng ký nuôi trồng thủy sản <input name="aquaculture_reg_no" maxlength="40"></label>
+<label><input type="checkbox" name="vietgap_certified"> Đạt VietGAP</label>
 <button type="submit">Lưu ao</button>
 </form>
 {{end}}{{end}}{{end}}

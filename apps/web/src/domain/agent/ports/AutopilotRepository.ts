@@ -18,6 +18,15 @@ export interface DueProposal {
   kind: string
 }
 
+/** One auto-run of the Vietnam day: the stored proposal fields the screen turns into a line. */
+export interface AutopilotDayItemRecord {
+  id: string
+  kind: string
+  payload: Record<string, unknown>
+  decidedAt: Date
+  status: 'executed' | 'failed'
+}
+
 export type BlockOutcome = 'blocked' | 'already_ran' | 'not_scheduled' | 'not_found'
 
 export interface AutopilotRepository {
@@ -38,9 +47,13 @@ export interface AutopilotRepository {
   clearWindow(htxCode: string, proposalId: string): Promise<void>
   /** Keeps the window but frees the tick claim, so the next tick tries the proposal again. */
   releaseClaim(htxCode: string, proposalId: string): Promise<void>
+  /** Frees the tick claim of several proposals at once (the budget ran out before they were reached); answers how many. */
+  releaseClaims(htxCode: string, ids: string[]): Promise<number>
   /** Chặn: only while the proposal is open, has a window and is not claimed by the tick yet. */
   block(htxCode: string, proposalId: string, userId: string): Promise<BlockOutcome>
   dayCounts(htxCode: string, dayStart: Date, now: Date): Promise<AutopilotDayCounts>
+  /** The proposals the mode ran since `dayStart`, newest first (at most 50). */
+  dayItems(htxCode: string, dayStart: Date): Promise<AutopilotDayItemRecord[]>
   /** Open proposals that have a window and have not run yet. */
   countPending(htxCode: string): Promise<number>
   /** The agent whose proposals today exceed 3 times its 14-day daily average (average at least 1), or null. */

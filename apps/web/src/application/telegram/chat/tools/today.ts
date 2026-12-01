@@ -16,6 +16,7 @@ const YEAR_DAYS = 365
 /** Routes: `GET /api/weather`, `GET /api/journal`, `GET /api/schedule/harvest`; officers also see the proposal count. */
 export const todayTool: ChatTool = {
   name: 'today',
+  pack: 'tea-core',
   titleVi: 'Hôm nay',
   roles: ['farmer', 'officer', 'manager'],
   routes: ['GET /api/weather', 'GET /api/journal', 'GET /api/schedule/harvest'],

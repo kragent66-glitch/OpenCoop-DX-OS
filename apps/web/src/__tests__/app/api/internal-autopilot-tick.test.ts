@@ -13,10 +13,10 @@ jest.mock('@/application/telegram/telegram-services', () => ({
   autopilotTickUseCase: jest.fn(() => ({ execute: executeMock })),
 }))
 
-// The frozen feature under test runs only with the labs switch on (ADR 0005).
+// Phase 3: the autopilot is out of labs, so it must answer with the switch off (the frozen routes keep their own test).
 const previousLabs = process.env.DXOS_LABS
 beforeEach(() => {
-  process.env.DXOS_LABS = '1'
+  delete process.env.DXOS_LABS
 })
 afterEach(() => {
   if (previousLabs === undefined) delete process.env.DXOS_LABS

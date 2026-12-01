@@ -1055,3 +1055,11 @@ Bốn việc này đã làm ở issue #80 (2026-11-27); xem ghi chú "M5, phần
 Theo [product-roadmap.md](../product-roadmap.md) và [ADR 0005](../adr/0005-multi-tenant-tea-value-chain-dxos.md):
 - **Rào chắn `Poka-yoke` cho Autopilot (§11):** Các tác vụ liên quan trực tiếp tới an toàn thực phẩm (`harvest.approve`) và tài chính (`tea-shop` giảm giá / thanh toán) không được tự động thực thi khi triển khai cho HTX thật — luôn giữ mức `never` yêu cầu con người ký duyệt.
 - **Đóng băng có điều kiện & Tách vai trò quản trị:** Tạm đóng băng `App Factory` (M13), `strategy` (A11) và `Autopilot` trong gói vận hành chuẩn cho HTX để tập trung tài nguyên cho chuỗi giá trị chè; chuyển phần cấu hình provider/ngân sách sang vai `platform_admin`; và mở rộng kênh phổ cập sang **Zalo OA/ZNS** ở GĐ4 (bổ sung cho Telegram ở D15).
+
+## Ghi chú sau phát hành: tự vận hành ngoài labs, chỉ low (2026-12-01)
+
+Giai đoạn 3 của v2 mở băng chế độ tự vận hành (§11) nhưng thu hẹp: code khác với thân §11 ở các điểm sau, và [đặc tả giai đoạn 3](./2026-12-01-v2-phase3-agentic-workshop-design.md) §4.3 là bản đúng.
+- Không còn cổng `DXOS_LABS` ở route tự vận hành, route tick, lời gọi tick của agent, `/tuvanhanh` và màn hình bật. A8, A11, A12, MCP và tab xưởng app vẫn đóng băng.
+- Chỉ việc `low`, `auto`, không `money`, không `food_safety`, không verdict `require_human` tự chạy. Đường `unlockable` và cửa sổ chặn medium, high, money, `strategy.adopt` (§11.1) đã bỏ: cửa sổ của việc đủ điều kiện là 0. API bật bỏ qua `unlocked_kinds`.
+- Tick có ngân sách 8 giây; việc chưa tới được nhả claim để tick sau chạy. Có thêm `POST /api/agent/proposals/{id}/block` và danh sách từng việc đã tự chạy trong `GET /api/agent/autopilot`.
+- Các agent chè (A1 đến A5, A13) chỉ chạy cho HTX bật gói `tea-core`; prompt A7 trung tính (`m5-a7-v2`).

@@ -1,0 +1,41 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<h1>Sổ cái HTX năm {{.Year}}</h1>
+<p>Mọi khoản thu chi tách <strong>nội bộ</strong> (giao dịch với thành viên) và <strong>bên ngoài</strong>. Giá trị sử dụng dịch vụ của thành viên là cơ sở chia thu nhập cuối năm. Hiện ghi tay; khi lõi có hàng đợi sự kiện (core.outbox), lô bán của app tôm và khoản giải ngân của app tài chính sẽ tự vào sổ. Bút toán không sửa: ghi nhầm thì ghi bút toán đảo.</p>
+<table>
+<tbody>
+<tr><th scope="row">Kết quả nội bộ</th><td>{{money .Internal}}</td></tr>
+<tr><th scope="row">Kết quả bên ngoài</th><td>{{money .External}}</td></tr>
+</tbody>
+</table>
+<p><a href="{{$.Href (printf "/postings?year=%d" (dec .Year))}}">Năm {{dec .Year}}</a></p>
+{{if .Postings}}<table>
+<thead><tr><th>Ngày</th><th>Phạm vi</th><th>Loại</th><th>Thành viên</th><th>Số tiền</th><th>Sử dụng dịch vụ</th><th>Chứng từ</th><th>Ghi chú</th></tr></thead>
+<tbody>
+{{range .Postings}}<tr>
+<td data-label="Ngày">{{day .PostedOn}}</td>
+<td data-label="Phạm vi">{{if eq .Scope "INTERNAL"}}Nội bộ{{else}}Bên ngoài{{end}}</td>
+<td data-label="Loại">{{kind .Kind}}</td>
+<td data-label="Thành viên">{{.HouseholdName}}</td>
+<td data-label="Số tiền">{{money .AmountVND}}</td>
+<td data-label="Sử dụng dịch vụ">{{if .ServiceUsageVND}}{{money .ServiceUsageVND}}{{end}}</td>
+<td data-label="Chứng từ">{{.SourceRef}}</td>
+<td data-label="Ghi chú">{{.Note}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Năm {{.Year}} chưa có bút toán nào.</p>
+{{end}}<h2>Ghi bút toán</h2>
+<form method="post" action="{{$.Action "/postings"}}">
+<label>Ngày <input name="posted_on" type="date" max="{{day2 .Today}}" value="{{day2 .Today}}" required></label>
+<label>Phạm vi <select name="scope"><option value="INTERNAL">Nội bộ, với thành viên</option><option value="EXTERNAL">Bên ngoài</option></select></label>
+<label>Loại <select name="kind">{{range .Kinds}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+{{if .Known}}<label>Thành viên <select name="household_id"><option value="">Không gắn thành viên</option>{{range .Households}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+{{else}}<p class="notice">Chưa đọc được danh sách nông hộ từ lõi.</p>
+{{end}}<label>Số tiền (đồng; khoản chi cũng nhập số dương) <input name="amount_vnd" inputmode="numeric" required></label>
+<label>Giá trị sử dụng dịch vụ của thành viên (đồng) <input name="service_usage_vnd" inputmode="numeric" value="0"></label>
+<label>Số chứng từ (không trùng) <input name="source_ref" maxlength="80"></label>
+<label>Ghi chú <input name="note" maxlength="200"></label>
+<button type="submit">Ghi sổ</button>
+</form>
+{{end}}{{end}}

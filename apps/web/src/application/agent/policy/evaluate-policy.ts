@@ -37,8 +37,16 @@ function ruleVerdicts(input: PolicyInput): PolicyVerdict[] {
     const outside = (bound.min !== undefined && value < bound.min) || (bound.max !== undefined && value > bound.max)
     verdicts.push(outside ? { rule: 'bounds', outcome: 'block', reason_vi: bound.reasonVi } : allow('bounds', `Trường ${field} nằm trong ngưỡng.`))
   }
-  // shortcut: self_approval always allows until the draft lane (Task 5a) turns it on.
-  if (input.stage === 'decide' && input.origin === 'user') verdicts.push(allow('self_approval', 'Chưa áp dụng.'))
+  // A sender approves their own draft only when it is low risk and touches neither money nor food safety (spec §4.2).
+  if (input.stage === 'decide' && input.origin === 'user') {
+    const own = input.deciderId !== null && input.deciderId === input.requestedBy
+    const harmless = input.risk === 'low' && !definition.money && !definition.foodSafety
+    verdicts.push(
+      own && !harmless
+        ? { rule: 'self_approval', outcome: 'block', reason_vi: 'Việc này cần người khác duyệt, bạn không tự duyệt được.' }
+        : allow('self_approval', own ? 'Việc rủi ro thấp, người gửi được tự duyệt.' : 'Người duyệt khác người gửi.')
+    )
+  }
   return verdicts
 }
 

@@ -25,7 +25,6 @@ import { commandOf } from './chat/router'
 import type { BulletinSpeech } from './chat/speech'
 import type { ChatAction, ChatTool, ChatUser, PhotoStore } from './chat/types'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
-import { isLabsEnabled } from '@/lib/labs'
 import { autopilotStatusText, proposalResultText, TELEGRAM_TEXT, type AutopilotStatusFigures } from './messages'
 
 export interface TelegramMessageInput {
@@ -86,6 +85,10 @@ export interface ChatServices {
     answer(htxCode: string, requestId: string, text: string): Promise<{ reply: string; done: boolean }>
   }
   proposalMessages(htxCode: string, proposalIds: string[]): Promise<ProposalMessage[]>
+  /** Plugin actions that accept user drafts, and the load that makes them known in this process. */
+  appActions?: (htxCode: string, name: string) => ChatAction | undefined
+  warmApps?: () => Promise<void>
+  photoIntake?: (user: ChatUser) => Promise<boolean>
 }
 
 /** The daily campaign's reads, its approve-all and drop, and its message for `/chiendich` (M7, contract C6). */
@@ -112,6 +115,8 @@ export interface TelegramUpdateHandlerDeps {
   notifier: { syncDecision(htxCode: string, proposalId: string): Promise<void> }
   decide: (input: DecideProposalInput) => Promise<DecideProposalOutcome>
   htxProfileId: (htxCode: string) => Promise<string | null>
+  /** The packs of a cooperative, for the chat's tea work; absent means the chat is not limited by packs. */
+  enabledPacks?: (htxCode: string) => Promise<string[]>
   callbackKey: string
   chat: ChatServices
   campaigns: CampaignServices
@@ -175,6 +180,7 @@ export class TelegramUpdateHandler {
       roles: deps.roles,
       htxProfileId: deps.htxProfileId,
       householdId: deps.chat.householdId,
+      enabledPacks: deps.enabledPacks,
     })
     this.chat = new ChatEngine({
       repo: deps.repo,
@@ -186,6 +192,9 @@ export class TelegramUpdateHandler {
       callbackKey: deps.callbackKey,
       appRequests: deps.chat.appRequests,
       proposalMessages: deps.chat.proposalMessages,
+      appActions: deps.chat.appActions,
+      warmApps: deps.chat.warmApps,
+      photoIntake: deps.chat.photoIntake,
     })
   }
 
@@ -269,12 +278,12 @@ export class TelegramUpdateHandler {
     if (!user) return { replies: [reply(chatId, TELEGRAM_TEXT.notLinked)] }
     if (message.voice_error) return this.chat.onVoice(user, { kind: 'error', reason: message.voice_error }, this.now())
     if (message.voice_text !== undefined) return this.chat.onVoice(user, { kind: 'text', text: message.voice_text }, this.now())
-    if (message.photo || message.photo_error) return this.chat.onPhoto(user, incomingPhoto(message), this.now(), message.caption)
+    if (message.photo || message.photo_error) return this.chat.onPhoto(user, incomingPhoto(message), this.now(), message.caption, message.message_id)
     if (message.location) {
       return this.chat.onLocation(user, message.location.latitude, message.location.longitude, this.now())
     }
     if (!text) return EMPTY
-    return this.chat.onText(user, text, this.now())
+    return this.chat.onText(user, text, this.now(), message.message_id)
   }
 
   /** The text that answers A12's questions (M13): stored on the request, and the conversation ends unless the text was too long. */
@@ -449,8 +458,6 @@ export class TelegramUpdateHandler {
 
   /** `/dung` stops the mode at once and `/tuvanhanh` shows it: for a manager or officer who is still one, in a private chat. */
   private async autopilotCommand(link: TelegramLink, command: '/dung' | '/tuvanhanh', chatId: number): Promise<UpdateResponse> {
-    // The autopilot is frozen (ADR 0005); `/dung` still stops a mode that was left on.
-    if (command === '/tuvanhanh' && !isLabsEnabled()) return { replies: [reply(chatId, TELEGRAM_TEXT.featureNotOpen)] }
     const user = await this.users.resolve(link)
     if (!user || (user.tenant.role !== 'manager' && user.tenant.role !== 'officer')) {
       return { replies: [reply(chatId, TELEGRAM_TEXT.autopilotNotAllowed)] }

@@ -1,0 +1,34 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Lô giống</h1>
+<p>Mỗi lô giống thả vào ao phải kèm giấy kiểm dịch đã được lõi quét sạch, và lấy từ trại đã duyệt.</p>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Ao</th><th>Ngày thả</th><th>Trại giống</th><th>Giấy kiểm dịch</th><th>Số giống (con)</th><th>Cỡ</th><th>SPF</th><th>Tỉ lệ sống</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Ao">{{.Batch.PondCode}}</td>
+<td data-label="Ngày thả">{{day .Batch.StockedOn}}</td>
+<td data-label="Trại giống">{{if .Hatchery}}{{.Hatchery}}{{else}}{{.Batch.HatcheryCode}}{{end}}</td>
+<td data-label="Giấy kiểm dịch">{{.Batch.CertNo}}</td>
+<td data-label="Số giống (con)">{{grouped .Batch.PostCount}}</td>
+<td data-label="Cỡ">{{if .Batch.SeedSize}}{{.Batch.SeedSize}}{{else}}Chưa ghi{{end}}</td>
+<td data-label="SPF">{{if .Batch.SPFVerified}}Sạch bệnh (SPF){{else}}Chưa xác nhận{{end}}</td>
+<td data-label="Tỉ lệ sống">{{if .Survival}}{{.Survival}}{{else if $.Data.CanEdit}}<div class="actions"><form method="post" action="{{$.Action (printf "/seed-batches/%s/survival" .Batch.ID)}}"><input name="survival_pct" inputmode="decimal" size="5" aria-label="Tỉ lệ sống (%)" required><button type="submit" class="secondary">Ghi</button></form></div>{{else}}Chưa có{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có lô giống nào.</p>
+{{end}}{{if .CanEdit}}<h2>Nhập lô giống</h2>
+{{if and .Ponds .Hatcheries .Certs}}<form method="post" action="{{$.Action "/seed-batches"}}">
+<label>Ao <select name="pond_code" required>{{range .Ponds}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Lịch thả (nếu có) <select name="plan_id"><option value="">Không gắn lịch</option>{{range .Plans}}<option value="{{.ID}}">{{.PondCode}}, vụ {{.SeasonCode}}, thả {{day .StockOn}}</option>{{end}}</select></label>
+<label>Trại giống <select name="hatchery_code" required>{{range .Hatcheries}}<option value="{{.Code}}">{{.Code}}: {{.Name}}</option>{{end}}</select></label>
+<label>Giấy kiểm dịch <select name="cert_id" required>{{range .Certs}}<option value="{{.ID}}">{{.CertNo}} ({{.HatcheryCode}}, cấp {{day .IssuedOn}})</option>{{end}}</select></label>
+<label>Ngày thả <input name="stocked_on" type="date" max="{{day2 .Today}}" value="{{day2 .Today}}" required></label>
+<label>Số lượng giống (con) <input name="post_count" type="number" min="1" step="1" required></label>
+<label>Cỡ giống <input name="seed_size" maxlength="20" placeholder="PL12"></label>
+<label><input type="checkbox" name="spf_verified"> Giống sạch bệnh (SPF) theo giấy của trại</label>
+<button type="submit">Lưu lô giống</button>
+</form>
+{{else}}<p class="notice">Cần có ao đang nuôi, trại giống đã duyệt và giấy kiểm dịch đã quét sạch trước khi nhập lô giống (xem trang Giấy kiểm dịch).</p>
+{{end}}{{end}}{{end}}{{end}}

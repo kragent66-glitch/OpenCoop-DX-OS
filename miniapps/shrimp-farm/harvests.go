@@ -105,6 +105,12 @@ func (s *Server) addHarvest(w http.ResponseWriter, r *http.Request, c Claims) {
 		if !found || !pond.Active {
 			problem = "Chọn một ao đang nuôi của HTX."
 		}
+		// Triple Red-Lock, the point of closing a lot: neither today nor the harvest day may be inside the drug withdrawal,
+		// so a harvest cannot be dated back into it.
+		if problem == "" && (inWithdrawal(pond, harvestedOn) || inWithdrawal(pond, vietnamDay(s.cfg.Now()))) {
+			s.harvestsPage(w, r, c, http.StatusConflict, redLockText(pond)+" Chưa được đóng lô bán.", "")
+			return
+		}
 	}
 	if problem != "" {
 		s.harvestsPage(w, r, c, http.StatusUnprocessableEntity, problem, "")

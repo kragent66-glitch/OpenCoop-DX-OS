@@ -7,6 +7,7 @@ import { reply, visibleParcels } from './common'
 /** Routes: `GET /api/farm/parcels`, scoped as the route scopes it. */
 export const parcelsTool: ChatTool = {
   name: 'parcels',
+  pack: 'tea-core',
   titleVi: 'Vùng trồng',
   roles: ['farmer', 'officer', 'manager'],
   routes: ['GET /api/farm/parcels'],

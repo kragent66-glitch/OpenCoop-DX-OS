@@ -1,0 +1,28 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Danh mục thuốc</h1>
+<p>Chỉ thuốc và chế phẩm đã được trưởng HTX duyệt mới ghi được vào nhật ký ao. Thời gian ngưng thuốc quyết định ngày sớm nhất ao được bán tôm (khoá đỏ).</p>
+{{with .Data}}{{if .Drugs}}<table>
+<thead><tr><th>Mã</th><th>Tên thuốc</th><th>Hoạt chất</th><th>Ngưng thuốc</th><th>Duyệt</th></tr></thead>
+<tbody>
+{{range .Drugs}}<tr>
+<td data-label="Mã">{{.Code}}</td>
+<td data-label="Tên thuốc">{{.Name}}</td>
+<td data-label="Hoạt chất">{{if .ActiveIngredient}}{{.ActiveIngredient}}{{else}}Chưa ghi{{end}}</td>
+<td data-label="Ngưng thuốc">{{.WithdrawalDays}} ngày</td>
+<td data-label="Duyệt"><span class="pill">{{if .Approved}}Đã duyệt{{else}}Chưa duyệt{{end}}</span></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có thuốc nào trong danh mục.</p>
+{{end}}<h2>Thêm hoặc sửa thuốc</h2>
+<p>Nhập mã đã có để sửa. Ghi đúng thời gian ngưng thuốc theo nhãn hoặc hướng dẫn của cơ quan thú y.{{if not .CanApprove}} Chỉ trưởng HTX duyệt được thuốc.{{end}}</p>
+<form method="post" action="{{$.Action "/drugs"}}">
+<label>Mã thuốc <input name="code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
+<label>Tên thuốc <input name="name" maxlength="120" required></label>
+<label>Hoạt chất <input name="active_ingredient" maxlength="120"></label>
+<label>Thời gian ngưng thuốc (ngày) <input name="withdrawal_days" type="number" min="0" max="365" step="1" required></label>
+{{if .CanApprove}}<label><input type="checkbox" name="approved"> Đã duyệt, được dùng trong HTX</label>
+{{end}}<button type="submit">Lưu thuốc</button>
+</form>
+{{end}}{{end}}

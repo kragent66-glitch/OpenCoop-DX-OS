@@ -89,6 +89,40 @@ def test_zalo_route_needs_the_relay_client_and_role_on_the_internal_port():
     assert "X-Dxos-Gateway" in route["plugins"]["proxy-rewrite"]["headers"]["set"]
 
 
+def _plugin_names(node):
+    """Every plugin named under a route's or a global rule's `plugins:` mapping."""
+    return set(node.get("plugins", {}))
+
+
+def test_every_plugin_the_gateway_routes_name_is_loaded_by_apisix():
+    # config.yaml's `plugins:` list replaces APISIX's default list; a route naming a plugin missing from it is silently dropped.
+    document = yaml.safe_load(GATEWAY.read_text(encoding="utf-8"))
+    named = set()
+    for node in document.get("routes", []) + document.get("global_rules", []):
+        named |= _plugin_names(node)
+    loaded = set(yaml.safe_load((GATEWAY.parent / "config.yaml").read_text(encoding="utf-8"))["plugins"])
+    assert named, "no plugin found: the test reads the wrong shape"
+    assert named <= loaded, f"not loaded by config.yaml: {sorted(named - loaded)}"
+    assert "client-control" in loaded
+
+
+def test_the_release_and_public_overrides_do_not_replace_the_apisix_config():
+    for path in (RELEASE, ROOT / "docker" / "docker-compose.public.yml"):
+        apisix = load_compose(path).get("apisix", {})
+        assert not [v for v in apisix.get("volumes", []) if "config.yaml" in str(v)], path.name
+
+
+def test_zalo_webhook_route_is_public_post_only_rate_limited_and_size_capped():
+    route = load_routes()["zalo-webhook"]
+    assert route["uri"] == "/api/public/zalo/webhook"
+    assert route["methods"] == ["POST"]
+    assert route["upstream_id"] == "web"
+    assert "openid-connect" not in route["plugins"]  # the signature is the credential, not a token
+    assert "vars" not in route  # reachable on the public port, unlike the internal routes
+    assert route["plugins"]["limit-count"] == {"count": 120, "time_window": 60, "key": "remote_addr", "rejected_code": 429}
+    assert route["plugins"]["client-control"] == {"max_body_size": 65536}
+
+
 def test_zalo_and_telegram_routes_do_not_accept_each_others_tokens():
     routes = load_routes()
     zalo = routes["internal-zalo"]["plugins"]["openid-connect"]["claim_schema"]["properties"]
@@ -496,6 +530,14 @@ def test_the_registered_assets_view_is_made_before_and_after_the_tea_tables():
         assert f"CREATE TABLE IF NOT EXISTS {table}" in sql
     assert "PRIMARY KEY (htx_code, asset_kind, asset_code, sensor, ts)" in sql
     assert "DELETE FROM" not in sql.upper() and "DROP TABLE" not in sql.upper() and "TRUNCATE" not in sql.upper()
+
+
+def test_the_debounce_table_of_threshold_events_is_in_the_init_script_without_an_audit_trigger():
+    sql = (ROOT / "platform/postgres/init/13-registered-assets.sql").read_text(encoding="utf-8")
+    table = sql[sql.index("CREATE TABLE IF NOT EXISTS telemetry.alert_state"):]
+    assert "direction       text        NOT NULL CHECK (direction IN ('below', 'above'))" in table
+    assert "PRIMARY KEY (htx_code, asset_type, asset_code, sensor, direction)" in table
+    assert "last_emitted_at timestamptz NOT NULL" in table and "TRIGGER" not in table.upper()
 
 
 def test_demo_up_starts_a_release_in_the_readme_order_then_the_demo():

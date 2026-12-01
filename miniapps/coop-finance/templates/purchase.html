@@ -1,0 +1,21 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<h1>Mua chung: {{.Purchase.ItemName}}</h1>
+<p>Đơn vị: {{.Purchase.Unit}}.{{with .Awarded}} Đã chọn {{.SupplierName}}, {{money .UnitPriceVND}} mỗi đơn vị.{{end}} <a href="{{$.Href "/purchases"}}">Về danh sách</a></p>
+<h2>Báo giá</h2>
+{{if .Quotes}}<table>
+<thead><tr><th>Nhà cung cấp</th><th>Đơn giá</th><th>Ghi chú</th>{{if .CanAward}}<th></th>{{end}}</tr></thead>
+<tbody>
+{{range .Quotes}}<tr><td data-label="Nhà cung cấp">{{.SupplierName}}</td><td data-label="Đơn giá">{{money .UnitPriceVND}}</td><td data-label="Ghi chú">{{.Note}}</td>
+{{if $.Data.CanAward}}<td data-label=""><div class="actions"><form method="post" action="{{$.Action (printf "/purchases/%s/award" $.Data.Purchase.ID)}}"><input type="hidden" name="quote_id" value="{{.ID}}"><button type="submit" class="secondary">Chọn giá này</button></form></div></td>{{end}}</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có báo giá nào.</p>
+{{end}}{{if eq .Purchase.Status "OPEN"}}<h2>Ghi báo giá</h2>
+<form method="post" action="{{$.Action (printf "/purchases/%s/quotes" .Purchase.ID)}}">
+<label>Nhà cung cấp <input name="supplier_name" maxlength="80" required></label>
+<label>Đơn giá (đồng mỗi đơn vị) <input name="unit_price_vnd" inputmode="numeric" required></label>
+<label>Ghi chú <input name="note" maxlength="200"></label>
+<button type="submit">Ghi báo giá</button>
+</form>
+{{end}}{{end}}{{end}}

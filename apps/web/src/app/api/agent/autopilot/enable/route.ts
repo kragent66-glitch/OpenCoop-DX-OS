@@ -10,10 +10,10 @@ import { MAX_DAILY_CAP } from '@/domain/agent/autopilot'
 import { ForbiddenError } from '@/domain/errors'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
-import { labsOnly } from '@/lib/labs'
 
 const enableSchema = z.object({
-  unlocked_kinds: z.array(z.string().min(1).max(128)).max(20),
+  // Ignored since the autopilot runs low-risk kinds only; still accepted so an older client keeps working.
+  unlocked_kinds: z.array(z.string().min(1).max(128)).max(20).optional(),
   daily_cap: z.number().int().min(1).max(MAX_DAILY_CAP),
   acknowledged: z.boolean(),
 })
@@ -29,7 +29,7 @@ async function postEnableAutopilot(request: Request) {
       htxCode: tenant.htxCode,
       userId: tenant.userId,
       userName: session?.user?.name || session?.user?.email || tenant.userId,
-      unlockedKinds: body.unlocked_kinds,
+      unlockedKinds: [],
       dailyCap: body.daily_cap,
       acknowledged: body.acknowledged,
       authTime: session?.authTime,
@@ -46,7 +46,7 @@ async function postEnableAutopilot(request: Request) {
   }
 }
 
-export const POST = withErrorHandler(labsOnly(postEnableAutopilot))
+export const POST = withErrorHandler(postEnableAutopilot)
 
-// DXOS_LABS is read per request; a prerendered answer would freeze the switch into the build.
+// The answer depends on the caller and the database; it is never prerendered.
 export const dynamic = 'force-dynamic'

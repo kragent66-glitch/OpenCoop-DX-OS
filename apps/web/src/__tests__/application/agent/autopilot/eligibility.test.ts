@@ -24,15 +24,38 @@ function cleanPlanEvidence(): Evidence {
 }
 const evidenceFor = (kind: string) => (kind === 'strategy.adopt' ? cleanPlanEvidence() : emptyEvidence)
 
-function check(kind: string, payload: Record<string, unknown> = {}, config = normal, origin: 'agent' | 'user' = 'agent', evidence = emptyEvidence) {
-  return autoEligibility({ origin, payload, evidence }, getAction(kind)!, config)
+// Phase 3: only low-risk kinds run on their own. A test of a rule that sits behind that gate lifts the risk to low.
+function check(
+  kind: string,
+  payload: Record<string, unknown> = {},
+  config = normal,
+  origin: 'agent' | 'user' = 'agent',
+  evidence = emptyEvidence,
+  lowered = false
+) {
+  const definition = getAction(kind)!
+  return autoEligibility({ origin, payload, evidence }, lowered ? { ...definition, risk: 'low' as const } : definition, config)
 }
 
 describe('autoEligibility defence in depth (G3)', () => {
   const plain = { ...getAction('notification.internal')!, autonomy: 'auto' as const }
   const proposal = { origin: 'agent' as const, payload: {}, evidence: emptyEvidence }
   it('refuses a foodSafety kind even when it declares autonomy auto', () => {
-    expect(autoEligibility(proposal, { ...plain, foodSafety: true }, normal)).toEqual({ eligible: false, reason: 'never' })
+    expect(autoEligibility(proposal, { ...plain, foodSafety: true }, normal)).toEqual({ eligible: false, reason: 'food_safety' })
+  })
+  it('refuses a money kind even when it declares autonomy auto', () => {
+    expect(autoEligibility(proposal, { ...plain, money: true }, normal)).toEqual({ eligible: false, reason: 'money' })
+  })
+  it('refuses a medium or high kind and allows a low one with window 0', () => {
+    expect(autoEligibility(proposal, { ...plain, risk: 'medium' }, normal)).toEqual({ eligible: false, reason: 'not_low' })
+    expect(autoEligibility(proposal, { ...plain, risk: 'high' }, normal)).toEqual({ eligible: false, reason: 'not_low' })
+    expect(autoEligibility(proposal, plain, normal)).toEqual({ eligible: true, reason: 'ok' })
+    expect(windowFor(plain)).toBe(0)
+  })
+  it('never opens an unlockable kind, even when it is listed as unlocked', () => {
+    const unlockable = { ...plain, autonomy: 'unlockable' as const }
+    expect(autoEligibility(proposal, unlockable, { unlockedKinds: [unlockable.kind] }).eligible).toBe(false)
+    expect(autoEligibility(proposal, unlockable, normal).eligible).toBe(false)
   })
   it('refuses a stored require_human verdict and allows allow-only or NULL policies', () => {
     const policy = (outcome: 'allow' | 'require_human') => ({ verdicts: [{ rule: 'money' as const, outcome, reason_vi: 'x' }], evaluated_at: 'e', digest: 'd' })
@@ -83,12 +106,12 @@ describe('autoEligibility', () => {
   })
 
   test.each([
-    ['journal.reject', true],
+    ['journal.reject', false],
     ['notification.internal', true],
-    ['notification.households', true],
-    ['disease.inspection', true],
-    ['bulletin.publish', true],
-    ['staff.task.create', true],
+    ['notification.households', false],
+    ['disease.inspection', false],
+    ['bulletin.publish', false],
+    ['staff.task.create', false],
     ['journal.approve', false],
     ['harvest.approve', false],
     ['improvement.adopt', false],
@@ -96,21 +119,14 @@ describe('autoEligibility', () => {
     expect(check(kind).eligible).toBe(eligible)
   })
 
-  test('agent.settings.update needs a tightening change', () => {
-    expect(check('agent.settings.update', { agent: 'field-watch', thresholds: { dry_soil_pct: 40 } }).eligible).toBe(true)
+  test('agent.settings.update is medium risk, so it is never eligible now', () => {
+    expect(check('agent.settings.update', { agent: 'field-watch', thresholds: { dry_soil_pct: 40 } })).toEqual({ eligible: false, reason: 'not_low' })
   })
 
-  test('every never kind and every unopened unlockable kind is not eligible; opening only frees unlockable (test 18)', () => {
+  test('only a low, auto kind is eligible: never and unlockable kinds stay out even when listed as unlocked (test 18)', () => {
     for (const definition of Object.values(ACTION_CATALOG)) {
-      if (definition.autonomy === 'never') {
-        expect(check(definition.kind, {}, { unlockedKinds: [definition.kind] }).eligible).toBe(false)
-      }
-      if (definition.autonomy === 'unlockable') {
-        expect(check(definition.kind).reason).toBe('not_unlocked')
-        expect(check(definition.kind, {}, { unlockedKinds: [definition.kind] }, 'agent', evidenceFor(definition.kind)).eligible).toBe(true)
-        // Opening another kind does not open this one.
-        expect(check(definition.kind, {}, { unlockedKinds: ['something.else'] }).eligible).toBe(false)
-      }
+      const eligible = check(definition.kind, {}, { unlockedKinds: [definition.kind] }, 'agent', evidenceFor(definition.kind)).eligible
+      expect(`${definition.kind}: ${eligible}`).toBe(`${definition.kind}: ${definition.risk === 'low' && definition.autonomy === 'auto'}`)
     }
   })
 
@@ -121,7 +137,7 @@ describe('autoEligibility', () => {
   })
 
   test('a kind a manager cannot decide is not eligible', () => {
-    const officerOnly = { ...getAction('journal.reject')!, approverRoles: ['officer'] as const }
+    const officerOnly = { ...getAction('notification.internal')!, approverRoles: ['officer'] as const }
     expect(autoEligibility({ origin: 'agent', payload: {}, evidence: emptyEvidence }, officerOnly, normal).reason).toBe(
       'manager_cannot_decide'
     )
@@ -129,8 +145,9 @@ describe('autoEligibility', () => {
 
   describe('agent.settings.update (test 31)', () => {
     const evidence = settingsEvidence({ dry_soil_pct: 35, heat_c: 35 })
+    // The kind is medium now; the tightening rule is kept as defence in depth, so it is exercised at low risk.
     const update = (thresholds: Record<string, number>, agent = 'field-watch') =>
-      check('agent.settings.update', { agent, thresholds }, normal, 'agent', evidence)
+      check('agent.settings.update', { agent, thresholds }, normal, 'agent', evidence, true)
 
     test('tightening in either direction is eligible', () => {
       expect(update({ dry_soil_pct: 40 }).eligible).toBe(true) // higher is stricter
@@ -156,20 +173,21 @@ describe('autoEligibility', () => {
     })
 
     test('a schedule-only change counts as tightening', () => {
-      expect(check('agent.settings.update', { agent: 'digest', schedule: '19:00' }).eligible).toBe(true)
+      expect(check('agent.settings.update', { agent: 'digest', schedule: '19:00' }, normal, 'agent', emptyEvidence, true).eligible).toBe(true)
     })
   })
 
   describe('journal.approve', () => {
     test('is never eligible, even when opened', () => {
-      expect(check('journal.approve', { entry_ids: ['e1'] }, { unlockedKinds: ['journal.approve'] })).toEqual({ eligible: false, reason: 'never' })
+      expect(check('journal.approve', { entry_ids: ['e1'] }, { unlockedKinds: ['journal.approve'] })).toEqual({ eligible: false, reason: 'not_low' })
     })
   })
 })
 
 describe('shadowEligibility', () => {
-  test('treats every unlockable kind as opened, and nothing else', () => {
-    expect(shadowEligibility({ origin: 'agent', payload: {}, evidence: emptyEvidence }, getAction('miniapp.install')!)).toBe(true)
+  test('is true only for a low, auto agent kind', () => {
+    expect(shadowEligibility({ origin: 'agent', payload: {}, evidence: emptyEvidence }, getAction('notification.internal')!)).toBe(true)
+    expect(shadowEligibility({ origin: 'agent', payload: {}, evidence: emptyEvidence }, getAction('miniapp.install')!)).toBe(false)
     expect(shadowEligibility({ origin: 'agent', payload: {}, evidence: emptyEvidence }, getAction('journal.approve')!)).toBe(false)
     expect(shadowEligibility({ origin: 'agent', payload: {}, evidence: emptyEvidence }, getAction('improvement.adopt')!)).toBe(false)
     expect(shadowEligibility({ origin: 'user', payload: {}, evidence: emptyEvidence }, getAction('journal.reject')!)).toBe(false)
@@ -177,13 +195,12 @@ describe('shadowEligibility', () => {
 })
 
 describe('windowFor', () => {
-  const minutes = (kind: string) => windowFor(getAction(kind)!) / 60_000
-  test('follows the risk', () => {
-    expect(minutes('notification.internal')).toBe(0) // low
-    expect(minutes('journal.reject')).toBe(15) // medium
-    expect(minutes('miniapp.install')).toBe(120) // high
-  })
-  test('strategy.adopt waits 48 hours', () => {
-    expect(windowFor({ kind: 'strategy.adopt', risk: 'high' }) / 3_600_000).toBe(48)
+  test('is 0 for every eligible proposal; the medium, high, money and strategy windows are gone', () => {
+    expect(windowFor(getAction('notification.internal')!)).toBe(0)
+    for (const definition of Object.values(ACTION_CATALOG)) {
+      if (autoEligibility({ origin: 'agent', payload: {}, evidence: evidenceFor(definition.kind) }, definition, normal).eligible) {
+        expect(windowFor(definition)).toBe(0)
+      }
+    }
   })
 })

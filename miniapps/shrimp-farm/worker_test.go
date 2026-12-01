@@ -192,7 +192,8 @@ func TestWorkerAndActionMatchTheManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"name: " + lowOxygenAction, "path: /agent/actions/notify-low-oxygen", "path: /agent/pond-watch", "every_minutes: 30"} {
+	for _, want := range []string{"name: " + lowOxygenAction, "path: /agent/actions/notify-low-oxygen", "path: /agent/pond-watch", "every_minutes: 30",
+		"on: [telemetry.reading.threshold_crossed]"} {
 		if !strings.Contains(string(manifest), want) {
 			t.Errorf("app.yaml lacks %q", want)
 		}
@@ -300,5 +301,126 @@ func TestPondWatchCountsPondsNotReachedWhenTheDeadlineEndsTheRun(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "9 ponds, read 4, failed 5 (not reached: 1)") {
 		t.Errorf("log = %q", logs.String())
+	}
+}
+
+// ---- event mode: the worker called for one threshold event (docs/miniapps.md, "Worker theo sự kiện") ----
+
+const watchEvent = "/agent/pond-watch?event_id=7&topic=telemetry.reading.threshold_crossed&subject=pond%3AA1"
+
+// readingsAt gives readings newest first, as the core does: each value is taken that many minutes before testNow.
+func readingsAt(pairs ...[2]float64) []Reading {
+	var out []Reading
+	for _, p := range pairs {
+		out = append(out, Reading{Sensor: "dissolved_oxygen", TS: testNow.Add(-time.Duration(p[1]) * time.Minute), Value: p[0]})
+	}
+	return out
+}
+
+func watchBody(t *testing.T, server *Server, path string) suggestions {
+	t.Helper()
+	rec := do(server, "GET", path, agentST, nil)
+	mustStatus(t, rec, 200)
+	var got suggestions
+	decodeJSON(t, rec, &got)
+	return got
+}
+
+func TestEventModeJudgesTheNewestReadingWhereTheScheduleAveragesTheHour(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
+	core.readings = map[string][]Reading{"A1/dissolved_oxygen": readingsAt([2]float64{3.2, 0}, [2]float64{6.0, 50})} // average 4.6
+
+	event := watchBody(t, server, watchEvent)
+	if len(event.Suggestions) != 1 {
+		t.Fatalf("event mode: suggestions = %+v, want one", event.Suggestions)
+	}
+	s := event.Suggestions[0]
+	if s.Action != "notify_low_oxygen" || s.Payload["pond_code"] != "A1" || len(s.Payload) != 1 || s.Subjects[0] != "A1" || s.Labels["avg_do"] != "3.2" || s.Reason == "" {
+		t.Errorf("event suggestion = %+v", s)
+	}
+	if schedule := watchBody(t, server, "/agent/pond-watch"); len(schedule.Suggestions) != 0 {
+		t.Errorf("schedule: suggestions = %+v, want none for an average of 4.6", schedule.Suggestions)
+	}
+}
+
+func TestEventModeIgnoresTheOrderOfTheAnswerAndTheOtherPonds(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}, "A2": {Code: "A2", Active: true}}
+	core.readings = map[string][]Reading{
+		"A1/dissolved_oxygen": readingsAt([2]float64{6.0, 50}, [2]float64{3.2, 1}), // oldest first: the newest is still 3.2
+		"A2/dissolved_oxygen": readingsAt([2]float64{1.0, 0}),
+	}
+	got := watchBody(t, server, watchEvent)
+	if len(got.Suggestions) != 1 || got.Suggestions[0].Payload["pond_code"] != "A1" {
+		t.Errorf("suggestions = %+v", got.Suggestions)
+	}
+	if len(core.readingCall) != 1 {
+		t.Errorf("readings calls = %d, want one pond read", len(core.readingCall))
+	}
+}
+
+func TestEventModeSuggestsNothingWhenTheNewestReadingIsBackInRange(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
+	core.readings = map[string][]Reading{"A1/dissolved_oxygen": readingsAt([2]float64{4.0, 0}, [2]float64{2.0, 10})} // exactly 4 is fine
+	if got := watchBody(t, server, watchEvent); got.Suggestions == nil || len(got.Suggestions) != 0 {
+		t.Errorf("suggestions = %#v, want an empty list", got.Suggestions)
+	}
+}
+
+func TestEventModeDoesNotJudgeAReadingOlderThanAnHour(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
+	core.readings = map[string][]Reading{"A1/dissolved_oxygen": readingsAt([2]float64{1.0, 61})}
+	if got := watchBody(t, server, watchEvent); len(got.Suggestions) != 0 {
+		t.Errorf("suggestions = %+v", got.Suggestions)
+	}
+	core.readings = map[string][]Reading{"A1/dissolved_oxygen": readingsAt([2]float64{1.0, 60})}
+	if got := watchBody(t, server, watchEvent); len(got.Suggestions) != 1 {
+		t.Errorf("a reading 60 minutes old still counts: %+v", got.Suggestions)
+	}
+}
+
+func TestEventModeWithAPondThatIsNotActiveInThisCooperativeSuggestsNothing(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"OLD": {Code: "OLD", Active: false}}
+	store.ponds["TC"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
+	core.readings = map[string][]Reading{"A1/dissolved_oxygen": readingsAt([2]float64{1.0, 0})}
+	for _, subject := range []string{"pond%3AOLD", "pond%3AA1", "pond%3AZZ"} {
+		if got := watchBody(t, server, "/agent/pond-watch?event_id=1&subject="+subject); len(got.Suggestions) != 0 {
+			t.Errorf("%s: suggestions = %+v", subject, got.Suggestions)
+		}
+	}
+	if len(core.readingCall) != 0 {
+		t.Error("the core was read for a pond that is not active here")
+	}
+}
+
+func TestEventModeRefusesASubjectThatIsNotAPond(t *testing.T) {
+	server, _, _ := newTestServer(t)
+	for _, subject := range []string{"tank%3AA1", "A1", "pond%3A", "pond%3Aa%2Fb", "pond%3AA1%0A", "%3AA1"} {
+		rec := do(server, "GET", "/agent/pond-watch?subject="+subject, agentST, nil)
+		mustStatus(t, rec, 400)
+		contains(t, rec, "message_vi")
+	}
+}
+
+func TestEventModeAnswersBadGatewayWhenTheCoreFailsSoTheAgentRecordsAFailedRun(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
+	core.failReads = map[string]bool{"A1": true}
+	mustStatus(t, do(server, "GET", watchEvent, agentST, nil), 502)
+}
+
+func TestEventModeNeverActsAndIsForTheAgentOnly(t *testing.T) {
+	server, store, core := newTestServer(t)
+	store.ponds["ST"] = map[string]Pond{"A1": {Code: "A1", Active: true}}
+	core.readings = map[string][]Reading{"A1/dissolved_oxygen": readingsAt([2]float64{1.0, 0})}
+	mustStatus(t, do(server, "GET", watchEvent, managerST, nil), 403)
+	mustStatus(t, do(server, "GET", watchEvent, "", nil), 401)
+	do(server, "GET", watchEvent, agentST, nil)
+	if len(core.notified) != 0 || len(core.audits) != 0 {
+		t.Error("the worker acted instead of only suggesting")
 	}
 }

@@ -8,7 +8,14 @@ import { GetFarmerHouseholdUseCase } from '@/application/farm/GetFarmerHousehold
 import { KeycloakLiveRoleReader } from '@/infrastructure/auth/dxos-web-roles.client'
 import { PrismaHouseholdRepository } from '@/infrastructure/db/farm/PrismaHouseholdRepository'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
-import { getAction } from '@/application/agent/action-catalog'
+import { ensureAppActions, getAction, type StarterRole } from '@/application/agent/action-catalog'
+import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
+import { CreateUserDraftUseCase } from '@/application/agent/intake/CreateUserDraftUseCase'
+import { PrismaZaloConversationRepository } from '@/infrastructure/db/zalo/PrismaZaloConversationRepository'
+import { ZALO_TEXT } from '@/application/zalo/ZaloIntakeEngine'
+import { zaloCsOutbox, zaloInboundRepository } from '@/application/zalo/zalo-services'
+import { ProposalReplyNotifier } from '@/application/agent/intake/ProposalReplyNotifier'
+import { PrismaNotificationRepository } from '@/infrastructure/db/notification/prisma-notification-repository'
 import { AutopilotService } from '@/application/agent/autopilot/AutopilotService'
 import { RunAutopilotTickUseCase } from '@/application/agent/autopilot/RunAutopilotTickUseCase'
 import { PrismaAutopilotRepository } from '@/infrastructure/db/agent/PrismaAutopilotRepository'
@@ -30,8 +37,10 @@ import { AssistantResultUseCase } from './assistant/AssistantResult'
 import { ChatEngine } from './chat/ChatEngine'
 import { ChatUserResolver } from './chat/ChatUserResolver'
 import { CHAT_ACTIONS } from './chat/actions'
+import { pluginChatAction } from './chat/plugin-chat-action'
 import { piperBulletinSpeech } from './chat/speech'
 import { CHAT_TOOLS } from './chat/tools'
+import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
 import { autopilotEnabledText } from './messages'
 import { AppRequestIntake } from '@/application/appbuilder/AppRequestIntake'
 import { PrismaAppBuildRepository } from '@/infrastructure/db/appbuilder/PrismaAppBuildRepository'
@@ -78,6 +87,17 @@ export function chatServices(): ChatServices {
     requests: new PrismaAssistantRequestRepository(),
     householdId: async (userId) =>
       (await new GetFarmerHouseholdUseCase(new PrismaHouseholdRepository()).execute(userId))?.id ?? null,
+    appActions: (htxCode, name) => {
+      const definition = getAction(name, htxCode)
+      return definition?.origins.includes('user') && definition.starters ? pluginChatAction(definition, { drafts: userDrafts() }) : undefined
+    },
+    warmApps: () => ensureAppActions(),
+    photoIntake: async (user) => {
+      await ensureAppActions()
+      return appActionCatalog.listFor(user.tenant.htxCode).some(
+        (d) => d.origins.includes('user') && d.photo !== undefined && d.photo !== 'none' && d.starters?.includes(user.tenant.role as StarterRole)
+      )
+    },
     proposalMessages: async (htxCode, proposalIds) => {
       const proposals = new PrismaProposalRepository()
       const notifier = telegramNotifier()
@@ -92,8 +112,29 @@ export function chatServices(): ChatServices {
   }
 }
 
+/** A member's confirmed chat draft: the same creation use case as every proposal, then the approvers' Telegram cards. */
+export function userDrafts(): CreateUserDraftUseCase {
+  return new CreateUserDraftUseCase(new CreateProposalUseCase(new PrismaProposalRepository()), notifyProposalCreated)
+}
+
+/** Tells the sender of a chat draft how it ended: on Telegram when linked, otherwise in the app. */
+function proposalReplies(): ProposalReplyNotifier {
+  return new ProposalReplyNotifier({
+    links: telegramRepository(),
+    zalo: { activeLinkByUser: (userId) => zaloInboundRepository().activeLinkByUser(userId), enqueue: (rows) => zaloCsOutbox().enqueue(rows) },
+    inApp: (userId, htxCode, title, body) => new PrismaNotificationRepository().sendDirectNotification(userId, 'SYSTEM', title, body, undefined, { htxCode }),
+  })
+}
+
 export function assistantRequests(): AssistantRequests {
-  return new AssistantRequests(new PrismaAssistantRequestRepository(), telegramRepository())
+  return new AssistantRequests(new PrismaAssistantRequestRepository(), telegramRepository(), new TelegramPhotoStore(), async (rows) => {
+    // A Zalo request the assistant did not answer in time: the member hears it and the waiting state is dropped.
+    const conversations = new PrismaZaloConversationRepository()
+    for (const row of rows) {
+      await conversations.delete(row.zaloUserId)
+      await zaloCsOutbox().enqueue([{ htxCode: row.htxCode, zaloUserId: row.zaloUserId, kind: 'chat', text: ZALO_TEXT.timeout }])
+    }
+  })
 }
 
 /** Applies an agent's intent for a claimed request: the same engine and live role reads as the chat updates. */
@@ -105,6 +146,7 @@ export function assistantResultUseCase(): AssistantResultUseCase {
     roles,
     htxProfileId: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.id ?? null,
     householdId: services.householdId,
+    enabledPacks: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.enabledPacks ?? [],
   })
   const engine = new ChatEngine({
     repo,
@@ -116,6 +158,8 @@ export function assistantResultUseCase(): AssistantResultUseCase {
     callbackKey: telegramCallbackKey() ?? '',
     appRequests: services.appRequests,
     proposalMessages: services.proposalMessages,
+    appActions: services.appActions,
+    warmApps: services.warmApps,
   })
   return new AssistantResultUseCase({
     requests: services.requests,
@@ -123,6 +167,9 @@ export function assistantResultUseCase(): AssistantResultUseCase {
     users,
     engine,
     enqueue: (rows) => repo.enqueue(rows),
+    photos: services.photos,
+    // Loaded on use: the Zalo chat services import this file.
+    zalo: { applyIntent: async (row, intent, now) => (await import('@/application/zalo/zalo-intake-services')).applyZaloIntent(row, intent, now) },
   })
 }
 
@@ -136,6 +183,7 @@ export function telegramUpdateHandler(): TelegramUpdateHandler {
     notifier: telegramNotifier(),
     decide: (input) => decisionUseCase().execute(input),
     htxProfileId: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.id ?? null,
+    enabledPacks: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.enabledPacks ?? [],
     callbackKey,
     chat: chatServices(),
     campaigns: campaignServices(),
@@ -187,7 +235,9 @@ export function decisionUseCase(): DecideProposalUseCase {
     undefined,
     undefined,
     new PrismaCampaignRepository(),
-    new PrismaImprovementRepository()
+    new PrismaImprovementRepository(),
+    undefined,
+    proposalReplies()
   )
 }
 
@@ -234,6 +284,7 @@ export function autopilotService(): AutopilotService {
   const notifier = telegramNotifier()
   return new AutopilotService({
     autopilot: new PrismaAutopilotRepository(),
+    apps: appActionCatalog,
     notifier: {
       enabled: (htxCode, byName, unlocked, dailyCap) =>
         notifier.enqueueAutopilotNotice(

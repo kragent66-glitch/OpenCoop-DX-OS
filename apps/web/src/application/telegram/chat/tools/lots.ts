@@ -43,6 +43,7 @@ async function lotDetail(user: ChatUser, code: string): Promise<ChatReply> {
  */
 export const lotsTool: ChatTool = {
   name: 'lots',
+  pack: 'tea-core',
   titleVi: 'Lô hàng',
   roles: ['officer', 'manager'],
   routes: ['GET /api/lots', 'GET /api/lots/[id]'],

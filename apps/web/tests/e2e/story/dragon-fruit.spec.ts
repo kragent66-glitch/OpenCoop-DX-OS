@@ -8,7 +8,8 @@
 // `make web-up` and `bash platform/demo/seed-dragon-fruit.sh` (installs dragon-fruit for BT, seeds orchards, codes and the spray):
 //   E2E_CORE=1 E2E_DRAGON_FRUIT=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/dragon-fruit.spec.ts --project=chromium --no-deps
 // The spec never installs or removes the app. Each run adds tickets, batches and a lot of its own, so a re-run still proves the gates.
-import { test, expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, Locator, Page } from '@playwright/test'
+import { test } from '../helpers/network-changed'
 import { DEMO_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, expectNoOverflow } from '../helpers/app-kit'
 
@@ -22,20 +23,42 @@ const NO_TEA = /chè/i
 const menuLink = (page: Page, label: string) => page.locator('nav a[href*="/apps/dragon-fruit/"]', { hasText: label })
 const sidebar = (page: Page) => page.getByTestId('sidebar')
 
+/**
+ * Clicks a submit button inside the app iframe and waits until both the POST to `/apps/dragon-fruit<path>` and the
+ * resulting frame document commit (either a direct 4xx HTML response or the GET after a 303 redirect) have finished
+ * loading. Without this, an assertion on the same page heading resolves against the pre-submit DOM before the POST answers.
+ */
+async function submitForm(page: Page, path: string, submit: Locator): Promise<void> {
+  const handle = await page.locator(`iframe[title="${APP_NAME}"]`).elementHandle()
+  const frame = await handle?.contentFrame()
+  expect(frame, 'dragon-fruit iframe must be attached').toBeTruthy()
+  const postDone = page.waitForResponse(
+    res => res.request().method() === 'POST' && new URL(res.url()).pathname === `/apps/dragon-fruit${path}`,
+  )
+  const navigated = page.waitForEvent(
+    'framenavigated',
+    candidate => candidate === frame && !candidate.url().startsWith('chrome-error://'),
+  )
+  await Promise.all([postDone, navigated, submit.click()])
+  await frame!.waitForLoadState('load')
+}
+
 /** Weighs 250 kg of grade G1 of an orchard for a market on the intake page; returns the page's alert text, or '' when it was saved. */
-async function weigh(app: FrameLocator, orchard: string, market: string): Promise<string> {
+async function weigh(page: Page, app: FrameLocator, orchard: string, market: string): Promise<string> {
+  await expect(app.getByRole('heading', { name: 'Phiếu cân', level: 1, exact: true })).toBeVisible()
   await app.locator('select[name=orchard_code]').selectOption(orchard)
   await app.locator('select[name=market_code]').selectOption(market)
   await app.locator('select[name=grade_code]').selectOption('G1')
   await app.locator('input[name=weight_kg]').fill('250')
-  await app.getByRole('button', { name: 'Kiểm cách ly và lưu phiếu', exact: true }).click()
+  await submitForm(page, '/intake/tickets', app.getByRole('button', { name: 'Kiểm cách ly và lưu phiếu', exact: true }))
   await expect(app.getByRole('heading', { name: 'Phiếu cân', level: 1, exact: true })).toBeVisible()
   const alert = app.locator('p.error')
   return (await alert.count()) > 0 ? (await alert.innerText()).trim() : ''
 }
 
 /** Packs every open CN ticket of the orchards into one CN batch and asks for its lot; returns the alert text, or ''. */
-async function packAndLot(app: FrameLocator, orchards: string[]): Promise<string> {
+async function packAndLot(page: Page, app: FrameLocator, orchards: string[]): Promise<string> {
+  await expect(app.getByRole('heading', { name: 'Đóng gói và lô xuất', level: 1, exact: true })).toBeVisible()
   const rows = app.locator('tbody tr').filter({ has: app.locator('td[data-label="Thị trường"]', { hasText: /^\s*CN\s*$/ }) })
   for (const orchard of orchards) {
     const mine = rows.filter({ has: app.locator('td[data-label="Vườn"]', { hasText: new RegExp(`^\\s*${orchard}\\s*$`) }) })
@@ -48,10 +71,10 @@ async function packAndLot(app: FrameLocator, orchards: string[]): Promise<string
   await app.locator('input[name=kg_out]').fill('240')
   await app.locator('input[name=box_count]').fill('24')
   await app.locator('input[name=shrinkage_reason]').fill('Thử nghiệm E2E')
-  await app.getByRole('button', { name: 'Lưu mẻ đóng gói', exact: true }).click()
+  await submitForm(page, '/intake/batches', app.getByRole('button', { name: 'Lưu mẻ đóng gói', exact: true }))
   await expect(app.locator('p.error')).toHaveCount(0)
   // The newest batch is listed first and has no lot yet: ask for its lot.
-  await app.getByRole('button', { name: 'Kiểm mã số và tạo lô', exact: true }).first().click()
+  await submitForm(page, '/intake/lots', app.getByRole('button', { name: 'Kiểm mã số và tạo lô', exact: true }).first())
   await expect(app.getByRole('heading', { name: 'Đóng gói và lô xuất', level: 1, exact: true })).toBeVisible()
   const alert = app.locator('p.error')
   return (await alert.count()) > 0 ? (await alert.innerText()).trim() : ''
@@ -106,8 +129,8 @@ test.describe('dragon-fruit installed for BT', () => {
 
     await menuLink(manager, 'Phiếu cân').first().click()
     await manager.waitForURL(`**${BASE}/intake/tickets`)
-    expect(await weigh(app, 'A', 'VN')).toBe('')
-    const refused = await weigh(app, 'A', 'EU')
+    expect(await weigh(manager, app, 'A', 'VN')).toBe('')
+    const refused = await weigh(manager, app, 'A', 'EU')
     expect(refused).toContain('EU')
     expect(refused).toContain('Anvil 5SC')
     expect(refused).toMatch(/còn \d+ ngày/)
@@ -120,20 +143,22 @@ test.describe('dragon-fruit installed for BT', () => {
     await menuLink(manager, 'Phiếu cân').first().click()
     await manager.waitForURL(`**${BASE}/intake/tickets`)
     const app = appFrame(manager, APP_NAME)
-    expect(await weigh(app, 'B', 'CN')).toBe('')
-    expect(await weigh(app, 'C', 'CN')).toBe('') // C was never sprayed: the PHI gate lets it through; its codes stop it later
+    expect(await weigh(manager, app, 'B', 'CN')).toBe('')
+    expect(await weigh(manager, app, 'C', 'CN')).toBe('') // C was never sprayed: the PHI gate lets it through; its codes stop it later
 
     await menuLink(manager, 'Đóng gói và lô xuất').first().click()
     await manager.waitForURL(`**${BASE}/intake/lots`)
-    const blocked = await packAndLot(app, ['B', 'C'])
+    const blocked = await packAndLot(manager, app, ['B', 'C'])
     expect(blocked).toContain('vườn C')
     expect(blocked).toContain('không có thị trường CN')
     expect(blocked).not.toContain('vườn B')
 
     await menuLink(manager, 'Phiếu cân').first().click()
-    expect(await weigh(app, 'B', 'CN')).toBe('')
+    await manager.waitForURL(`**${BASE}/intake/tickets`)
+    expect(await weigh(manager, app, 'B', 'CN')).toBe('')
     await menuLink(manager, 'Đóng gói và lô xuất').first().click()
-    expect(await packAndLot(app, ['B'])).toBe('')
+    await manager.waitForURL(`**${BASE}/intake/lots`)
+    expect(await packAndLot(manager, app, ['B'])).toBe('')
     const lot = app.locator('tbody tr').filter({ has: app.locator('td[data-label="Mã lô"]', { hasText: /DF-BT-\d{8}-\d+/ }) }).first()
     const lotCode = (await lot.locator('td[data-label="Mã lô"]').innerText()).trim()
     const href = await lot.getByRole('link', { name: 'Trang công khai', exact: true }).getAttribute('href')

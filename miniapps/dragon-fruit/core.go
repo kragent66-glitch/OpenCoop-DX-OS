@@ -20,11 +20,12 @@ import (
 // The core client of the plugin (docs/miniapps.md, section 10). Standard library only.
 
 const (
-	corePath     = "/api/internal/apps/core"
-	graphqlPath  = "/api/data/graphql"
-	coreTimeout  = 5 * time.Second
-	uploadTimout = 30 * time.Second
-	maxCoreBody  = 1 << 20
+	corePath       = "/api/internal/apps/core"
+	graphqlPath    = "/api/data/graphql"
+	coreTimeout    = 5 * time.Second
+	uploadTimout   = 30 * time.Second
+	maxCoreBody    = 1 << 20
+	maxFileContent = 10 << 20 // the cap of PUT/GET /files/content in the core
 )
 
 // Caller says on whose behalf the core is called: exactly one of the two fields is set.
@@ -62,7 +63,7 @@ type Core interface {
 	Households(ctx context.Context, who Caller, role string) ([]Household, error)
 	UploadFile(ctx context.Context, who Caller, filename, contentType string, data []byte) (string, error)
 	FileStatus(ctx context.Context, who Caller, key string) (string, error)
-	DownloadURL(ctx context.Context, who Caller, key string) (string, error)
+	FileContent(ctx context.Context, who Caller, key string) ([]byte, string, error)
 	RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error
 	AuditEvents(ctx context.Context, who Caller, subject string) (AuditResult, error)
 	Notify(ctx context.Context, who Caller, n Notification) error
@@ -77,7 +78,7 @@ type CoreClient struct {
 	BaseURL string // default http://apisix:9081
 	Secret  string // DXOS_APP_GATEWAY_SECRET: never logged, never put in an error
 	HTTP    *http.Client
-	Upload  *http.Client // the PUT to the signed upload address: no gateway key goes there
+	Files   *http.Client // PUT/GET /files/content up to 10 MB through the gateway
 }
 
 // NewCoreClient builds the client; it does not follow redirects, so the key never goes where a redirect points.
@@ -90,29 +91,50 @@ func NewCoreClient(baseURL, secret string) *CoreClient {
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		Secret:  secret,
 		HTTP:    &http.Client{Timeout: coreTimeout, CheckRedirect: noRedirect},
-		Upload:  &http.Client{Timeout: uploadTimout, CheckRedirect: noRedirect},
+		Files:   &http.Client{Timeout: uploadTimout, CheckRedirect: noRedirect},
 	}
 }
 
 // do sends one request to the app core API and decodes a 2xx JSON answer into out (nil to ignore it).
 func (c *CoreClient) do(ctx context.Context, who Caller, method, path string, body any, out any) error {
-	if (who.Authorization == "") == (who.Htx == "") {
-		return errors.New("a core call needs exactly one of Authorization (user mode) or Htx (app mode)")
-	}
-	if c.Secret == "" {
-		return errors.New("DXOS_APP_GATEWAY_SECRET is not set")
-	}
-	var reader io.Reader
+	var raw []byte
+	contentType := ""
 	if body != nil {
-		raw, err := json.Marshal(body)
+		var err error
+		raw, err = json.Marshal(body)
 		if err != nil {
 			return err
 		}
-		reader = bytes.NewReader(raw)
+		contentType = "application/json"
+	}
+	data, _, err := c.exchange(ctx, c.HTTP, who, method, path, contentType, raw, maxCoreBody)
+	if err != nil {
+		return err
+	}
+	if out == nil || len(data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+// exchange sends one core API request and returns a 2xx answer's body (at most limit bytes) and headers.
+func (c *CoreClient) exchange(ctx context.Context, client *http.Client, who Caller, method, path, contentType string, body []byte, limit int64) ([]byte, http.Header, error) {
+	if (who.Authorization == "") == (who.Htx == "") {
+		return nil, nil, errors.New("a core call needs exactly one of Authorization (user mode) or Htx (app mode)")
+	}
+	if c.Secret == "" {
+		return nil, nil, errors.New("DXOS_APP_GATEWAY_SECRET is not set")
+	}
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+corePath+path, reader)
 	if err != nil {
-		return errors.New("could not build the core request") // the URL error would repeat the path, which can hold a code
+		return nil, nil, errors.New("could not build the core request") // the URL error would repeat the path, which can hold a code
+	}
+	if body != nil {
+		req.ContentLength = int64(len(body))
 	}
 	req.Header.Set("X-Dxos-App-Gateway", c.Secret) // tells the gateway which app this is
 	if who.Authorization != "" {
@@ -120,10 +142,26 @@ func (c *CoreClient) do(ctx context.Context, who Caller, method, path string, bo
 	} else {
 		req.Header.Set("X-Dxos-Htx", who.Htx)
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
-	return c.send(c.HTTP, req, out)
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, nil, errors.New("the core did not answer") // never wrap err: it can carry the request URL
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit))
+	if err != nil {
+		return nil, nil, errors.New("the core answer could not be read")
+	}
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		var failure struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		_ = json.Unmarshal(data, &failure) // a body that is not the error shape leaves the fields empty
+		return nil, nil, &CoreError{Status: res.StatusCode, Code: failure.Error.Code, Message: failure.Error.Message}
+	}
+	return data, res.Header, nil
 }
 
 // send runs the request and decodes a 2xx JSON answer into out.
@@ -189,31 +227,24 @@ func (c *CoreClient) Households(ctx context.Context, who Caller, role string) ([
 	return out, nil
 }
 
-// UploadFile asks the core for a key and a signed upload address, then puts the bytes there. The key is built by the
-// core (apps/<id>/<htx>/<uuid>/<name>); the scanner checks the file afterwards, so a new file is "pending" first.
+// UploadFile asks the core for a key (POST /files), then sends the bytes under it through the gateway (PUT /files/content).
+// The plugin runs on dxos-apps-net and cannot reach the public upload_url. The scanner checks the file afterwards, so a
+// new file starts as "pending".
 func (c *CoreClient) UploadFile(ctx context.Context, who Caller, filename, contentType string, data []byte) (string, error) {
-	var answer struct {
-		Key       string `json:"key"`
-		UploadURL string `json:"upload_url"`
+	var created struct {
+		Key string `json:"key"`
 	}
 	body := map[string]any{"filename": filename, "content_type": contentType, "size_bytes": len(data)}
-	if err := c.do(ctx, who, http.MethodPost, "/files", body, &answer); err != nil {
+	if err := c.do(ctx, who, http.MethodPost, "/files", body, &created); err != nil {
 		return "", err
 	}
-	target, err := url.Parse(answer.UploadURL)
-	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || answer.Key == "" {
-		return "", errors.New("the core gave no usable upload address")
+	if created.Key == "" {
+		return "", errors.New("the core gave no file key")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target.String(), bytes.NewReader(data))
-	if err != nil {
-		return "", errors.New("could not build the upload request")
-	}
-	req.ContentLength = int64(len(data))
-	req.Header.Set("Content-Type", contentType)
-	if err := c.send(c.Upload, req, nil); err != nil {
+	if _, _, err := c.exchange(ctx, c.Files, who, http.MethodPut, "/files/content?"+url.Values{"key": {created.Key}}.Encode(), contentType, data, maxCoreBody); err != nil {
 		return "", fmt.Errorf("upload: %w", err)
 	}
-	return answer.Key, nil
+	return created.Key, nil
 }
 
 // FileStatus answers pending, clean or quarantined.
@@ -225,13 +256,17 @@ func (c *CoreClient) FileStatus(ctx context.Context, who Caller, key string) (st
 	return answer.Status, err
 }
 
-// DownloadURL returns a short-lived download address; the core gives one only for a file scanned clean (409 otherwise).
-func (c *CoreClient) DownloadURL(ctx context.Context, who Caller, key string) (string, error) {
-	var answer struct {
-		DownloadURL string `json:"download_url"`
+// FileContent returns the bytes and content type of a file scanned clean (409 FILE_NOT_CLEAN otherwise). The app streams
+// them back itself as an attachment because the web proxy refuses a redirect outside /apps/dragon-fruit/.
+func (c *CoreClient) FileContent(ctx context.Context, who Caller, key string) ([]byte, string, error) {
+	data, header, err := c.exchange(ctx, c.Files, who, http.MethodGet, "/files/content?"+url.Values{"key": {key}}.Encode(), "", nil, maxFileContent+1)
+	if err != nil {
+		return nil, "", err
 	}
-	err := c.do(ctx, who, http.MethodPost, "/files/download-url", map[string]string{"key": key}, &answer)
-	return answer.DownloadURL, err
+	if len(data) > maxFileContent {
+		return nil, "", errors.New("the file is over the size the core serves")
+	}
+	return data, header.Get("Content-Type"), nil
 }
 
 // AuditEvent is one event of the audit chain as the core returns it.
