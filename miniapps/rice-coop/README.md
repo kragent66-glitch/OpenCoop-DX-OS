@@ -57,6 +57,8 @@ Ngoài khoảng, kể cả ngày tương lai, trang báo 400 với khoảng cho 
 - Ghi gieo sạ (80 đến 150 ngày) tạo sáu mốc cùng lúc với ngày dự kiến: `SOWING` S, `TILLERING` S+20, `PANICLE` S+N−50, `FLOWERING` S+N−30, `RIPENING` S+N−15, `HARVEST` S+N. **Các hệ số này là quy ước thực hành mặc định, chưa kiểm từ nguồn chính thức.** Cán bộ sửa được ngày dự kiến và đánh dấu đã làm; ngày đã làm không ở tương lai.
 - Vụ `CLOSED` từ chối gieo sạ, vật tư và lô thu hoạch mới (409). Số đo AWD gắn với thửa nên không bị chặn. **Thửa ngừng** giữa vụ vẫn ghi được vật tư và lô của vụ đang chạy (cây còn ngoài đồng), nhưng **từ chối số đo AWD và từ chối gieo sạ mới** (trang gieo sạ chỉ liệt kê thửa đang hoạt động). Lưu lại một thửa đã ngừng sẽ bật lại thửa đó.
 
+Kiểm toán và sự kiện luôn ghi ở chế độ app (cooperative lấy từ token đã kiểm, khoá riêng của app), và người ghi nằm trong chi tiết dưới dạng mã (`recorded_by_sub`, `changed_by_sub`, không tên); gửi ảnh và đọc danh sách hộ vẫn dùng token người dùng.
+
 ## Số đo AWD là bằng chứng
 
 - Mỗi thửa theo AWD một số đo mỗi ngày (khoá `UNIQUE (htx_code, plot_code, measured_on)`): lần thứ hai trong ngày là 409 "Thửa {mã} đã có số đo ngày {ngày}".

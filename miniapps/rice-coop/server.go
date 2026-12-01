@@ -282,7 +282,12 @@ func (s *Server) forbidden(w http.ResponseWriter) {
 	http.Error(w, "Vai trò của bạn không dùng được trang này", http.StatusForbidden)
 }
 
-// userCaller calls the core as the signed-in user: the token goes through unchanged and the core takes the cooperative from it.
+// auditCaller is how the plugin writes audit entries and events: in app mode, for the cooperative of the verified claims, with the
+// app's own key (as dragon-fruit does). The web accepts a forwarded user token only from its own client (azp nextjs-web) and answers
+// 401 to a token of any other client, so the person is named by id in the details of the entry instead of in the actor column.
+func auditCaller(c Claims) Caller { return Caller{Htx: c.Htx} }
+
+// userCaller calls the core as the signed-in user (the files service and the Hasura read, which need the user): the token goes through unchanged and the core takes the cooperative from it.
 func userCaller(r *http.Request) Caller {
 	return Caller{Authorization: r.Header.Get("Authorization")}
 }

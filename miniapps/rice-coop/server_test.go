@@ -29,11 +29,13 @@ var testNow = time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
 type fakeAudit struct {
 	Op, Subject string
 	Details     map[string]any
+	Who         Caller
 }
 
 type fakeEvent struct {
 	Topic, Subject string
 	Payload        map[string]any
+	Who            Caller
 }
 
 type fakeFile struct {
@@ -58,7 +60,7 @@ type fakeCore struct {
 	slow           bool // RecordAudit waits until its context ends, like a core that does not answer
 }
 
-func (c *fakeCore) RecordAudit(ctx context.Context, _ Caller, op, subject string, details map[string]any) error {
+func (c *fakeCore) RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error {
 	if c.slow {
 		<-ctx.Done()
 		return ctx.Err()
@@ -66,15 +68,15 @@ func (c *fakeCore) RecordAudit(ctx context.Context, _ Caller, op, subject string
 	if c.failAudit != nil && (c.failAuditOp == "" || c.failAuditOp == op) {
 		return c.failAudit
 	}
-	c.audits = append(c.audits, fakeAudit{op, subject, details})
+	c.audits = append(c.audits, fakeAudit{op, subject, details, who})
 	return nil
 }
 
-func (c *fakeCore) EmitEvent(_ context.Context, _ Caller, topic, subject string, payload map[string]any) error {
+func (c *fakeCore) EmitEvent(_ context.Context, who Caller, topic, subject string, payload map[string]any) error {
 	if c.failEvents != nil {
 		return c.failEvents
 	}
-	c.events = append(c.events, fakeEvent{topic, subject, payload})
+	c.events = append(c.events, fakeEvent{topic, subject, payload, who})
 	return nil
 }
 
@@ -446,4 +448,43 @@ func TestManifestFloorCoversTheFilesRoute(t *testing.T) {
 	if !strings.Contains(string(data), `core: ">=1.38.0"`) || strings.Contains(string(data), `">=1.36.0"`) {
 		t.Error("app.yaml must require core >=1.38.0")
 	}
+}
+
+// The audit entries and the events are written in app mode (the cooperative from the verified claims, the app's own key), as
+// dragon-fruit does. In user mode the web accepts only a token of its own client (azp nextjs-web) and answers 401 to a token of any
+// other client, so the write would depend on which client the caller signed in with. The person is named by id in the details.
+func TestAuditAndEventsAreWrittenInAppMode(t *testing.T) {
+	server, _, core := seeded(t)
+	appMode := func(what string, who Caller) {
+		t.Helper()
+		if who.Htx != "MX" || who.Authorization != "" {
+			t.Errorf("%s: the core was called as %+v, want app mode for MX", what, who)
+		}
+	}
+	mustStatus(t, do(server, "POST", "/water", officer, waterForm("R1", "2026-12-01", "-5")), 303)
+	mustStatus(t, do(server, "POST", "/lots", officer, lotForm("2026-12-01", "100")), 303)
+	mustStatus(t, do(server, "POST", "/plots", officer, plotForm("R1", url.Values{"household_id": {"hh2"}, "awd_enrolled": {"on"}})), 303)
+	want := []string{"AWD_RECORDED", "RICE_LOT_RECORDED", "PLOT_HOUSEHOLD_CHANGED"}
+	if len(core.audits) != len(want) {
+		t.Fatalf("audits = %v", core.ops())
+	}
+	for i, a := range core.audits {
+		if a.Op != want[i] {
+			t.Errorf("audit %d = %s, want %s", i, a.Op, want[i])
+		}
+		appMode(a.Op, a.Who)
+		sub := map[string]string{"AWD_RECORDED": "recorded_by_sub", "RICE_LOT_RECORDED": "recorded_by_sub", "PLOT_HOUSEHOLD_CHANGED": "changed_by_sub"}[a.Op]
+		if a.Details[sub] != "o1" {
+			t.Errorf("%s: %s = %v in %v", a.Op, sub, a.Details[sub], a.Details)
+		}
+		if raw, _ := json.Marshal(a.Details); strings.Contains(string(raw), "Cán Bộ") {
+			t.Errorf("%s names the person: %s", a.Op, raw)
+		}
+	}
+	if len(core.events) != 1 {
+		t.Fatalf("events = %v", core.events)
+	}
+	appMode("event", core.events[0].Who)
+	// the photo upload goes with the user's token, as dragon-fruit does
+	// the actions run in app mode already (the actor token has no user to forward)
 }

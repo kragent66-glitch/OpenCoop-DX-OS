@@ -73,11 +73,11 @@ func (s *Server) addLot(w http.ResponseWriter, r *http.Request, c Claims) {
 		}
 		in.MoisturePct = &moisture
 	}
-	who := userCaller(r)
+	who := auditCaller(c)
 	_, err = s.store.AddLot(r.Context(), c.Htx, in, s.today(), hook(func(ctx context.Context, w TxResult) error {
 		l := *w.Lot
 		if err := s.core.RecordAudit(ctx, who, auditLotRecorded, "lot:"+l.Code,
-			map[string]any{"season_code": l.SeasonCode, "plot_code": l.PlotCode, "harvested_on": l.HarvestedOn, "weight_kg": l.WeightKg}); err != nil {
+			map[string]any{"season_code": l.SeasonCode, "plot_code": l.PlotCode, "harvested_on": l.HarvestedOn, "weight_kg": l.WeightKg, "recorded_by_sub": l.RecordedBySub}); err != nil {
 			return err
 		}
 		topic, subject, payload := harvestEvent(l, w.HouseholdID)

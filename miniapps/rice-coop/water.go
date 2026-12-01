@@ -183,11 +183,11 @@ func (s *Server) addWater(w http.ResponseWriter, r *http.Request, c Claims) {
 		}
 		in.PhotoKey = key
 	}
-	who := userCaller(r)
+	who := auditCaller(c)
 	_, err = s.store.AddReading(ctx, c.Htx, in, today, hook(func(ctx context.Context, w TxResult) error {
 		x := w.Reading
 		return s.core.RecordAudit(ctx, who, auditAWDRecorded, "plot:"+x.PlotCode,
-			map[string]any{"plot_code": x.PlotCode, "measured_on": x.MeasuredOn, "level_cm": x.LevelCm, "photo_key": x.PhotoKey})
+			map[string]any{"plot_code": x.PlotCode, "measured_on": x.MeasuredOn, "level_cm": x.LevelCm, "photo_key": x.PhotoKey, "recorded_by_sub": x.RecordedBySub})
 	}))
 	if err != nil {
 		if status, text := failure(err); status != 0 {

@@ -156,8 +156,8 @@ func (s *Server) savePlot(w http.ResponseWriter, r *http.Request, c Claims) {
 	// A change of household changes who may write on the plot: it is audited first, so nothing changes when the core does not take it.
 	if before.HouseholdID != plot.HouseholdID {
 		callCtx, cancel := context.WithTimeout(ctx, coreHookTimeout)
-		err := s.core.RecordAudit(callCtx, userCaller(r), auditPlotHousehold, "plot:"+plot.Code,
-			map[string]any{"from_household_id": before.HouseholdID, "to_household_id": plot.HouseholdID})
+		err := s.core.RecordAudit(callCtx, auditCaller(c), auditPlotHousehold, "plot:"+plot.Code,
+			map[string]any{"from_household_id": before.HouseholdID, "to_household_id": plot.HouseholdID, "changed_by_sub": c.Sub})
 		cancel()
 		if err != nil {
 			s.logf("audit household change: %v", err)
