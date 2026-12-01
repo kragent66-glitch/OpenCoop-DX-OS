@@ -166,7 +166,8 @@ type Store interface {
 
 	// AddPlanting creates the planting and its six stages in one transaction. A sowing outside the season window is stored
 	// (sowedOutsideSeason gives the page its warning).
-	AddPlanting(ctx context.Context, htx string, p Planting, createdBySub, createdByName string) error
+	// A sowing day that is today or earlier marks the SOWING stage done on that day (today is the Vietnam day).
+	AddPlanting(ctx context.Context, htx string, p Planting, today, createdBySub, createdByName string) error
 	// SaveStage changes the planned day (plannedOn nil: unchanged) and the done day (doneOn nil: unchanged, "" clears it).
 	SaveStage(ctx context.Context, htx, season, plot, stage string, plannedOn, doneOn *string) error
 
@@ -256,7 +257,7 @@ WHERE htx_code = $1 AND starts_with(lot_code, $2::text) AND substring(lot_code f
     WHERE w.htx_code = $1 AND p.active AND p.awd_enrolled AND w.measured_on > $2::date - 7 AND w.measured_on <= $2::date),
   (SELECT count(*) FROM stages st JOIN seasons s ON s.htx_code = st.htx_code AND s.code = st.season_code
     JOIN plots p ON p.htx_code = st.htx_code AND p.code = st.plot_code
-    WHERE st.htx_code = $1 AND st.done_on IS NULL AND s.status = 'OPEN' AND p.active AND st.planned_on BETWEEN $2::date AND $2::date + 7),
+    WHERE st.htx_code = $1 AND st.done_on IS NULL AND s.status = 'OPEN' AND p.active AND st.stage <> 'SOWING' AND st.planned_on BETWEEN $2::date AND $2::date + 6),
   (SELECT COALESCE(sum(l.weight_kg), 0) FROM harvest_lots l JOIN seasons s ON s.htx_code = l.htx_code AND s.code = l.season_code
     WHERE l.htx_code = $1 AND s.status = 'OPEN')`
 	sqlDueStages = `SELECT st.season_code, st.plot_code, st.stage, to_char(st.planned_on, 'YYYY-MM-DD'), ''
@@ -503,7 +504,7 @@ func lockPlot(ctx context.Context, tx pgx.Tx, htx, code, ownerSub string, needAc
 	return householdID, nil
 }
 
-func (s *PgStore) AddPlanting(ctx context.Context, htx string, p Planting, createdBySub, createdByName string) error {
+func (s *PgStore) AddPlanting(ctx context.Context, htx string, p Planting, today, createdBySub, createdByName string) error {
 	if err := validatePlanting(p); err != nil {
 		return err
 	}
@@ -522,6 +523,11 @@ func (s *PgStore) AddPlanting(ctx context.Context, htx string, p Planting, creat
 		}
 		for _, d := range stageDates(p.SowedOn, p.DurationDays) {
 			if _, err := tx.Exec(ctx, sqlInsertStage, htx, p.SeasonCode, p.PlotCode, d.Stage, d.PlannedOn); err != nil {
+				return err
+			}
+		}
+		if p.SowedOn <= today { // the sowing that is recorded has been done
+			if _, err := tx.Exec(ctx, sqlUpdateStage, htx, p.SeasonCode, p.PlotCode, "SOWING", nil, &p.SowedOn); err != nil {
 				return err
 			}
 		}
@@ -795,7 +801,7 @@ func (s *PgStore) Seed(ctx context.Context, htx, today string) (SeedCounts, erro
 				if _, err := tx.Exec(ctx, sqlInsertStage, htx, p.SeasonCode, p.PlotCode, d.Stage, d.PlannedOn); err != nil {
 					return err
 				}
-				if done[p.SeasonCode+"/"+p.PlotCode] { // the closed season's stages are all done; the open season's are left as AddPlanting leaves them
+				if done[p.SeasonCode+"/"+p.PlotCode] || (d.Stage == "SOWING" && p.SowedOn <= today) { // a closed season's stages are all done; an open one's only the sowing, as AddPlanting leaves it
 					day := d.PlannedOn
 					if _, err := tx.Exec(ctx, sqlUpdateStage, htx, p.SeasonCode, p.PlotCode, d.Stage, nil, &day); err != nil {
 						return err

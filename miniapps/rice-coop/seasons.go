@@ -132,7 +132,7 @@ func (s *Server) addPlanting(w http.ResponseWriter, r *http.Request, c Claims) {
 	}
 	p := Planting{SeasonCode: code, PlotCode: r.Form.Get("plot_code"), Variety: trimmed(r.Form.Get("variety")), DurationDays: days,
 		SowedOn: r.Form.Get("sowed_on"), ShrimpSeasonCode: trimmed(r.Form.Get("shrimp_season_code"))}
-	if err := s.store.AddPlanting(r.Context(), c.Htx, p, c.Sub, c.Name); err != nil {
+	if err := s.store.AddPlanting(r.Context(), c.Htx, p, s.today(), c.Sub, c.Name); err != nil {
 		if status, msg := failure(err); status != 0 {
 			s.seasonPage(w, r, c, code, status, msg, "")
 			return

@@ -160,7 +160,7 @@ func seeded(t *testing.T) (*Server, *fakeStore, *fakeCore) {
 	if err := store.SaveSeason(ctx, "MX", Season{Code: "DX2627", Name: "Đông Xuân 2026–2027", SowFrom: "2026-11-01", SowTo: "2026-12-15"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddPlanting(ctx, "MX", Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "o1", "Cán Bộ"); err != nil {
+	if err := store.AddPlanting(ctx, "MX", Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "2026-12-01", "o1", "Cán Bộ"); err != nil {
 		t.Fatal(err)
 	}
 	return server, store, core
