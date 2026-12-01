@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Tests for the rolling chat session summarizer (v2.5 Wave 1)."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from dxos_agent.agents.session_summarizer import run_session_summaries_once
-from dxos_agent.providers.base import LLMResult
+from dxos_agent.providers.base import LLMResult, ProviderError
 from dxos_agent.settings import AgentChoice, AgentSettings
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
@@ -12,17 +12,20 @@ NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 
 class FakeProvider:
     name = "anthropic"
-    model = "minimax/MiniMax-M3"
-    default_model = "minimax/MiniMax-M3"
+    model = "vendor/model-x"
+    default_model = "vendor/model-x"
     external = True
 
-    def __init__(self, answer: str) -> None:
+    def __init__(self, answer: str, fail_on: str | None = None) -> None:
         self.answer = answer
+        self.fail_on = fail_on
         self.calls: list[list] = []
 
     def complete_json(self, messages, schema):
         del schema
         self.calls.append(list(messages))
+        if self.fail_on and self.fail_on in messages[1].content:
+            raise ProviderError("provider down")
         return LLMResult(
             provider=self.name,
             data={"summary_vi": self.answer},
@@ -102,3 +105,38 @@ def test_summarizer_returns_zero_when_no_sessions():
     gw = FakeGateway([])
     assert run_session_summaries_once(gw, {"anthropic": FakeProvider("x")}, _settings(), NOW, default_provider="anthropic") == 0
     assert gw.posted == []
+
+
+def _slice(session_id: str, text: str) -> dict:
+    return {
+        "session_id": session_id,
+        "workflow_kind": "intake",
+        "previous_summary": "",
+        "from_turn": 1,
+        "to_turn": 8,
+        "turns": [{"turn_index": 1, "role": "user", "content": text}],
+    }
+
+
+def test_one_failing_session_does_not_stop_the_others_and_is_backed_off():
+    gw = FakeGateway([_slice("bad", "BAD transcript"), _slice("good", "ao A1")])
+    providers = {"ollama": FakeProvider("unused", fail_on="BAD"), "anthropic": FakeProvider("ok", fail_on="BAD")}
+    backoff: dict = {}
+
+    first = run_session_summaries_once(gw, providers, _settings(), NOW, default_provider="anthropic", backoff=backoff)
+    assert first == 1
+    assert [p[0] for p in gw.posted] == ["good"]
+    assert ("run-123", "failed") in gw.runs
+
+    # The next cycle (30 s later) does not call the model for the failing session again.
+    calls_before = len(providers["anthropic"].calls)
+    gw.posted.clear()
+    run_session_summaries_once(gw, providers, _settings(), NOW + timedelta(seconds=30), default_provider="anthropic", backoff=backoff)
+    texts = [m[1].content for m in providers["anthropic"].calls[calls_before:]]
+    assert not any("BAD" in t for t in texts)
+    assert [p[0] for p in gw.posted] == ["good"]
+
+    # After the pause it is tried again.
+    calls_before = len(providers["anthropic"].calls)
+    run_session_summaries_once(gw, providers, _settings(), NOW + timedelta(hours=2), default_provider="anthropic", backoff=backoff)
+    assert any("BAD" in m[1].content for m in providers["anthropic"].calls[calls_before:])

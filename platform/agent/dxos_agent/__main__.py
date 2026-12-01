@@ -121,6 +121,8 @@ class _CooperativeRuntime:
     bulletin: DailySchedule = field(default_factory=lambda: DailySchedule(BULLETIN_AT))
     improvement: WeeklySchedule = field(default_factory=lambda: WeeklySchedule(IMPROVEMENT_AT))
     app_builder_backoff: app_builder.RequestBackoff = field(default_factory=app_builder.RequestBackoff)
+    # Session id -> (failures, retry after): a session whose summary fails is paused, the others go on.
+    summary_backoff: dict[str, tuple[int, datetime]] = field(default_factory=dict)
     strategy: SeasonSchedule = field(default_factory=lambda: SeasonSchedule(STRATEGY_AT))
     # The bulletin's LLM call can take minutes on a CPU server, so it runs on its own thread (one at a time).
     bulletin_thread: threading.Thread | None = None
@@ -137,6 +139,9 @@ def _reported(cfg: Config, providers: dict[str, LLMProvider]) -> list[str]:
     return names
 
 
+_warned_missing_model = False
+
+
 def _build_providers(cfg: Config, token_client: KeycloakTokenClient) -> dict[str, LLMProvider]:
     """Internal provider first; external ones only where this container holds their key."""
     if cfg.provider_name == "replay":
@@ -148,7 +153,12 @@ def _build_providers(cfg: Config, token_client: KeycloakTokenClient) -> dict[str
             model=cfg.llm_model,
         ),
     }
-    if cfg.anthropic_api_key:
+    if cfg.anthropic_api_key and not cfg.anthropic_model:
+        global _warned_missing_model
+        if not _warned_missing_model:
+            _warned_missing_model = True
+            log.error("ANTHROPIC_BASE_URL is not api.anthropic.com and DXOS_ANTHROPIC_MODEL is not set: the anthropic provider is not used")
+    elif cfg.anthropic_api_key:
         providers["anthropic"] = AnthropicProvider(
             api_key=cfg.anthropic_api_key,
             default_model=cfg.anthropic_model,
@@ -508,6 +518,7 @@ def run_once(
                     settings,
                     now,
                     default_provider=cfg.provider_name,
+                    backoff=runtime.summary_backoff,
                 ),
             )
         # Cheap when the mode is off; the web re-checks every condition, so a failed tick only delays the run.
