@@ -1,12 +1,82 @@
 /* SPDX-License-Identifier: MIT
    SPDX-FileCopyrightText: 2026 OpenTea Developers */
 
-/* The dragon fruit palette of spec section 1.4, as edges and marks only, so the text keeps the shared theme's contrast
-   in light and dark mode: white flesh #A3155A, red flesh #8E1446, yellow skin #F2C230, ready to harvest #3F7A1F,
-   a blocking gate #C2410C (always with an icon, so it never reads as the pink of the fruit). The web proxy's CSP allows
-   style-src 'self' only, so the palette is this file of the app, never an inline <style>. */
-.variety-white { box-shadow: inset 6px 0 #A3155A; }
-.variety-red { box-shadow: inset 6px 0 #8E1446; }
-.variety-yellow { box-shadow: inset 6px 0 #F2C230; }
-.ready { box-shadow: inset 6px 0 #3F7A1F; }
-.gate { border-left: 6px solid #C2410C; padding-left: 0.75rem; }
+/* The look of the dragon fruit plugin, on top of the shared /dxos-app.css. Every colour is taken from the fruit:
+   the pink skin, the green tips of its scales, the white or red flesh and its black seeds. The web proxy sends pages
+   with style-src 'self' and no 'unsafe-inline', so all of it lives here, never in a style attribute.
+   Contrast: every text colour below is at least 4.5:1 on the background it sits on, in light and in dark mode. */
+
+/* ---------- 1. Palette ---------- */
+:root {
+  --df-skin: #D6246E;        /* the pink skin: primary buttons, the header */
+  --df-skin-deep: #A3155A;   /* the shade of the skin: hover, headings, links */
+  --df-blush: #FCE4EF;       /* a pale pink: table heads, soft fills */
+  --df-bract: #6BA539;       /* the green tips of the scales: the header edge */
+  --df-stem: #3F7A1F;        /* the green of the stem: secondary buttons, "ready" */
+  --df-flesh: #FBF8F3;       /* the white flesh: the page */
+  --df-red-flesh: #8E1446;
+  --df-yellow-skin: #F2C230;
+  --df-seed: #1F1A1C;        /* the black seeds: text */
+  --df-grey: #6E6266;        /* secondary text */
+  --df-line: #EADFE3;        /* borders */
+  --df-card: #FFFFFF;
+  --df-gate: #C2410C;        /* a refusal of a gate */
+  --df-gate-bg: #FFF1EA;
+  --df-gate-ink: #7C2D12;
+  --df-seed-dots: rgba(31, 26, 28, 0.07);
+
+  /* The shared tokens the base stylesheet reads, coloured like the fruit. */
+  --color-primary: var(--df-skin);
+  --color-primary-hover: var(--df-skin-deep);
+  --color-primary-foreground: #FFFFFF;
+  --color-primary-subtle: var(--df-blush);
+  --color-surface-page: var(--df-flesh);
+  --color-surface-card: var(--df-card);
+  --color-ink-primary: var(--df-seed);
+  --color-border-default: var(--df-line);
+  --color-border-subtle: var(--df-line);
+  --color-surface-overlay: var(--df-card);
+  --color-border-focus: var(--df-skin);
+  --color-info: var(--df-skin-deep);
+  --color-info-subtle: var(--df-blush);
+  --shadow-card: none;
+}
+
+/* Dark mode follows the shared stylesheet: the system choice unless the shell forces a theme. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --df-skin: #F0508E;
+    --df-skin-deep: #F77FAD;
+    --df-blush: #3A1426;
+    --df-bract: #8CC95A;
+    --df-stem: #8CC95A;
+    --df-flesh: #160D11;
+    --df-seed: #F5EDEF;
+    --df-grey: #C7B8BD;
+    --df-line: #43303A;
+    --df-card: #20141A;
+    --df-gate: #FB923C;
+    --df-gate-bg: #33180B;
+    --df-gate-ink: #FED7AA;
+    --df-seed-dots: rgba(245, 237, 239, 0.05);
+    --color-primary-foreground: #2A0614;
+  }
+}
+:root[data-theme="dark"] {
+  --df-skin: #F0508E;
+  --df-skin-deep: #F77FAD;
+  --df-blush: #3A1426;
+  --df-bract: #8CC95A;
+  --df-stem: #8CC95A;
+  --df-flesh: #160D11;
+  --df-seed: #F5EDEF;
+  --df-grey: #C7B8BD;
+  --df-line: #43303A;
+  --df-card: #20141A;
+  --df-gate: #FB923C;
+  --df-gate-bg: #33180B;
+  --df-gate-ink: #FED7AA;
+  --df-seed-dots: rgba(245, 237, 239, 0.05);
+  --color-primary-foreground: #2A0614;
+}
+
