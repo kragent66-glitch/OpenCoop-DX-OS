@@ -9,7 +9,7 @@
 <tbody>
 {{range .Open}}<tr>
 <td><label><input type="checkbox" name="ticket" value="{{.ID}}"> Chọn</label></td>
-<td data-label="Thị trường">{{.Market}}</td>
+<td data-label="Thị trường"><span class="df-market df-market-{{.Market}}">{{.Market}}</span></td>
 <td data-label="Vườn">{{.OrchardCode}}</td>
 <td data-label="Ngày thu">{{day .HarvestedOn}}</td>
 <td data-label="Loại">{{.Grade}}</td>
@@ -38,7 +38,7 @@
 <tbody>
 {{range .Batches}}<tr>
 <td data-label="Ngày">{{day .PackedOn}}</td>
-<td data-label="Thị trường">{{.Market}}</td>
+<td data-label="Thị trường"><span class="df-market df-market-{{.Market}}">{{.Market}}</span></td>
 <td data-label="Cơ sở">{{if .FacilityCode}}{{.FacilityCode}}{{else}}Không ghi{{end}}</td>
 <td data-label="Vào / ra (kg)">{{number .KgIn}} / {{number .KgOut}} ({{.TicketCount}} phiếu)</td>
 <td data-label="Hao hụt">{{printf "%.2f" .ShrinkagePct}}%{{if .ShrinkageReason}} – {{.ShrinkageReason}}{{end}}</td>
@@ -61,7 +61,7 @@
 <tbody>
 {{range .Lots}}<tr>
 <td data-label="Mã lô" class="ready">{{.LotCode}}</td>
-<td data-label="Thị trường">{{.Market}}</td>
+<td data-label="Thị trường"><span class="df-market df-market-{{.Market}}">{{.Market}}</span></td>
 <td data-label="Mã vùng trồng">{{if .PUCCodes}}{{join .PUCCodes ", "}}{{else}}Không có{{end}}</td>
 <td data-label="Cơ sở đóng gói">{{if .PHCCode}}{{.PHCCode}}{{else}}Không có{{end}}</td>
 <td data-label="Kho lạnh">{{if .ColdRoomCode}}{{.ColdRoomCode}}{{else}}Không ghi{{end}}</td>

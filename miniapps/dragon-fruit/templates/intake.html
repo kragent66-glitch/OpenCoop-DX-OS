@@ -32,7 +32,7 @@
 <tbody>
 {{range .Tickets}}<tr>
 <td data-label="Vườn" class="ready">{{.OrchardCode}}{{if .CycleCode}} / {{.CycleCode}}{{end}}</td>
-<td data-label="Thị trường">{{.Market}}</td>
+<td data-label="Thị trường"><span class="df-market df-market-{{.Market}}">{{.Market}}</span></td>
 <td data-label="Loại">{{.Grade}}</td>
 <td data-label="Khối lượng (kg)">{{number .WeightKg}}</td>
 <td data-label="Đơn giá">{{vnd .UnitPriceVND}}</td>
