@@ -96,6 +96,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /batches/{code}/lots/{lot}/remove", s.protected(userRoute, office, s.removeBatchLot))
 	mux.HandleFunc("POST /batches/{code}/irradiation", s.protected(userRoute, office, s.saveIrradiation))
 	mux.HandleFunc("POST /batches/{code}/close", s.protected(userRoute, manager, s.closeBatch))
+	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
+	mux.HandleFunc("GET /agent/phi-watch", s.protected(agentRoute, []string{"agent"}, s.phiWatch))
+	mux.HandleFunc("POST /agent/actions/record-harvest-lot", s.protected(actorRoute, office, s.recordHarvestLot))
+	mux.HandleFunc("POST /agent/actions/notify-phi-ending", s.protected(actorRoute, office, s.notifyPhiEnding))
+	mux.HandleFunc("GET /agent/checks/phi_clear", s.protected(checkRoute, append(append([]string{}, farm...), "accountant"), s.checkPhiClear))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {

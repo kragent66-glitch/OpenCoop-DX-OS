@@ -29,10 +29,12 @@ func main() {
 	switch {
 	case len(args) == 1 && args[0] == "healthcheck":
 		err = healthcheck()
+	case len(args) == 2 && args[0] == "seed-demo":
+		err = runSeed(args[1])
 	case len(args) == 0:
 		err = serve()
 	default:
-		err = errors.New("usage: lychee-orchard [healthcheck]")
+		err = errors.New("usage: lychee-orchard [healthcheck | seed-demo <HTX>]")
 	}
 	if err != nil {
 		log.Print(err)
@@ -78,5 +80,25 @@ func serve() error {
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	return nil
+}
+
+// runSeed is `lychee-orchard seed-demo <HTX>`: it fills the plugin's own tables for the demo, only when the cooperative has no
+// block yet, and prints one summary line.
+func runSeed(htx string) error {
+	if !htxPattern.MatchString(htx) {
+		return errors.New("the cooperative code is 1 to 20 characters: capital letters, digits, - or _")
+	}
+	ctx := context.Background()
+	store, err := NewPgStore(ctx, os.Getenv("DXOS_APP_DB_URL"), dbSchema)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	counts, err := store.Seed(ctx, htx, vnDay(time.Now()))
+	if err != nil {
+		return fmt.Errorf("seed-demo: %w", err)
+	}
+	fmt.Println(counts.Line(htx))
 	return nil
 }

@@ -380,3 +380,52 @@ func TestPGOwnerScopeIsCheckedUnderTheLock(t *testing.T) {
 		t.Fatalf("lot for another farmer: %v", err)
 	}
 }
+
+// The SQL of seed-demo, of the dashboard and of phi-watch against the real tables.
+func TestPGSeedOverviewAndDueTomorrow(t *testing.T) {
+	store, ctx, htx := pgStore(t), context.Background(), "PGA"
+	today := vnDay(time.Now())
+	counts, err := store.Seed(ctx, htx, today)
+	if err != nil || counts != (SeedCounts{Blocks: 4, Sprays: 4, Lots: 2, Batches: 1}) {
+		t.Fatalf("seed = %+v, %v", counts, err)
+	}
+	for _, day := range []string{today, addDays(today, 3)} { // Review Focus 5: a rerun on any day adds nothing
+		if again, err := store.Seed(ctx, htx, day); err != nil || again != (SeedCounts{}) {
+			t.Fatalf("seed again on %s = %+v, %v", day, again, err)
+		}
+	}
+	if other, err := store.Seed(ctx, "PGB", today); err != nil || other.Blocks != 4 {
+		t.Fatalf("another cooperative = %+v, %v", other, err)
+	}
+	o, err := store.Overview(ctx, htx, today)
+	if err != nil || o != (Overview{ActiveBlocks: 4, BlocksInPhi: 2, Kg30Days: 2000, OpenBatches: 1}) {
+		t.Fatalf("overview = %+v, %v", o, err)
+	}
+	due, err := store.DueTomorrow(ctx, htx, addDays(today, 1), 10)
+	if err != nil || len(due) != 1 || due[0].BlockCode != "B4" || due[0].Until != addDays(today, 1) {
+		t.Fatalf("due tomorrow = %+v, %v", due, err)
+	}
+	if v, _ := store.PhiClear(ctx, htx, "B2", today); v.OK || v.Product != "Azoxystrobin" || v.Until != addDays(today, 11) {
+		t.Errorf("B2 verdict = %+v", v)
+	}
+	if v, _ := store.PhiClear(ctx, htx, "B1", today); !v.OK {
+		t.Errorf("B1 verdict = %+v", v)
+	}
+	_, lots, found, err := store.Batch(ctx, htx, batchCode(htx, today, 1))
+	if err != nil || !found || len(lots) != 2 {
+		t.Fatalf("seeded batch = %+v, %v, %v", lots, found, err)
+	}
+	// the seeded lots passed no gate but would pass it: B1 and B3 were harvested on or after their phi_until
+	sprays, _ := store.Sprays(ctx, htx, "", 10)
+	for _, l := range lots {
+		var ofBlock []Spray
+		for _, s := range sprays {
+			if s.BlockCode == l.BlockCode {
+				ofBlock = append(ofBlock, s)
+			}
+		}
+		if ok, _, _ := phiClearOn(ofBlock, l.HarvestedOn); !ok || l.PhiBreach {
+			t.Errorf("seeded lot %+v", l)
+		}
+	}
+}

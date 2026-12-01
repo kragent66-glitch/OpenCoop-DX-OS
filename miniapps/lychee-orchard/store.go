@@ -131,6 +131,12 @@ type PhiVerdict struct {
 	Until, Product    string
 }
 
+// Overview is the four numbers of the dashboard.
+type Overview struct{ ActiveBlocks, BlocksInPhi, Kg30Days, OpenBatches int }
+
+// PhiEnding is a block whose last interval ends on a given day.
+type PhiEnding struct{ BlockCode, Until string }
+
 // TxResult is what a transaction wrote, handed to its TxHook: the audit entries are built from it. Only the fields of
 // the method that ran are set.
 type TxResult struct {
@@ -163,8 +169,15 @@ func (e *NotYourBlockError) Error() string {
 
 type PhiBlockedError struct{ Block, Until, Product string }
 
-func (e *PhiBlockedError) Error() string {
-	return fmt.Sprintf("Khối %s còn trong thời gian cách ly đến %s (thuốc %s); chưa thu được.", e.Block, e.Until, e.Product)
+func (e *PhiBlockedError) Error() string { return e.text() }
+
+// text is the sentence of the page and of the check, with the day as dd/mm/yyyy.
+func (e *PhiBlockedError) text() string {
+	until := e.Until
+	if len(until) == 10 {
+		until = until[8:] + "/" + until[5:7] + "/" + until[:4]
+	}
+	return fmt.Sprintf("Khối %s còn trong thời gian cách ly đến %s (thuốc %s); chưa thu được.", e.Block, until, e.Product)
 }
 
 type RuleError struct{ MessageVI string }
@@ -208,6 +221,12 @@ type Store interface {
 	RemoveLot(ctx context.Context, htx, batch, lot string) error
 	SaveIrradiation(ctx context.Context, htx, batch string, r Irradiation) error
 	CloseBatch(ctx context.Context, htx, batch, bySub string, hook TxHook) (ExportBatch, []HarvestLot, error)
+
+	Overview(ctx context.Context, htx, today string) (Overview, error)
+	// DueTomorrow lists the active blocks whose latest phi_until is the given day and that have no lot dated that day.
+	DueTomorrow(ctx context.Context, htx, tomorrow string, limit int) ([]PhiEnding, error)
+	// Seed writes the demo of spec 4.6 relative to today, only when the cooperative has no block yet; no window checks.
+	Seed(ctx context.Context, htx, today string) (SeedCounts, error)
 }
 
 const (
@@ -273,7 +292,19 @@ WHERE htx_code = $1 AND starts_with(batch_code, $2::text) AND substring(batch_co
 	sqlDetachLot      = `UPDATE harvest_lots SET export_batch_code = NULL WHERE htx_code = $1 AND export_batch_code = $2 AND lot_code = $3`
 	sqlSetIrradiation = `UPDATE export_batches SET irradiation_facility = $3, irradiated_on = $4::date, irradiation_dose_kgy = $5::float8, irradiation_cert_no = $6
 WHERE htx_code = $1 AND batch_code = $2`
-	sqlCloseBatch = `UPDATE export_batches SET status = 'CLOSED', closed_at = now(), closed_by_sub = $3 WHERE htx_code = $1 AND batch_code = $2 AND status = 'OPEN'`
+	sqlOverview = `SELECT
+  (SELECT count(*) FROM orchard_blocks WHERE htx_code = $1 AND active),
+  (SELECT count(*) FROM orchard_blocks b WHERE b.htx_code = $1 AND b.active AND EXISTS
+    (SELECT 1 FROM spray_logs s WHERE s.htx_code = b.htx_code AND s.block_code = b.code AND s.voided_at IS NULL AND s.phi_until > $2::date)),
+  (SELECT COALESCE(sum(quantity_kg), 0) FROM harvest_lots WHERE htx_code = $1 AND harvested_on > $2::date - 30 AND harvested_on <= $2::date),
+  (SELECT count(*) FROM export_batches WHERE htx_code = $1 AND status = 'OPEN')`
+	sqlDueTomorrow = `SELECT b.code, to_char(m.until, 'YYYY-MM-DD') FROM orchard_blocks b
+JOIN (SELECT block_code, max(phi_until) AS until FROM spray_logs WHERE htx_code = $1 AND voided_at IS NULL GROUP BY block_code) m ON m.block_code = b.code
+WHERE b.htx_code = $1 AND b.active AND m.until = $2::date
+  AND NOT EXISTS (SELECT 1 FROM harvest_lots l WHERE l.htx_code = b.htx_code AND l.block_code = b.code AND l.harvested_on = $2::date)
+ORDER BY b.code LIMIT $3`
+	sqlCountBlocks = `SELECT count(*) FROM orchard_blocks WHERE htx_code = $1`
+	sqlCloseBatch  = `UPDATE export_batches SET status = 'CLOSED', closed_at = now(), closed_by_sub = $3 WHERE htx_code = $1 AND batch_code = $2 AND status = 'OPEN'`
 )
 
 // allSQL lists every statement, for the test that checks them all.
@@ -283,7 +314,7 @@ var allSQL = []string{
 	sqlListSprays, sqlLiveSprays, sqlInsertSpray, sqlVoidSpray,
 	sqlListLots, sqlBlockLots, sqlLockLots, sqlSetBreach, sqlMaxLotNumber, sqlInsertLot,
 	sqlListBatches, sqlGetBatch, sqlLockBatch, sqlMaxBatchNo, sqlInsertBatch, sqlBatchLots, sqlBatchLotsLock, sqlCountBatchLots,
-	sqlLotState, sqlAttachLot, sqlDetachLot, sqlSetIrradiation, sqlCloseBatch,
+	sqlLotState, sqlAttachLot, sqlDetachLot, sqlSetIrradiation, sqlCloseBatch, sqlOverview, sqlDueTomorrow, sqlCountBlocks,
 }
 
 // maxCodeAttempts is how often a lot or batch is numbered again after a clash on the unique key.
@@ -843,4 +874,79 @@ func (s *PgStore) CloseBatch(ctx context.Context, htx, batch, bySub string, hook
 		return ExportBatch{}, nil, err
 	}
 	return closed, lots, nil
+}
+
+func (s *PgStore) Overview(ctx context.Context, htx, today string) (Overview, error) {
+	var o Overview
+	err := s.pool.QueryRow(ctx, sqlOverview, htx, today).Scan(&o.ActiveBlocks, &o.BlocksInPhi, &o.Kg30Days, &o.OpenBatches)
+	return o, err
+}
+
+func (s *PgStore) DueTomorrow(ctx context.Context, htx, tomorrow string, limit int) ([]PhiEnding, error) {
+	rows, err := s.pool.Query(ctx, sqlDueTomorrow, htx, tomorrow, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (PhiEnding, error) {
+		var e PhiEnding
+		err := row.Scan(&e.BlockCode, &e.Until)
+		return e, err
+	})
+}
+
+// Seed writes the demo in one transaction, only when the cooperative has no block: a run on another day adds nothing.
+func (s *PgStore) Seed(ctx context.Context, htx, today string) (SeedCounts, error) {
+	var counts SeedCounts
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var existing int
+		if err := tx.QueryRow(ctx, sqlCountBlocks, htx).Scan(&existing); err != nil {
+			return err
+		}
+		if existing > 0 {
+			return nil
+		}
+		plan := demoPlan()
+		ids := map[string]string{}
+		for _, p := range plan.Products {
+			saved, err := scanProduct(tx.QueryRow(ctx, sqlSaveProduct, htx, p.Name, p.ActiveIngredient, p.PhiDays))
+			if err != nil {
+				return err
+			}
+			ids[saved.Name] = saved.ID
+		}
+		for _, b := range plan.Blocks {
+			if _, err := tx.Exec(ctx, sqlSaveBlock, htx, b.Code, b.Name, b.HouseholdID, b.HouseholdUserID, b.AreaM2, b.TreeCount, defaultVariety, b.PUC, b.GlobalGAP); err != nil {
+				return err
+			}
+			counts.Blocks++
+		}
+		for _, x := range plan.sprays(today) {
+			if _, err := tx.Exec(ctx, sqlInsertSpray, htx, x.BlockCode, x.SprayedOn, ids[x.ProductName], x.DoseAmount, x.DoseUnit, x.Tanks, x.PhiDays, x.RecordedBySub, x.RecordedByName); err != nil {
+				return err
+			}
+			counts.Sprays++
+		}
+		lots := plan.lots(today)
+		for _, l := range lots {
+			if _, err := tx.Exec(ctx, sqlInsertLot, htx, l.Code, l.BlockCode, l.HarvestedOn, l.QuantityKg, l.PUC, l.GlobalGAP, l.PhiClearFrom, l.Source, l.RecordedBySub, l.RecordedByName, ""); err != nil {
+				return err
+			}
+			counts.Lots++
+		}
+		code := batchCode(htx, today, 1)
+		if _, err := tx.Exec(ctx, sqlInsertBatch, htx, code, "US", "PH-LN01", "seed-demo", "Dữ liệu mẫu"); err != nil {
+			return err
+		}
+		for _, l := range lots {
+			if _, err := tx.Exec(ctx, sqlAttachLot, htx, code, l.Code); err != nil {
+				return err
+			}
+		}
+		counts.Batches++
+		return nil
+	})
+	if err != nil {
+		return SeedCounts{}, err
+	}
+	return counts, nil
 }

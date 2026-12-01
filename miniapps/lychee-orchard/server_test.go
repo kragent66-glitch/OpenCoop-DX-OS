@@ -126,10 +126,21 @@ var (
 
 // do sends a request through the gateway guard; form (nil for none) is sent as a form post.
 func do(server *Server, method, path, authorization string, form url.Values, extra ...string) *httptest.ResponseRecorder {
-	body, contentType := "", ""
-	if form != nil {
-		body, contentType = form.Encode(), "application/x-www-form-urlencoded"
+	if form == nil {
+		return doRaw(server, method, path, authorization, "", "", extra...)
 	}
+	return doRaw(server, method, path, authorization, "application/x-www-form-urlencoded", form.Encode(), extra...)
+}
+
+// doJSON sends a JSON body ("" for none), as the web does to an action or a check.
+func doJSON(server *Server, method, path, authorization, body string, extra ...string) *httptest.ResponseRecorder {
+	if body == "" {
+		return doRaw(server, method, path, authorization, "", "", extra...)
+	}
+	return doRaw(server, method, path, authorization, "application/json", body, extra...)
+}
+
+func doRaw(server *Server, method, path, authorization, contentType, body string, extra ...string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("X-Dxos-App-Gateway", testSecret)
 	if contentType != "" {

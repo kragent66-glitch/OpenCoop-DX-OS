@@ -623,3 +623,94 @@ func TestOwnerSubIsCheckedUnderTheBlockLock(t *testing.T) {
 		t.Errorf("a lot for another household: %v", err)
 	}
 }
+
+func (f *fakeStore) Overview(_ context.Context, htx, today string) (Overview, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var o Overview
+	for code, b := range f.blocks[htx] {
+		if !b.Active {
+			continue
+		}
+		o.ActiveBlocks++
+		if clear, _, _ := phiClearOn(f.blockSprays(htx, code), today); !clear {
+			o.BlocksInPhi++
+		}
+	}
+	for _, l := range f.lots[htx] {
+		if l.HarvestedOn > addDays(today, -30) && l.HarvestedOn <= today {
+			o.Kg30Days += l.QuantityKg
+		}
+	}
+	for _, b := range f.batches[htx] {
+		if b.Status == "OPEN" {
+			o.OpenBatches++
+		}
+	}
+	return o, f.fail("Overview")
+}
+
+func (f *fakeStore) DueTomorrow(_ context.Context, htx, tomorrow string, limit int) ([]PhiEnding, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []PhiEnding
+	for code, b := range f.blocks[htx] {
+		if !b.Active {
+			continue
+		}
+		_, until, _ := phiClearOn(f.blockSprays(htx, code), "")
+		if until != tomorrow {
+			continue
+		}
+		hasLot := false
+		for _, l := range f.lots[htx] {
+			hasLot = hasLot || l.BlockCode == code && l.HarvestedOn == tomorrow
+		}
+		if !hasLot {
+			out = append(out, PhiEnding{BlockCode: code, Until: until})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].BlockCode < out[j].BlockCode })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, f.fail("DueTomorrow")
+}
+
+func (f *fakeStore) Seed(_ context.Context, htx, today string) (SeedCounts, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.blocks[htx]) > 0 {
+		return SeedCounts{}, nil
+	}
+	plan := demoPlan()
+	ids := map[string]string{}
+	for _, p := range plan.Products {
+		f.nextID++
+		p.ID, p.Approved = fmt.Sprintf("00000000-0000-4000-8000-%012d", f.nextID), true
+		ids[p.Name] = p.ID
+		f.products[htx] = append(f.products[htx], p)
+	}
+	f.blocks[htx] = map[string]Block{}
+	var counts SeedCounts
+	for _, b := range plan.Blocks {
+		b.Active, b.Variety = true, defaultVariety
+		f.blocks[htx][b.Code] = b
+		counts.Blocks++
+	}
+	for _, x := range plan.sprays(today) {
+		f.nextID++
+		x.ID, x.ProductID = fmt.Sprintf("00000000-0000-4000-9000-%012d", f.nextID), ids[x.ProductName]
+		f.sprays[htx] = append(f.sprays[htx], x)
+		counts.Sprays++
+	}
+	code := batchCode(htx, today, 1)
+	for _, l := range plan.lots(today) {
+		l.ExportBatchCode = code
+		f.lots[htx] = append(f.lots[htx], l)
+		counts.Lots++
+	}
+	f.batches[htx] = append(f.batches[htx], ExportBatch{Code: code, Market: "US", PackhouseCode: "PH-LN01", Status: "OPEN"})
+	counts.Batches++
+	return counts, nil
+}

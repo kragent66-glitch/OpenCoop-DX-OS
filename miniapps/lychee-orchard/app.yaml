@@ -22,6 +22,57 @@ routes:
     /products: [officer, manager]
     /lots: [officer, manager]
     /batches: [officer, manager]
+    /dashboards: [officer, manager]
+    /agent: [officer, manager]
+agent:
+  checks_path: /agent/checks
+  actions:
+    - name: record_harvest_lot
+      title_vi: Ghi lô vải thu hoạch
+      risk: medium
+      money: false
+      food_safety: true
+      approver_roles: [officer, manager]
+      path: /agent/actions/record-harvest-lot
+      origins: [user]
+      starters: [farmer, officer, manager]
+      editable: [quantity_kg]
+      photo: optional
+      payload:
+        type: object
+        required: [block_code, quantity_kg]
+        additionalProperties: false
+        properties:
+          block_code: { type: string, minLength: 1, maxLength: 40 }
+          quantity_kg: { type: integer, minimum: 1 }
+      preview_vi: "Khối {block_code}: thu {quantity_kg} kg vải"
+      guardrails:
+        bounds:
+          quantity_kg: { max: 10000, reason_vi: "Một lô thu trong ngày trên 10 tấn từ một khối vườn là bất thường; kiểm lại số kg." }
+        checks: [phi_clear]
+      intake:
+        examples_vi: ["khối B1 thu 800 kg vải"]
+        fields:
+          block_code: { description_vi: "Mã khối vườn, ví dụ B1" }
+          quantity_kg: { description_vi: "Số kg vải thu được, số nguyên" }
+    - name: notify_phi_ending
+      title_vi: Báo khối vườn sắp hết thời gian cách ly
+      risk: medium
+      money: false
+      food_safety: true
+      approver_roles: [manager, officer]
+      path: /agent/actions/notify-phi-ending
+      payload:
+        type: object
+        required: [block_code]
+        additionalProperties: false
+        properties:
+          block_code: { type: string, minLength: 1, maxLength: 40 }
+      preview_vi: "Báo hộ và cán bộ: khối {block_code} hết thời gian cách ly ngày {phi_until}"
+  workers:
+    - { name: phi-watch, path: /agent/phi-watch, every_minutes: 1440 }
+dashboards:
+  - { id: overview, title_vi: Tổng quan vườn vải, path: /dashboards/overview, roles: [manager, officer] }
 menu:
   - { label: Khối vườn, path: /blocks, roles: [farmer, officer, manager] }
   - { label: Nhật ký phun, path: /sprays, roles: [farmer, officer, manager] }
@@ -36,7 +87,7 @@ store:
 
     Khoá cách ly: lô thu hoạch chỉ ghi được khi ngày thu không sớm hơn ngày hết cách ly lớn nhất của mọi lần phun chưa huỷ của khối, kể cả lần phun ghi muộn. Ngày thu chỉ được lùi tối đa 3 ngày, ngày phun tối đa 7 ngày. Một lần phun ghi sau khi đã có lô thì lô đó được đánh dấu vi phạm và không vào được lô xuất khẩu; trưởng HTX huỷ được một lần phun ghi nhầm và cờ được tính lại. Luật này chạy trong ứng dụng dưới khoá dòng khối vườn, không phải ràng buộc của cơ sở dữ liệu.
 
-    Lô xuất khẩu gom tối đa 40 lô thu hoạch cho một thị trường; thị trường Hoa Kỳ và Úc cần đủ hồ sơ chiếu xạ mới đóng được lô. Khi đóng lô, ứng dụng ghi kiểm toán và phát sự kiện export_batch.closed (sản lượng gộp theo hộ, không tên, không tiền). Nông hộ chỉ ghi nhật ký phun trên khối của chính hộ mình.
+    Lô xuất khẩu gom tối đa 40 lô thu hoạch cho một thị trường; thị trường Hoa Kỳ và Úc cần đủ hồ sơ chiếu xạ mới đóng được lô. Khi đóng lô, ứng dụng ghi kiểm toán và phát sự kiện export_batch.closed (sản lượng gộp theo hộ, không tên, không tiền). Nông hộ chỉ ghi nhật ký phun trên khối của chính hộ mình. Hằng ngày ứng dụng đề xuất báo các khối hết cách ly ngày mai; nông hộ nhắn số kg thu được thì lô chỉ được ghi sau khi cán bộ duyệt và vẫn qua khoá cách ly.
   data:
     - Khối vườn (mã, tên, diện tích, số cây, giống, mã số vùng trồng, số chứng nhận GlobalGAP, hộ và tài khoản của hộ)
     - Danh mục thuốc (tên, hoạt chất, số ngày cách ly, đã duyệt chưa)

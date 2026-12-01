@@ -63,7 +63,7 @@ func failure(err error) (int, string) {
 	case errors.As(err, &window):
 		return http.StatusBadRequest, fmt.Sprintf("Ngày %s phải từ %s đến %s.", fieldLabels[window.Field], viDay(window.Min), viDay(window.Max))
 	case errors.As(err, &blocked):
-		return http.StatusConflict, fmt.Sprintf("Khối %s còn trong thời gian cách ly đến %s (thuốc %s); chưa thu được.", blocked.Block, viDay(blocked.Until), blocked.Product)
+		return http.StatusConflict, blocked.text()
 	case errors.As(err, &notYours):
 		return http.StatusForbidden, notYours.Error()
 	case errors.As(err, &rule):
