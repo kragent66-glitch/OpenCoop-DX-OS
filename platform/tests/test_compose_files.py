@@ -242,7 +242,7 @@ def test_relay_token_is_passed_from_the_operator_environment_only():
 def test_agent_containers_are_hardened(service):
     svc = load_compose(COMPOSE)[service]
     assert svc["read_only"] is True
-    assert svc["tmpfs"] == ["/tmp:size=16m"]
+    assert svc["tmpfs"] == ["/tmp:size=16m,mode=1777"]
     assert svc["cap_drop"] == ["ALL"]
     assert svc["security_opt"] == ["no-new-privileges:true"]
     assert svc["pids_limit"] == 64
@@ -458,7 +458,7 @@ def test_zalo_relay_reaches_the_web_on_the_internal_port_and_takes_app_keys_from
 def test_zalo_container_is_hardened_and_started_with_the_agent_extras():
     svc = load_compose(COMPOSE)["dxos-zalo"]
     assert svc["mem_limit"] == "128m" and svc["read_only"] is True and svc["cap_drop"] == ["ALL"]
-    assert svc["tmpfs"] == ["/tmp:size=16m"] and svc["pids_limit"] == 64 and svc["cpus"] == "0.5"
+    assert svc["tmpfs"] == ["/tmp:size=16m,mode=1777"] and svc["pids_limit"] == 64 and svc["cpus"] == "0.5"
     assert "/tmp/dxos-zalo.heartbeat" in svc["healthcheck"]["test"][3]
     makefile = (ROOT / "Makefile").read_text()
     assert "EXTRAS_AGENT := dxos-agent dxos-telegram dxos-zalo" in makefile
@@ -681,6 +681,15 @@ def test_release_pulls_the_outbox_image_and_the_image_is_built_and_published():
     assert "- \\`${prefix}-outbox:${VERSION}\\`" in (ROOT / ".github" / "workflows" / "release.yml").read_text()
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert readme.count("dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo") == 2  # first start and upgrade pull lists
+
+
+def test_every_tmp_tmpfs_keeps_its_mode_after_a_restart():
+    # A tmpfs on a mount point the image lacks (FROM scratch) comes back 0755 root after `docker restart`, so a non-root process can no
+    # longer write its heartbeat and the container stays unhealthy; an explicit mode=1777 survives the restart.
+    for name, svc in load_compose(COMPOSE).items():
+        for entry in svc.get("tmpfs", []):
+            if entry.split(":")[0] == "/tmp":
+                assert "mode=1777" in entry, f"{name}: {entry}"
 
 
 def test_mattermost_has_its_database_and_runs_on_arm64_hosts():

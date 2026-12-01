@@ -143,10 +143,13 @@ func (s *Server) addLighting(w http.ResponseWriter, r *http.Request, c Claims) {
 		return
 	}
 	log := LightingLog{OrchardID: orchard.ID, CycleID: cycle.ID, StartedOn: started, Nights: nights, PillarsLit: pillars,
-		KWh: kwh, CostVND: cost, AdvancedByHTX: c.Office() && r.Form.Get("advanced_by_htx") == "on", RecordedBySub: c.Sub}
+		KWh: kwh, CostVND: cost, AdvancedByHTX: c.Office() && r.Form.Get("advanced_by_htx") == "on", RecordedBySub: c.Sub, HouseholdID: orchard.HouseholdID}
 	if err := s.store.AddLighting(r.Context(), c.Htx, log); err != nil {
 		s.serverError(w, "add lighting", err)
 		return
+	}
+	if log.AdvancedByHTX {
+		s.sendEvents(r.Context(), c.Htx)
 	}
 	s.redirect(w, r, "/field/orchards/"+orchard.Code)
 }
