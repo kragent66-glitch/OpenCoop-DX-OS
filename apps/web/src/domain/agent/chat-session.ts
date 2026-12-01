@@ -6,6 +6,14 @@ export type ChatWorkflowKind = 'intake' | 'sales' | 'cs' | 'general'
 export type ChatSessionStatus = 'open' | 'handed_off' | 'closed'
 export type ChatMessageRole = 'user' | 'assistant' | 'staff'
 
+/** The four-part summary of a customer conversation (each at most 300 characters). */
+export interface SummaryParts {
+  chu_de: string
+  yeu_cau: string
+  trang_thai: string
+  viec_can_lam: string
+}
+
 export interface ChatSession {
   id: string
   htxCode: string

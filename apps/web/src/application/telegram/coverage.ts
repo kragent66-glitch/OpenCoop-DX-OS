@@ -178,6 +178,15 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/agent/app-requests/[id]/answer',
     'POST /api/agent/app-requests/[id]/cancel',
     'GET /api/agent/app-requests/[id]/files/[name]',
+    // Customer conversations and the care switch: the staff screen only; a customer's chat is never reachable from the assistant.
+    'GET /api/agent/conversations',
+    'GET /api/agent/conversations/[id]',
+    'POST /api/agent/conversations/[id]/takeover',
+    'POST /api/agent/conversations/[id]/release',
+    'POST /api/agent/conversations/[id]/close',
+    'POST /api/agent/conversations/[id]/messages',
+    'GET /api/agent/settings/care',
+    'PUT /api/agent/settings/care',
   ],
   none: [
     // Web-only officer and manager screen: the journal's open A1 verdicts, not a chat read.

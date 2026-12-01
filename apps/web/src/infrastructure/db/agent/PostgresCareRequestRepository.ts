@@ -43,6 +43,19 @@ export class PostgresCareRequestRepository implements CareRequestRepository {
     return rows[0]?.enabled === true
   }
 
+  /** The manager's switch; the audit trigger of `agent_settings` records the row change under `actor`. */
+  async setCareEnabled(htxCode: string, enabled: boolean, actor: string): Promise<void> {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
+      await tx.$executeRaw`
+        INSERT INTO platform.agent_settings (htx_code, agent, enabled)
+        VALUES (${htxCode}, ${CUSTOMER_CARE_AGENT}, ${enabled})
+        ON CONFLICT (htx_code, agent) DO UPDATE SET enabled = EXCLUDED.enabled
+        WHERE platform.agent_settings.enabled IS DISTINCT FROM EXCLUDED.enabled
+      `
+    })
+  }
+
   async enqueue(input: { htxCode: string; sessionId: string; text: string; grounding: Record<string, unknown> }): Promise<string | null> {
     const rows = await prisma.$queryRaw<{ id: string }[]>`
       INSERT INTO platform.care_requests (htx_code, session_id, text, grounding)

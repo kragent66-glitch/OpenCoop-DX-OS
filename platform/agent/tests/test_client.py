@@ -177,3 +177,14 @@ def test_a_worker_call_for_an_event_passes_the_event_in_the_query_and_waits_10_s
     params = {"event_id": 7, "topic": "telemetry.reading.threshold_crossed", "subject": "pond:A 1"}
     assert gateway.get_app_worker("shrimp-farm", "/agent/pond-watch", params) == [{"action": "a"}]
     assert seen == [("GET", "http://gateway/apps/shrimp-farm/agent/pond-watch?event_id=7&topic=telemetry.reading.threshold_crossed&subject=pond%3AA+1", 10.0)]
+
+
+def test_post_session_summary_sends_the_four_parts_only_when_given():
+    calls: list = []
+    gateway = _gateway_with({"ok": True}, calls=calls)
+    parts = {"chu_de": "a", "yeu_cau": "b", "trang_thai": "c", "viec_can_lam": "d"}
+
+    assert gateway.post_session_summary("s1", "text", 8, run_id="r1", summary_parts=parts) is True
+    assert gateway.post_session_summary("s1", "text", 9) is True
+    assert calls[0][2] == {"session_id": "s1", "summary": "text", "summarized_turn": 8, "run_id": "r1", "summary_parts": parts}
+    assert "summary_parts" not in calls[1][2]

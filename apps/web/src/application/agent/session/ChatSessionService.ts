@@ -11,6 +11,7 @@ import {
   type ChatSessionChannel,
   ChatWorkflowKind,
   SessionPromptContext,
+  type SummaryParts,
   UnsummarizedSessionSlice,
 } from '@/domain/agent/chat-session'
 import type { ChatSessionRepository } from '@/domain/agent/ports/ChatSessionRepository'
@@ -208,7 +209,8 @@ export class ChatSessionService {
     return this.repo.listUnsummarized(htxCode, DEFAULT_SUMMARY_MIN_DELTA, limit, DEFAULT_SUMMARY_TURNS_LIMIT)
   }
 
-  applySummary(htxCode: string, sessionId: string, summary: string, summarizedTurn: number): Promise<boolean> {
-    return this.repo.saveSummary(htxCode, sessionId, summary.trim().slice(0, 1200), summarizedTurn)
+  applySummary(htxCode: string, sessionId: string, summary: string, summarizedTurn: number, parts?: SummaryParts): Promise<boolean> {
+    const text = summary.trim().slice(0, 1200)
+    return parts ? this.repo.saveSummary(htxCode, sessionId, text, summarizedTurn, parts) : this.repo.saveSummary(htxCode, sessionId, text, summarizedTurn)
   }
 }

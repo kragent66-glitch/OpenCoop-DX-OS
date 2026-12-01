@@ -8,7 +8,7 @@ import type { ChatSession } from '@/domain/agent/chat-session'
 type Sess = Pick<ChatSession, 'id' | 'htxCode' | 'channel' | 'externalUserId' | 'status'> & { entered: number }
 
 /** In-memory sessions with the one rule the repository enforces: a live session (open or handed_off) is resumed, never duplicated. */
-function setup(opts: { known?: string[]; enabled?: string[]; phone?: string | null } = {}) {
+function setup(opts: { known?: string[]; enabled?: string[]; phone?: string | null; failOptOut?: boolean } = {}) {
   const store: Sess[] = []
   let tick = 0
   const messages: { sessionId: string; text: string }[] = []
@@ -32,14 +32,18 @@ function setup(opts: { known?: string[]; enabled?: string[]; phone?: string | nu
     if (found) found.status = 'closed' as never
   })
   const enqueueReply = jest.fn(async () => 'req-1')
+  const optOutCustomer = jest.fn(async (..._a: unknown[]) => {
+    if (opts.failOptOut) throw new Error('db down')
+  })
   const known = opts.known ?? ['TC', 'ST']
   const entry = new CareEntry({
     profileOf: async (code) => (known.includes(code) ? { name: `HTX ${code}`, phone: opts.phone === undefined ? '0912 345 678' : opts.phone } : null),
     enabled: async (code) => (opts.enabled ?? ['TC', 'ST']).includes(code),
     sessions: { ...sessions, close: closeCareSession as never },
     enqueueReply,
+    optOutCustomer,
   })
-  return { entry, store, messages, sessions, enqueueReply, closeCareSession }
+  return { entry, store, messages, sessions, enqueueReply, closeCareSession, optOutCustomer }
 }
 
 describe('CareEntry.start', () => {
@@ -135,5 +139,57 @@ describe('CareEntry.route', () => {
     await entry.start('telegram', 'TC', '42')
     enabled.length = 0
     expect(await entry.route('telegram', '42', 'x')).toEqual({ handled: true, htxCode: 'TC', reply: 'HTX tạm ngừng tư vấn qua đây, mời liên hệ trực tiếp HTX.' })
+  })
+})
+
+describe('CareEntry opt-out', () => {
+  it.each([
+    ['telegram', '/dung', '/start shop_TC'],
+    ['telegram', '/DUNG@TeaBot', '/start shop_TC'],
+    ['zalo', 'dừng', 'mua TC'],
+    ['zalo', ' Dừng ', 'mua TC'],
+  ] as const)('%s %p opts the customer out, confirms, and nothing reaches the AI or the transcript', async (channel, text, comeBack) => {
+    const { entry, messages, enqueueReply, optOutCustomer } = setup()
+    await entry.start(channel, 'TC', '42')
+    const out = await entry.route(channel, '42', text)
+    expect(out).toMatchObject({ handled: true, htxCode: 'TC' })
+    expect(out.reply).toBe(`Bạn sẽ không nhận tin tự động từ HTX nữa. Nhắn ${comeBack} nếu muốn trò chuyện lại.`)
+    expect(optOutCustomer).toHaveBeenCalledWith('TC', channel, '42')
+    expect(messages).toEqual([])
+    expect(enqueueReply).not.toHaveBeenCalled()
+  })
+
+  it('still works when the cooperative has turned care off', async () => {
+    const { entry, optOutCustomer, store } = setup({ enabled: ['TC'] })
+    await entry.start('telegram', 'TC', '42')
+    ;(store[0] as { htxCode: string }).htxCode = 'ST'
+    expect((await entry.route('telegram', '42', '/dung')).reply).toContain('không nhận tin')
+    expect(optOutCustomer).toHaveBeenCalledWith('ST', 'telegram', '42')
+  })
+
+  it('does not treat the other channel word or a longer sentence as an opt-out', async () => {
+    const { entry, optOutCustomer, enqueueReply } = setup()
+    await entry.start('telegram', 'TC', '42')
+    await entry.route('telegram', '42', 'dừng')
+    await entry.route('telegram', '42', '/dung lai giup')
+    await entry.start('zalo', 'TC', '7')
+    await entry.route('zalo', '7', '/dung')
+    expect(optOutCustomer).not.toHaveBeenCalled()
+    expect(enqueueReply).toHaveBeenCalledTimes(3)
+  })
+
+  it('a sender with no live session is not opted out', async () => {
+    const { entry, optOutCustomer } = setup()
+    expect(await entry.route('telegram', '99', '/dung')).toEqual({ handled: false })
+    expect(optOutCustomer).not.toHaveBeenCalled()
+  })
+
+  it('a failing opt-out does not throw: the customer is told to retry and nothing reaches the AI', async () => {
+    const { entry, enqueueReply, messages } = setup({ failOptOut: true })
+    await entry.start('telegram', 'TC', '42')
+    const out = await entry.route('telegram', '42', '/dung')
+    expect(out).toMatchObject({ handled: true, reply: expect.stringContaining('thử lại') })
+    expect(enqueueReply).not.toHaveBeenCalled()
+    expect(messages).toEqual([])
   })
 })

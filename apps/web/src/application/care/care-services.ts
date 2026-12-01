@@ -10,6 +10,7 @@ import { PostgresCareReplyWriter } from '@/infrastructure/db/care/PostgresCareRe
 import { PrismaCareGroundingSource } from '@/infrastructure/db/care/PrismaCareGroundingSource'
 import { CareEntry } from './CareEntry'
 import { CareService } from './CareService'
+import { ConversationService } from './ConversationService'
 import { CareGroundingBuilder } from './grounding'
 
 function origin(): string {
@@ -40,6 +41,9 @@ export function careEntry(): CareEntry {
     enabled: (htxCode) => new PostgresCareRequestRepository().isCareEnabled(htxCode),
     sessions: new ChatSessionService(new PostgresChatSessionRepository()),
     enqueueReply: enqueueCareReply,
+    optOutCustomer: async (htxCode, channel, externalUserId) => {
+      await new PostgresChatSessionRepository().optOutCustomer(htxCode, channel, externalUserId)
+    },
   })
 }
 
@@ -49,4 +53,14 @@ export function careEntry(): CareEntry {
  */
 export function enqueueCareReply(htxCode: string, sessionId: string, text: string): Promise<string | null> {
   return careService().enqueueForCustomerMessage(htxCode, sessionId, text)
+}
+
+/** The conversations screen's service: list, detail, takeover, release, close and staff replies, with audit. */
+export function conversationService(): ConversationService {
+  const writer = new PostgresCareReplyWriter()
+  return new ConversationService({
+    sessions: new ChatSessionService(new PostgresChatSessionRepository()),
+    staffReplies: writer,
+    actions: writer,
+  })
 }

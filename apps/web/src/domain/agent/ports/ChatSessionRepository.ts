@@ -12,6 +12,7 @@ import type {
   CareSessionFilter,
   CareSessionListItem,
   ChatSessionStatus,
+  SummaryParts,
 } from '@/domain/agent/chat-session'
 
 export interface OpenChatSessionInput {
@@ -53,8 +54,8 @@ export interface ChatSessionRepository {
   /** Closes one session if it is still open and idle since before `idleBefore`; false when a concurrent message already moved on. */
   closeIdleSession(htxCode: string, sessionId: string, idleBefore: Date): Promise<boolean>
   listUnsummarized(htxCode: string, minDelta: number, limit: number, maxTurns: number): Promise<UnsummarizedSessionSlice[]>
-  /** Stores the summary only when `summarizedTurn` is newer than the stored one and not beyond `turn_count`; false otherwise. */
-  saveSummary(htxCode: string, sessionId: string, summary: string, summarizedTurn: number): Promise<boolean>
+  /** Stores the summary (and the four parts of a customer session, when given) only when `summarizedTurn` is newer than the stored one and not beyond `turn_count`; false otherwise. */
+  saveSummary(htxCode: string, sessionId: string, summary: string, summarizedTurn: number, parts?: SummaryParts): Promise<boolean>
 
   /** Customer care: sales/cs sessions of this cooperative for the conversations screen, newest first. */
   listCareSessions(htxCode: string, filter: CareSessionFilter, page: { limit: number; offset: number }): Promise<{ items: CareSessionListItem[]; total: number }>

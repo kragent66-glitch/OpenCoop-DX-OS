@@ -244,3 +244,47 @@ describe('customer care: opt-out', () => {
     expect(values).toEqual(['TC', 'telegram', '42'])
   })
 })
+
+describe('customer care: summaries', () => {
+  it('stores the four parts with the text, and leaves the stored parts alone when none are given', async () => {
+    queryRaw.mockResolvedValue([{ id: 's-1' }])
+    const parts = { chu_de: 'a', yeu_cau: 'b', trang_thai: 'c', viec_can_lam: 'd' }
+    await repo.saveSummary('TC', 's-1', 'text', 9, parts)
+    await repo.saveSummary('TC', 's-1', 'text', 10)
+    const withParts = sqlOf(queryRaw.mock.calls[0])
+    expect(withParts.text).toContain('summary_parts = COALESCE(?::jsonb, summary_parts)')
+    expect(flat(withParts.values)).toContain('"chu_de":"a"')
+    expect(sqlOf(queryRaw.mock.calls[1]).values).toContain(null)
+  })
+
+  it('picks handed-off customer sessions for a summary as well as open ones, after 3 new turns instead of 8', async () => {
+    queryRaw.mockResolvedValueOnce([])
+    await repo.listUnsummarized('TC', 8, 5, 20)
+    const picked = sqlOf(queryRaw.mock.calls[0])
+    expect(picked.text).toContain("status = 'open' OR (status = 'handed_off' AND workflow_kind IN ('sales', 'cs'))")
+    expect(picked.text).toContain("CASE WHEN workflow_kind IN ('sales', 'cs') THEN LEAST(?::int, 3) ELSE ?::int END")
+  })
+})
+
+describe('customer care: every query is scoped by the cooperative', () => {
+  it.each([
+    ['listCareSessions', () => repo.listCareSessions('TC', {}, { limit: 5, offset: 0 })],
+    ['getCareSession', () => repo.getCareSession('TC', 's-1')],
+    ['handOff', () => repo.handOff('TC', 's-1', 'u1')],
+    ['release', () => repo.release('TC', 's-1')],
+    ['closeCareSession', () => repo.closeCareSession('TC', 's-1')],
+    ['closeStaleHandedOff', () => repo.closeStaleHandedOff('TC', new Date())],
+    ['listUnsummarized', () => repo.listUnsummarized('TC', 8, 5, 20)],
+    ['saveSummary', () => repo.saveSummary('TC', 's-1', 't', 3)],
+  ])('%s filters on htx_code with the caller value', async (_name, run) => {
+    queryRaw.mockResolvedValue([])
+    executeRaw.mockResolvedValue(0)
+    await run()
+    const sqls = [...queryRaw.mock.calls, ...executeRaw.mock.calls].map(sqlOf)
+    expect(sqls.length).toBeGreaterThan(0)
+    for (const q of sqls.filter((x) => /UPDATE|FROM platform\.chat_sessions/.test(x.text))) {
+      expect(q.text).toMatch(/htx_code = \?/)
+      expect(q.values).toContain('TC')
+    }
+  })
+})
