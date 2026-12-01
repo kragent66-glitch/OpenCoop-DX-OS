@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -104,4 +105,18 @@ func TestStagesCanBeMovedAndMarkedDoneAndASeasonCloses(t *testing.T) {
 	contains(t, do(server, "GET", "/seasons/DX2627", manager, nil), "Đã đóng")
 	mustStatus(t, do(server, "POST", "/seasons/DX2627/plantings", officer, url.Values{"plot_code": {"R2"}, "variety": {"ST25"}, "duration_days": {"95"}, "sowed_on": {"2026-12-01"}}), 409)
 	mustStatus(t, do(server, "POST", "/seasons/NOPE/close", manager, url.Values{}), 404)
+}
+
+// The done day is checked as a date before it is compared with today.
+func TestStageDoneDayIsValidatedBeforeItIsCompared(t *testing.T) {
+	server, _, _ := seeded(t)
+	form := url.Values{"plot_code": {"R1"}, "stage": {"TILLERING"}, "planned_on": {"2026-12-12"}, "done_on": {"abc"}}
+	rec := do(server, "POST", "/seasons/DX2627/stages", officer, form)
+	mustStatus(t, rec, 400)
+	contains(t, rec, "Ngày làm không hợp lệ")
+	if strings.Contains(rec.Body.String(), "tương lai") {
+		t.Error("a malformed day was called a future day")
+	}
+	form.Set("done_on", "9999-01-01")
+	contains(t, do(server, "POST", "/seasons/DX2627/stages", officer, form), "tương lai")
 }

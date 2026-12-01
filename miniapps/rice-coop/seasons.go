@@ -164,6 +164,10 @@ func (s *Server) saveStage(w http.ResponseWriter, r *http.Request, c Claims) {
 	}
 	if _, sent := r.Form["done_on"]; sent {
 		v := r.Form.Get("done_on")
+		if v != "" && !validDate(v) {
+			s.seasonPage(w, r, c, code, http.StatusBadRequest, "Ngày làm không hợp lệ.", "")
+			return
+		}
 		if v > s.today() {
 			s.seasonPage(w, r, c, code, http.StatusBadRequest, "Ngày làm không được ở tương lai.", "")
 			return
