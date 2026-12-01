@@ -232,3 +232,27 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .df-cold-alert td:first-child { box-shadow: inset 8px 0 var(--df-gate); }
 .df-cold-alert td { background: var(--df-gate-bg); }
 
+/* ---------- 9. Status pills ---------- */
+.pill { font-weight: 600; }
+.df-pill-open { color: var(--df-skin-deep); background: var(--df-blush); }
+.df-pill-harvest { color: #FFFFFF; background: #3F7A1F; }
+.df-pill-closed { color: var(--df-grey); background: transparent; border: 1px solid var(--df-line); }
+.pill.danger { color: #FFFFFF; background: #C2410C; }
+.pill.warn { color: #7C2D12; background: #FFEDD5; }
+.df-market {
+  display: inline-block;
+  min-width: 2.4em;
+  padding: 1px 6px;
+  text-align: center;
+  color: #FFFFFF;
+  background: #6E6266;
+  border-radius: 5px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.df-market-VN { background: #3F7A1F; }
+.df-market-CN { background: #B91C1C; }
+.df-market-EU { background: #1D4ED8; }
+.df-market-US, .df-market-JP, .df-market-KR { background: #5B21B6; }
+
