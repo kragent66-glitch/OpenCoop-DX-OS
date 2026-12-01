@@ -53,11 +53,10 @@ export class AssistantRequests implements AssistantSubmitter {
           linkedUserId,
           workflowKind: 'intake',
           text,
-          ...(followUp && {
-            activeFlow: followUp.activeFlow,
-            activeStep: followUp.activeStep,
-            collectedSlots: followUp.collectedSlots,
-          }),
+          // A fresh sentence starts with no flow: the slots of an earlier request must never reach it.
+          activeFlow: followUp?.activeFlow ?? null,
+          activeStep: followUp?.activeStep ?? null,
+          collectedSlots: followUp?.collectedSlots ?? {},
         })
         return { sessionId: res.sessionId, sessionContext: res.context }
       } catch (err) {
@@ -138,11 +137,11 @@ export class AssistantRequests implements AssistantSubmitter {
     now: Date,
     followUp: FollowUpFlowContext,
     messageId?: number
-  ): Promise<boolean> {
-    if (text.length > ASSISTANT_TEXT_MAX) return false
-    if (!(await this.agentOnline(user.tenant.htxCode, now))) return false
+  ): Promise<string | null> {
+    if (text.length > ASSISTANT_TEXT_MAX) return null
+    if (!(await this.agentOnline(user.tenant.htxCode, now))) return null
     const session = await this.captureSession('telegram', user.tenant.htxCode, user.telegramUserId, user.tenant.userId, text, followUp)
-    await this.requests.create({
+    return this.requests.create({
       htxCode: user.tenant.htxCode,
       telegramUserId: user.telegramUserId,
       chatId: String(user.chatId),
@@ -152,7 +151,6 @@ export class AssistantRequests implements AssistantSubmitter {
       messageId: messageId === undefined ? null : String(messageId),
       ...session,
     })
-    return true
   }
 
   async agentOnline(htxCode: string, now: Date): Promise<boolean> {

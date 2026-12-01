@@ -37,7 +37,7 @@ describe('the photo of a request', () => {
     expect(requests.create).toHaveBeenLastCalledWith(expect.not.objectContaining({ photoKey: expect.anything() }))
   })
 
-  it('the result gives the engine the photo of the request as the fifth argument, and a request without one gets four', async () => {
+  it('the result gives the engine the photo of the request as the fifth argument, and a request without one gets none (the sixth names the request)', async () => {
     const requests = repo([{ id: 'r1', messageId: '77', photoKey: PHOTO }, { id: 'r2', messageId: '78' }])
     const engine = { applyIntent: jest.fn(async () => []) }
     const useCase = new AssistantResultUseCase({
@@ -45,9 +45,9 @@ describe('the photo of a request', () => {
       users: { resolve: jest.fn(async () => FARMER) } as never, engine, enqueue: jest.fn(async () => undefined),
     })
     await useCase.execute('ST', 'r1', { type: 'unknown' }, null, NOW)
-    expect(engine.applyIntent).toHaveBeenLastCalledWith(FARMER, { type: 'unknown' }, NOW, 'telegram:42:77', PHOTO)
+    expect(engine.applyIntent).toHaveBeenLastCalledWith(FARMER, { type: 'unknown' }, NOW, 'telegram:42:77', PHOTO, { requestId: 'r1', followUp: false })
     await useCase.execute('ST', 'r2', { type: 'unknown' }, null, NOW)
-    expect(engine.applyIntent).toHaveBeenLastCalledWith(FARMER, { type: 'unknown' }, NOW, 'telegram:42:78')
+    expect(engine.applyIntent).toHaveBeenLastCalledWith(FARMER, { type: 'unknown' }, NOW, 'telegram:42:78', undefined, { requestId: 'r2', followUp: false })
   })
 
   it('the photo is deleted when the sender is no longer linked', async () => {

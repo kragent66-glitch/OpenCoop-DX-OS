@@ -24,7 +24,8 @@ export interface AssistantResultDeps {
   photos?: { delete(key: string): Promise<void> }
   enqueue(rows: OutboxInsert[]): Promise<void>
   /** Answers a Zalo request (channel `zalo`): starts the numbered chat flow of the plugin action, or the guidance. */
-  zalo?: { applyIntent(row: AssistantRequestRow, intent: Intent, now: Date): Promise<void> }
+  /** Resolves with the text the member was sent, for the session history. */
+  zalo?: { applyIntent(row: AssistantRequestRow, intent: Intent, now: Date): Promise<string | void> }
   sessions?: Pick<ChatSessionService, 'recordAssistantTurn'>
 }
 
@@ -76,8 +77,8 @@ export class AssistantResultUseCase {
     if (!(await this.deps.requests.finish(requestId, htxCode, 'done', runId))) return 'conflict'
 
     if (row.channel === 'zalo') {
-      await this.deps.zalo?.applyIntent(row, intent, now)
-      await this.recordTurn(htxCode, row, intent, intent.replyVi ?? (intent.type === 'action' ? intent.name : 'unknown'))
+      const seen = await this.deps.zalo?.applyIntent(row, intent, now)
+      await this.recordTurn(htxCode, row, intent, seen || (intent.type === 'action' ? intent.name : 'unknown'))
       return 'ok'
     }
     // A Telegram request always has both ids (the table's CHECK); the compiler needs the proof.
@@ -86,10 +87,10 @@ export class AssistantResultUseCase {
     const user = link ? await this.deps.users.resolve(link) : null
     const sourceRef = `telegram:${row.chatId}:${row.messageId ?? row.id}`
     if (!user && row.photoKey) await this.deps.photos?.delete(row.photoKey).catch(() => undefined)
+    // A request made inside an open flow carries that flow in its context: its answer only counts while that flow is still the current one.
+    const answering = { requestId: row.id, followUp: Boolean(row.sessionContext?.active_flow) }
     const replies: OutboxReply[] = user
-      ? await (row.photoKey
-          ? this.deps.engine.applyIntent(user, intent, now, sourceRef, row.photoKey)
-          : this.deps.engine.applyIntent(user, intent, now, sourceRef))
+      ? await this.deps.engine.applyIntent(user, intent, now, sourceRef, row.photoKey ?? undefined, answering)
       : [{ op: 'send', chat_id: Number(row.chatId), text: TELEGRAM_TEXT.noPermission('Trợ lý Telegram') }]
     await this.deps.enqueue(replies.map((reply) => toOutboxInsert(htxCode, reply)))
     await this.recordTurn(htxCode, row, intent, replies.map((r) => r.text).join('\n'))
