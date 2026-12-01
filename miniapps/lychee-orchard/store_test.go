@@ -249,3 +249,10 @@ func TestTransactionsPinReadCommitted(t *testing.T) {
 		t.Errorf("inTx does not pin READ COMMITTED:\n%s", body)
 	}
 }
+
+// The block lock also reads the household account, so the farmer scope is judged on the locked row.
+func TestBlockLockReadsTheHouseholdAccount(t *testing.T) {
+	if !strings.Contains(sqlLockBlock, "household_user_id") {
+		t.Errorf("sqlLockBlock does not read household_user_id:\n%s", sqlLockBlock)
+	}
+}

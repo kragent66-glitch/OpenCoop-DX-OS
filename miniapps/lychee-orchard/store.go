@@ -100,12 +100,14 @@ type SprayInput struct {
 	DoseUnit                        string
 	Tanks                           int
 	RecordedBySub, RecordedByName   string
+	OwnerSub                        string // set for a farmer: the block must belong to the household whose account is this sub
 }
 
 type LotInput struct {
 	BlockCode, HarvestedOn                               string
 	QuantityKg                                           int
 	Source, RecordedBySub, RecordedByName, ApprovedBySub string
+	OwnerSub                                             string // as in SprayInput
 }
 
 type BatchInput struct {
@@ -150,6 +152,13 @@ type WindowError struct{ Field, Min, Max string }
 
 func (e *WindowError) Error() string {
 	return fmt.Sprintf("Ngày %s phải từ %s đến %s.", e.Field, e.Min, e.Max)
+}
+
+// NotYourBlockError: a farmer wrote on a block that is not their household's (judged on the locked row).
+type NotYourBlockError struct{ Block string }
+
+func (e *NotYourBlockError) Error() string {
+	return "Bạn chỉ ghi được trên khối vườn của hộ mình."
 }
 
 type PhiBlockedError struct{ Block, Until, Product string }
@@ -214,7 +223,7 @@ ON CONFLICT (htx_code, code) DO UPDATE SET name = EXCLUDED.name, household_id = 
 	sqlDeactivateBlock = `UPDATE orchard_blocks SET active = false WHERE htx_code = $1 AND code = $2`
 
 	// The block row lock. The lot, spray and void paths run it before they read spray_logs or harvest_lots (store_test.go pins the order).
-	sqlLockBlock        = `SELECT active, puc_code, globalgap_cert_no FROM orchard_blocks WHERE htx_code = $1 AND code = $2 FOR UPDATE`
+	sqlLockBlock        = `SELECT active, puc_code, globalgap_cert_no, COALESCE(household_user_id, '') FROM orchard_blocks WHERE htx_code = $1 AND code = $2 FOR UPDATE`
 	sqlLockBlockOfSpray = `SELECT b.code FROM spray_logs s JOIN orchard_blocks b ON b.htx_code = s.htx_code AND b.code = s.block_code
 WHERE s.htx_code = $1 AND s.id = $2::uuid FOR UPDATE OF b`
 
@@ -451,15 +460,20 @@ func (s *PgStore) Lots(ctx context.Context, htx string, limit int) ([]HarvestLot
 	return collectLots(s.pool.Query(ctx, sqlListLots, htx, limit))
 }
 
-// lockBlock takes the row lock of the block and returns its fields; a missing or stopped block is a *RuleError.
-func lockBlock(ctx context.Context, tx pgx.Tx, htx, code string) (puc, gap string, err error) {
+// lockBlock takes the row lock of the block and returns its fields; a missing or stopped block is a *RuleError, and a
+// block that is not the owner's is a *NotYourBlockError (ownerSub "" means no owner check: the office).
+func lockBlock(ctx context.Context, tx pgx.Tx, htx, code, ownerSub string) (puc, gap string, err error) {
 	var active bool
-	err = tx.QueryRow(ctx, sqlLockBlock, htx, code).Scan(&active, &puc, &gap)
+	var household string
+	err = tx.QueryRow(ctx, sqlLockBlock, htx, code).Scan(&active, &puc, &gap, &household)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", &RuleError{"Không có khối vườn " + code + "."}
 	}
 	if err != nil {
 		return "", "", err
+	}
+	if ownerSub != "" && household != ownerSub {
+		return "", "", &NotYourBlockError{Block: code}
 	}
 	if !active {
 		return "", "", &RuleError{"Khối " + code + " đã ngừng hoạt động."}
@@ -519,7 +533,7 @@ func (s *PgStore) RecordSpray(ctx context.Context, htx string, in SprayInput, to
 	}
 	var result SprayResult
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, _, err := lockBlock(ctx, tx, htx, in.BlockCode); err != nil {
+		if _, _, err := lockBlock(ctx, tx, htx, in.BlockCode, in.OwnerSub); err != nil {
 			return err
 		}
 		product, err := scanProduct(tx.QueryRow(ctx, sqlGetProduct, htx, in.ProductID))
@@ -616,7 +630,7 @@ func (s *PgStore) RecordLot(ctx context.Context, htx string, in LotInput, today 
 func (s *PgStore) tryLot(ctx context.Context, htx string, in LotInput, hook TxHook) (HarvestLot, error) {
 	var lot HarvestLot
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		puc, gap, err := lockBlock(ctx, tx, htx, in.BlockCode)
+		puc, gap, err := lockBlock(ctx, tx, htx, in.BlockCode, in.OwnerSub)
 		if err != nil {
 			return err
 		}

@@ -356,3 +356,27 @@ func TestPGExportBatchRules(t *testing.T) {
 		t.Errorf("batches = %+v", all)
 	}
 }
+
+// The farmer scope is judged on the locked block row: the household account of the block must be the caller's.
+func TestPGOwnerScopeIsCheckedUnderTheLock(t *testing.T) {
+	store, ctx, htx := pgStore(t), context.Background(), "PGA"
+	product, today := pgFixture(t, store, htx, 4)
+	if err := store.SaveBlock(ctx, htx, Block{Code: "B1", Name: "Vườn 1", HouseholdID: "hh1", HouseholdUserID: "farmer-1"}); err != nil {
+		t.Fatal(err)
+	}
+	in := sprayOn("B1", today, product.ID)
+	var notYours *NotYourBlockError
+	in.OwnerSub = "farmer-2"
+	if _, err := store.RecordSpray(ctx, htx, in, today, nil); !errors.As(err, &notYours) {
+		t.Fatalf("another farmer: %v", err)
+	}
+	in.OwnerSub = "farmer-1"
+	if _, err := store.RecordSpray(ctx, htx, in, today, nil); err != nil {
+		t.Fatalf("the household's account: %v", err)
+	}
+	lot := lotOn("B1", addDays(today, -3), 10)
+	lot.OwnerSub = "farmer-2"
+	if _, err := store.RecordLot(ctx, htx, lot, today, nil); !errors.As(err, &notYours) {
+		t.Fatalf("lot for another farmer: %v", err)
+	}
+}

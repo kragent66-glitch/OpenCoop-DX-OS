@@ -176,10 +176,13 @@ func (f *fakeStore) Sprays(_ context.Context, htx, blockCode string, limit int) 
 }
 
 // lockedBlock is lockBlock of PgStore: the block must exist and be active.
-func (f *fakeStore) lockedBlock(htx, code string) (Block, error) {
+func (f *fakeStore) lockedBlock(htx, code, ownerSub string) (Block, error) {
 	b, ok := f.blocks[htx][code]
 	if !ok {
 		return Block{}, &RuleError{"Không có khối vườn " + code + "."}
+	}
+	if ownerSub != "" && b.HouseholdUserID != ownerSub {
+		return Block{}, &NotYourBlockError{Block: code}
 	}
 	if !b.Active {
 		return Block{}, &RuleError{"Khối " + code + " đã ngừng hoạt động."}
@@ -238,7 +241,7 @@ func (f *fakeStore) RecordSpray(ctx context.Context, htx string, in SprayInput, 
 	}
 	var result SprayResult
 	err := f.hooked(ctx, hook, func() (TxResult, error) {
-		if _, err := f.lockedBlock(htx, in.BlockCode); err != nil {
+		if _, err := f.lockedBlock(htx, in.BlockCode, in.OwnerSub); err != nil {
 			return TxResult{}, err
 		}
 		var product *Product
@@ -332,7 +335,7 @@ func (f *fakeStore) RecordLot(ctx context.Context, htx string, in LotInput, toda
 	}
 	var lot HarvestLot
 	err := f.hooked(ctx, hook, func() (TxResult, error) {
-		b, err := f.lockedBlock(htx, in.BlockCode)
+		b, err := f.lockedBlock(htx, in.BlockCode, in.OwnerSub)
 		if err != nil {
 			return TxResult{}, err
 		}
@@ -584,5 +587,39 @@ func TestHooksReceiveWhatWasWritten(t *testing.T) {
 	_ = f.AddLot(ctx, htx, batch.Code, lot.Code)
 	if _, _, err := f.CloseBatch(ctx, htx, batch.Code, "m1", take); err != nil || got.Batch == nil || got.Batch.Status != "CLOSED" || len(got.Lots) != 1 {
 		t.Fatalf("close hook = %+v, %v", got, err)
+	}
+}
+
+// The write scope is decided inside the transaction, under the block lock: OwnerSub must be the block's household account.
+func TestOwnerSubIsCheckedUnderTheBlockLock(t *testing.T) {
+	ctx, htx, today := context.Background(), "LN", "2026-12-01"
+	f := newFakeStore()
+	_ = f.SaveBlock(ctx, htx, Block{Code: "B1", Name: "Vườn 1", HouseholdID: "hh1", HouseholdUserID: "farmer-1"})
+	_ = f.SaveBlock(ctx, htx, Block{Code: "B2", Name: "Vườn 2"}) // no household
+	product, _ := f.SaveProduct(ctx, htx, Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: 3})
+	spray := func(block, owner string) error {
+		_, err := f.RecordSpray(ctx, htx, SprayInput{BlockCode: block, SprayedOn: today, ProductID: product.ID, DoseAmount: 1, DoseUnit: "G_PER_16L", Tanks: 1, OwnerSub: owner}, today, nil)
+		return err
+	}
+	var notYours *NotYourBlockError
+	for name, c := range map[string]struct {
+		block, owner string
+		ok           bool
+	}{
+		"office, any block": {"B2", "", true}, "the household's own account": {"B1", "farmer-1", true},
+		"another farmer": {"B1", "farmer-2", false}, "a block without a household": {"B2", "farmer-1", false},
+	} {
+		err := spray(c.block, c.owner)
+		if c.ok && err != nil || !c.ok && !errors.As(err, &notYours) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	// The household changes: the old owner is refused at once, because the check reads the block at write time.
+	_ = f.SaveBlock(ctx, htx, Block{Code: "B1", Name: "Vườn 1", HouseholdID: "hh2", HouseholdUserID: "farmer-2"})
+	if err := spray("B1", "farmer-1"); !errors.As(err, &notYours) {
+		t.Errorf("after the household changed: %v", err)
+	}
+	if _, err := f.RecordLot(ctx, htx, LotInput{BlockCode: "B1", HarvestedOn: "2026-11-30", QuantityKg: 5, Source: "form", OwnerSub: "farmer-1"}, today, nil); !errors.As(err, &notYours) {
+		t.Errorf("a lot for another household: %v", err)
 	}
 }
