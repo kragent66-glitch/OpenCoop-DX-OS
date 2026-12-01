@@ -122,4 +122,15 @@ export class PostgresCareRequestRepository implements CareRequestRepository {
     `
     return rows.map((r) => ({ id: r.id, htxCode: r.htx_code, sessionId: r.session_id }))
   }
+
+  async deleteFinishedBefore(htxCode: string, cutoff: Date): Promise<number> {
+    const rows = await prisma.$queryRaw<{ n: number }[]>`
+      WITH gone AS (
+        DELETE FROM platform.care_requests
+        WHERE htx_code = ${htxCode} AND status IN ('done', 'failed', 'expired') AND finished_at < ${cutoff}
+        RETURNING 1
+      ) SELECT count(*)::int AS n FROM gone
+    `
+    return rows[0]?.n ?? 0
+  }
 }

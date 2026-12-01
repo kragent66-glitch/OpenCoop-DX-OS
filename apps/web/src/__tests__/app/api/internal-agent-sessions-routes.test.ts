@@ -14,6 +14,7 @@ const deleteMessagesOlderThan = jest.fn()
 const existsForHtx = jest.fn()
 const notifyIdleSessions = jest.fn()
 const closeStaleHandedOff = jest.fn()
+const deleteFinishedBefore = jest.fn()
 
 jest.mock('@/lib/api/internal-agent-auth', () => ({ requireAgentCaller: jest.fn() }))
 jest.mock('@/infrastructure/db/agent/PostgresChatSessionRepository', () => ({
@@ -24,6 +25,9 @@ jest.mock('@/infrastructure/db/agent/PostgresChatSessionRepository', () => ({
     notifyIdleSessions: (...a: unknown[]) => notifyIdleSessions(...a),
     closeStaleHandedOff: (...a: unknown[]) => closeStaleHandedOff(...a),
   })),
+}))
+jest.mock('@/infrastructure/db/agent/PostgresCareRequestRepository', () => ({
+  PostgresCareRequestRepository: jest.fn().mockImplementation(() => ({ deleteFinishedBefore: (...a: unknown[]) => deleteFinishedBefore(...a) })),
 }))
 jest.mock('@/infrastructure/db/agent/PrismaAgentRunRepository', () => ({
   PrismaAgentRunRepository: jest.fn().mockImplementation(() => ({ existsForHtx: (...a: unknown[]) => existsForHtx(...a) })),
@@ -117,8 +121,13 @@ describe('Internal agent chat session routes', () => {
 
   test('retention deletes the messages older than 90 days of the cooperative of the token and returns the count', async () => {
     deleteMessagesOlderThan.mockResolvedValue(7)
+    deleteFinishedBefore.mockResolvedValue(3)
     const res = await retention()
-    expect(await res.json()).toEqual({ data: { deleted: 7 } })
+    expect(await res.json()).toEqual({ data: { deleted: 7, care_requests_deleted: 3 } })
+    // Finished care requests (they still hold the grounding) go after 7 days.
+    const [careHtx, careCutoff] = deleteFinishedBefore.mock.calls[0] as [string, Date]
+    expect(careHtx).toBe('ST')
+    expect((Date.now() - careCutoff.getTime()) / 86_400_000).toBeCloseTo(7, 1)
     const [htx, cutoff] = deleteMessagesOlderThan.mock.calls[0] as [string, Date]
     expect(htx).toBe('ST')
     const days = (Date.now() - cutoff.getTime()) / 86_400_000
