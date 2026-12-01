@@ -205,3 +205,21 @@ func TestLocalDSNRefusesEverythingButLocalHosts(t *testing.T) {
 		}
 	}
 }
+
+// M1: the spray path and CloseBatch lock lots in the same order (by lot code), so they cannot wait on each other.
+func TestLotsAreLockedByCodeOnBothPaths(t *testing.T) {
+	for name, statement := range map[string]string{"close": sqlBatchLotsLock, "spray": sqlLockLots} {
+		if !strings.Contains(statement, "ORDER BY") || !strings.Contains(statement, "lot_code") || !strings.HasSuffix(statement, "FOR UPDATE") && !strings.HasSuffix(statement, "FOR UPDATE OF l") {
+			t.Errorf("%s path does not lock lots in lot_code order:\n%s", name, statement)
+		}
+	}
+	data, err := os.ReadFile("store.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(data[strings.Index(string(data), "func recomputeBreach("):])
+	body = body[:strings.Index(body, "\n}\n")]
+	if i, j := strings.Index(body, "sqlLockLots"), strings.Index(body, "sqlSetBreach"); i < 0 || j < 0 || i > j {
+		t.Error("recomputeBreach must lock the lots (sqlLockLots) before it updates them (sqlSetBreach)")
+	}
+}

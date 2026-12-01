@@ -228,6 +228,7 @@ COALESCE(to_char(l.phi_clear_from, 'YYYY-MM-DD'), ''), l.phi_breach, COALESCE(l.
 COALESCE(l.approved_by_sub, '')`
 	sqlListLots     = `SELECT ` + lotColumns + ` FROM harvest_lots l WHERE l.htx_code = $1 ORDER BY l.harvested_on DESC, l.lot_code DESC LIMIT $2`
 	sqlBlockLots    = `SELECT ` + lotColumns + ` FROM harvest_lots l WHERE l.htx_code = $1 AND l.block_code = $2 ORDER BY l.lot_code`
+	sqlLockLots     = `SELECT lot_code FROM harvest_lots WHERE htx_code = $1 AND block_code = $2 AND lot_code = ANY($3::text[]) ORDER BY lot_code FOR UPDATE`
 	sqlSetBreach    = `UPDATE harvest_lots SET phi_breach = $4 WHERE htx_code = $1 AND block_code = $2 AND lot_code = ANY($3::text[])`
 	sqlMaxLotNumber = `SELECT COALESCE(max(substring(lot_code from char_length($2::text) + 1)::int), 0) FROM harvest_lots
 WHERE htx_code = $1 AND starts_with(lot_code, $2::text) AND substring(lot_code from char_length($2::text) + 1) ~ '^[0-9]{1,6}$'`
@@ -259,7 +260,7 @@ var allSQL = []string{
 	sqlListBlocks, sqlGetBlock, sqlSaveBlock, sqlDeactivateBlock, sqlLockBlock, sqlLockBlockOfSpray,
 	sqlListProducts, sqlGetProduct, sqlSaveProduct, sqlSetApproval,
 	sqlListSprays, sqlLiveSprays, sqlInsertSpray, sqlVoidSpray,
-	sqlListLots, sqlBlockLots, sqlSetBreach, sqlMaxLotNumber, sqlInsertLot,
+	sqlListLots, sqlBlockLots, sqlLockLots, sqlSetBreach, sqlMaxLotNumber, sqlInsertLot,
 	sqlListBatches, sqlGetBatch, sqlLockBatch, sqlMaxBatchNo, sqlInsertBatch, sqlBatchLots, sqlBatchLotsLock, sqlCountBatchLots,
 	sqlLotState, sqlAttachLot, sqlDetachLot, sqlSetIrradiation, sqlCloseBatch,
 }
@@ -475,6 +476,13 @@ func recomputeBreach(ctx context.Context, tx pgx.Tx, htx, block string) (newly, 
 			newly = append(newly, l.Code)
 		case !now[l.Code] && l.PhiBreach:
 			cleared = append(cleared, l.Code)
+		}
+	}
+	// Lock the lots to change in lot_code order first, as CloseBatch does, so the two paths never wait on each other.
+	changed := append(append([]string(nil), newly...), cleared...)
+	if len(changed) > 0 {
+		if _, err := tx.Exec(ctx, sqlLockLots, htx, block, changed); err != nil {
+			return nil, nil, err
 		}
 	}
 	for flag, codes := range map[bool][]string{true: newly, false: cleared} {
