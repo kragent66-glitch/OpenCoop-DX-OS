@@ -29,6 +29,8 @@ export interface InboundMedia {
 export interface ZaloInboundRepository {
   /** Deletes rows older than 7 days, then inserts; false when the msg_id is already there (a duplicate). */
   recordInbound(row: { msgId: string; zaloUserId: string; kind: ZaloInboundKind; imageUrl: string | null }, now: Date): Promise<boolean>
+  /** Removes one dedupe row so a retried event is processed; absent in a repository that cannot. */
+  forgetInbound?(msgId: string): Promise<void>
   createLinkCode(code: ZaloLinkCodeRecord & { codeHash: string; expiresAt: Date }): Promise<void>
   /** Marks a live, unused code used and returns who it names; null for a wrong, used or expired code. */
   consumeLinkCode(codeHash: string, now: Date): Promise<ZaloLinkCodeRecord | null>

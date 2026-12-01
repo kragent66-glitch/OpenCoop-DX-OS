@@ -4,6 +4,7 @@
 import type {
   AssistantRequestRepository,
   AssistantRequestRow,
+  AssistantRole,
   ExpiredAssistantRequest,
 } from '@/domain/telegram/ports/AssistantRequestRepository'
 import type { ActionDefinition, StarterRole } from '@/application/agent/action-catalog'
@@ -27,8 +28,21 @@ export class AssistantRequests implements AssistantSubmitter {
     private readonly requests: AssistantRequestRepository,
     private readonly heartbeats: HeartbeatReader,
     /** Deletes the photo of a request that expired: no flow will ever hold it. */
-    private readonly photos?: { delete(key: string): Promise<void> }
+    private readonly photos?: { delete(key: string): Promise<void> },
+    /** Told which Zalo requests expired: their chats get the timeout reply, and their waiting state is dropped. */
+    private readonly onZaloExpired?: (rows: { htxCode: string; zaloUserId: string }[]) => Promise<void>
   ) {}
+
+  /** A sentence from a linked Zalo user (spec 4.6): the same request table, channel `zalo`; false when the agent is offline. */
+  async submitZalo(user: { zaloUserId: string; tenant: { htxCode: string; userId: string; role: string } }, text: string, now: Date): Promise<boolean> {
+    if (text.length > ASSISTANT_TEXT_MAX) return false
+    if (!(await this.agentOnline(user.tenant.htxCode, now))) return false
+    if (!this.requests.createForZalo) return false
+    await this.requests.createForZalo({
+      htxCode: user.tenant.htxCode, zaloUserId: user.zaloUserId, userId: user.tenant.userId, role: user.tenant.role as AssistantRole, text,
+    })
+    return true
+  }
 
   async submit(user: ChatUser, text: string, now: Date, messageId?: number, photoKey?: string): Promise<boolean> {
     if (text.length > ASSISTANT_TEXT_MAX) return false
@@ -56,7 +70,10 @@ export class AssistantRequests implements AssistantSubmitter {
   }
 
   async expire(now: Date): Promise<ExpiredAssistantRequest[]> {
-    const expired = await this.requests.expireOlderThan(new Date(now.getTime() - ASSISTANT_TIMEOUT_MS))
+    const all = await this.requests.expireOlderThan(new Date(now.getTime() - ASSISTANT_TIMEOUT_MS))
+    const zalo = all.filter((row) => row.channel === 'zalo' && row.zaloUserId)
+    if (zalo.length) await this.onZaloExpired?.(zalo.map((row) => ({ htxCode: row.htxCode, zaloUserId: row.zaloUserId as string }))).catch((err) => logger.error('Zalo: could not answer expired requests', { err }))
+    const expired = all.filter((row) => row.channel !== 'zalo')
     for (const row of expired) {
       if (!row.photoKey) continue
       await this.photos?.delete(row.photoKey).catch((err) => logger.error('Telegram: could not delete the photo of an expired request', { err }))
@@ -111,6 +128,7 @@ export function claimPayload(
   const listed = <T extends { pack?: ChatPack }>(entries: readonly T[]) => entries.filter((entry) => !entry.pack || cooperative.packs.includes(entry.pack))
   const toolList = listed(tools).map((tool) => ({ name: tool.name, title_vi: tool.titleVi, args: tool.args }))
   const actionList = listed(actions).map((action) => ({ name: action.name, title_vi: action.titleVi, args: action.args }))
+  const isZalo = (row: AssistantRequestRow) => row.channel === 'zalo'
   const startable = (role: string) =>
     plugins.filter((p) => p.origins.includes('user') && p.starters?.includes(role as StarterRole)).map(pluginEntry)
   return {
@@ -121,8 +139,9 @@ export function claimPayload(
       today,
       htx_name: cooperative.name,
       packs: cooperative.packs,
-      tools: toolList,
-      actions: [...actionList, ...startable(row.role)] as (
+      // On Zalo the assistant picks from the plugin actions only: the tea tools and actions are Telegram-only.
+      tools: isZalo(row) ? [] : toolList,
+      actions: [...(isZalo(row) ? [] : actionList), ...startable(row.role)] as (
         | (typeof actionList)[number]
         | ReturnType<typeof pluginEntry>
       )[],

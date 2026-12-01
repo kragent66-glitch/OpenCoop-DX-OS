@@ -10,6 +10,10 @@ interface InboundRow { msgId: string; zaloUserId: string; kind: ZaloInboundKind;
 /** In-memory twin of the Postgres adapter, with the same dedupe, retention and single-use rules. */
 export class FakeZaloInboundRepository implements ZaloInboundRepository {
   inbound: InboundRow[] = []
+
+  async forgetInbound(msgId: string): Promise<void> {
+    this.inbound = this.inbound.filter((r) => r.msgId !== msgId)
+  }
   codes = new Map<string, ZaloLinkCodeRecord & { expiresAt: Date; usedAt: Date | null }>()
   links: (ZaloLink & { unlinkedAt: Date | null })[] = []
 

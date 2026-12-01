@@ -10,7 +10,10 @@ import { RecordZaloConsentUseCase } from './ZaloConsentUseCases'
 import { WithdrawalEndedScan } from './WithdrawalEndedScan'
 import { PrismaZaloInboundRepository } from '@/infrastructure/db/zalo/PrismaZaloInboundRepository'
 import { ZaloLinkService } from './ZaloLinkService'
-import { noZaloIntake, ZaloWebhookService } from './ZaloWebhookService'
+import { PrismaZaloCsOutboxRepository } from '@/infrastructure/db/zalo/PrismaZaloCsOutboxRepository'
+import { PrismaNotificationRepository } from '@/infrastructure/db/notification/prisma-notification-repository'
+import { ZaloCsOutbox } from './ZaloCsOutbox'
+import { ZaloWebhookService, type ZaloIntake } from './ZaloWebhookService'
 
 export const zaloRepository = (): PrismaZaloRepository => new PrismaZaloRepository()
 export const zaloNotifier = (): ZaloNotifier => new ZaloNotifier(zaloRepository())
@@ -22,5 +25,19 @@ export const zaloConsents = (): RecordZaloConsentUseCase => new RecordZaloConsen
 
 export const zaloInboundRepository = (): PrismaZaloInboundRepository => new PrismaZaloInboundRepository()
 export const zaloLinkService = (): ZaloLinkService => new ZaloLinkService(zaloInboundRepository())
-/** The intake seam stays empty until Task 6b connects the plugin chat flow. */
-export const zaloWebhookService = (): ZaloWebhookService => new ZaloWebhookService(zaloInboundRepository(), noZaloIntake)
+/** The chat engine pulls in the Telegram services, which use this file: it is loaded on first use. */
+const lazyIntake: ZaloIntake = {
+  onText: async (link, msgId, text) => (await import('./zalo-intake-services')).zaloIntake().onText(link, msgId, text),
+}
+export const zaloWebhookService = (): ZaloWebhookService => new ZaloWebhookService(zaloInboundRepository(), lazyIntake)
+
+/** The replies of the Zalo chat; a result the window did not allow becomes an in-app notice. */
+export const zaloCsOutbox = (): ZaloCsOutbox =>
+  new ZaloCsOutbox({
+    repo: new PrismaZaloCsOutboxRepository(),
+    linkOf: async (zaloUserId) => {
+      const link = await zaloInboundRepository().activeLinkByZaloUser(zaloUserId)
+      return link ? { userId: link.userId, htxCode: link.htxCode } : null
+    },
+    inApp: (userId, htxCode, title, body) => new PrismaNotificationRepository().sendDirectNotification(userId, 'SYSTEM', title, body, undefined, { htxCode }),
+  })

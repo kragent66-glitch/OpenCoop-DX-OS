@@ -33,6 +33,10 @@ export class PrismaZaloInboundRepository implements ZaloInboundRepository {
     })
   }
 
+  async forgetInbound(msgId: string): Promise<void> {
+    await this.write('zalo:webhook', (tx) => tx.$executeRaw`DELETE FROM platform.zalo_inbound WHERE msg_id = ${msgId}`)
+  }
+
   async createLinkCode(code: ZaloLinkCodeRecord & { codeHash: string; expiresAt: Date }): Promise<void> {
     await this.write(`user:${code.userId}`, (tx) => tx.$executeRaw`
       INSERT INTO platform.zalo_link_codes (code_hash, user_id, user_name, role, htx_code, expires_at)
@@ -60,6 +64,14 @@ export class PrismaZaloInboundRepository implements ZaloInboundRepository {
       SELECT zalo_user_id, user_id, user_name, role, htx_code, linked_at FROM platform.zalo_links
       WHERE unlinked_at IS NULL AND user_id = ${userId} LIMIT 1`
     return rows[0] ? mapLink(rows[0]) : null
+  }
+
+  async activeLinksByUsers(userIds: string[]): Promise<ZaloLink[]> {
+    if (userIds.length === 0) return []
+    const rows = await prisma.$queryRaw<LinkRow[]>`
+      SELECT zalo_user_id, user_id, user_name, role, htx_code, linked_at FROM platform.zalo_links
+      WHERE unlinked_at IS NULL AND user_id = ANY(${userIds}::text[])`
+    return rows.map(mapLink)
   }
 
   async replaceLink(link: Omit<ZaloLink, 'linkedAt'>, now: Date): Promise<void> {

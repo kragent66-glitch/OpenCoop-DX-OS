@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { OutboxInsert } from '@/domain/telegram/ports/TelegramRepository'
-import type { AssistantRequestRepository, ExpiredAssistantRequest } from '@/domain/telegram/ports/AssistantRequestRepository'
+import type { AssistantRequestRepository, AssistantRequestRow, ExpiredAssistantRequest } from '@/domain/telegram/ports/AssistantRequestRepository'
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import type { ChatEngine } from '../chat/ChatEngine'
 import type { ChatUserResolver } from '../chat/ChatUserResolver'
@@ -21,6 +21,8 @@ export interface AssistantResultDeps {
   /** Deletes the photo of a request whose sender can no longer be answered. */
   photos?: { delete(key: string): Promise<void> }
   enqueue(rows: OutboxInsert[]): Promise<void>
+  /** Answers a Zalo request (channel `zalo`): starts the numbered chat flow of the plugin action, or the guidance. */
+  zalo?: { applyIntent(row: AssistantRequestRow, intent: Intent, now: Date): Promise<void> }
 }
 
 /** Turns an outbox-style reply into the row the lease sends later. */
@@ -69,6 +71,10 @@ export class AssistantResultUseCase {
     if (row.status !== 'claimed') return 'conflict'
     if (!(await this.deps.requests.finish(requestId, htxCode, 'done', runId))) return 'conflict'
 
+    if (row.channel === 'zalo') {
+      await this.deps.zalo?.applyIntent(row, intent, now)
+      return 'ok'
+    }
     const link = await this.deps.links.activeUserLinkByTelegramUser(row.telegramUserId)
     const user = link ? await this.deps.users.resolve(link) : null
     const sourceRef = `telegram:${row.chatId}:${row.messageId ?? row.id}`

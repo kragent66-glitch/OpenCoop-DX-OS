@@ -11,6 +11,9 @@ import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxPr
 import { ensureAppActions, getAction, type StarterRole } from '@/application/agent/action-catalog'
 import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
 import { CreateUserDraftUseCase } from '@/application/agent/intake/CreateUserDraftUseCase'
+import { PrismaZaloConversationRepository } from '@/infrastructure/db/zalo/PrismaZaloConversationRepository'
+import { ZALO_TEXT } from '@/application/zalo/ZaloIntakeEngine'
+import { zaloCsOutbox, zaloInboundRepository } from '@/application/zalo/zalo-services'
 import { ProposalReplyNotifier } from '@/application/agent/intake/ProposalReplyNotifier'
 import { PrismaNotificationRepository } from '@/infrastructure/db/notification/prisma-notification-repository'
 import { AutopilotService } from '@/application/agent/autopilot/AutopilotService'
@@ -118,12 +121,20 @@ export function userDrafts(): CreateUserDraftUseCase {
 function proposalReplies(): ProposalReplyNotifier {
   return new ProposalReplyNotifier({
     links: telegramRepository(),
+    zalo: { activeLinkByUser: (userId) => zaloInboundRepository().activeLinkByUser(userId), enqueue: (rows) => zaloCsOutbox().enqueue(rows) },
     inApp: (userId, htxCode, title, body) => new PrismaNotificationRepository().sendDirectNotification(userId, 'SYSTEM', title, body, undefined, { htxCode }),
   })
 }
 
 export function assistantRequests(): AssistantRequests {
-  return new AssistantRequests(new PrismaAssistantRequestRepository(), telegramRepository(), new TelegramPhotoStore())
+  return new AssistantRequests(new PrismaAssistantRequestRepository(), telegramRepository(), new TelegramPhotoStore(), async (rows) => {
+    // A Zalo request the assistant did not answer in time: the member hears it and the waiting state is dropped.
+    const conversations = new PrismaZaloConversationRepository()
+    for (const row of rows) {
+      await conversations.delete(row.zaloUserId)
+      await zaloCsOutbox().enqueue([{ htxCode: row.htxCode, zaloUserId: row.zaloUserId, kind: 'chat', text: ZALO_TEXT.timeout }])
+    }
+  })
 }
 
 /** Applies an agent's intent for a claimed request: the same engine and live role reads as the chat updates. */
@@ -157,6 +168,8 @@ export function assistantResultUseCase(): AssistantResultUseCase {
     engine,
     enqueue: (rows) => repo.enqueue(rows),
     photos: services.photos,
+    // Loaded on use: the Zalo chat services import this file.
+    zalo: { applyIntent: async (row, intent, now) => (await import('@/application/zalo/zalo-intake-services')).applyZaloIntent(row, intent, now) },
   })
 }
 

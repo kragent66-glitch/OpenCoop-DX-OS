@@ -28,9 +28,8 @@ export const noZaloIntake: ZaloIntake = { onText: async () => undefined }
 /**
  * Decides one verified inbound event: replay window, duplicate, link code, link check, then the intake seam.
  *
- * KNOWN LIMIT for task 6b: the dedupe row is committed before the link code, the link lookup and the intake run. If one of them
- * throws, Zalo retries and the retry is a "duplicate", so that event is lost. For a link code the member just asks for a new
- * one; once the intake carries a farmer's sentence, delete the row on failure or record it after processing in one transaction. */
+ * The dedupe row is committed before the link code and the link lookup run, so a failure there still loses that event (for a
+ * link code the member just asks for a new one). A failure inside the intake removes the row (`intoIntake`). */
 export class ZaloWebhookService {
   constructor(
     private readonly repo: ZaloInboundRepository,
@@ -50,8 +49,18 @@ export class ZaloWebhookService {
     if (event.kind === 'text') return this.handleText(event.zaloUserId, event.msgId, event.text)
     if (!link) return { outcome: 'link_instructions', reply: LINK_INSTRUCTIONS }
     // The caption is read like any text of a linked sender.
-    if (event.text.trim()) await this.intake.onText(link, event.msgId, event.text.trim())
+    if (event.text.trim()) await this.intoIntake(link, event.msgId, event.text.trim())
     return { outcome: 'image_pending' }
+  }
+
+  /** The intake runs after the dedupe row is committed: when it throws, the row goes so Zalo's retry is processed, not dropped. */
+  private async intoIntake(link: ZaloLink, msgId: string, text: string): Promise<void> {
+    try {
+      await this.intake.onText(link, msgId, text)
+    } catch (err) {
+      await this.repo.forgetInbound?.(msgId).catch(() => undefined)
+      throw err
+    }
   }
 
   async handleText(zaloUserId: string, msgId: string, text: string): Promise<ZaloWebhookResult> {
@@ -67,7 +76,7 @@ export class ZaloWebhookService {
     }
     const link = await this.repo.activeLinkByZaloUser(zaloUserId)
     if (!link) return { outcome: 'link_instructions', reply: LINK_INSTRUCTIONS }
-    await this.intake.onText(link, msgId, body)
+    await this.intoIntake(link, msgId, body)
     return { outcome: 'intake' }
   }
 }

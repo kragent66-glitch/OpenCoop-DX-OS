@@ -20,6 +20,9 @@ export interface AssistantRequestRow {
   messageId?: string | null
   /** A photo sent with the sentence (`intake/<htx>/<uuid>.jpg|png`); null when there was none. */
   photoKey?: string | null
+  /** Absent means Telegram (a request made before the Zalo chat). A Zalo request has `zaloUserId` and empty Telegram fields. */
+  channel?: 'telegram' | 'zalo'
+  zaloUserId?: string | null
 }
 
 export interface NewAssistantRequest {
@@ -38,12 +41,25 @@ export interface ExpiredAssistantRequest {
   htxCode: string
   chatId: string
   role: AssistantRole
+  channel?: 'telegram' | 'zalo'
+  zaloUserId?: string | null
   /** The photo the request held; the cleanup deletes it, nobody else will. */
   photoKey?: string | null
 }
 
+/** A request from a linked Zalo user: no Telegram identity. */
+export interface NewZaloAssistantRequest {
+  htxCode: string
+  zaloUserId: string
+  userId: string
+  role: AssistantRole
+  text: string
+}
+
 export interface AssistantRequestRepository {
   create(request: NewAssistantRequest): Promise<string>
+  /** Absent in a repository without the Zalo channel. */
+  createForZalo?(request: NewZaloAssistantRequest): Promise<string>
   /** Claims up to `limit` oldest pending requests of the cooperative; they become `claimed`. */
   claim(htxCode: string, limit: number, now: Date): Promise<AssistantRequestRow[]>
   find(id: string): Promise<AssistantRequestRow | null>

@@ -76,6 +76,68 @@ maybeZalo('Zalo inbound on a real Postgres', () => {
     await prisma.$executeRaw`DELETE FROM platform.assistant_requests WHERE user_id = 'u' AND text = 'xin chào'`
   })
 
+  it('cs outbox: leases due rows once, retries with a backoff, ends as sent, failed or skipped, and a lease that ended is taken again', async () => {
+    const { PrismaZaloCsOutboxRepository } = require('@/infrastructure/db/zalo/PrismaZaloCsOutboxRepository')
+    const cs = new PrismaZaloCsOutboxRepository()
+    const text = `Đã ghi: cho ăn ${run}`
+    await cs.insert([{ htxCode: 'ST', zaloUserId: user, kind: 'result', text }, { htxCode: 'ST', zaloUserId: user, kind: 'chat', text: `${text} 2` }])
+    const mine = (rows: { zaloUserId: string }[]) => rows.filter((r) => r.zaloUserId === user)
+    const first = mine(await cs.claimDue(50, new Date(), 60))
+    expect(first.map((r: { text: string; attempts: number }) => `${r.text}|${r.attempts}`).sort()).toEqual([`${text} 2|1`, `${text}|1`])
+    expect(mine(await cs.claimDue(50, new Date(), 60))).toHaveLength(0)
+    const [a, b] = first
+    await cs.markRetry(a.id, 'HTTP 503', new Date(Date.now() + 3_600_000))
+    expect(mine(await cs.claimDue(50, new Date(), 60))).toHaveLength(0)
+    // Two hours on: the retried row is due again, and the row whose lease ended is taken again too, each with its second attempt.
+    const later = mine(await cs.claimDue(50, new Date(Date.now() + 2 * 3_600_000), 60)).map((r: { id: string; attempts: number }) => [r.id, r.attempts])
+    expect(later).toEqual(expect.arrayContaining([[a.id, 2], [b.id, 2]]))
+    expect(later).toHaveLength(2)
+    await cs.markSent(a.id, 'cs-1')
+    await cs.markSkipped(b.id, 'OUT_OF_WINDOW')
+    expect(await cs.find(a.id)).toMatchObject({ status: 'sent' })
+    expect(await cs.find(b.id)).toMatchObject({ status: 'skipped' })
+    await cs.markFailed(b.id, 'x')
+    expect(await cs.find(b.id)).toMatchObject({ status: 'failed' })
+    await expect(prisma.$executeRaw`INSERT INTO platform.zalo_cs_outbox (htx_code, zalo_user_id, kind, text) VALUES ('ST', ${user}, 'chat', '')`).rejects.toThrow()
+    await expect(prisma.$executeRaw`INSERT INTO platform.zalo_cs_outbox (htx_code, zalo_user_id, kind, text) VALUES ('ST', ${user}, 'push', 'x')`).rejects.toThrow()
+    await prisma.$executeRaw`DELETE FROM platform.zalo_cs_outbox WHERE zalo_user_id = ${user}`
+  })
+
+  it('conversations: save upserts one row per Zalo user with its options, and delete removes it', async () => {
+    const { PrismaZaloConversationRepository } = require('@/infrastructure/db/zalo/PrismaZaloConversationRepository')
+    const conversations = new PrismaZaloConversationRepository()
+    const base = { zaloUserId: user, htxCode: 'ST', flow: 'app.shrimp-farm.record_feeding', step: 0, state: { __source_ref: 'zalo:m1' }, options: [{ value: 'a', label: 'Loại A' }], expiresAt: new Date(NOW.getTime() + 900_000) }
+    await conversations.save(base)
+    await conversations.save({ ...base, step: 1, state: { feed_type: 'a', __source_ref: 'zalo:m1' }, options: [] })
+    expect(await conversations.get(user)).toEqual({ ...base, step: 1, state: { feed_type: 'a', __source_ref: 'zalo:m1' }, options: [] })
+    await conversations.delete(user)
+    expect(await conversations.get(user)).toBeNull()
+  })
+
+  it('assistant requests of the Zalo channel: created, claimed in order and expired with their channel; the Telegram ones still map', async () => {
+    const { PrismaAssistantRequestRepository } = require('@/infrastructure/db/telegram/PrismaAssistantRequestRepository')
+    const requests = new PrismaAssistantRequestRepository()
+    const htx = `Z${run.slice(-6)}`
+    const id = await requests.createForZalo({ htxCode: htx, zaloUserId: user, userId: 'u', role: 'farmer', text: 'cho ăn 20 kg' })
+    await requests.create({ htxCode: htx, telegramUserId: '42', chatId: '42', userId: 'u2', role: 'farmer', text: 'xin chào' })
+    const claimed = await requests.claim(htx, 5, NOW)
+    expect(claimed.map((r: { channel: string; zaloUserId: string | null; chatId: string }) => [r.channel, r.zaloUserId, r.chatId])).toEqual([['zalo', user, ''], ['telegram', null, '42']])
+    expect((await requests.find(id))?.channel).toBe('zalo')
+    const expired = await requests.expireOlderThan(new Date(Date.now() + 60_000))
+    const ours = expired.filter((r: { htxCode: string }) => r.htxCode === htx)
+    expect(ours.map((r: { channel: string; zaloUserId: string | null }) => [r.channel, r.zaloUserId])).toEqual(expect.arrayContaining([['zalo', user], ['telegram', null]]))
+    await prisma.$executeRaw`DELETE FROM platform.assistant_requests WHERE htx_code = ${htx}`
+  })
+
+  it('links of several members are read in one query, and only the active ones', async () => {
+    await repo.replaceLink({ zaloUserId: user, userId: `kc-${run}-9`, userName: 'A', role: 'farmer', htxCode: 'ST' }, NOW)
+    const links = await repo.activeLinksByUsers([`kc-${run}-9`, `kc-${run}-none`])
+    expect(links.map((l: { userId: string }) => l.userId)).toEqual([`kc-${run}-9`])
+    expect(await repo.activeLinksByUsers([])).toEqual([])
+    await prisma.$executeRaw`DELETE FROM platform.zalo_links WHERE zalo_user_id = ${user}`
+    await prisma.$executeRaw`DELETE FROM platform.zalo_conversations WHERE zalo_user_id = ${user}`
+  })
+
   it('keeps the app id and signing key when the relay saves refreshed tokens', async () => {
     const tokens = { accessTokenEnc: 'a', refreshTokenEnc: 'r', expiresAt: new Date('2026-12-02T00:00:00Z') }
     await creds.saveCredentials({ ...tokens, appId: '1234', webhookSecretEnc: 'enc-secret' }, 'admin')

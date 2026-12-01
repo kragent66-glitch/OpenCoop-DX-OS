@@ -4,9 +4,14 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { zaloInboundRepository } from '@/application/zalo/zalo-services'
-import { ZaloMediaService } from '@/application/zalo/ZaloMediaService'
+import { ZaloMediaService, type ZaloPhotoSink } from '@/application/zalo/ZaloMediaService'
 import { requireZaloCaller } from '@/lib/api/internal-zalo-auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
+
+// The chat services import the Telegram ones: loaded on first use.
+const lazyPhotoSink: ZaloPhotoSink = {
+  onPhoto: async (zaloUserId, msgId, photo) => (await import('@/application/zalo/zalo-intake-services')).zaloPhotoSink().onPhoto(zaloUserId, msgId, photo),
+}
 
 // Contract: a photo is at most 5 MB, so its base64 form stays under 7 000 000 characters.
 const bodySchema = z.object({
@@ -19,7 +24,7 @@ const bodySchema = z.object({
 async function postZaloMedia(request: Request) {
   await requireZaloCaller(request)
   const body = bodySchema.parse(await request.json().catch(() => null))
-  const outcome = await new ZaloMediaService(zaloInboundRepository()).accept(body.msg_id, body.photo, body.photo_error)
+  const outcome = await new ZaloMediaService(zaloInboundRepository(), lazyPhotoSink).accept(body.msg_id, body.photo, body.photo_error)
   if (outcome.status === 'not_leased') return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'Ảnh này không đang chờ tải.' } }, { status: 404 })
   return NextResponse.json({ data: outcome })
 }
