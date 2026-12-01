@@ -541,6 +541,16 @@ jobs:
           E2E_CORE: "1"
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/tea-a3.spec.ts --project=chromium --no-deps --reporter=list
+      # Command center fixtures: one rejected TC proposal and three open batch-eligible ones, through the internal agent API.
+      - name: Seed Command Center Proposals
+        run: bash platform/tests/seed-command-center.sh seed
+      # Command center v2 on the stack: the real Keycloak login, and a deep link to a decided proposal outside the open list.
+      - name: Command Center v2 Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/agent/command-center-v2.spec.ts --project=chromium --no-deps --reporter=list
       - name: Install Tea Tour App
         run: ./dxos install miniapps/tea-tour
       - name: Tea Tour Story Browser Test
@@ -575,6 +585,9 @@ jobs:
           E2E_TEA_TOUR: removed
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/tea-tour.spec.ts --project=chromium --no-deps --reporter=list
+      - name: Remove Command Center Proposals
+        if: always()
+        run: bash platform/tests/seed-command-center.sh cleanup
       # The store stories press Cài and Gỡ, which only queue requests: ./dxos worker does the work. It runs in the background
       # until the stories and screens are done; apps-smoke starts a worker of its own, and a second one would be refused.
       - name: Upload Screenshots

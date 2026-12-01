@@ -86,4 +86,7 @@ export interface ZaloCredentials {
   access_token_last4: string | null
   expires_at: string | null
   updated_at: string | null
+  /** The inbound webhook: the app id is shown; the signing key is never returned, only whether it is stored. */
+  app_id?: string | null
+  webhook_secret_configured?: boolean
 }
