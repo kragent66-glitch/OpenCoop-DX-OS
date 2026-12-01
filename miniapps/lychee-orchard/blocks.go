@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -120,21 +121,38 @@ func (s *Server) saveBlock(w http.ResponseWriter, r *http.Request, c Claims) {
 	}
 	if _, sent := r.Form["household_id"]; sent {
 		block.HouseholdID = r.Form.Get("household_id")
-		switch {
-		case block.HouseholdID == "":
+		if block.HouseholdID == "" {
 			block.HouseholdUserID = ""
-		case !(existed && before.HouseholdID == block.HouseholdID):
+		} else {
+			// While the core answers, the account is copied at every save (the household may have got or changed its account); the old
+			// value stays only when the core does not answer and the household is the same one.
 			list, known := s.households(r, c)
-			if !known {
+			switch {
+			case known:
+				chosen, ok := findHousehold(list, block.HouseholdID)
+				if !ok {
+					s.blocksPage(w, r, c, http.StatusUnprocessableEntity, "Hộ không có trong danh sách nông hộ của HTX.")
+					return
+				}
+				block.HouseholdUserID = chosen.KeycloakUserID // the account that may write on the block and hears its notices
+			case existed && before.HouseholdID == block.HouseholdID:
+				// keep the account copied before
+			default:
 				s.blocksPage(w, r, c, http.StatusBadGateway, "Chưa đọc được danh sách nông hộ từ lõi, nên chưa đổi được hộ. Thử lại sau.")
 				return
 			}
-			chosen, ok := findHousehold(list, block.HouseholdID)
-			if !ok {
-				s.blocksPage(w, r, c, http.StatusUnprocessableEntity, "Hộ không có trong danh sách nông hộ của HTX.")
-				return
-			}
-			block.HouseholdUserID = chosen.KeycloakUserID // the account that may write on the block and hears its notices
+		}
+	}
+	// A change of household changes who may write on the block: it is audited first, so nothing changes when the core does not take it.
+	if before.HouseholdID != block.HouseholdID {
+		callCtx, cancel := context.WithTimeout(ctx, coreHookTimeout)
+		err := s.core.RecordAudit(callCtx, userCaller(r), auditBlockHousehold, "block:"+block.Code,
+			map[string]any{"from_household_id": before.HouseholdID, "to_household_id": block.HouseholdID})
+		cancel()
+		if err != nil {
+			s.logf("audit household change: %v", err)
+			s.blocksPage(w, r, c, http.StatusBadGateway, coreNotAcceptedText)
+			return
 		}
 	}
 	if err := s.store.SaveBlock(ctx, c.Htx, block); err != nil {

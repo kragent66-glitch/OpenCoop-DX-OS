@@ -43,9 +43,14 @@ type fakeCore struct {
 	failHouseholds error
 	failAudit      error
 	failEvents     error
+	slow           bool // RecordAudit waits until its context ends, like a core that does not answer
 }
 
-func (c *fakeCore) RecordAudit(_ context.Context, _ Caller, op, subject string, details map[string]any) error {
+func (c *fakeCore) RecordAudit(ctx context.Context, _ Caller, op, subject string, details map[string]any) error {
+	if c.slow {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	if c.failAudit != nil {
 		return c.failAudit
 	}

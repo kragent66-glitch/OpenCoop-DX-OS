@@ -13,11 +13,12 @@ const spraysShown = 100
 
 // Audit operations and their subjects (spec 4.4). No person's name goes in the details.
 const (
-	auditHarvestLot    = "HARVEST_LOT_RECORDED"
-	auditSprayVoided   = "SPRAY_VOIDED"
-	auditBreachFound   = "PHI_BREACH_FOUND"
-	auditBreachCleared = "PHI_BREACH_CLEARED"
-	auditBatchClosed   = "EXPORT_BATCH_CLOSED"
+	auditHarvestLot     = "HARVEST_LOT_RECORDED"
+	auditSprayVoided    = "SPRAY_VOIDED"
+	auditBreachFound    = "PHI_BREACH_FOUND"
+	auditBreachCleared  = "PHI_BREACH_CLEARED"
+	auditBatchClosed    = "EXPORT_BATCH_CLOSED"
+	auditBlockHousehold = "BLOCK_HOUSEHOLD_CHANGED"
 )
 
 // breachAudit writes one audit entry for each lot a spray or a void flagged or cleared.
@@ -95,7 +96,7 @@ func (s *Server) addSpray(w http.ResponseWriter, r *http.Request, c Claims) {
 		in.OwnerSub = c.Sub
 	}
 	who := userCaller(r)
-	_, err := s.store.RecordSpray(r.Context(), c.Htx, in, s.today(), func(ctx context.Context, w TxResult) error { return s.breachAudit(ctx, who, w) })
+	_, err := s.store.RecordSpray(r.Context(), c.Htx, in, s.today(), hook(func(ctx context.Context, w TxResult) error { return s.breachAudit(ctx, who, w) }))
 	if err != nil {
 		if status, msg := failure(err); status != 0 {
 			s.spraysPage(w, r, c, status, msg)
@@ -111,12 +112,12 @@ func (s *Server) addSpray(w http.ResponseWriter, r *http.Request, c Claims) {
 func (s *Server) voidSpray(w http.ResponseWriter, r *http.Request, c Claims) {
 	id, reason := r.PathValue("id"), trimmed(r.Form.Get("reason"))
 	who := userCaller(r)
-	_, err := s.store.VoidSpray(r.Context(), c.Htx, id, reason, c.Sub, func(ctx context.Context, w TxResult) error {
+	_, err := s.store.VoidSpray(r.Context(), c.Htx, id, reason, c.Sub, hook(func(ctx context.Context, w TxResult) error {
 		if err := s.core.RecordAudit(ctx, who, auditSprayVoided, "spray:"+w.SprayID, map[string]any{"reason": reason}); err != nil {
 			return err
 		}
 		return s.breachAudit(ctx, who, w)
-	})
+	}))
 	if err != nil {
 		if status, msg := failure(err); status != 0 {
 			s.spraysPage(w, r, c, status, msg)

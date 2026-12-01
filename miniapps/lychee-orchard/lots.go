@@ -55,10 +55,10 @@ func (s *Server) addLot(w http.ResponseWriter, r *http.Request, c Claims) {
 	in := LotInput{BlockCode: r.Form.Get("block_code"), HarvestedOn: r.Form.Get("harvested_on"), QuantityKg: kg, Source: "form",
 		RecordedBySub: c.Sub, RecordedByName: c.Name}
 	who := userCaller(r)
-	_, err = s.store.RecordLot(r.Context(), c.Htx, in, s.today(), func(ctx context.Context, w TxResult) error {
+	_, err = s.store.RecordLot(r.Context(), c.Htx, in, s.today(), hook(func(ctx context.Context, w TxResult) error {
 		return s.core.RecordAudit(ctx, who, auditHarvestLot, "lot:"+w.Lot.Code,
 			map[string]any{"block_code": w.Lot.BlockCode, "harvested_on": w.Lot.HarvestedOn, "quantity_kg": w.Lot.QuantityKg, "source": w.Lot.Source})
-	})
+	}))
 	if err != nil {
 		if status, msg := failure(err); status != 0 {
 			s.lotsPage(w, r, c, status, msg)

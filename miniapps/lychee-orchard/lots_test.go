@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"testing"
 	"time"
@@ -85,5 +86,33 @@ func TestCoreFailureOnALotIs502AndStoresNothing(t *testing.T) {
 	contains(t, rec, "Lõi chưa nhận được, chưa ghi; thử lại")
 	if lots, _ := store.Lots(context.Background(), "LN", 10); len(lots) != 0 {
 		t.Errorf("a lot was kept: %+v", lots)
+	}
+}
+
+// The core call inside a hook has its own short deadline, so a core that does not answer cannot hold the block lock for the whole request.
+func TestHookCoreCallHasItsOwnTimeoutAndAnswers502(t *testing.T) {
+	old := coreHookTimeout
+	coreHookTimeout = 20 * time.Millisecond
+	defer func() { coreHookTimeout = old }()
+	server, store, core, _ := seeded(t)
+	core.slow = true
+	started := time.Now()
+	rec := do(server, "POST", "/lots", officer, lotForm("B1", "2026-12-01", "100"))
+	mustStatus(t, rec, 502)
+	contains(t, rec, "Lõi chưa nhận được, chưa ghi; thử lại")
+	if time.Since(started) > 2*time.Second {
+		t.Errorf("the hook waited %v", time.Since(started))
+	}
+	if lots, _ := store.Lots(context.Background(), "LN", 10); len(lots) != 0 {
+		t.Errorf("a lot was kept: %+v", lots)
+	}
+}
+
+// A deadline that ends a wait for the block lock (or any query) is a "try again", not a server bug.
+func TestDeadlineErrorsAre502(t *testing.T) {
+	for _, err := range []error{context.DeadlineExceeded, fmt.Errorf("lock: %w", context.DeadlineExceeded)} {
+		if status, msg := failure(err); status != 502 || msg != coreNotAcceptedText {
+			t.Errorf("failure(%v) = %d %q", err, status, msg)
+		}
 	}
 }

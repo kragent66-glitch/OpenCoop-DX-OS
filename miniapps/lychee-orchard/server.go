@@ -351,3 +351,16 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 func messageVI(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"message_vi": message})
 }
+
+// coreHookTimeout is the deadline of the core calls made inside a TxHook: the hook runs while the block row is locked, so a
+// core that does not answer must not hold the lock for the whole request.
+var coreHookTimeout = 2 * time.Second
+
+// hook wraps the body of a TxHook with that deadline.
+func hook(body func(ctx context.Context, written TxResult) error) TxHook {
+	return func(ctx context.Context, written TxResult) error {
+		ctx, cancel := context.WithTimeout(ctx, coreHookTimeout)
+		defer cancel()
+		return body(ctx, written)
+	}
+}

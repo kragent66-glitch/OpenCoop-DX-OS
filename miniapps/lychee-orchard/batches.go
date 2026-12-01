@@ -167,7 +167,7 @@ func (s *Server) closeBatch(w http.ResponseWriter, r *http.Request, c Claims) {
 		for _, b := range blocks {
 			householdOf[b.Code] = b.HouseholdID
 		}
-		_, _, err = s.store.CloseBatch(ctx, c.Htx, code, c.Sub, func(ctx context.Context, w TxResult) error {
+		_, _, err = s.store.CloseBatch(ctx, c.Htx, code, c.Sub, hook(func(ctx context.Context, w TxResult) error {
 			codes, total := make([]string, 0, len(w.Lots)), 0
 			for _, l := range w.Lots {
 				codes, total = append(codes, l.Code), total+l.QuantityKg
@@ -177,7 +177,7 @@ func (s *Server) closeBatch(w http.ResponseWriter, r *http.Request, c Claims) {
 			}
 			topic, subject, payload := exportEvent(*w.Batch, w.Lots, householdOf)
 			return s.core.EmitEvent(ctx, who, topic, subject, payload)
-		})
+		}))
 		return err
 	})
 }

@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -98,4 +99,92 @@ func TestProductsCatalogue(t *testing.T) {
 	}
 	mustStatus(t, do(server, "POST", "/products/"+product.ID+"/approval", officer, url.Values{"approved": {"maybe"}}), 422)
 	mustStatus(t, do(server, "POST", "/products/"+product.ID+"/approval", farmer1, url.Values{"approved": {"true"}}), 403)
+}
+
+// I-1: while the core answers, the account is copied again at every save, so a new account takes the write right and the old one loses it.
+func TestSaveBlockRefreshesTheAccountOfTheSameHousehold(t *testing.T) {
+	server, store, core, _ := seeded(t)
+	core.households[0].KeycloakUserID = "farmer-1b" // the household got a new account
+	mustStatus(t, do(server, "POST", "/blocks", officer, blockForm("B1", "hh1")), 303)
+	if b, _, _ := store.Block(context.Background(), "LN", "B1"); b.HouseholdID != "hh1" || b.HouseholdUserID != "farmer-1b" {
+		t.Errorf("block = %+v", b)
+	}
+	// the old account has lost the right, the new one has it
+	product, _ := store.SaveProduct(context.Background(), "LN", Product{Name: "Thuốc Z", ActiveIngredient: "z", PhiDays: 1})
+	mustStatus(t, do(server, "POST", "/sprays", farmer1, sprayForm("B1", "2026-12-01", product.ID)), 403)
+	mustStatus(t, do(server, "POST", "/sprays", userToken("farmer-1b", "Mới", "LN", "farmer"), sprayForm("B1", "2026-12-01", product.ID)), 303)
+	// a household that had no account at first and got one later
+	core.households = append(core.households, Household{ID: "hh3", Name: "Hộ Ba"})
+	mustStatus(t, do(server, "POST", "/blocks", officer, blockForm("C9", "hh3")), 303)
+	core.households[2].KeycloakUserID = "farmer-3"
+	mustStatus(t, do(server, "POST", "/blocks", officer, blockForm("C9", "hh3")), 303)
+	if b, _, _ := store.Block(context.Background(), "LN", "C9"); b.HouseholdUserID != "farmer-3" {
+		t.Errorf("block = %+v", b)
+	}
+	// core down: the old value stays
+	core.failHouseholds = errNoCore
+	core.households[2].KeycloakUserID = "someone-else"
+	mustStatus(t, do(server, "POST", "/blocks", officer, blockForm("C9", "hh3")), 303)
+	if b, _, _ := store.Block(context.Background(), "LN", "C9"); b.HouseholdUserID != "farmer-3" {
+		t.Errorf("the account changed while the core was down: %+v", b)
+	}
+}
+
+// A change of household changes who may write on the block, so it is audited; nothing is changed when the core does not take the entry.
+func TestHouseholdChangeIsAudited(t *testing.T) {
+	server, store, core, _ := seeded(t)
+	mustStatus(t, do(server, "POST", "/blocks", officer, blockForm("B1", "hh1")), 303) // same household: no entry
+	if len(core.audits) != 0 {
+		t.Fatalf("audits = %v", core.ops())
+	}
+	mustStatus(t, do(server, "POST", "/blocks", officer, blockForm("B1", "hh2")), 303)
+	if got := core.ops(); len(got) != 1 || got[0] != "BLOCK_HOUSEHOLD_CHANGED block:B1" {
+		t.Fatalf("audits = %v", got)
+	}
+	if d := core.audits[0].Details; d["from_household_id"] != "hh1" || d["to_household_id"] != "hh2" {
+		t.Errorf("details = %v", d)
+	}
+	mustStatus(t, do(server, "POST", "/blocks", officer, blockForm("B1", "")), 303) // cleared
+	if len(core.audits) != 2 || core.audits[1].Details["to_household_id"] != "" {
+		t.Errorf("audits = %v", core.audits)
+	}
+	core.failAudit = errNoCore
+	mustStatus(t, do(server, "POST", "/blocks", officer, blockForm("B1", "hh1")), 502)
+	if b, _, _ := store.Block(context.Background(), "LN", "B1"); b.HouseholdID != "" {
+		t.Errorf("the household changed without its audit entry: %+v", b)
+	}
+}
+
+// A token of another cooperative sees and changes nothing of LN.
+func TestAnotherCooperativeCannotReachTheBlocksOfThisOne(t *testing.T) {
+	server, store, core, product := seeded(t)
+	ctx := context.Background()
+	sprayed, err := store.RecordSpray(ctx, "LN", SprayInput{BlockCode: "B1", SprayedOn: "2026-12-01", ProductID: product.ID, DoseAmount: 1, DoseUnit: "G_PER_16L", Tanks: 1}, "2026-12-01", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := userToken("m-other", "Quản lý khác", "OTHER", "manager")
+	rec := do(server, "GET", "/blocks", other, nil)
+	mustStatus(t, rec, 200)
+	if strings.Contains(rec.Body.String(), "Vườn 1") || strings.Contains(rec.Body.String(), "B1") {
+		t.Error("the other cooperative sees a block of LN")
+	}
+	for _, path := range []string{"/sprays", "/lots", "/products", "/batches"} {
+		if body := do(server, "GET", path, other, nil).Body.String(); strings.Contains(body, "B1") || strings.Contains(body, "Thuốc A") {
+			t.Errorf("%s shows data of LN", path)
+		}
+	}
+	mustStatus(t, do(server, "POST", "/lots", other, lotForm("B1", "2026-12-01", "10")), 422) // no such block there
+	core.audits = nil
+	mustStatus(t, do(server, "POST", "/sprays/"+sprayed.Spray.ID+"/void", other, url.Values{"reason": {"x"}}), 422)
+	mustStatus(t, do(server, "POST", "/blocks/B1/deactivate", other, nil), 303) // writes OTHER's own (empty) table
+	if sprays, _ := store.Sprays(ctx, "LN", "", 10); len(sprays) != 1 || sprays[0].Voided {
+		t.Errorf("the spray of LN was voided: %+v", sprays)
+	}
+	if b, _, _ := store.Block(ctx, "LN", "B1"); !b.Active {
+		t.Error("the block of LN was stopped")
+	}
+	if len(core.audits) != 0 {
+		t.Errorf("audits = %v", core.ops())
+	}
 }

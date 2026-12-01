@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -68,6 +69,8 @@ func failure(err error) (int, string) {
 	case errors.As(err, &rule):
 		return http.StatusUnprocessableEntity, rule.MessageVI
 	case errors.As(err, &notAccepted):
+		return http.StatusBadGateway, coreNotAcceptedText
+	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusBadGateway, coreNotAcceptedText
 	case errors.As(err, &retry):
 		return http.StatusConflict, "Mã bị trùng khi ghi cùng lúc; thử lại."
