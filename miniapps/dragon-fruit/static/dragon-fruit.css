@@ -256,3 +256,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .df-market-EU { background: #1D4ED8; }
 .df-market-US, .df-market-JP, .df-market-KR { background: #5B21B6; }
 
+/* ---------- 10. Weighing: the weight and the amount read from afar ---------- */
+td[data-label="Khối lượng (kg)"], td[data-label="Thành tiền"] { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+input[name="weight_kg"], input[name="kg_out"] { font-size: 1.35rem; font-weight: 700; }
+
