@@ -27,11 +27,18 @@ const menuLink = (page: Page, label: string) => page.locator('nav a[href*="/apps
 const sidebar = (page: Page) => page.getByTestId('sidebar')
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? DESKTOP.width) < 1024
 
-/** Opens the menu on a phone (below 1024 px the sidebar is behind "Mở menu"); on a desktop it is always there. */
+/**
+ * Opens the menu on a phone. Below 1024 px the sidebar is only translated off-screen, so it counts as "visible" to Playwright: the test
+ * is whether the link is inside the viewport, and the menu button is pressed when it is not. On a desktop the sidebar is always there.
+ */
 async function openMenu(page: Page): Promise<void> {
-  if (isPhone(page) && !(await menuLink(page, 'Khối vườn').first().isVisible())) {
+  if (!isPhone(page)) return
+  const link = menuLink(page, 'Khối vườn').first()
+  if (!(await link.isVisible()) || !(await link.evaluate(el => el.getBoundingClientRect().left >= 0))) {
     await page.getByRole('button', { name: 'Mở menu', exact: true }).click()
   }
+  await expect(link).toBeVisible()
+  await expect(link).toBeInViewport()
 }
 
 /** Goes to an entry of the app in the sidebar and waits for its path. */
@@ -160,7 +167,7 @@ test.describe('lychee-orchard installed for LN', () => {
     await keycloakLogin(manager, 'manager_ln', DEMO_PASSWORD, 'manager')
     await goTo(manager, 'Lô thu hoạch', '/lots')
     const app = appFrame(manager, APP_NAME)
-    const kg = String(100 + (Date.now() % 800)) // under 1000, so the page shows it without a thousands separator
+    const kg = String(100 + (Date.now() % 600)) // 100 to 699: never the 800 kg of the seeded B1 lot; under 1000, so the page shows it without a thousands separator
     expect(await recordLot(manager, app, 'B1', kg)).toBe('')
     await expect(rowOf(app, 'Số kg', kg).filter({ has: app.locator('td[data-label="Khối"]', { hasText: /^\s*B1\s*$/ }) }).first()).toBeVisible()
 

@@ -45,13 +45,12 @@ demo_token() {
   curl -sf -d grant_type=password -d client_id=dxos-smoke -d "username=$1" --data-urlencode "password=$DEMO_PW" \
     "$KC_REALM_URL/protocol/openid-connect/token" | jq -r '.access_token // empty'
 }
-# ly_post <token> <path> [curl args]: a form post to a page of the plugin through the gateway; prints the body, then the HTTP code on the last line.
+# ly_post <token> <path> [curl args]: a form POST (always -X POST: several routes take no body, and curl would send a GET) to a page of the plugin through the gateway; prints the body, then the HTTP code on the last line.
 ly_post() {
   local token="$1" path="$2"; shift 2
-  app_curl -s -w $'\n%{http_code}' -H "Authorization: Bearer $token" "$@" "$APP_GW/apps/lychee-orchard$path"
+  app_curl -s -X POST -w $'\n%{http_code}' -H "Authorization: Bearer $token" "$@" "$APP_GW/apps/lychee-orchard$path"
 }
 ly_code() { local out; out="$(ly_post "$@")"; printf '%s' "${out##*$'\n'}"; }
-ly_body() { local out; out="$(ly_post "$@")"; printf '%s' "${out%$'\n'*}"; }
 # ly_core <secret> <htx> <method> <path> [json body]: the app mode of the core API as the plugin; prints the HTTP code. The secret goes to
 # curl on stdin, never on a command line.
 ly_core() {
@@ -151,7 +150,9 @@ grep -q 'nothing added' <<<"$OUT" && pass "a second seed-demo LN adds nothing" |
 assert_eq "$(ly_rows "orchard_blocks where htx_code = 'LN'")" 4 "LN has 4 blocks"
 assert_eq "$(ly_rows "harvest_lots where htx_code = 'LN'")" 2 "LN has 2 harvest lots"
 assert_eq "$(ly_rows "export_batches where htx_code = 'LN' and market = 'US' and status = 'OPEN' and irradiated_on is null")" 1 "LN has one open US batch without an irradiation record"
-# No row of another cooperative in any table of the plugin (every table carries htx_code).
+# No row of another cooperative in any table. This is a weak check while only LN is installed: no other cooperative has a row to find, so it
+# guards the schema (every table filters on htx_code) rather than the isolation; the isolation is the 403 of app mode for TC just below.
+# of the plugin (every table carries htx_code).
 LY_TABLES=$(psql_app "select table_name from information_schema.columns where table_schema = 'app_lychee_orchard' and column_name = 'htx_code' order by 1")
 assert_eq "$(wc -w <<<"$LY_TABLES" | tr -d ' ')" 5 "the plugin has five tables that carry htx_code"
 for t in $LY_TABLES; do
@@ -187,6 +188,17 @@ assert_eq "${OUT##*$'\n'}" 422 "closing the US batch without an irradiation reco
 assert_eq "$(psql_app "select status from app_lychee_orchard.export_batches where htx_code = 'LN' and batch_code = '$LY_BATCH'")" OPEN "the refused batch is still open"
 assert_eq "$(psql_app "select count(*) from audit.events where op = 'EXPORT_BATCH_CLOSED' and id > $LY_AUDIT_FLOOR")" 0 "the refused close wrote no audit row"
 assert_eq "$(ly_code "$TM_LN" "/batches/$LY_BATCH/irradiation" --data-urlencode "facility=Cơ sở chiếu xạ Gia Lâm" --data-urlencode "irradiated_on=$LY_TODAY" --data-urlencode dose_kgy=0.4 --data-urlencode cert_no=CX-2026-0001)" 303 "the irradiation record of the batch is saved"
+# The breach flag: a spray recorded today on B1 (its lot was harvested yesterday, inside the new interval) flags the lot, which then blocks the close;
+# voiding the spray (manager only) recomputes the flag and the close goes through.
+assert_eq "$(ly_code "$TM_LN" /sprays --data-urlencode block_code=B1 --data-urlencode "sprayed_on=$LY_TODAY" --data-urlencode "product_id=$LY_PRODUCT" --data-urlencode dose_amount=10 --data-urlencode dose_unit=ML_PER_16L --data-urlencode tanks=2)" 303 "a spray recorded today on B1 -> 303"
+assert_eq "$(ly_rows "harvest_lots where htx_code = 'LN' and block_code = 'B1' and phi_breach")" 1 "the lot of B1 is flagged as a breach"
+OUT=$(ly_post "$TM_LN" "/batches/$LY_BATCH/close")
+assert_eq "${OUT##*$'\n'}" 422 "closing the batch holding the flagged lot is refused"
+grep -q 'vi phạm thời gian cách ly' <<<"$OUT" && pass "the answer names the breach" || fail "the refusal does not name the breach: $OUT"
+LY_SPRAY=$(psql_app "select id from app_lychee_orchard.spray_logs where htx_code = 'LN' and block_code = 'B1' and sprayed_on = '$LY_TODAY' and voided_at is null")
+[ -n "$LY_SPRAY" ] || fail "the new spray of B1 is not in spray_logs"
+assert_eq "$(ly_code "$TM_LN" "/sprays/$LY_SPRAY/void" --data-urlencode "reason=Ghi nhầm khi thử smoke")" 303 "the manager voids the spray -> 303"
+assert_eq "$(ly_rows "harvest_lots where htx_code = 'LN' and block_code = 'B1' and phi_breach")" 0 "voiding the spray clears the flag"
 assert_eq "$(ly_code "$TM_LN" "/batches/$LY_BATCH/close")" 303 "closing the US batch with the record -> 303"
 assert_eq "$(psql_app "select status from app_lychee_orchard.export_batches where htx_code = 'LN' and batch_code = '$LY_BATCH'")" CLOSED "the batch is closed"
 assert_eq "$(psql_app "select count(*) from audit.events where op = 'EXPORT_BATCH_CLOSED' and row_id = 'batch:$LY_BATCH' and source = 'app:lychee-orchard' and id > $LY_AUDIT_FLOOR")" 1 "audit.events has one EXPORT_BATCH_CLOSED row from app:lychee-orchard"
