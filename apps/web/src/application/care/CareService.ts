@@ -22,6 +22,8 @@ function productName(g: CareGrounding, code: string): string | undefined {
   return p ? `${p.name} ${p.pack}`.trim() : undefined
 }
 
+const HANDOFF_PART: CareReplyPart = { text: CARE_HANDOFF_NOTE, intent: 'other' }
+
 export interface CareReplyPart {
   text: string
   intent: string
@@ -103,12 +105,10 @@ export class CareService {
     if (!detail) return (await this.deps.requests.finish(requestId, htxCode, 'done')) ? 'ok' : 'conflict'
     const grounding = row.grounding as unknown as CareGrounding
     const result = parseCareResult(raw)
-    let parts: CareReplyPart[] = []
+    // Every handoff tells the customer once, with the fixed note and never the model's text (a refused reply, an unreadable result, needs_human, a complaint).
+    let parts: CareReplyPart[] = [HANDOFF_PART]
     let handOff = true
-    if (result !== null && (result.needs_human || result.intent === 'complaint')) {
-      // A person takes over; the customer gets only a fixed note, never the model's text.
-      parts = [{ text: CARE_HANDOFF_NOTE, intent: 'other' }]
-    } else if (result !== null) {
+    if (result !== null && !(result.needs_human || result.intent === 'complaint')) {
       const rendered = renderCareReply(result.reply_parts, grounding, row.sessionId)
       if (rendered.ok) {
         handOff = false
@@ -122,7 +122,6 @@ export class CareService {
         }))
       }
     }
-    // A reply the renderer refuses or an unreadable result sends nothing at all; the handoff tells the staff.
 
     let failed = false
     if (parts.length > 0) {
@@ -142,7 +141,11 @@ export class CareService {
   /** Expires old requests and gives their chats to people. Without `htxCode` it sweeps every cooperative (system paths only). */
   async expire(now: Date, htxCode?: string): Promise<number> {
     const expired = await this.deps.requests.expireOlderThan(new Date(now.getTime() - CARE_REQUEST_TIMEOUT_MS), htxCode)
-    for (const row of expired) await this.handOff(row.htxCode, row.sessionId)
+    for (const row of expired) {
+      // The note goes only while the session is still open, so it is sent once per handoff; a failure to write it never blocks the handoff.
+      await this.deps.replies.send({ htxCode: row.htxCode, sessionId: row.sessionId, parts: [HANDOFF_PART] }).catch((err) => logger.error('Care: could not send the handoff note', { err }))
+      await this.handOff(row.htxCode, row.sessionId)
+    }
     return expired.length
   }
 

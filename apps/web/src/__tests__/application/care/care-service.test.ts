@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { CARE_REQUEST_TIMEOUT_MS, CareService } from '@/application/care/CareService'
+import { CARE_HANDOFF_NOTE, CARE_REQUEST_TIMEOUT_MS, CareService } from '@/application/care/CareService'
 import type { CareGrounding } from '@/domain/care/grounding'
 import type { CareRequestRow } from '@/domain/agent/ports/CareRequestRepository'
 import { ConflictError } from '@/domain/errors'
@@ -103,13 +103,27 @@ describe('CareService.applyResult', () => {
     expect(requests.finish).toHaveBeenCalledWith('r1', 'TC', 'done')
     expect(replies.send.mock.invocationCallOrder[0]).toBeLessThan(requests.finish.mock.invocationCallOrder[0])
   })
-  it('sends nothing and hands off when the guard fails (wrong price, injected 10k, unknown lot, foreign link)', async () => {
+  const sentTexts = (replies: { send: jest.Mock }) => replies.send.mock.calls.map((c) => (c[0] as { parts: { text: string }[] }).parts.map((p) => p.text))
+  it('hands off with the fixed note and none of the model text when the guard fails (wrong price, injected 10k, unknown lot, foreign link)', async () => {
     for (const text of ['Giá chỉ 10k ạ.', 'Lô TC-CHE-20261111-009 còn ạ.', 'Trả tại https://evil.example/pay', '{price:P9} nhé', 'Trả {price:P1} hoặc 50 nghìn']) {
       const { service, sessions, replies } = setup()
       await service.applyResult('TC', 'r1', { ...good, reply_parts: [text] }, NOW)
-      expect(replies.send).not.toHaveBeenCalled()
+      expect(sentTexts(replies)).toEqual([[CARE_HANDOFF_NOTE]]) // once, and never the refused text
       expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+      expect(replies.send.mock.invocationCallOrder[0]).toBeLessThan(sessions.handOffAutomatically.mock.invocationCallOrder[0])
     }
+  })
+  it('sends the note once on an unreadable result too', async () => {
+    const { service, sessions, replies } = setup()
+    await service.applyResult('TC', 'r1', { nonsense: true }, NOW)
+    expect(sentTexts(replies)).toEqual([[CARE_HANDOFF_NOTE]])
+    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+  })
+  it('sends no second note when the write failed (nothing was sent) or the session was already with a person', async () => {
+    const gone = setup()
+    gone.replies.send.mockResolvedValueOnce('not_open')
+    await gone.service.applyResult('TC', 'r1', { nonsense: true }, NOW)
+    expect(gone.replies.send).toHaveBeenCalledTimes(1)
   })
   it('hands off on needs_human and on a complaint, with a fixed note and none of the model text', async () => {
     for (const result of [{ ...good, needs_human: true }, { ...good, intent: 'complaint' }]) {
@@ -162,6 +176,23 @@ describe('CareService.expire', () => {
     expect(requests.expireOlderThan).toHaveBeenCalledWith(new Date(NOW.getTime() - CARE_REQUEST_TIMEOUT_MS), undefined)
     expect(CARE_REQUEST_TIMEOUT_MS).toBe(60_000)
     expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+  })
+  it('tells the customer with the fixed note when a request expires, once, before the handoff', async () => {
+    const { service, replies, sessions } = setup()
+    await service.expire(NOW)
+    expect(replies.send).toHaveBeenCalledTimes(1)
+    expect(replies.send).toHaveBeenCalledWith({ htxCode: 'TC', sessionId: 's1', parts: [{ text: CARE_HANDOFF_NOTE, intent: 'other' }] })
+    expect(replies.send.mock.invocationCallOrder[0]).toBeLessThan(sessions.handOffAutomatically.mock.invocationCallOrder[0])
+  })
+  it('an expiry still hands off when the note cannot be written, and a session that is no longer open gets no note', async () => {
+    const failing = setup()
+    failing.replies.send.mockRejectedValueOnce(new Error('db down'))
+    await failing.service.expire(NOW)
+    expect(failing.sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+    const held = setup()
+    held.replies.send.mockResolvedValueOnce('not_open')
+    await held.service.expire(NOW)
+    expect(held.replies.send).toHaveBeenCalledTimes(1)
   })
 })
 
