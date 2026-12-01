@@ -1,20 +1,20 @@
 {{/* SPDX-License-Identifier: MIT */}}
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
 {{define "content"}}<h1>Vườn thanh long</h1>
-{{with .Data}}{{if .Rows}}<table>
-<thead><tr><th>Mã vườn</th><th>Tên vườn</th><th>Giống</th><th>Số trụ</th><th>Diện tích (m²)</th><th>Mã vùng trồng</th>{{if .CanEdit}}<th>Hộ</th>{{end}}</tr></thead>
-<tbody>
-{{range .Rows}}<tr>
-<td data-label="Mã vườn" class="variety-{{.Orchard.Variety}}"><a href="{{$.Href (printf "/field/orchards/%s" .Orchard.Code)}}">{{.Orchard.Code}}</a></td>
-<td data-label="Tên vườn">{{.Orchard.Name}}{{if not .Orchard.Active}} (đã ngừng){{end}}</td>
-<td data-label="Giống">{{variety .Orchard.Variety}}</td>
-<td data-label="Số trụ">{{.Orchard.PillarCount}}</td>
-<td data-label="Diện tích (m²)">{{.Orchard.AreaM2}}</td>
-<td data-label="Mã vùng trồng">{{if .Orchard.PUCCode}}{{.Orchard.PUCCode}}{{else}}Chưa có{{end}}</td>
-{{if $.Data.CanEdit}}<td data-label="Hộ">{{if .Household}}{{.Household}}{{else}}Chưa gắn hộ{{end}}</td>
-{{end}}</tr>
-{{end}}</tbody>
-</table>
+{{with .Data}}{{if .Rows}}<ul class="df-grid">
+{{range .Rows}}<li class="df-card variety-{{.Orchard.Variety}}">
+<div class="df-card-head"><span class="df-slice df-slice-{{.Orchard.Variety}}" aria-hidden="true"></span>
+<div><a href="{{$.Href (printf "/field/orchards/%s" .Orchard.Code)}}">Vườn {{.Orchard.Code}}</a>
+{{if or (ne .Orchard.Name (printf "Vườn %s" .Orchard.Code)) (not .Orchard.Active)}}<p class="df-card-name">{{.Orchard.Name}}{{if not .Orchard.Active}} (đã ngừng){{end}}</p>{{end}}</div></div>
+<p class="df-big">{{thousands .Orchard.PillarCount}} <small>trụ</small></p>
+<ul class="df-meta">
+<li>{{variety .Orchard.Variety}}</li>
+<li>{{thousands .Orchard.AreaM2}} m²</li>
+{{if .Orchard.PUCCode}}<li>PUC {{.Orchard.PUCCode}}</li>{{else}}<li class="df-off">Chưa có mã vùng trồng</li>{{end}}
+{{if $.Data.CanEdit}}{{if .Household}}<li>{{.Household}}</li>{{else}}<li class="df-off">Chưa gắn hộ</li>{{end}}{{end}}
+</ul>
+</li>
+{{end}}</ul>
 {{else}}<p class="empty">Chưa có vườn nào.</p>
 {{end}}{{if .CanEdit}}<h2>Thêm hoặc sửa vườn</h2>
 <p>Nhập mã vườn đã có để sửa thông tin.</p>
