@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping, Optional
 
 import base64
 
+from .cs_api import CS_API_VERIFIED, SendResult, send_cs_message
 from .gateway import GatewayError, WebGateway
 from .media import ZALO_MEDIA_HOSTS, MediaError, download_image
 from .zns_api import ZnsApi, ZnsError
@@ -15,6 +16,9 @@ from .zns_api import ZnsApi, ZnsError
 log = logging.getLogger("dxos_zalo")
 
 OUTBOX_LIMIT = 20
+CS_LIMIT = 10
+CS_INTERVAL_SECONDS = 2.0
+CS_IDLE_SECONDS = 2.0
 MEDIA_IDLE_SECONDS = 10.0  # nothing to download: poll slowly, the outbox shares the gateway's per-token rate limit
 MEDIA_LIMIT = 3  # images per pass; each is leased for 60 s by the web
 OUTBOX_INTERVAL_SECONDS = 2.0
@@ -116,9 +120,11 @@ class Relay:
     def __init__(
         self, zns: ZnsApi, web: WebGateway, version: str, tokens: OaTokens,
         media_hosts: tuple[str, ...] = ZALO_MEDIA_HOSTS, media_schemes: tuple[str, ...] = ("https",),
+        cs_verified: bool = CS_API_VERIFIED, cs_send: Callable[[str, str, str], SendResult] = send_cs_message,
     ) -> None:
         self._zns, self._web, self._version, self._tokens = zns, web, version, tokens
         self._media_hosts, self._media_schemes = media_hosts, media_schemes
+        self._cs_verified, self._cs_send = cs_verified, cs_send
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
 
@@ -126,6 +132,8 @@ class Relay:
         loops = [self._outbox_loop, self._tick_loop, self._heartbeat_loop]
         if self._media_hosts:  # an empty list refuses every image, so polling for them would only spend the rate limit
             loops.append(self._media_loop)
+        if self._cs_verified:  # unverified: rows stay queued, nothing is leased, no attempt is spent
+            loops.append(self._cs_loop)
         for target in loops:
             thread = threading.Thread(target=target, name=target.__name__, daemon=True)
             thread.start()
@@ -143,6 +151,51 @@ class Relay:
             return OUTBOX_INTERVAL_SECONDS  # idle: nothing is leased while there is no usable OA token
         items = self._web.lease_outbox(OUTBOX_LIMIT)
         return (self.deliver(items) if items else 0.0) or OUTBOX_INTERVAL_SECONDS
+
+    def run_cs_once(self) -> float:
+        """One lease-and-send pass over the replies of the Zalo chat. Idle while the CS API is unverified or no OA token exists."""
+        if not self._cs_verified:
+            return CS_IDLE_SECONDS
+        if self._tokens.access_token() is None:
+            return CS_IDLE_SECONDS
+        items = self._web.lease_cs(CS_LIMIT)
+        return (self.deliver_cs(items) if items else 0.0) or CS_INTERVAL_SECONDS
+
+    def deliver_cs(self, items: list[Mapping[str, Any]]) -> float:
+        """Send leased replies in order and report each result; a refused call (unverified API) reports nothing."""
+        for item in items:
+            if self._stop.is_set():
+                return 0.0
+            if any(item.get(field) in (None, "") for field in ("id", "zalo_user_id", "text")):
+                self._report_cs(item, {"ok": False, "error": "Dòng tin thiếu dữ liệu", "permanent": True})
+                continue
+            token = self._tokens.access_token()
+            if token is None:
+                return CS_IDLE_SECONDS
+            result = self._cs_send(token, str(item["zalo_user_id"]), str(item["text"]))
+            if result.token_expired and self._tokens.refresh() and (fresh := self._tokens.access_token()):
+                result = self._cs_send(fresh, str(item["zalo_user_id"]), str(item["text"]))
+            if result.refused:
+                return CS_IDLE_SECONDS  # the leases end by themselves; nothing is marked failed
+            if result.ok:
+                self._report_cs(item, {"ok": True, "zalo_msg_id": result.zalo_msg_id})
+                continue
+            log.warning("cs reply %s failed: %s", item.get("id"), result.error)
+            failure: dict[str, Any] = {"ok": False, "error": result.error or "Zalo từ chối tin", "permanent": result.permanent}
+            if result.out_of_window:
+                failure["out_of_window"] = True
+            if result.retry_after is not None:
+                failure["retry_after_seconds"] = result.retry_after
+            self._report_cs(item, failure)
+            if result.retry_after is not None:
+                return float(result.retry_after)
+        return 0.0
+
+    def _report_cs(self, item: Mapping[str, Any], result: Mapping[str, Any]) -> None:
+        try:
+            self._web.report_cs(str(item.get("id")), dict(result))
+        except GatewayError as exc:
+            log.warning("could not report cs result: %s", exc)
 
     def run_media_once(self) -> float:
         """One pass over the leased inbound images: download each and hand the bytes (or the reason) to the web.
@@ -230,6 +283,9 @@ class Relay:
 
     def _outbox_loop(self) -> None:
         self._loop(self.run_outbox_once, OUTBOX_INTERVAL_SECONDS, "outbox")
+
+    def _cs_loop(self) -> None:
+        self._loop(self.run_cs_once, CS_INTERVAL_SECONDS, "cs-outbox")
 
     def _media_loop(self) -> None:
         self._loop(self.run_media_once, MEDIA_IDLE_SECONDS, "media")

@@ -77,6 +77,8 @@ def make_handler(state: StubState) -> type[BaseHTTPRequestHandler]:
                 return self._send(200, {"ok": True})
             if self.path == "/message/template":
                 return self._template(json.loads(raw or "{}"))
+            if self.path == "/v3.0/oa/message/cs":
+                return self._cs(json.loads(raw or "{}"))
             if self.path == "/oa/access_token":
                 return self._refresh(raw)
             self._send(404, {"error": -1, "message": "Not Found"})
@@ -100,6 +102,23 @@ def make_handler(state: StubState) -> type[BaseHTTPRequestHandler]:
                 known = ERROR_CODES.get(code)
                 return self._send(200, {"error": code, "message": known.description if known else "stub error"})
             self._send(200, {"error": 0, "message": "Success", "data": {"msg_id": msg_id, "sent_time": "stub"}})
+
+        def _cs(self, body: dict[str, Any]) -> None:
+            """The consultation message: same failure queue as the template call (fail-next with a code), message_id on success."""
+            token = self.headers.get("access_token", "")
+            self._record(body, access_token=token)
+            if not token:
+                return self._send(200, {"error": -216, "message": "access_token header is required"})
+            with state.lock:
+                code = state.failures.pop(0) if state.failures else 0
+                state.counter += 1
+                msg_id = f"stub-cs-{state.counter}"
+            if code >= 500:
+                return self._send(code, {"error": code, "message": "stub server error"})
+            if code:
+                known = ERROR_CODES.get(code)
+                return self._send(200, {"error": code, "message": known.description if known else "stub error"})
+            self._send(200, {"error": 0, "message": "Success", "data": {"message_id": msg_id}})
 
         def _refresh(self, raw: str) -> None:
             form = {key: values[0] for key, values in urllib.parse.parse_qs(raw).items()}
