@@ -30,7 +30,7 @@ beforeEach(() => { jest.clearAllMocks() })
 
 test('household totals use loaded data and retain contacts and detail links', async () => {
   global.fetch = jest.fn().mockResolvedValue(response(households))
-  render(<HouseholdManager />)
+  render(<HouseholdManager tea role="officer" />)
   expect(screen.queryByText('Tổng số nông hộ')).not.toBeInTheDocument()
   await screen.findByText('Đặng Thị Hoa')
   expect(metric('Tổng số nông hộ')).toHaveTextContent('2')
@@ -48,7 +48,7 @@ test('creating a household preserves the payload and refreshes totals', async ()
     .mockResolvedValueOnce(response(households))
     .mockResolvedValueOnce(response({ id: 'h3' }))
     .mockResolvedValueOnce(response([...households, { id: 'h3', name: 'New owner', phone: '0901234567', parcel_count: 0, total_area_ha: 0 }]))
-  render(<HouseholdManager />)
+  render(<HouseholdManager tea role="officer" />)
   await screen.findByText('Đặng Thị Hoa')
   fireEvent.click(screen.getByRole('button', { name: '+ Thêm nông hộ' }))
   fireEvent.change(screen.getByPlaceholderText('Nguyễn Văn A'), { target: { value: 'New owner' } })
@@ -64,14 +64,14 @@ test('creating a household preserves the payload and refreshes totals', async ()
 
 test('a failed household load is not represented as zero totals', async () => {
   global.fetch = jest.fn().mockResolvedValue(response({}, false))
-  render(<HouseholdManager />)
+  render(<HouseholdManager tea role="officer" />)
   await screen.findByText('Không thể tải danh sách nông hộ. Vui lòng thử lại sau.')
   expect(screen.queryByText('Tổng số nông hộ')).not.toBeInTheDocument()
 })
 
 test('empty households have real zero totals', async () => {
   global.fetch = jest.fn().mockResolvedValue(response([]))
-  render(<HouseholdManager />)
+  render(<HouseholdManager tea role="officer" />)
   await screen.findByText('Chưa có nông hộ nào. Hãy thêm nông hộ đầu tiên!')
   expect(metric('Tổng số nông hộ')).toHaveTextContent('0')
   expect(metric('Tổng diện tích')).toHaveTextContent('0 ha')
@@ -140,7 +140,7 @@ test('household creation errors retain the form and cancel restores the add acti
   global.fetch = jest.fn().mockResolvedValueOnce(response(households)).mockResolvedValueOnce({
     ok: false, json: async () => ({ error: { message: 'Số điện thoại đã tồn tại' } }),
   })
-  render(<HouseholdManager />)
+  render(<HouseholdManager tea role="officer" />)
   await screen.findByText('Đặng Thị Hoa')
   fireEvent.click(screen.getByRole('button', { name: '+ Thêm nông hộ' }))
   fireEvent.change(screen.getByPlaceholderText('Nguyễn Văn A'), { target: { value: 'New owner' } })
@@ -194,7 +194,7 @@ describe('household cards', () => {
   it('give each household its share of the cooperative area', async () => {
     const household = (id: string, name: string, area: number) => ({ id, name, phone: '0900000000', address: null, parcel_count: 1, total_area_ha: area })
     global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: [household('a', 'Lò Thị Mai', 3), household('b', 'Vàng A Sử', 1)] }) }) as unknown as typeof fetch
-    render(<HouseholdManager />)
+    render(<HouseholdManager tea role="officer" />)
     expect(await screen.findByText('75% diện tích HTX')).toBeInTheDocument()
     expect(screen.getByText('25% diện tích HTX')).toBeInTheDocument()
   })
@@ -236,9 +236,74 @@ describe('pressing a figure', () => {
 
   it('orders households by area', async () => {
     global.fetch = jest.fn().mockResolvedValue(response(households))
-    const { container } = render(<HouseholdManager />)
+    const { container } = render(<HouseholdManager tea role="officer" />)
     await screen.findByText('Đặng Thị Hoa')
     fireEvent.click(screen.getByRole('button', { name: 'Xem Tổng diện tích' }))
     expect(container.querySelector('article')).toHaveTextContent('Vàng A Sử')
+  })
+})
+
+describe('HouseholdManager for a cooperative without tea-core', () => {
+  const LOCK = 'Hộ này đã nối tài khoản; số điện thoại là khoá nối nên không đổi được'
+
+  test('shows the members and contacts only: no parcel, area, share or detail link', async () => {
+    global.fetch = jest.fn().mockResolvedValue(response(households))
+    render(<HouseholdManager tea={false} role="manager" />)
+    await screen.findByText('Đặng Thị Hoa')
+    expect(screen.getByText('Hộ thành viên và liên hệ. Ứng dụng ngành gắn khối vườn, ao, ruộng vào hộ.')).toBeInTheDocument()
+    expect(screen.queryByText('Số thửa')).not.toBeInTheDocument()
+    expect(screen.queryByText('Diện tích')).not.toBeInTheDocument()
+    expect(screen.queryByText('Tổng số thửa')).not.toBeInTheDocument()
+    expect(screen.queryByText('Tổng diện tích')).not.toBeInTheDocument()
+    expect(screen.queryByText(/diện tích HTX/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Xem chi tiết' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Sửa' })).toHaveLength(2)
+    expect(metric('Tổng số nông hộ')).toHaveTextContent('2')
+  })
+
+  test('Sửa opens an inline form and saves the changed address through PUT', async () => {
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(response(households))
+      .mockResolvedValueOnce(response({ id: 'h1' }))
+      .mockResolvedValueOnce(response(households))
+    render(<HouseholdManager tea={false} role="manager" />)
+    await screen.findByText('Đặng Thị Hoa')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sửa' })[0])
+    fireEvent.change(screen.getByLabelText('Địa chỉ'), { target: { value: 'Xã B' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/farm/households/h1', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ owner_name: 'Đặng Thị Hoa', phone: '090000003', address: 'Xã B' }),
+    })))
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Sửa thông tin Đặng Thị Hoa' })).not.toBeInTheDocument())
+  })
+
+  test('a linked household shows the phone lock, disables the phone and sends no phone', async () => {
+    const linked = [{ ...households[0], keycloak_user_id: 'kc-1' }]
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(response(linked))
+      .mockResolvedValueOnce(response({ id: 'h1' }))
+      .mockResolvedValueOnce(response(linked))
+    render(<HouseholdManager tea role="officer" />)
+    await screen.findByText('Đặng Thị Hoa')
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa' }))
+    const phone = screen.getByLabelText('Số điện thoại *')
+    expect(phone).toBeDisabled()
+    expect(phone).toHaveAccessibleDescription(LOCK)
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/farm/households/h1', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ owner_name: 'Đặng Thị Hoa', address: 'Xã A' }),
+    })))
+  })
+
+  test('a refused save keeps the form open and shows the API message', async () => {
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(response(households))
+      .mockResolvedValueOnce({ ok: false, json: async () => ({ error: { message: LOCK } }) })
+    render(<HouseholdManager tea={false} role="manager" />)
+    await screen.findByText('Đặng Thị Hoa')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sửa' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(LOCK)
+    expect(screen.getByRole('form', { name: 'Sửa thông tin Đặng Thị Hoa' })).toBeInTheDocument()
   })
 })
