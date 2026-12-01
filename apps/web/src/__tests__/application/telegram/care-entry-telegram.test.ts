@@ -18,7 +18,7 @@ function build(linked = false) {
     activeConversation: jest.fn(async () => null),
     countRecentUpdates: jest.fn(async () => 0),
   }
-  const care = { start: jest.fn(), route: jest.fn(async () => false) }
+  const care = { start: jest.fn(), route: jest.fn(async () => ({ handled: false }) as { handled: boolean; reply?: string; htxCode?: string }) }
   const handler = new TelegramUpdateHandler({
     repo: repo as unknown as TelegramRepository,
     proposals: { findById: jest.fn() },
@@ -46,23 +46,32 @@ describe('Telegram care entry', () => {
     expect(res.replies).toEqual([{ op: 'send', chat_id: 42, text: 'Chào bạn, HTX Thử đây.' }])
   })
 
-  it('an unknown or disabled cooperative keeps today\'s reply', async () => {
+  it('an unknown or disabled cooperative says the HTX has not opened Telegram advice, never "invalid code"', async () => {
     const { handler, care } = build()
     care.start.mockResolvedValue(null)
     const res = await handler.handle(msg('/start shop_NOPE'))
-    expect(res.replies[0].text).toBe(TELEGRAM_TEXT.invalidCode)
+    expect(res.replies[0].text).toBe('HTX này chưa mở tư vấn qua Telegram.')
+    expect(res.replies[0].text).not.toBe(TELEGRAM_TEXT.invalidCode)
   })
 
-  it('a linked member sending the same link is completely unaffected', async () => {
+  it('a linked member sending the link is told to use another account, and never reaches the care path', async () => {
     const { handler, care } = build(true)
     const res = await handler.handle(msg('/start shop_TC'))
+    expect(care.start).not.toHaveBeenCalled()
+    expect(res.replies[0].text).toMatch(/liên kết với tài khoản làm việc/)
+    expect(res.replies[0].text).toMatch(/tài khoản Telegram khác/)
+  })
+
+  it('a plain /start code (not shop_) is still a link code for everyone', async () => {
+    const { handler, care } = build()
+    const res = await handler.handle(msg('/start abcDEF123'))
     expect(care.start).not.toHaveBeenCalled()
     expect(res.replies[0].text).toBe(TELEGRAM_TEXT.invalidCode)
   })
 
   it('a later message of an unlinked sender with a live session goes to that session', async () => {
     const { handler, care } = build()
-    care.route.mockResolvedValue(true)
+    care.route.mockResolvedValue({ handled: true })
     const res = await handler.handle(msg('giá chè bao nhiêu?'))
     expect(care.route).toHaveBeenCalledWith('telegram', '42', 'giá chè bao nhiêu?')
     expect(res.replies).toEqual([])
@@ -74,8 +83,24 @@ describe('Telegram care entry', () => {
     expect(care.route).not.toHaveBeenCalled()
   })
 
-  it('an unlinked sender with no live session gets what they got before (nothing)', async () => {
+  it('a customer whose cooperative turned care off gets the notice once', async () => {
+    const { handler, care } = build()
+    care.route.mockResolvedValue({ handled: true, reply: 'HTX tạm ngừng tư vấn qua đây, mời liên hệ 0912 345 678.' })
+    const res = await handler.handle(msg('còn hàng không?'))
+    expect(res.replies).toEqual([{ op: 'send', chat_id: 42, text: 'HTX tạm ngừng tư vấn qua đây, mời liên hệ 0912 345 678.' }])
+  })
+
+  it('an unlinked sender with no live session is told how to enter from the shop page or QR page', async () => {
     const { handler } = build()
-    expect((await handler.handle(msg('xin chào'))).replies).toEqual([])
+    const res = await handler.handle(msg('xin chào'))
+    expect(res.replies).toHaveLength(1)
+    expect(res.replies[0].text).toContain(TELEGRAM_TEXT.notLinked)
+    expect(res.replies[0].text).toMatch(/trang cửa hàng/)
+    expect(res.replies[0].text).toMatch(/QR/)
+  })
+
+  it('a command from an unlinked sender gets no hint (only plain text does)', async () => {
+    const { handler } = build()
+    expect((await handler.handle(msg('/huy'))).replies).toEqual([])
   })
 })

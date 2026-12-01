@@ -5,7 +5,7 @@ import { ChatSessionService } from '@/application/agent/session/ChatSessionServi
 import { localDay } from '@/domain/shared/local-day'
 import { PostgresCareRequestRepository } from '@/infrastructure/db/agent/PostgresCareRequestRepository'
 import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
-import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
+import { prisma } from '@/infrastructure/db/prisma.client'
 import { PostgresCareReplyWriter } from '@/infrastructure/db/care/PostgresCareReplyWriter'
 import { PrismaCareGroundingSource } from '@/infrastructure/db/care/PrismaCareGroundingSource'
 import { CareEntry } from './CareEntry'
@@ -33,7 +33,10 @@ export function careService(): CareService {
 /** Customer entry for Telegram and Zalo: deep link / `mua <HTX>` and the routing of later messages. */
 export function careEntry(): CareEntry {
   return new CareEntry({
-    nameOf: async (htxCode) => (await new PrismaHtxProfileRepository().findByCode(htxCode))?.name ?? null,
+    profileOf: async (htxCode) => {
+      const row = await prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { name: true, contact_phone: true } })
+      return row ? { name: row.name, phone: row.contact_phone } : null
+    },
     enabled: (htxCode) => new PostgresCareRequestRepository().isCareEnabled(htxCode),
     sessions: new ChatSessionService(new PostgresChatSessionRepository()),
     enqueueReply: enqueueCareReply,

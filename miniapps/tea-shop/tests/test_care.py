@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Customer care entry points of the shop: the public catalogue, the care reference of an order, the delivered event."""
+import base64
 import json
 import re
 import urllib.request
@@ -122,7 +123,9 @@ def test_delivering_an_order_emits_order_delivered_with_ids_only(client, db, fak
     assert db.execute("SELECT status FROM orders").fetchone()[0] == "DONE"
     call = fake.calls[0]
     assert call["method"] == "POST" and call["url"].endswith("/api/internal/apps/core/events")
-    assert call["auth"] == MANAGER["Authorization"]
+    # Always app mode: the app's gateway key and the order's cooperative, never the user's token.
+    assert call["auth"] is None and "authorization" not in call["headers"]
+    assert call["headers"]["x-dxos-htx"] == "TC" and call["headers"]["x-dxos-app-gateway"] == "test-gateway-secret"
     assert call["body"]["topic"] == "order.delivered" and call["body"]["subject"] == str(order_id)
     payload = call["body"]["payload"]
     assert set(payload) == {"order_id", "delivered_at", "session_id"}
@@ -130,6 +133,24 @@ def test_delivering_an_order_emits_order_delivered_with_ids_only(client, db, fak
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T[\d:.]+(\+00:00|Z)", payload["delivered_at"])
     text = json.dumps(call["body"], ensure_ascii=False)
     assert "Nguyễn Văn Khách" not in text and "0912" not in text and "Đường Chè" not in text  # no name, phone or address
+
+
+def test_the_event_never_carries_a_token_whatever_client_the_manager_used(client, db, fake):
+    claims = {"sub": "kc-manager-tc", "azp": "some-mobile-client", "htx_code": "TC", "realm_access": {"roles": ["manager"]}}
+    token = "Bearer h." + base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=") + ".s"
+    order_id = shipping_order(client, db)
+    fake.answers.append((201, {"id": 1}))
+    assert client.post(f"/orders/{order_id}/advance", headers={"Authorization": token}).status_code == 303
+    assert fake.calls[0]["auth"] is None and fake.calls[0]["headers"]["x-dxos-htx"] == "TC"
+
+
+def test_a_failed_emit_is_logged_as_a_warning_with_the_order(client, db, fake, caplog):
+    order_id = shipping_order(client, db)
+    fake.answers.append((403, {"error": {"code": "SERVICE_NOT_DECLARED"}}))
+    with caplog.at_level("WARNING", logger="tea_shop"):
+        assert client.post(f"/orders/{order_id}/advance", headers=MANAGER).status_code == 303
+    assert db.execute("SELECT status FROM orders").fetchone()[0] == "DONE"
+    assert any("order.delivered" in r.getMessage() and str(order_id) in r.getMessage() for r in caplog.records)
 
 
 def test_an_order_without_a_care_reference_carries_a_null_session(client, db, fake):
@@ -152,3 +173,22 @@ def test_other_steps_and_cancel_emit_nothing_and_a_failed_emit_never_blocks_deli
     assert len(fake.calls) == 1
     assert client.post(f"/orders/{order_id}/advance", headers=MANAGER).status_code == 303  # DONE does not move: no second event
     assert len(fake.calls) == 1
+
+
+def test_the_care_link_cache_is_bounded_and_only_holds_valid_cooperative_codes(fake, monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setenv("DXOS_APP_GATEWAY_SECRET", "s3")
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    core.CARE_LINKS.clear()
+    assert core.care_link("bad code!") is None and core.care_link("x" * 21) is None and core.care_link("") is None
+    assert fake.calls == [] and len(core.CARE_LINKS) == 0  # no call and no cache entry for a code that cannot be a cooperative
+    for i in range(300):
+        fake.answers.append((200, {"url": None}))
+        core.care_link(f"H{i}")
+    assert len(core.CARE_LINKS) == core.CARE_LINKS_MAX == 256
+    assert "H299" in core.CARE_LINKS and "H0" not in core.CARE_LINKS  # the least recently used went first
+    assert "H44" in core.CARE_LINKS and "H43" not in core.CARE_LINKS  # H44 is now the oldest
+    core.care_link("H44")  # a hit renews it
+    fake.answers.append((200, {"url": None}))
+    core.care_link("NEW")
+    assert "H44" in core.CARE_LINKS and "H45" not in core.CARE_LINKS and len(core.CARE_LINKS) == 256

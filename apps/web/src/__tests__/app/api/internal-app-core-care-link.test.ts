@@ -34,6 +34,14 @@ beforeEach(() => {
 })
 
 describe('GET /api/internal/app-core/[appId]/care-link', () => {
+  it('is 403 for a cooperative the app is not enabled for, and never reads the care switch or the bot name', async () => {
+    mockIsEnabledFor.mockResolvedValue(false)
+    const res = await call()
+    expect(res.status).toBe(403)
+    expect(mockLink).not.toHaveBeenCalled()
+    expect(await res.text()).not.toContain('t.me')
+  })
+
   it('answers the Telegram link of the cooperative of the context, or null when care is off', async () => {
     mockLink.mockResolvedValueOnce('https://t.me/Bot?start=shop_TC').mockResolvedValueOnce(null)
     expect(await (await call()).json()).toEqual({ url: 'https://t.me/Bot?start=shop_TC' })

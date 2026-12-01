@@ -38,9 +38,9 @@ Mọi thao tác ghi là `POST` và trả 303 về một trang dưới `/apps/tea
 
 ## Tư vấn khách (từ lõi 1.43)
 
-- **Nút "Hỏi HTX qua Telegram"** trên `/public/<htx>`: app hỏi lõi `GET /api/internal/apps/core/care-link` (chế độ app, `X-Dxos-Htx`, chờ tối đa 2 giây, nhớ 60 giây). Lõi trả link khi HTX bật tư vấn, không thì `null` và trang không có nút; lõi không trả lời cũng không làm hỏng trang. Cần `requires.services: [events]`.
+- **Nút "Hỏi HTX qua Telegram"** trên `/public/<htx>`: app hỏi lõi `GET /api/internal/apps/core/care-link` (chế độ app, `X-Dxos-Htx`, chờ tối đa 2 giây, nhớ 60 giây). Lõi trả link khi HTX bật tư vấn, không thì `null` và trang không có nút; lõi không trả lời cũng không làm hỏng trang. Bộ nhớ đệm tối đa 256 HTX (bỏ cái ít dùng nhất) và chỉ nhận mã HTX hợp lệ. Cần `requires.services: [events]`.
 - **Mã phiên tư vấn:** link cửa hàng trong tin AI gửi khách mang `?care=<mã phiên>`. Form đặt hàng giữ nó trong ô ẩn `care` (chỉ khi là uuid) và đơn lưu vào `orders.care_session_id` (`migrations/004_care_session.sql`, không hiện cho ai). Đơn không có tham số thì như cũ.
-- **Sự kiện `app.tea-shop.order.delivered`:** khi trưởng HTX chuyển đơn sang `DONE` (Hoàn tất), app gọi `POST /api/internal/apps/core/events` với token của người đó; lõi lưu chủ đề `app.tea-shop.order.delivered`. Payload `{order_id, delivered_at, session_id}`, không có tên hay số điện thoại; `session_id` là `care_session_id` hoặc `null`. Lỗi phát sự kiện chỉ được ghi log, đơn vẫn chuyển.
+- **Sự kiện `app.tea-shop.order.delivered`:** khi trưởng HTX chuyển đơn sang `DONE` (Hoàn tất), app gọi `POST /api/internal/apps/core/events` luôn ở chế độ app (khoá gateway của app và `X-Dxos-Htx` là HTX của đơn, không bao giờ chuyển token người dùng, vì lõi chỉ nhận token đó từ web); lõi lưu chủ đề `app.tea-shop.order.delivered`. Payload `{order_id, delivered_at, session_id}`, không có tên hay số điện thoại; `session_id` là `care_session_id` hoặc `null`. Lỗi phát sự kiện chỉ được ghi log mức cảnh báo (kèm mã đơn), đơn vẫn chuyển.
 
 ## Khuyến mãi
 

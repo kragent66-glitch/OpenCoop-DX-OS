@@ -367,6 +367,19 @@ ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS last_customer_at tim
 ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS idle_notified_at timestamptz NULL;
 -- When the customer last entered this care session (deep link or message): picks the cooperative their next message goes to.
 ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS entered_at timestamptz NULL;
+-- A customer has one live (open or handed_off) care session per cooperative and channel. Older databases may hold an open
+-- session next to a handed_off one (before this index): keep the newest of each key and close the others, then enforce it.
+UPDATE platform.chat_sessions s SET status = 'closed', updated_at = now()
+WHERE s.workflow_kind IN ('sales', 'cs') AND s.status IN ('open', 'handed_off')
+  AND EXISTS (
+    SELECT 1 FROM platform.chat_sessions n
+    WHERE n.htx_code = s.htx_code AND n.channel = s.channel AND n.external_user_id = s.external_user_id
+      AND n.workflow_kind = s.workflow_kind AND n.status IN ('open', 'handed_off')
+      AND (n.created_at, n.id::text) > (s.created_at, s.id::text)
+  );
+CREATE UNIQUE INDEX IF NOT EXISTS chat_sessions_one_live_care
+  ON platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind)
+  WHERE workflow_kind IN ('sales', 'cs') AND status IN ('open', 'handed_off');
 CREATE INDEX IF NOT EXISTS chat_sessions_care_list
   ON platform.chat_sessions (htx_code, status, last_message_at DESC)
   WHERE workflow_kind IN ('sales', 'cs');

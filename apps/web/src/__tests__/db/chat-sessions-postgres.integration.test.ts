@@ -216,11 +216,37 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
       await service.handOffAutomatically(careHtx, a.id)
       expect((await service.openCareSession(careHtx, 'telegram', 'c-9')).id).toBe(a.id) // resumed, not a second open session
       expect(await service.closeStaleHandedOff(careHtx, new Date())).toBe(0)
-      await prisma.$executeRaw`UPDATE platform.chat_sessions SET last_message_at = now() - interval '8 days' WHERE id = ${a.id}::uuid`
+      await prisma.$executeRaw`UPDATE platform.chat_sessions SET last_message_at = now() - interval '8 days', handed_off_at = now() - interval '8 days' WHERE id = ${a.id}::uuid`
       expect(await service.closeStaleHandedOff('OTHER', new Date())).toBe(0)
       expect(await service.closeStaleHandedOff(careHtx, new Date())).toBe(1)
       expect((await service.getCare(careHtx, a.id)).session.status).toBe('closed')
       await prisma.$executeRaw`DELETE FROM platform.chat_sessions WHERE id = ${b.id}::uuid`
+    })
+
+    it('the live-session index refuses a second live care session; a closed session is never resumed; a fresh takeover is not closed as stale', async () => {
+      const a = await service.openCareSession(careHtx, 'telegram', 'c-10')
+      await expect(
+        prisma.$executeRaw`INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind, status) VALUES (${careHtx}, 'telegram', 'c-10', 'sales', 'handed_off')`
+      ).rejects.toThrow()
+      await service.handOffAutomatically(careHtx, a.id)
+      await expect(
+        prisma.$executeRaw`INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind) VALUES (${careHtx}, 'telegram', 'c-10', 'sales')`
+      ).rejects.toThrow() // an open row next to the handed_off one: refused
+      // Concurrent first messages end in one session.
+      const [x, y] = await Promise.all([service.openCareSession(careHtx, 'telegram', 'c-11'), service.openCareSession(careHtx, 'telegram', 'c-11')])
+      expect(x.id).toBe(y.id)
+
+      // A closed session is not live: the next entry opens a new one.
+      await service.close(careHtx, a.id)
+      const b = await service.openCareSession(careHtx, 'telegram', 'c-10')
+      expect(b.id).not.toBe(a.id)
+      expect(b.status).toBe('open')
+
+      // An old open session a person takes over now is not stale: the 7 days count from the hand-off.
+      await prisma.$executeRaw`UPDATE platform.chat_sessions SET last_message_at = now() - interval '9 days' WHERE id = ${b.id}::uuid`
+      await service.takeOver(careHtx, b.id, 'user-7')
+      expect(await service.closeStaleHandedOff(careHtx, new Date())).toBe(0)
+      expect((await service.getCare(careHtx, b.id)).session.status).toBe('handed_off')
     })
 
     it('lists customer sessions of the cooperative only, with filters, paging and the last message', async () => {

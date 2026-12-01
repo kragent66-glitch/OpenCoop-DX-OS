@@ -4,7 +4,9 @@
 verifies it again. Standard library only. Errors: CoreRefused for a 4xx the core answered, CoreUnavailable otherwise."""
 import json
 import os
+import re
 import time
+from collections import OrderedDict
 import urllib.error
 import urllib.request
 
@@ -13,7 +15,10 @@ TIMEOUT_S = 5
 BASE = "/api/internal/apps/sales"
 SERVICES = "/api/internal/apps/core"  # the core services a plugin declares in requires.services
 CARE_LINK_TTL_S = 60
-CARE_LINKS: dict[str, tuple[float, str | None]] = {}  # htx -> (expires at, link): a public page never waits on the core twice a minute
+CARE_LINKS_MAX = 256
+HTX_CODE = re.compile(r"[A-Z0-9_-]{1,20}")  # what the core accepts; a scanner's made-up code never reaches the cache
+# htx -> (expires at, link), least recently used first: a public page never waits on the core twice a minute
+CARE_LINKS: OrderedDict[str, tuple[float, str | None]] = OrderedDict()
 
 
 class CoreRefused(Exception):
@@ -79,15 +84,20 @@ def _gateway() -> dict:
     return {"X-Dxos-App-Gateway": os.environ.get("DXOS_APP_GATEWAY_SECRET", "")}  # tells the gateway which app this is
 
 
-def emit_event(authorization: str | None, topic: str, subject: str, payload: dict) -> None:
-    """Put an event in the cooperative's outbox (the core stores it as app.tea-shop.<topic>); the user's token names the HTX."""
-    _call(authorization, "POST", f"{SERVICES}/events", {"topic": topic, "subject": subject, "payload": payload}, _gateway())
+def emit_event(htx_code: str, topic: str, subject: str, payload: dict) -> None:
+    """Put an event in the outbox of `htx_code` (the core stores it as app.tea-shop.<topic>). Always app mode: the app's
+    gateway key and X-Dxos-Htx, never a user token, which the core accepts only from the web client."""
+    _call(None, "POST", f"{SERVICES}/events", {"topic": topic, "subject": subject, "payload": payload},
+          {"X-Dxos-Htx": htx_code, **_gateway()})
 
 
 def care_link(htx_code: str) -> str | None:
     """The cooperative's "Hỏi HTX qua Telegram" link, or None when care is off. Never raises: the page shows without it."""
+    if not HTX_CODE.fullmatch(htx_code):
+        return None
     cached = CARE_LINKS.get(htx_code)
     if cached and cached[0] > time.monotonic():
+        CARE_LINKS.move_to_end(htx_code)
         return cached[1]
     try:
         url = _call(None, "GET", f"{SERVICES}/care-link", None, {"X-Dxos-Htx": htx_code, **_gateway()}, 2).get("url")
@@ -95,4 +105,7 @@ def care_link(htx_code: str) -> str | None:
     except (CoreRefused, CoreUnavailable, AttributeError):
         link = None
     CARE_LINKS[htx_code] = (time.monotonic() + CARE_LINK_TTL_S, link)
+    CARE_LINKS.move_to_end(htx_code)
+    while len(CARE_LINKS) > CARE_LINKS_MAX:
+        CARE_LINKS.popitem(last=False)
     return link

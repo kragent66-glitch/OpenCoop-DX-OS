@@ -11,6 +11,9 @@ export const MSG_ID_MAX = 128
 export const TIMESTAMP_WINDOW_MS = 5 * 60 * 1000
 export const LINK_INSTRUCTIONS =
   'Bạn chưa liên kết tài khoản. Mở trang Hồ sơ trong ứng dụng, bấm "Kết nối Zalo" để lấy mã, rồi gửi mã đó cho OA này. Mã chỉ dùng một lần và hết hạn sau 10 phút.'
+/** Added to the instructions of a sender who is not linked when the care entry is offered. */
+export const ZALO_CARE_HINT =
+  'Nếu bạn là khách muốn hỏi HTX, hãy mở trang cửa hàng hoặc trang truy xuất (QR) của HTX, hoặc nhắn "mua <mã HTX>" để trò chuyện với HTX.'
 export const LINKED_REPLY = 'Đã liên kết tài khoản. Bạn có thể nhắn cho OA này.'
 // 96-bit codes are 12 random bytes in base64url: exactly 16 characters, so other chatter never costs a database read.
 const CODE_SHAPE = /^[A-Za-z0-9_-]{16}$/
@@ -94,7 +97,10 @@ export class ZaloWebhookService {
       await this.replies?.care?.(entered.htxCode, zaloUserId, entered.text).catch(() => undefined)
       return { outcome: 'care' }
     }
-    return (await this.care.route('zalo', zaloUserId, body)) ? { outcome: 'care' } : null
+    const routed = await this.care.route('zalo', zaloUserId, body)
+    if (!routed.handled) return null
+    if (routed.reply && routed.htxCode) await this.replies?.care?.(routed.htxCode, zaloUserId, routed.reply).catch(() => undefined)
+    return { outcome: 'care' }
   }
 
   async handleText(zaloUserId: string, msgId: string, text: string): Promise<ZaloWebhookResult> {
@@ -109,7 +115,7 @@ export class ZaloWebhookService {
       }
     }
     const link = await this.repo.activeLinkByZaloUser(zaloUserId)
-    if (!link) return (await this.intoCare(zaloUserId, body)) ?? { outcome: 'link_instructions', reply: LINK_INSTRUCTIONS }
+    if (!link) return (await this.intoCare(zaloUserId, body)) ?? { outcome: 'link_instructions', reply: this.care ? `${LINK_INSTRUCTIONS} ${ZALO_CARE_HINT}` : LINK_INSTRUCTIONS }
     await this.intoIntake(link, msgId, body)
     return { outcome: 'intake' }
   }

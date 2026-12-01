@@ -11,10 +11,10 @@ export const CARE_ZALO_RE = /^mua\s+([A-Za-z0-9_-]{1,20})$/i
 const HTX_CODE_RE = /^[A-Z0-9_-]{1,20}$/
 
 export interface CareEntryDeps {
-  /** The cooperative's name; null when it does not exist. */
-  nameOf(htxCode: string): Promise<string | null>
+  /** The cooperative's name and contact phone; null when it does not exist. */
+  profileOf(htxCode: string): Promise<{ name: string; phone: string | null } | null>
   enabled(htxCode: string): Promise<boolean>
-  sessions: Pick<ChatSessionService, 'openCareSession' | 'findLiveCareSession' | 'recordCustomerMessage'>
+  sessions: Pick<ChatSessionService, 'openCareSession' | 'findLiveCareSession' | 'recordCustomerMessage' | 'close'>
   enqueueReply(htxCode: string, sessionId: string, text: string): Promise<string | null>
 }
 
@@ -26,7 +26,7 @@ export class CareEntry {
   async start(channel: CareChannel, htxInput: string, externalUserId: string): Promise<{ htxCode: string; text: string } | null> {
     const htxCode = htxInput.trim().toUpperCase()
     if (!HTX_CODE_RE.test(htxCode)) return null
-    const name = await this.deps.nameOf(htxCode)
+    const name = (await this.deps.profileOf(htxCode))?.name
     if (!name || !(await this.deps.enabled(htxCode))) return null
     const session = await this.deps.sessions.openCareSession(htxCode, channel, externalUserId)
     const text =
@@ -36,12 +36,21 @@ export class CareEntry {
     return { htxCode, text }
   }
 
-  /** True when the sender has a live session and the message went into it; the AI is asked only while the session is open. */
-  async route(channel: CareChannel, externalUserId: string, text: string): Promise<boolean> {
+  /**
+   * `handled` is true when the sender has a live session and the message went into it; the AI is asked only while the session is
+   * open. When the cooperative has turned care off since, nothing is stored: the customer gets `reply` once (the cooperative's
+   * phone) and the session is closed.
+   */
+  async route(channel: CareChannel, externalUserId: string, text: string): Promise<{ handled: boolean; reply?: string; htxCode?: string }> {
     const session = await this.deps.sessions.findLiveCareSession(channel, externalUserId)
-    if (!session) return false
+    if (!session) return { handled: false }
+    if (!(await this.deps.enabled(session.htxCode))) {
+      const phone = (await this.deps.profileOf(session.htxCode))?.phone?.trim()
+      await this.deps.sessions.close(session.htxCode, session.id).catch(() => undefined) // already closed or handed to a person elsewhere
+      return { handled: true, htxCode: session.htxCode, reply: `HTX tạm ngừng tư vấn qua đây, mời liên hệ ${phone || 'trực tiếp HTX'}.` }
+    }
     await this.deps.sessions.recordCustomerMessage(session, text)
     if (session.status === 'open') await this.deps.enqueueReply(session.htxCode, session.id, text)
-    return true
+    return { handled: true }
   }
 }

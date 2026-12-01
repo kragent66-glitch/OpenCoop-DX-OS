@@ -129,29 +129,41 @@ function mapMessage(row: MessageDbRow): ChatMessage {
 export class PostgresChatSessionRepository implements ChatSessionRepository {
   async getOrCreateOpen(input: OpenChatSessionInput): Promise<ChatSession> {
     const workflow = input.workflowKind ?? 'intake'
-    const care = isCareKind(workflow)
-    if (care) {
-      // A handed-off customer is resumed, never given a second open session next to the one a person holds.
-      const live = await prisma.$queryRaw<SessionDbRow[]>`
-        UPDATE platform.chat_sessions
-        SET entered_at = now(), updated_at = now(), linked_user_id = COALESCE(${input.linkedUserId ?? null}, linked_user_id)
-        WHERE id = (
-          SELECT id FROM platform.chat_sessions
-          WHERE htx_code = ${input.htxCode} AND channel = ${input.channel} AND external_user_id = ${input.externalUserId}
-            AND workflow_kind = ${workflow} AND status IN ('open', 'handed_off')
-          ORDER BY (status = 'handed_off') DESC, created_at DESC LIMIT 1
-        )
-        RETURNING ${SESSION_COLUMNS}
-      `
-      if (live[0]) return mapSession(live[0])
-    }
+    if (isCareKind(workflow)) return this.resumeOrOpenCare(input, workflow)
     const inserted = await prisma.$queryRaw<SessionDbRow[]>`
-      INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, linked_user_id, workflow_kind, entered_at)
-      VALUES (${input.htxCode}, ${input.channel}, ${input.externalUserId}, ${input.linkedUserId ?? null}, ${workflow}, CASE WHEN ${care}::boolean THEN now() END)
+      INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, linked_user_id, workflow_kind)
+      VALUES (${input.htxCode}, ${input.channel}, ${input.externalUserId}, ${input.linkedUserId ?? null}, ${workflow})
       ON CONFLICT (htx_code, channel, external_user_id, workflow_kind) WHERE status = 'open'
       DO UPDATE SET
         linked_user_id = COALESCE(EXCLUDED.linked_user_id, platform.chat_sessions.linked_user_id),
-        entered_at = COALESCE(EXCLUDED.entered_at, platform.chat_sessions.entered_at),
+        updated_at = now()
+      RETURNING ${SESSION_COLUMNS}
+    `
+    return mapSession(inserted[0])
+  }
+
+  /** A care customer has one live session per cooperative and channel: it is resumed (open or handed_off), never duplicated. */
+  private async resumeOrOpenCare(input: OpenChatSessionInput, workflow: ChatWorkflowKind): Promise<ChatSession> {
+    const live = await prisma.$queryRaw<SessionDbRow[]>`
+      UPDATE platform.chat_sessions
+      SET entered_at = now(), updated_at = now(), linked_user_id = COALESCE(${input.linkedUserId ?? null}, linked_user_id)
+      WHERE status IN ('open', 'handed_off') AND id = (
+        SELECT id FROM platform.chat_sessions
+        WHERE htx_code = ${input.htxCode} AND channel = ${input.channel} AND external_user_id = ${input.externalUserId}
+          AND workflow_kind = ${workflow} AND status IN ('open', 'handed_off')
+        ORDER BY (status = 'handed_off') DESC, created_at DESC LIMIT 1
+      )
+      RETURNING ${SESSION_COLUMNS}
+    `
+    if (live[0]) return mapSession(live[0])
+    // chat_sessions_one_live_care decides a race between two first messages: the loser resumes the winner's row.
+    const inserted = await prisma.$queryRaw<SessionDbRow[]>`
+      INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, linked_user_id, workflow_kind, entered_at)
+      VALUES (${input.htxCode}, ${input.channel}, ${input.externalUserId}, ${input.linkedUserId ?? null}, ${workflow}, now())
+      ON CONFLICT (htx_code, channel, external_user_id, workflow_kind) WHERE workflow_kind IN ('sales', 'cs') AND status IN ('open', 'handed_off')
+      DO UPDATE SET
+        linked_user_id = COALESCE(EXCLUDED.linked_user_id, platform.chat_sessions.linked_user_id),
+        entered_at = now(),
         updated_at = now()
       RETURNING ${SESSION_COLUMNS}
     `
@@ -174,7 +186,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
       UPDATE platform.chat_sessions
       SET status = 'closed', active_flow = NULL, active_step = NULL, updated_at = now()
       WHERE htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
-        AND status = 'handed_off' AND last_message_at <= ${cutoff}
+        AND status = 'handed_off' AND GREATEST(last_message_at, COALESCE(handed_off_at, last_message_at)) <= ${cutoff}
       RETURNING id::text AS id
     `
     return rows.length

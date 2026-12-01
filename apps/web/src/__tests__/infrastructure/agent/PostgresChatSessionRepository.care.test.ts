@@ -187,13 +187,19 @@ describe('customer entry: one live care session per customer and cooperative', (
     const resume = sqlOf(queryRaw.mock.calls[0])
     expect(resume.text).toContain("status IN ('open', 'handed_off')")
     expect(resume.text).toContain('UPDATE platform.chat_sessions')
+    // The outer UPDATE re-checks the status: a session closed after the sub-select must not come back as live.
+    expect(resume.text).toMatch(/WHERE status IN \('open', 'handed_off'\) AND id = \(/)
     expect(resume.values).toEqual(expect.arrayContaining(['TC', 'telegram', '42', 'sales']))
   })
 
   it('inserts a new session (entered now) only when there is no live one', async () => {
     queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...sessionRow, status: 'open' }])
     await repo.getOrCreateOpen({ htxCode: 'TC', channel: 'telegram', externalUserId: '42', workflowKind: 'sales' })
-    expect(sqlOf(queryRaw.mock.calls[1]).text).toContain('INSERT INTO platform.chat_sessions')
+    const insert = sqlOf(queryRaw.mock.calls[1]).text
+    expect(insert).toContain('INSERT INTO platform.chat_sessions')
+    // The care insert relies on the live-session unique index: a concurrent first message resumes the live row.
+    expect(insert).toContain("ON CONFLICT (htx_code, channel, external_user_id, workflow_kind) WHERE workflow_kind IN ('sales', 'cs') AND status IN ('open', 'handed_off')")
+    expect(insert).toContain('DO UPDATE SET')
   })
 
   it('an intake session never takes the resume path', async () => {
@@ -222,7 +228,7 @@ describe('customer entry: one live care session per customer and cooperative', (
     const q = sqlOf(queryRaw.mock.calls[0])
     expect(q.text).toContain("status = 'handed_off'")
     expect(q.text).toContain("workflow_kind IN ('sales', 'cs')")
-    expect(q.text).toContain('last_message_at <=')
+    expect(q.text).toContain('GREATEST(last_message_at, COALESCE(handed_off_at, last_message_at)) <=')
     expect(q.values).toEqual(['TC', cutoff])
   })
 })

@@ -8,7 +8,7 @@ import type { ChatSession } from '@/domain/agent/chat-session'
 type Sess = Pick<ChatSession, 'id' | 'htxCode' | 'channel' | 'externalUserId' | 'status'> & { entered: number }
 
 /** In-memory sessions with the one rule the repository enforces: a live session (open or handed_off) is resumed, never duplicated. */
-function setup(opts: { known?: string[]; enabled?: string[] } = {}) {
+function setup(opts: { known?: string[]; enabled?: string[]; phone?: string | null } = {}) {
   const store: Sess[] = []
   let tick = 0
   const messages: { sessionId: string; text: string }[] = []
@@ -27,15 +27,19 @@ function setup(opts: { known?: string[]; enabled?: string[] } = {}) {
       messages.push({ sessionId: session.id, text })
     }),
   }
+  const closeCareSession = jest.fn(async (_htx: string, id: string) => {
+    const found = store.find((s) => s.id === id)
+    if (found) found.status = 'closed' as never
+  })
   const enqueueReply = jest.fn(async () => 'req-1')
   const known = opts.known ?? ['TC', 'ST']
   const entry = new CareEntry({
-    nameOf: async (code) => (known.includes(code) ? `HTX ${code}` : null),
+    profileOf: async (code) => (known.includes(code) ? { name: `HTX ${code}`, phone: opts.phone === undefined ? '0912 345 678' : opts.phone } : null),
     enabled: async (code) => (opts.enabled ?? ['TC', 'ST']).includes(code),
-    sessions,
+    sessions: { ...sessions, close: closeCareSession as never },
     enqueueReply,
   })
-  return { entry, store, messages, sessions, enqueueReply }
+  return { entry, store, messages, sessions, enqueueReply, closeCareSession }
 }
 
 describe('CareEntry.start', () => {
@@ -69,14 +73,14 @@ describe('CareEntry.start', () => {
 describe('CareEntry.route', () => {
   it('is false when the sender has no live session', async () => {
     const { entry, enqueueReply } = setup()
-    expect(await entry.route('telegram', '42', 'giá chè?')).toBe(false)
+    expect(await entry.route('telegram', '42', 'giá chè?')).toEqual({ handled: false })
     expect(enqueueReply).not.toHaveBeenCalled()
   })
 
   it('records the message and queues the AI reply while the session is open', async () => {
     const { entry, messages, enqueueReply } = setup()
     await entry.start('telegram', 'TC', '42')
-    expect(await entry.route('telegram', '42', 'giá chè?')).toBe(true)
+    expect(await entry.route('telegram', '42', 'giá chè?')).toEqual({ handled: true })
     expect(messages).toEqual([{ sessionId: 's1', text: 'giá chè?' }])
     expect(enqueueReply).toHaveBeenCalledWith('TC', 's1', 'giá chè?')
   })
@@ -85,7 +89,7 @@ describe('CareEntry.route', () => {
     const { entry, store, messages, enqueueReply } = setup()
     await entry.start('telegram', 'TC', '42')
     store[0].status = 'handed_off'
-    expect(await entry.route('telegram', '42', 'cho mình hỏi thêm')).toBe(true)
+    expect(await entry.route('telegram', '42', 'cho mình hỏi thêm')).toEqual({ handled: true })
     expect(messages).toEqual([{ sessionId: 's1', text: 'cho mình hỏi thêm' }])
     expect(enqueueReply).not.toHaveBeenCalled()
     expect(store).toHaveLength(1)
@@ -106,7 +110,30 @@ describe('CareEntry.route', () => {
   it('never routes another customer or channel into the session', async () => {
     const { entry } = setup()
     await entry.start('telegram', 'TC', '42')
-    expect(await entry.route('telegram', '43', 'x')).toBe(false)
-    expect(await entry.route('zalo', '42', 'x')).toBe(false)
+    expect(await entry.route('telegram', '43', 'x')).toEqual({ handled: false })
+    expect(await entry.route('zalo', '42', 'x')).toEqual({ handled: false })
+  })
+
+  it('when the cooperative has turned care off since, answers once with its phone, closes the session and queues nothing', async () => {
+    const enabled = ['TC', 'ST']
+    const { entry, store, messages, enqueueReply, closeCareSession } = setup({ enabled })
+    await entry.start('telegram', 'TC', '42')
+    enabled.splice(0, enabled.length) // care off now
+    const out = await entry.route('telegram', '42', 'còn hàng không?')
+    expect(out).toEqual({ handled: true, htxCode: 'TC', reply: 'HTX tạm ngừng tư vấn qua đây, mời liên hệ 0912 345 678.' })
+    expect(closeCareSession).toHaveBeenCalledWith('TC', 's1')
+    expect(store[0].status).toBe('closed')
+    expect(messages).toEqual([])
+    expect(enqueueReply).not.toHaveBeenCalled()
+    // The next message has no live session: nothing more is said by this path.
+    expect(await entry.route('telegram', '42', 'alo')).toEqual({ handled: false })
+  })
+
+  it('without a phone on the profile the notice still tells the customer to contact the cooperative', async () => {
+    const enabled = ['TC']
+    const { entry } = setup({ enabled, phone: null })
+    await entry.start('telegram', 'TC', '42')
+    enabled.length = 0
+    expect(await entry.route('telegram', '42', 'x')).toEqual({ handled: true, htxCode: 'TC', reply: 'HTX tạm ngừng tư vấn qua đây, mời liên hệ trực tiếp HTX.' })
   })
 })

@@ -441,11 +441,11 @@ def advance_order(request: Request, order_id: UUID, claims: Claims = Depends(rol
         return refused
     moved = store.advance_order(conn, claims.htx_code, order_id)
     if moved:
-        announce_delivery(conn, claims.htx_code, order_id, authorization)
+        announce_delivery(conn, claims.htx_code, order_id)
     return move_order(request, moved, order_id)
 
 
-def announce_delivery(conn, htx_code: str, order_id: UUID, authorization: str | None) -> None:
+def announce_delivery(conn, htx_code: str, order_id: UUID) -> None:
     """order.delivered for the cooperative's workflows: ids and the time only, no name or phone. The order is already
     delivered, so a failure here is logged and never undoes it."""
     found = store.get_order(conn, htx_code, order_id)
@@ -453,11 +453,12 @@ def announce_delivery(conn, htx_code: str, order_id: UUID, authorization: str | 
         return
     session = store.care_session_of(conn, htx_code, order_id)
     try:
-        core.emit_event(authorization, "order.delivered", str(order_id),
+        core.emit_event(htx_code, "order.delivered", str(order_id),
                         {"order_id": str(order_id), "delivered_at": datetime.now(timezone.utc).isoformat(),
                          "session_id": str(session) if session else None})
-    except (core.CoreRefused, core.CoreUnavailable):
-        log.warning("order.delivered was not emitted for order %s", order_id)
+    except (core.CoreRefused, core.CoreUnavailable) as err:
+        # shortcut: the kit has no alert table, so a warning is all that tells the cooperative; add one when the kit gets it.
+        log.warning("order.delivered was not emitted for order %s (%s)", order_id, err)
 
 
 @app.post("/orders/{order_id}/cancel")

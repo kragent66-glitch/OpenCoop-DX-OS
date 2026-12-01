@@ -261,9 +261,12 @@ export class TelegramUpdateHandler {
     if (!link) {
       // Users who are not linked keep the M2 replies.
       if (command === '/huy') return this.cancelRejectReason(fromId, chatId)
-      const routed = await this.routeCare(fromId, text)
+      const routed = await this.routeCare(fromId, chatId, text)
       if (routed) return routed
-      return this.receiveRejectReason(fromId, chatId, text)
+      const rejected = await this.receiveRejectReason(fromId, chatId, text)
+      // A plain sentence from someone who is not linked and has no care session: say how a customer gets in.
+      if (rejected === EMPTY && this.deps.care && text && !command) return { replies: [reply(chatId, `${TELEGRAM_TEXT.notLinked} ${TELEGRAM_TEXT.careHowToEnter}`)] }
+      return rejected
     }
 
     const limit = await this.rateLimitState(fromId)
@@ -298,20 +301,27 @@ export class TelegramUpdateHandler {
     return this.chat.onText(user, text, this.now(), message.message_id)
   }
 
-  /** `/start shop_<HTX>` from a sender who is not linked: opens or resumes their sales session; null leaves today's reply (a linked member is never touched). */
+  /**
+   * `/start shop_<HTX>`: a linked member is told to use another account (their Telegram is their staff channel), an unlinked
+   * sender opens or resumes their sales session, and an unknown or care-off cooperative is said to have no advice open.
+   * Null when the care entry is not offered or the argument is not a shop link: the code goes to the link-code path as before.
+   */
   private async startCare(argument: string, fromId: string, chatId: number): Promise<UpdateResponse | null> {
     const code = this.deps.care ? CARE_START_RE.exec(argument)?.[1] : undefined
-    if (!code || (await this.deps.repo.activeUserLinkByTelegramUser(fromId))) return null
+    if (!code) return null
+    if (await this.deps.repo.activeUserLinkByTelegramUser(fromId)) return { replies: [reply(chatId, TELEGRAM_TEXT.careMemberLinked)] }
     const entered = await this.deps.care!.start('telegram', code, fromId)
-    return entered ? { replies: [reply(chatId, entered.text)] } : null
+    return { replies: [reply(chatId, entered ? entered.text : TELEGRAM_TEXT.careNotOpen)] }
   }
 
   /** A message of an unlinked sender who has a live care session goes into it; the AI answers through the care queue, not here. */
-  private async routeCare(fromId: string, text: string): Promise<UpdateResponse | null> {
+  private async routeCare(fromId: string, chatId: number, text: string): Promise<UpdateResponse | null> {
     if (!this.deps.care || !text) return null
     // Over the hourly limit a customer is not answered (and not told, as an unlinked sender never was).
     if ((await this.rateLimitState(fromId)) !== 'ok') return EMPTY
-    return (await this.deps.care.route('telegram', fromId, text)) ? EMPTY : null
+    const routed = await this.deps.care.route('telegram', fromId, text)
+    if (!routed.handled) return null
+    return routed.reply ? { replies: [reply(chatId, routed.reply)] } : EMPTY
   }
 
   /** The text that answers A12's questions (M13): stored on the request, and the conversation ends unless the text was too long. */
