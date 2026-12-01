@@ -82,15 +82,18 @@ var (
 
 // templateFuncs are the helpers of the page templates. Dates are calendar dates (midnight UTC).
 var templateFuncs = template.FuncMap{
-	"number":   number,
-	"vnd":      vnd,
-	"day":      func(t time.Time) string { return t.Format("02/01/2006") },
-	"day2":     func(t time.Time) string { return t.Format(dateLayout) }, // the value of a date input
-	"variety":  func(v string) string { return varietyLabels[v] },
-	"kind":     func(k string) string { return cycleKindLabels[k] },
-	"status":   func(s string) string { return cycleStatusLabels[s] },
-	"activity": func(a string) string { return activityLabels[a] },
-	"join":     strings.Join,
+	"number":    number,
+	"vnd":       vnd,
+	"thousands": func(n int) string { return vnd(int64(n)) },
+	"tempX":     tempX,
+	"tempW":     func(lo, hi float64) string { return strconv.FormatFloat(tempPos(hi)-tempPos(lo), 'f', 1, 64) },
+	"day":       func(t time.Time) string { return t.Format("02/01/2006") },
+	"day2":      func(t time.Time) string { return t.Format(dateLayout) }, // the value of a date input
+	"variety":   func(v string) string { return varietyLabels[v] },
+	"kind":      func(k string) string { return cycleKindLabels[k] },
+	"status":    func(s string) string { return cycleStatusLabels[s] },
+	"activity":  func(a string) string { return activityLabels[a] },
+	"join":      strings.Join,
 	"has": func(list []string, item string) bool {
 		for _, v := range list {
 			if v == item {
@@ -108,3 +111,17 @@ var templateFuncs = template.FuncMap{
 		return strings.Join(append(words, hash), " ")
 	},
 }
+
+// The temperature bar of the public page: 0 to 15 °C drawn over 500 units from x = 10, clamped to the bar. The SVG
+// takes its geometry as attributes, since the page's CSP forbids style attributes.
+const (
+	tempBarX     = 10.0
+	tempBarWidth = 500.0
+	tempBarMaxC  = 15.0
+)
+
+func tempPos(c float64) float64 {
+	return tempBarX + max(0, min(tempBarMaxC, c))/tempBarMaxC*tempBarWidth
+}
+
+func tempX(c float64) string { return strconv.FormatFloat(tempPos(c), 'f', 1, 64) }
