@@ -21,7 +21,8 @@ import { InvitationModal } from './invitation-modal';
 import { toast } from 'sonner';
 import styles from './member-list.module.css';
 
-export function MemberList() {
+/** `tea` adds the parcel and area columns from the household list; other cooperatives see the members only. */
+export function MemberList({ tea }: { tea: boolean }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -64,6 +65,7 @@ export function MemberList() {
   }, [fetchMembers]);
 
   useEffect(() => {
+    if (!tea) return;
     // Extra columns only: the list works without them.
     fetch('/api/farm/households')
       .then((res) => (res.ok ? res.json() : { data: [] }))
@@ -71,7 +73,7 @@ export function MemberList() {
         setLand(Object.fromEntries((json.data || []).map((h: { id: string; phone?: string; parcel_count?: number; total_area_ha?: number }) => [h.phone, { id: h.id, parcels: h.parcel_count ?? 0, area: h.total_area_ha ?? 0 }])))
       )
       .catch(() => setLand({}));
-  }, []);
+  }, [tea]);
 
 
 
@@ -143,12 +145,12 @@ export function MemberList() {
   const hectares = (value: number) => value.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 
   const exportCsv = () => {
-    const header = ['Thành viên', 'Vai trò', 'Số điện thoại', 'Số thửa', 'Diện tích (ha)', 'Trạng thái'];
+    const header = ['Thành viên', 'Vai trò', 'Số điện thoại', ...(tea ? ['Số thửa', 'Diện tích (ha)'] : []), 'Trạng thái'];
     const rows = filteredMembers.map((member) => {
       const phone = phoneOf(member);
       return [
         member.full_name || member.name || '', roleText(member), phone,
-        String(land[phone]?.parcels ?? ''), String(land[phone]?.area ?? ''),
+        ...(tea ? [String(land[phone]?.parcels ?? ''), String(land[phone]?.area ?? '')] : []),
         member.status === 'ACTIVE' ? 'Hoạt động' : 'Đã khóa',
       ];
     });
@@ -246,8 +248,8 @@ export function MemberList() {
                   <th scope="col">Thành viên</th>
                   <th scope="col">Vai trò</th>
                   <th scope="col">Số điện thoại</th>
-                  <th scope="col">Số thửa</th>
-                  <th scope="col">Diện tích</th>
+                  {tea && <th scope="col">Số thửa</th>}
+                  {tea && <th scope="col">Diện tích</th>}
                   <th scope="col">Trạng thái</th>
                   <th scope="col">Thao tác</th>
                 </tr>
@@ -273,12 +275,14 @@ export function MemberList() {
                       </span>
                     </td>
                     <td>{phoneOf(member) || 'Chưa cập nhật'}</td>
-                    <td>
-                      {land[phoneOf(member)]
-                        ? <Link href={`/manager/households/${land[phoneOf(member)].id}`} aria-label={`Chi tiết hộ ${member.full_name || member.name}`}>{land[phoneOf(member)].parcels}</Link>
-                        : '—'}
-                    </td>
-                    <td>{land[phoneOf(member)] ? `${hectares(land[phoneOf(member)].area)} ha` : '—'}</td>
+                    {tea && (
+                      <td>
+                        {land[phoneOf(member)]
+                          ? <Link href={`/manager/households/${land[phoneOf(member)].id}`} aria-label={`Chi tiết hộ ${member.full_name || member.name}`}>{land[phoneOf(member)].parcels}</Link>
+                          : '—'}
+                      </td>
+                    )}
+                    {tea && <td>{land[phoneOf(member)] ? `${hectares(land[phoneOf(member)].area)} ha` : '—'}</td>}
                     <td>
                       <Pill tone={getStatusBadgeVariant(member.status)}>
                         {member.status === 'ACTIVE' && 'Hoạt động'}

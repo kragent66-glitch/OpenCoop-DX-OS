@@ -33,7 +33,7 @@ describe('MemberList UI', () => {
 
   test('8.11-UNIT-001: role-specific list renders correctly', async () => {
     await act(async () => {
-      render(<MemberList />);
+      render(<MemberList tea />);
     });
     
     await waitFor(() => {
@@ -59,7 +59,7 @@ describe('MemberList UI', () => {
       })
     ) as jest.Mock;
     await act(async () => {
-      render(<MemberList />);
+      render(<MemberList tea />);
     });
 
     const link = await screen.findByRole('link', { name: 'Chi tiết hộ Nguyễn Văn A' });
@@ -68,7 +68,7 @@ describe('MemberList UI', () => {
   });
 
   test('filters actual joined members by role and search, and opens the invitation from empty results', async () => {
-    await act(async () => { render(<MemberList />); });
+    await act(async () => { render(<MemberList tea />); });
     fireEvent.click(screen.getByRole('button', { name: 'Quản trị · 1' }));
     expect(screen.getByText('Nguyễn Văn A')).toBeVisible();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm thành viên' }), { target: { value: '999' } });
@@ -83,7 +83,7 @@ describe('MemberList UI', () => {
   test('a failed member request displays a retry and only a successful empty list shows the invitation', async () => {
     global.fetch = jest.fn().mockResolvedValueOnce({ ok: false })
       .mockResolvedValue({ ok: true, json: async () => ({ data: [] }) });
-    render(<MemberList />);
+    render(<MemberList tea />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tải danh sách thành viên.');
     expect(screen.queryByText('Không tìm thấy thành viên nào.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
@@ -92,7 +92,7 @@ describe('MemberList UI', () => {
 
   test('8.11-UNIT-002: invite flow requires confirmation (shows modal)', async () => {
     await act(async () => {
-      render(<MemberList />);
+      render(<MemberList tea />);
     });
     
     await waitFor(() => {
@@ -118,7 +118,7 @@ describe('MemberList UI', () => {
 
   test('8.11-UNIT-002: delete flow requires confirmation', async () => {
     await act(async () => {
-      render(<MemberList />);
+      render(<MemberList tea />);
     });
     
     await waitFor(() => {
@@ -132,5 +132,39 @@ describe('MemberList UI', () => {
     // Check if Custom Modal appears instead of window.confirm
     expect(screen.getByText('Xác nhận xóa')).toBeInTheDocument();
     expect(screen.getByText(/Hành động này không thể hoàn tác/)).toBeInTheDocument();
+  });
+});
+
+describe('MemberList without tea-core', () => {
+  beforeEach(() => {
+    global.fetch = jest.fn(() =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ data: mockMembers }) })
+    ) as jest.Mock;
+  });
+
+  test('reads no households and shows no parcel or area column', async () => {
+    await act(async () => { render(<MemberList tea={false} />); });
+    await screen.findByText('Nguyễn Văn A');
+    expect(global.fetch).not.toHaveBeenCalledWith('/api/farm/households');
+    expect(screen.queryByRole('columnheader', { name: 'Số thửa' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Diện tích' })).not.toBeInTheDocument();
+  });
+
+  test('the CSV export has no parcel columns', async () => {
+    const createObjectURL = jest.fn((_blob: Blob) => 'blob:members');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: jest.fn() });
+    await act(async () => { render(<MemberList tea={false} />); });
+    await screen.findByText('Nguyễn Văn A');
+    fireEvent.click(screen.getByRole('button', { name: 'Xuất danh sách' }));
+    const blob = createObjectURL.mock.calls[0][0] as Blob;
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blob);
+    });
+    expect(text).toContain('Thành viên');
+    expect(text).not.toContain('Số thửa');
+    expect(text).not.toContain('Diện tích (ha)');
   });
 });

@@ -231,7 +231,7 @@ List all households with summary.
 ```
 
 ### `POST /api/farm/households`
-Create household.
+Create household. **Roles:** `officer`, `manager` (other roles 403). Core route for every cooperative (no pack).
 
 **Request:**
 ```json
@@ -242,6 +242,11 @@ Create household.
   "address": "..."
 }
 ```
+
+### `PUT /api/farm/households/[id]`
+Update owner name, phone or address. **Roles:** `officer`, `manager`; `farmer` only for their own household; `accountant` 403. Core route for every cooperative (no pack).
+
+A household linked to an account (`keycloak_user_id` set) cannot change its phone: a different `phone` answers **409 `HOUSEHOLD_PHONE_LOCKED`** with the message "Hộ này đã nối tài khoản; số điện thoại là khoá nối nên không đổi được". Sending the same phone is allowed.
 
 ---
 

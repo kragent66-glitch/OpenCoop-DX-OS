@@ -13,11 +13,20 @@ describe('packForPath', () => {
     ['/api/leaf-tickets'],
     ['/api/leaf-tickets/abc/void'],
     ['/officer/households/9/soil-health'],
+    ['/manager/households/x'],
+    ['/api/households'],
+    ['/api/farm/parcels'],
     ['/farmer/handbook'],
     ['/accountant/weighing'],
   ])('%s is a tea path', (path) => expect(packForPath(path)).toBe('tea-core'))
 
+  // The shared household list and its API are core for every cooperative (spec §4.1).
   test.each([
+    ['/manager/households'],
+    ['/officer/households'],
+    ['/officer/households/'],
+    ['/api/farm/households'],
+    ['/api/farm/households/abc'],
     ['/manager/dashboard'],
     ['/manager/apps/shrimp-farm'],
     ['/manager/members'],

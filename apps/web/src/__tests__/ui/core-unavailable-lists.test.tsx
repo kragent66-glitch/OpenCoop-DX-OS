@@ -45,7 +45,7 @@ const screens: [string, () => React.ReactElement, string, RegExp | null][] = [
   ['JournalForm', () => <JournalForm onSuccess={noop} onCancel={noop} />, LOAD_FAILED, null],
   ['LotCreateForm', () => <LotCreateForm onSuccess={noop} onCancel={noop} />, LOAD_FAILED, null],
   ['ManagerLotsPage', () => <ManagerLotsPage />, 'Không thể tải danh sách lô hàng.', /Không tìm thấy lô hàng nào/],
-  ['HouseholdManager', () => <HouseholdManager />, 'Không thể tải danh sách nông hộ. Vui lòng thử lại sau.', /Chưa có nông hộ nào/],
+  ['HouseholdManager', () => <HouseholdManager tea role="officer" />, 'Không thể tải danh sách nông hộ. Vui lòng thử lại sau.', /Chưa có nông hộ nào/],
   ['OfficerDiseaseDetailPage', () => <OfficerDiseaseDetailPage params={{ id: 'd1' }} />, 'Lỗi khi tải dữ liệu.', null],
   ['SoilHealthPageClient', () => <SoilHealthPageClient householdId="h1" householdName="Hộ A" />, LOAD_FAILED, /Chưa có thửa đất/],
   ['OfficerJournalApproval', () => <OfficerJournalApproval />, LOAD_FAILED, /Chưa có nhật ký nào cần duyệt/],
@@ -72,7 +72,7 @@ describe.each(screens)('%s', (_name, element, message, emptyState) => {
 
 describe('empty results stay empty', () => {
   test.each([
-    ['HouseholdManager', () => <HouseholdManager />, /Chưa có nông hộ nào/],
+    ['HouseholdManager', () => <HouseholdManager tea role="officer" />, /Chưa có nông hộ nào/],
     ['JournalList', () => <JournalList />, /Chưa có nhật ký nào/],
     ['LotList', () => <LotList />, /Chưa có lô hàng nào/],
     ['ApproveList', () => <ApproveList />, /Không có nhật ký nào đang chờ duyệt/],

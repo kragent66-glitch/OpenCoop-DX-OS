@@ -235,6 +235,14 @@ Rule: Cannot delete parcel with active crop cycle
 - member_count: auto-calculated from count of households (per HTX)
 ```
 
+### 3.6.1 Nông hộ dùng chung (mọi HTX)
+```
+- Trang `/manager/households`, `/officer/households` và API `/api/farm/households`, `/api/farm/households/<id>` là lõi cho mọi HTX, không thuộc gói ngành (`CORE_PATHS` trong `domain/packs/pack-paths.ts`). Chi tiết hộ có thửa vẫn là trang của gói chè.
+- Tạo hộ: `manager`, `officer`. Sửa hộ: `manager`, `officer`, `farmer` (chỉ hộ của mình); `accountant` không sửa được.
+- Hộ đã nối tài khoản (`keycloak_user_id`) không đổi được số điện thoại: `PUT` trả 409 `HOUSEHOLD_PHONE_LOCKED`. Lệnh chat `household.edit` cũng bị chặn bằng cùng luật.
+- Thêm hộ qua chat (`household.add`): `officer`, `manager`.
+```
+
 ### 3.7 Weather Auto-attach Rule
 ```
 When journal entry is created:

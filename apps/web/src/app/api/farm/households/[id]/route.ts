@@ -37,6 +37,10 @@ async function updateHousehold(request: Request, context: unknown) {
     return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } }, { status: 401 })
   }
   const role = (session.user as any).role
+  // The route is core (spec §4.1): an accountant reads households but does not edit them.
+  if (role !== 'officer' && role !== 'manager' && role !== 'farmer') {
+    return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 })
+  }
   const userHouseholdId = role === 'farmer' ? (session.user as any).household_id : undefined
 
   const { params } = context as { params: Promise<{ id: string }> }
