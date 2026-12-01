@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { APP_NOTIFY_ROLES } from '@/domain/apps/ports/AppNotifier'
-import type { AppNotification, AppNotifier, AppNotifyContext, AppNotifyResult } from '@/domain/apps/ports/AppNotifier'
+import type { AppNotification, AppNotifier, AppNotifyBudget, AppNotifyContext, AppNotifyResult } from '@/domain/apps/ports/AppNotifier'
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import { logger } from '@/lib/logger'
 import { prisma } from '@/infrastructure/db/prisma.client'
@@ -38,7 +38,7 @@ export class CoreAppNotifier implements AppNotifier {
     private readonly zalo: ZaloQueue = defaultZaloQueue(),
   ) {}
 
-  async send(ctx: AppNotifyContext, n: AppNotification): Promise<AppNotifyResult> {
+  async send(ctx: AppNotifyContext, n: AppNotification, budget?: AppNotifyBudget): Promise<AppNotifyResult> {
     const members = await prisma.htxMembership.findMany({
       where: {
         htx_profile_id: ctx.htxProfileId,
@@ -50,7 +50,7 @@ export class CoreAppNotifier implements AppNotifier {
 
     // Nobody to notify: no slot is taken.
     if (memberIds.length === 0) return { limited: false, queued: { in_app: 0, telegram: 0, ...(n.channels.includes('zalo') && { zalo: 0 }) } }
-    if (!(await this.reserve(ctx.appId, ctx.htxCode, n.title, n.channels))) return { limited: true }
+    if (!(await this.reserve(budget?.scope ?? ctx.appId, ctx.htxCode, n.title, n.channels, budget?.perHour ?? APP_NOTIFICATIONS_PER_HOUR))) return { limited: true }
 
     let inApp = 0
     if (n.channels.includes('in_app')) {
@@ -102,13 +102,13 @@ export class CoreAppNotifier implements AppNotifier {
    * Counts the last 60 minutes of this (app, cooperative) and inserts the row in one transaction under an advisory
    * lock keyed by both, so concurrent calls cannot both pass the limit. False when the limit is reached.
    */
-  async reserve(appId: string, htxCode: string, title: string, channels: string[]): Promise<boolean> {
+  async reserve(appId: string, htxCode: string, title: string, channels: string[], perHour = APP_NOTIFICATIONS_PER_HOUR): Promise<boolean> {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`app-notify:${appId}:${htxCode}`}, 0))`
       const [{ n }] = await tx.$queryRaw<{ n: number }[]>`
         SELECT count(*)::int AS n FROM platform.app_notifications
         WHERE app_id = ${appId} AND htx_code = ${htxCode} AND created_at > now() - interval '60 minutes'`
-      if (n >= APP_NOTIFICATIONS_PER_HOUR) return false
+      if (n >= perHour) return false
       await tx.$executeRaw`
         INSERT INTO platform.app_notifications (app_id, htx_code, title, channels)
         VALUES (${appId}, ${htxCode}, ${title}, ${channels}::text[])`

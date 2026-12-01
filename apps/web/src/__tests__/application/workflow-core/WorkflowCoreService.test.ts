@@ -76,7 +76,7 @@ function setup(session: Partial<CareSessionFacts> | null = {}) {
   if (session) store.sessions.set(SESSION, { id: SESSION, status: 'open', channel: 'telegram', externalUserId: '555', assignedTo: null, lastMessageAt: new Date('2026-11-30T10:00:00Z'), lastRole: 'user', ...session })
   const sent: AppNotification[] = []
   let result: AppNotifyResult = { limited: false, queued: { in_app: 1, telegram: 0 } }
-  const notifier = { send: jest.fn(async (_c: unknown, n: AppNotification) => { sent.push(n); return result }) }
+  const notifier = { send: jest.fn(async (_c: unknown, n: AppNotification, _budget?: unknown) => { sent.push(n); return result }) }
   const sessions = { recordAssistantTurn: jest.fn(async (..._args: unknown[]) => undefined) }
   const telegram = { enqueue: jest.fn(async (..._args: unknown[]) => undefined) }
   const service = new WorkflowCoreService({ store, notifier, sessions, telegram, now: () => NOW })
@@ -294,11 +294,17 @@ describe('care.demand_signals', () => {
 })
 
 describe('the notification limit and failures', () => {
-  it('releases the run when the app hit its hourly limit, so the retry can send', async () => {
+  it('releases the run when the care budget is used up and reports it as limited (the route answers 429), so a retry can send', async () => {
     const t = setup()
     t.limit()
-    expect(await t.service.run('care.nudge_staff', ctx, { eventId: 1 })).toMatchObject({ status: 'skipped', reason: 'rate_limited' })
+    expect(await t.service.run('care.nudge_staff', ctx, { eventId: 1 })).toMatchObject({ status: 'limited', reason: 'rate_limited' })
     expect(t.store.runs.size).toBe(0)
+  })
+  it('sends every notification on the care budget of its own (120 an hour), not the plugin 30', async () => {
+    const t = setup()
+    await t.service.run('care.nudge_staff', ctx, { eventId: 1 })
+    expect(t.notifier.send.mock.calls.every((c) => JSON.stringify(c[2]) === JSON.stringify({ scope: 'workflow-core', perHour: 120 }))).toBe(true)
+    expect(t.notifier.send).toHaveBeenCalledTimes(2)
   })
   it('releases the run and rethrows when the notifier fails', async () => {
     const t = setup()

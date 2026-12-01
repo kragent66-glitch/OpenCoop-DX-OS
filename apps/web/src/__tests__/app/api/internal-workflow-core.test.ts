@@ -120,8 +120,8 @@ describe('POST /api/internal/workflow-core/[appId]/[op]', () => {
     const res = await call('care.nudge_staff', { id: 41, htx_code: 'TC', subject: SESSION, topic: 'ignored', payload: { session_id: 'forged' } })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ data: { op: 'care.nudge_staff', results: [{ htxCode: 'TC', status: 'done' }] } })
-    expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({ appId: 'tea-shop', htxCode: 'TC', htxProfileId: 'htx-tc' }), expect.objectContaining({ audience: { roles: ['officer'] }, link: expect.stringMatching(/^\/officer\/conversations\//) }))
-    expect(mockSend).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ audience: { roles: ['manager'] }, link: expect.stringMatching(/^\/manager\/conversations\//) }))
+    expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({ appId: 'tea-shop', htxCode: 'TC', htxProfileId: 'htx-tc' }), expect.objectContaining({ audience: { roles: ['officer'] }, link: expect.stringMatching(/^\/officer\/conversations\//) }), { scope: 'workflow-core', perHour: 120 })
+    expect(mockSend).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ audience: { roles: ['manager'] }, link: expect.stringMatching(/^\/manager\/conversations\//) }), expect.anything())
   })
 
   it('reads the session in the cooperative of the body only (a session of another cooperative is skipped)', async () => {
@@ -152,11 +152,12 @@ describe('POST /api/internal/workflow-core/[appId]/[op]', () => {
     expect((await res.json()).data.results.map((r: { htxCode: string }) => r.htxCode)).toEqual(['XX'])
   })
 
-  it('answers 429 never: a notification limit shows as a skipped result so n8n does not loop', async () => {
+  it('answers 429 when the care notification budget is used up, so the outbox and n8n can retry', async () => {
     mockSend.mockResolvedValue({ limited: true })
     const res = await call('care.nudge_staff', { id: 41, htx_code: 'TC', subject: SESSION })
-    expect(res.status).toBe(200)
-    expect((await res.json()).data.results[0]).toEqual({ htxCode: 'TC', status: 'skipped', reason: 'rate_limited' })
+    expect(res.status).toBe(429)
+    expect((await res.json()).data.results[0]).toEqual({ htxCode: 'TC', status: 'limited', reason: 'rate_limited' })
+    expect(runs.size).toBe(0) // the idempotence claim is released
   })
 
   it('403 EVENT_NOT_FOUND for a forged body: no event id, an id that is not in the outbox, another cooperative\'s code', async () => {

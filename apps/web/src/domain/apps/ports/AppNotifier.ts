@@ -25,7 +25,13 @@ export type AppNotifyResult =
   | { limited: true }
   | { limited: false; queued: { in_app: number; telegram: number; zalo?: number } }
 
-/** Notifies members of the context's cooperative only; at most 30 calls an hour for one app and one cooperative. */
+/** Own rate-limit key and size, for a caller that must not share the plugin budget (the core's workflow ops). */
+export interface AppNotifyBudget {
+  scope: string
+  perHour: number
+}
+
+/** Notifies members of the context's cooperative only; at most 30 calls an hour for one app and one cooperative, unless a budget says otherwise. */
 export interface AppNotifier {
-  send(ctx: AppNotifyContext, notification: AppNotification): Promise<AppNotifyResult>
+  send(ctx: AppNotifyContext, notification: AppNotification, budget?: AppNotifyBudget): Promise<AppNotifyResult>
 }

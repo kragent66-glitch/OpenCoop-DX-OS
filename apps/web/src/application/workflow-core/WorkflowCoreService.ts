@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { AppNotification, AppNotifier, AppNotifyContext } from '@/domain/apps/ports/AppNotifier'
+import type { AppNotification, AppNotifier, AppNotifyBudget, AppNotifyContext } from '@/domain/apps/ports/AppNotifier'
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import { ForbiddenError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
@@ -9,7 +9,7 @@ import { EVENT_OPS, FEEDBACK_ASKED_OP, type WorkflowCoreOp, type WorkflowCoreSto
 import { conversationPath } from '@/application/care/conversation-link'
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 
-export type WorkflowCoreResult = { htxCode: string; status: 'done' | 'duplicate' | 'skipped' | 'failed'; reason?: string }
+export type WorkflowCoreResult = { htxCode: string; status: 'done' | 'duplicate' | 'skipped' | 'failed' | 'limited'; reason?: string }
 /** `eventId` is the `id` of the outbox envelope; event ops (nudge, handoff, feedback) refuse to run without a real one. */
 export type WorkflowCoreInput = { eventId?: number | null; subject?: string | null }
 
@@ -21,6 +21,8 @@ const FEEDBACK_WINDOW_MS = 30 * DAY_MS
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000
 const CHANNELS: AppNotification['channels'] = ['in_app', 'telegram']
 const BODY_MAX = 500
+/** The core's care ops have a budget of their own, so a burst of handoffs cannot be starved by (or starve) a plugin's 30 an hour. */
+export const CARE_NOTIFY_BUDGET: AppNotifyBudget = { scope: 'workflow-core', perHour: 120 }
 /** Fixed and polite: the AI does not write this one, so it can never promise, price or advise. */
 export const FEEDBACK_TEXT =
   'Cảm ơn bạn đã mua hàng. Đơn của bạn đã được giao, bạn thấy sản phẩm thế nào? Bạn cứ trả lời ngay tại đây, chúng tôi rất muốn nghe ý kiến của bạn.'
@@ -61,10 +63,11 @@ export class WorkflowCoreService {
       }
       if ('notify' in outcome) {
         for (const notification of outcome.notify) {
-          const sent = await this.deps.notifier.send(ctx, notification)
+          const sent = await this.deps.notifier.send(ctx, notification, CARE_NOTIFY_BUDGET)
           if (sent.limited) {
+            // Released, and reported as limited (the route answers 429): the event is not "done", a retry may send it.
             await this.deps.store.release(key)
-            return skipped(ctx, 'rate_limited')
+            return { htxCode: ctx.htxCode, status: 'limited', reason: 'rate_limited' }
           }
         }
       }

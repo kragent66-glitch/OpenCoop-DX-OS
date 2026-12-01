@@ -67,7 +67,9 @@ async function run(request: Request, context: { params: Promise<{ appId: string;
     }
   }
   const allFailed = results.length > 0 && results.every((r) => r.status === 'failed')
-  return NextResponse.json({ data: { op, results } }, { status: allFailed ? 500 : 200 })
+  // 429 when the care budget is used up: the claim is released, so a retry of the outbox event sends it.
+  const status = allFailed ? 500 : results.some((r) => r.status === 'limited') ? 429 : 200
+  return NextResponse.json({ data: { op, results } }, { status })
 }
 
 export const POST = withErrorHandler(run)
