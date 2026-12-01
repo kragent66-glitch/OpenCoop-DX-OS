@@ -23,7 +23,7 @@ export class PostgresCareReplyWriter implements CareReplyWriter {
       let turn = session.turn_count
       for (const part of input.parts) {
         turn += 1
-        const intent = JSON.stringify({ intent: part.intent, ...(part.quickReplies?.length && { quick_replies: part.quickReplies }) })
+        const intent = JSON.stringify({ intent: part.intent, ...(part.product && { product: part.product }), ...(part.quickReplies?.length && { quick_replies: part.quickReplies }) })
         await tx.$executeRaw`
           INSERT INTO platform.chat_messages (session_id, htx_code, turn_index, role, content, intent)
           VALUES (${input.sessionId}::uuid, ${input.htxCode}, ${turn}, 'assistant', ${part.text.slice(0, 2000)}, ${intent}::jsonb)

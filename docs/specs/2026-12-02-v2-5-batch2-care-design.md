@@ -57,3 +57,8 @@ Chủ đề mới trong `core.outbox` (payload không có nội dung tin nhắn 
 
 ## 4. Kiểm thử
 Theo từng phần: jest (định tuyến khách, chốt chặn căn cứ, API hội thoại, phát sự kiện), pytest (A13 schema/prompt/rào dữ liệu, bộ kiểm workflow mới), integration Postgres (bảng mới, quét idle), smoke trên stack (khách Telegram giả lập qua webhook nội bộ → câu trả lời có căn cứ → tiếp nhận → cán bộ trả lời → sự kiện tới n8n → thao tác lõi chạy), Playwright cho trang hội thoại (máy tính, điện thoại, sáng/tối).
+
+## Ghi chú sau triển khai (Tác vụ 3, 2026-12-02)
+
+Chốt chặn ở §2.2 không còn là bộ kiểm "mã và giá trong lời đáp phải có trong `grounding`" cùng trường `cited`. Mọi vòng rà soát đều tìm ra cách viết một khoản tiền, một mã hay một đường dẫn mà danh sách cấm bỏ sót (số toàn chiều rộng, ký tự độ rộng bằng không, `tỷ`, `chục`, `$`, tên miền lạ, mã tách qua hai đoạn, số đọc thành chữ), và một danh sách cấm không bao giờ đầy đủ. Nên mô hình không bao giờ viết con số, mã, đường dẫn hay liên hệ: nó chỉ viết chữ thường và các chỗ giữ chỗ (`{price:<mã>}`, `{product:<mã>}`, `{lot:<mã>}`, `{lot_link:<mã>}`, `{product_link:<mã>}`, `{shop}`, `{htx_page}`, `{phone}`, `{address}`, `{cert:<số>}`), web thay từ `grounding` trong một lượt, và ngoài chỗ giữ chỗ chỉ cho qua chữ (danh sách cho phép: không chữ số, ký hiệu tiền, từ chỉ tiền hay chuỗi từ số đọc chữ, không tên miền, giao thức, `@`, ngoặc nhọn hay dấu `[đã ẩn]`). Chỗ giữ chỗ lạ hoặc dữ kiện căn cứ không có thì giao người thật. `cited` bị bỏ khỏi schema vì mã nay lấy từ chỗ giữ chỗ. Prompt `b2-a13-v2`. Chi tiết: `docs/rules-and-limits.md`.
+

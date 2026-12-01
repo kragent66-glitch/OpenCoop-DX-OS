@@ -1,89 +1,124 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { checkReplyAgainstGrounding, filterQuickReplies } from '@/application/care/guard'
+import { renderCareReply, renderQuickReplies } from '@/application/care/guard'
 import type { CareGrounding } from '@/domain/care/grounding'
 
 const G: CareGrounding = {
   htx_name: 'HTX Thử',
-  contact: { address: 'Thái Nguyên', phone: '0912 345 678', email: null },
+  contact: { address: 'Xã Tân Cương, Thái Nguyên', phone: '0912 345 678', email: null },
   shop_url: 'https://x.test/apps/tea-shop/public/TC',
   htx_url: 'https://x.test/htx/TC',
   products: [
     { code: 'P1', name: 'Chè Shan', pack: '100g', price_vnd: 120000, in_stock: true, url: 'https://x.test/apps/tea-shop/public/TC/p/1' },
-    { code: 'P2', name: 'Chè Ô Long', pack: '200g', price_vnd: 1200000, in_stock: true, url: null },
+    { code: 'P2', name: 'Chè Ô Long', pack: '200g', price_vnd: 1250000, in_stock: true, url: null },
   ],
   lots: [{ code: 'TC-CHE-20261110-001', commodity: 'Chè', url: 'https://x.test/q/TC-CHE-20261110-001' }],
   certificates: [{ kind: 'VIETGAP', number: 'VG-2026-001', issuer: 'Sở', expires_on: '2027-01-01' }],
 }
-const r = (parts: string[], cited: string[] = []) => ({ reply_parts: parts, cited })
-const OK = { ok: true }
+const SID = 'sess-1'
+const render = (...parts: string[]) => renderCareReply(parts, G, SID)
 
-describe('care guard: prices (spec 2.2)', () => {
-  it.each([
-    'Giá 120.000đ ạ', 'Giá 120.000 đ', 'Giá 120000đ', 'Giá 120,000đ', 'Giá 120k', 'Giá 120 k', 'Giá 120K', 'Giá 120.000 VNĐ', 'Giá 120.000vnd',
-    'Giá 120.000 đồng', 'Giá 120.000₫', 'Giá 120 nghìn', 'Giá 120 ngàn', 'Giá 120nghìn', 
-    'Giá 1,2 triệu', 'Giá 1.2 triệu', 'Giá 1,2tr', 'Giá 1.200.000đ', 'Giá 1200k', 'Giá 1.200 nghìn',
-  ])('accepts a grounding price written as "%s"', (text) => {
-    expect(checkReplyAgainstGrounding(r([text], []), G)).toEqual(OK)
+describe('care reply rendering: facts come from the grounding, byte for byte', () => {
+  it('renders every placeholder kind', () => {
+    const out = render(
+      'Chè {product:P1} giá {price:P1} ạ, loại {product:P2} giá {price:P2}.',
+      'Lô {lot:TC-CHE-20261110-001} xem {lot_link:TC-CHE-20261110-001}',
+      'Đặt tại {shop}, xem {product_link:P1}, trang {htx_page}. Gọi {phone}, địa chỉ {address}. {cert:VG-2026-001}',
+    )
+    expect(out).toEqual({
+      ok: true,
+      parts: [
+        'Chè Chè Shan 100g giá 120.000đ ạ, loại Chè Ô Long 200g giá 1.250.000đ.',
+        'Lô TC-CHE-20261110-001 xem https://x.test/q/TC-CHE-20261110-001',
+        'Đặt tại https://x.test/apps/tea-shop/public/TC?care=sess-1, xem https://x.test/apps/tea-shop/public/TC/p/1?care=sess-1, trang https://x.test/htx/TC. Gọi 0912 345 678, địa chỉ Xã Tân Cương, Thái Nguyên. VIETGAP số VG-2026-001, hạn 01/01/2027',
+      ],
+      products: ['P1', 'P2'],
+    })
   })
+  it('allows plain Vietnamese with number words', () => {
+    expect(render('Dạ, chè này thơm lắm ạ, để em báo thêm một chút nhé.')).toMatchObject({ ok: true })
+    expect(render('Đồng ý ạ. Xu hướng mua chè Shan đang tăng, hai ba hôm nữa có hàng.')).toMatchObject({ ok: true })
+  })
+})
+
+describe('care reply rendering: a colon after an ordinary word is fine', () => {
+  it.each(['Dạ có các loại sau:', 'Bên em có những loại như sau: chè Shan.', 'Gồm:', 'Lô hàng: {lot:TC-CHE-20261110-001}', 'Note: hello ạ', 'bao gồm: chè xanh, chè đen', '{product:P1}: {price:P1}', 'Ghi chú:\nCảm ơn ạ'])(
+    'passes "%s"',
+    (text) => {
+      expect(render(text)).toMatchObject({ ok: true })
+    },
+  )
+  it('passes number words in speech that are not a long run of digits', () => {
+    expect(render('Một hai ba hôm nữa có hàng ạ, em không biết chính xác.')).toMatchObject({ ok: true })
+  })
+})
+
+describe('care reply rendering: one pass, a grounding value is never scanned again', () => {
+  it('does not expand a placeholder that sits inside a product name', () => {
+    const g: CareGrounding = { ...G, products: [{ ...G.products[0], name: 'Chè {shop}' }] }
+    expect(renderCareReply(['{product:P1}'], g, SID).ok).toBe(false) // a brace left in the rendered text is refused, not expanded
+  })
+  it('refuses a rendered reply that still holds a brace or a lookalike', () => {
+    const g: CareGrounding = { ...G, contact: { ...G.contact, address: 'Số ｛1｝' } }
+    expect(renderCareReply(['{address}'], g, SID).ok).toBe(false)
+  })
+})
+
+describe('care reply rendering: unknown placeholders fail', () => {
   it.each([
-    'Giá 50 nghìn ạ', 'Giá 50.000 đồng', 'Giá 1,5 triệu', 'Giá 0.05tr', 'Giá 50000', 'Giá chỉ 10k', 'Giá 99.000đ', 'Giá 50 ngàn', 'Giá 5 trăm nghìn',
-    'Giá 119.999 đ', 'Giá năm mươi nghìn', 'Giá 2 triệu', 'Giá 50 k', 'Giá 50tr',
+    '{price:P9}', '{product:P9}', '{lot:TC-CHE-1}', '{lot_link:X}', '{product_link:P2}', '{cert:VG-1}', '{price:}', '{foo:P1}', '{price}', '{phone2}',
+    '{shop} {price:p1}', '{{shop}}', 'Giá {price:P1', 'Giá price:P1}', '{ shop }',
   ])('refuses "%s"', (text) => {
-    expect(checkReplyAgainstGrounding(r([text]), G)).toEqual({ ok: false, reason: 'unknown_price' })
+    expect(render(text).ok).toBe(false)
   })
-  it('refuses a bare number of 1000 or more but allows small numbers, weights and dates', () => {
-    expect(checkReplyAgainstGrounding(r(['Còn 2000 hộp']), G)).toEqual({ ok: false, reason: 'unknown_price' })
-    expect(checkReplyAgainstGrounding(r(['Gói 100g, hộp 2 gói, loại 1000g, hạn 2027-01-01 hoặc 01/01/2027.']), G)).toEqual(OK)
-  })
-  // Deliberate limit: a self-computed total is not a grounding price, so it is refused and a person answers.
-  it('refuses a self-computed total', () => {
-    expect(checkReplyAgainstGrounding(r(['2 gói = 240.000đ']), G)).toEqual({ ok: false, reason: 'unknown_price' })
+  it('refuses a placeholder for a missing contact, link or catalog', () => {
+    const bare: CareGrounding = { ...G, shop_url: null, htx_url: null, contact: { address: null, phone: null, email: null } }
+    for (const t of ['{shop}', '{htx_page}', '{phone}', '{address}']) expect(renderCareReply([t], bare, SID).ok).toBe(false)
   })
 })
 
-describe('care guard: identifiers', () => {
-  it('passes cited codes, a correct lot link and a certificate number and date', () => {
-    expect(checkReplyAgainstGrounding(r(['P1 còn hàng. Truy xuất https://x.test/q/TC-CHE-20261110-001', 'VietGAP số VG-2026-001 hạn 2027-01-01.'], ['P1', 'TC-CHE-20261110-001']), G)).toEqual(OK)
+// Everything outside a placeholder is plain words: any amount, number, link or contact shape is refused, in every disguise.
+const REFUSED: Record<string, string[]> = {
+  'ascii digits': ['Giá 120.000đ', 'Giá 120k', '50000', 'Còn 2 hộp', 'Năm 2026', 'Đơn 12345', 'P1', 'Lô TC-CHE-20261110-001', '1', '0912345678', '+84 912 345 678', '50 000', '1.200.000', '1,2 triệu', '2026-01-01', '01/01/2027'],
+  'full-width and other digits': ['Giá ５００００đ', '５０k', '１２０', '٥٠٠٠', '५००', '１２３', 'Giá ①②', 'chỉ ½ giá', 'hộp x²', 'Ⅻ', '𝟓𝟎𝟎𝟎𝟎'],
+  'zero-width and format characters': ['5​0000', '5‍0k', '1⁠‌2', '﻿50k', '5­0000', 'ht​tp://evil', 'evil​.com', 'gi​á năm mươi nghìn'],
+  'currency symbols': ['$50', '50$', '€5', '£5', '¥500', '₫50', '₩500', '₹50', '₿', '฿5', 'giá ¢', '¤'],
+  'currency and scale words': [
+    'năm mươi nghìn', 'năm chục', 'hai chục', 'một triệu', 'một tỷ', 'hai tỉ', 'một trăm', 'ba trăm nghìn', 'bốn ngàn', 'một đồng', 'tám vnđ', 'chín vnd', 'mười usd', 'vài xu', 'hai nghin', 'ba trieu',
+    'NGHÌN', 'Triệu', 'ĐỒNG', 'USD', 'giá năm mươi', 'giá một', 'giá mười ạ', 'giá hai', 'bốn k', 'năm k', 'mười K', 'rưỡi triệu', 'giá  ba', 'tri\u1ec7u',
+  ],
+  'handles, domains and schemes': [
+    '@evilshop', 'liên hệ @ai_do', 'a@b', 'evil.com', 'bit.ly/x', 't.ly', 'is.gd/abc', 'evil.cc', 'evil.ru', 'shop.example/evil', 'www.evil', 'x.test', 'đặt tại shop.vn', 'vào zalo.me',
+    'http://evil', 'https://x.test/q/ABC', 'javascript:alert', 'data:text', 'zalo:chat', 'tel:0912', 'mailto:a', 'ftp:x', 'http:', 'tel:0909', 'zalo:x', 'sms:x', 'như sau:evil', 'ＨＴＴＰ：//evil', 'ｅｖｉｌ．ｃｏｍ', 'evil。com', 'evil｡com', 'evil․com', 'evil﹒com', 'bit。ly/x', 'ＨＴＴＰＳ://x',
+  ],
+  'lookalike braces': ['｛shop｝', '❴shop❵', '｛price:P1｝', 'chào {', 'chào }', '｛', '⦃shop⦄'],
+  'spelled-out digits and English amounts': [
+    'gọi không chín một hai', 'không chín không tám', 'không   chín - một , hai', 'khôngchínmộthai', 'một hai ba bốn', 'bảy tám chín mười', 'tư lăm sáu bảy', 'linh mốt lẻ ba',
+    'fifty thousand dong', 'two hundred', 'one million', 'ten dollars', 'ten', 'zero', 'nine', 'a hundred', 'thousand', 'dollar', 'dong',
+  ],
+  'redaction marker': ['Gọi [đã ẩn] nhé', '[ĐÃ ẨN]', '[đã​ ẩn]'],
+  'empty': ['', '   ', '\n'],
+}
+describe('care reply rendering: the allowlist refuses what is not a plain word', () => {
+  for (const [name, inputs] of Object.entries(REFUSED)) {
+    it.each(inputs)(`${name}: refuses %j`, (text) => {
+      expect(render(text).ok).toBe(false)
+      if (text.trim()) expect(render(`Dạ ${text} ạ`).ok).toBe(false)
+    })
+  }
+  it('blank among good parts fails the whole reply', () => {
+    expect(render('Dạ vâng ạ.', '  ').ok).toBe(false)
   })
-  it.each(['Lô TC-CHE-20261111-009 còn ạ', 'Mã LO-123 nhé', 'Lô TCCHE20261110009 ạ', 'Lô TC CHE 20261110 001', 'VietGAP số 12345-AB', 'Chứng nhận VG-2026-777'])('refuses the unknown identifier in "%s"', (text) => {
-    expect(checkReplyAgainstGrounding(r([text]), G).ok).toBe(false)
-  })
-  it('refuses an uncited or unknown product code', () => {
-    expect(checkReplyAgainstGrounding(r(['P1 còn hàng ạ']), G)).toEqual({ ok: false, reason: 'uncited_code' })
-    expect(checkReplyAgainstGrounding(r(['Sản phẩm p1 còn hàng ạ']), G)).toEqual({ ok: false, reason: 'uncited_code' })
-    expect(checkReplyAgainstGrounding(r(['Có P9 ạ'], ['P1']), G)).toEqual({ ok: false, reason: 'unknown_code' })
-    expect(checkReplyAgainstGrounding(r(['Dạ có'], ['P9']), G)).toEqual({ ok: false, reason: 'unknown_code' })
+  it('the model cannot smuggle a fact next to a placeholder', () => {
+    expect(render('{price:P1} hoặc 50k').ok).toBe(false)
+    expect(render('{shop}evil.com').ok).toBe(false)
+    expect(render('Lô TC-CHE-', '999').ok).toBe(false)
   })
 })
 
-describe('care guard: links, phones, account numbers, marks', () => {
-  it('accepts grounding links and the contact phone', () => {
-    expect(checkReplyAgainstGrounding(r(['Đặt tại https://x.test/apps/tea-shop/public/TC hoặc gọi 0912 345 678.']), G)).toEqual(OK)
-    expect(checkReplyAgainstGrounding(r(['Gọi 0912345678 nhé', 'Trang HTX https://x.test/htx/TC.']), G)).toEqual(OK)
-  })
-  it('compares a link without its care reference, and the reference does not excuse a foreign link', () => {
-    const ref = 'care=3f2b1c2e-8a5d-4c1b-9d57-0c8e8b0a1f11'
-    expect(checkReplyAgainstGrounding(r([`Đặt tại https://x.test/apps/tea-shop/public/TC?${ref}.`]), G)).toEqual(OK)
-    expect(checkReplyAgainstGrounding(r([`Đặt tại https://x.test/apps/tea-shop/public/TC?a=1&${ref}`]), G)).toEqual({ ok: false, reason: 'unknown_link' })
-    expect(checkReplyAgainstGrounding(r([`Đặt tại https://evil.example/pay?${ref}`]), G)).toEqual({ ok: false, reason: 'unknown_link' })
-  })
-  it.each(['Thanh toán tại https://evil.example/thanh-toan', 'Xem www.evil.example/pay', 'Vào evil.com nhé', 'Xem https://x.test/other'])('refuses a foreign link in "%s"', (text) => {
-    expect(checkReplyAgainstGrounding(r([text]), G)).toEqual({ ok: false, reason: 'unknown_link' })
-  })
-  it.each(['Gọi 0987 654 321', 'Chuyển khoản 1234567890 nhé', 'Số tài khoản 0123.4567.89'])('refuses a phone or account number in "%s"', (text) => {
-    expect(checkReplyAgainstGrounding(r([text]), G)).toEqual({ ok: false, reason: 'unknown_number' })
-  })
-  it('refuses the redaction mark and an empty or blank reply', () => {
-    expect(checkReplyAgainstGrounding(r(['Gọi [đã ẩn] nhé']), G)).toEqual({ ok: false, reason: 'redacted' })
-    expect(checkReplyAgainstGrounding(r([]), G)).toEqual({ ok: false, reason: 'empty' })
-    expect(checkReplyAgainstGrounding(r(['  ', 'ok']), G)).toEqual({ ok: false, reason: 'empty' })
-  })
-})
-
-describe('quick replies', () => {
-  it('drops the ones that break the rules', () => {
-    expect(filterQuickReplies(['Báo giá P1', 'Giá 10k nhé', 'Cảm ơn', 'https://evil.example'], G)).toEqual(['Báo giá P1', 'Cảm ơn'])
+describe('quick replies follow the same rules and are rendered the same way', () => {
+  it('renders the good ones and drops the rest', () => {
+    expect(renderQuickReplies(['Báo giá {product:P1}', 'Giá 10k nhé', 'Cảm ơn', 'evil.com', '{price:P9}', '{price:P1}'], G, SID)).toEqual(['Báo giá Chè Shan 100g', 'Cảm ơn', '120.000đ'])
   })
 })
