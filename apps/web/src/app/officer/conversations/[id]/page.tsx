@@ -17,7 +17,7 @@ export default async function OfficerConversationPage({ params }: { params: { id
   return (
     <div>
       <PageHeader icon={<MessageSquare size={28} />} title="Hội thoại khách" description="Đọc hội thoại, tiếp nhận tư vấn hoặc trả lời khách khi AI cần người giúp." />
-      <ConversationDetailPanel id={params.id} basePath="/officer" />
+      <ConversationDetailPanel id={params.id} basePath="/officer" role="officer" />
     </div>
   )
 }

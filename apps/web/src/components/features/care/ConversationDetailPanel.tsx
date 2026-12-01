@@ -22,6 +22,8 @@ import {
 
 const POLL_INTERVAL_MS = 10_000
 const CONFLICT_MESSAGE = 'Phiên vừa được người khác tiếp nhận'
+const NOT_YOURS_MESSAGE = 'Phiên đang do người khác tiếp nhận'
+const REASSIGN_CONFIRM = 'Phiên đang do người khác tiếp nhận. Bạn nhận lại?'
 const ACTION_FAILED_MESSAGE = 'Không thực hiện được. Vui lòng thử lại.'
 
 const SENDER_LABEL: Record<CareRole, string> = { user: 'Khách', assistant: 'AI', staff: 'Cán bộ' }
@@ -44,8 +46,15 @@ const SUMMARY_FIELDS: [keyof CareSummaryParts, string][] = [
 
 type Busy = 'takeover' | 'release' | 'close' | 'send' | null
 
+interface Props {
+  id: string
+  basePath: string
+  /** The caller's role, from the server page: only a manager may take a session back from another staff member. */
+  role: 'manager' | 'officer'
+}
+
 /** One customer conversation: the thread, the four-part summary, takeover / give-back / close and staff replies. */
-export function ConversationDetailPanel({ id, basePath }: { id: string; basePath: string }) {
+export function ConversationDetailPanel({ id, basePath, role }: Props) {
   const [detail, setDetail] = useState<CareDetail | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [busy, setBusy] = useState<Busy>(null)
@@ -93,7 +102,8 @@ export function ConversationDetailPanel({ id, basePath }: { id: string; basePath
       : { method: 'POST' }
     const response = await fetch(path, init)
     if (response.status === 409) {
-      toast.error(CONFLICT_MESSAGE)
+      const json = await response.json().catch(() => null)
+      toast.error(json?.error?.code === 'care_session_not_yours' ? NOT_YOURS_MESSAGE : CONFLICT_MESSAGE)
       await refresh()
       return false
     }
@@ -147,9 +157,12 @@ export function ConversationDetailPanel({ id, basePath }: { id: string; basePath
 
   const { session, messages, summary_parts: summary, quick_replies: quickReplies } = detail
   const holderIsOther = session.assigned_to !== null && !session.assigned_to_me
-  const canTakeOver = session.status === 'open' || (session.status === 'handed_off' && session.assigned_to === null)
-  const canRelease = session.status === 'handed_off' && !holderIsOther
-  const canClose = session.status !== 'closed'
+  // Server rule: the assignee, the manager, or anyone while nobody holds the session may give back or close it.
+  const mayActOnHeld = session.assigned_to_me || role === 'manager' || session.assigned_to === null
+  const canTakeOver = !holderIsOther && (session.status === 'open' || (session.status === 'handed_off' && session.assigned_to === null))
+  const canReassign = role === 'manager' && holderIsOther && session.status !== 'closed'
+  const canRelease = session.status === 'handed_off' && mayActOnHeld
+  const canClose = session.status !== 'closed' && mayActOnHeld
   const canReply = session.status === 'handed_off' && session.assigned_to_me
   const hasSummary = summary !== null && SUMMARY_FIELDS.some(([key]) => summary[key])
 
@@ -157,8 +170,14 @@ export function ConversationDetailPanel({ id, basePath }: { id: string; basePath
     session.status === 'closed'
       ? 'Phiên đã đóng. Không gửi thêm tin nhắn được.'
       : holderIsOther
-        ? 'Người khác đang tiếp nhận phiên này.'
+        ? role === 'manager'
+          ? 'Bấm Nhận lại phiên để trả lời.'
+          : 'Người khác đang tiếp nhận phiên này.'
         : 'Bấm Tiếp nhận tư vấn để trả lời.'
+
+  function reassign() {
+    if (window.confirm(REASSIGN_CONFIRM)) void runAction('takeover')
+  }
 
   return (
     <>
@@ -171,11 +190,16 @@ export function ConversationDetailPanel({ id, basePath }: { id: string; basePath
           <span className={`${styles.pill} ${PILL_CLASS[session.status]}`}>{STATUS_LABEL[session.status]}</span>
           {session.assigned_to_me && <span className={styles.mine}>Bạn đang tiếp nhận</span>}
         </div>
-        {(canTakeOver || canRelease || canClose) && (
+        {(canTakeOver || canReassign || canRelease || canClose) && (
           <div className={styles.actions}>
             {canTakeOver && (
               <Button variant="primary" isLoading={busy === 'takeover'} disabled={busy !== null} onClick={() => runAction('takeover')}>
                 Tiếp nhận tư vấn
+              </Button>
+            )}
+            {canReassign && (
+              <Button variant="primary" isLoading={busy === 'takeover'} disabled={busy !== null} onClick={reassign}>
+                Nhận lại phiên
               </Button>
             )}
             {canRelease && (

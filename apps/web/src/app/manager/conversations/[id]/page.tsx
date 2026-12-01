@@ -17,7 +17,7 @@ export default async function ManagerConversationPage({ params }: { params: { id
   return (
     <div>
       <PageHeader icon={<MessageSquare size={28} />} title="Hội thoại khách" description="Đọc hội thoại, tiếp nhận tư vấn hoặc trả lời khách khi AI cần người giúp." />
-      <ConversationDetailPanel id={params.id} basePath="/manager" />
+      <ConversationDetailPanel id={params.id} basePath="/manager" role="manager" />
     </div>
   )
 }

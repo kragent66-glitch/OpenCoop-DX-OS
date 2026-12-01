@@ -50,9 +50,13 @@ function actionButton(name: string) {
   return screen.queryByRole('button', { name })
 }
 
-async function renderWith(sessionOverrides: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+async function renderWith(
+  sessionOverrides: Record<string, unknown>,
+  extra: Record<string, unknown> = {},
+  role: 'manager' | 'officer' = 'manager'
+) {
   fetchJsonMock.mockResolvedValue(detailBody(sessionOverrides, extra))
-  render(<ConversationDetailPanel id={ID} basePath="/manager" />)
+  render(<ConversationDetailPanel id={ID} basePath={`/${role}`} role={role} />)
   await screen.findByText('Trà ô long còn không?')
 }
 
@@ -64,7 +68,7 @@ beforeEach(() => {
 describe('ConversationDetailPanel: thread and summary', () => {
   test('shows an alert when the conversation cannot be loaded', async () => {
     fetchJsonMock.mockRejectedValue(new Error('boom'))
-    render(<ConversationDetailPanel id={ID} basePath="/manager" />)
+    render(<ConversationDetailPanel id={ID} basePath="/manager" role="manager" />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tải dữ liệu')
   })
 
@@ -111,11 +115,12 @@ describe('ConversationDetailPanel: actions per status', () => {
     expect(screen.getByRole('textbox', { name: 'Trả lời khách' })).toBeInTheDocument()
   })
 
-  test('a handed-off conversation held by someone else offers no takeover and no reply box', async () => {
-    await renderWith({ status: 'handed_off', assigned_to: 'other', assigned_to_me: false })
+  test('an officer on a session held by someone else sees only the note, with no action and no reply box', async () => {
+    await renderWith({ status: 'handed_off', assigned_to: 'other', assigned_to_me: false }, {}, 'officer')
     expect(actionButton('Tiếp nhận tư vấn')).not.toBeInTheDocument()
+    expect(actionButton('Nhận lại phiên')).not.toBeInTheDocument()
     expect(actionButton('Trả lại cho AI')).not.toBeInTheDocument()
-    expect(actionButton('Đóng phiên')).toBeInTheDocument()
+    expect(actionButton('Đóng phiên')).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'Trả lời khách' })).not.toBeInTheDocument()
     expect(screen.getByText('Người khác đang tiếp nhận phiên này.')).toBeInTheDocument()
   })
@@ -174,7 +179,77 @@ describe('ConversationDetailPanel: replies and quick replies', () => {
   })
 })
 
+describe('ConversationDetailPanel: who may act on a session held by someone else', () => {
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  test('a manager sees "Nhận lại phiên" with give-back and close, and no plain takeover', async () => {
+    await renderWith({ status: 'handed_off', assigned_to: 'other', assigned_to_me: false }, {}, 'manager')
+    expect(actionButton('Nhận lại phiên')).toBeInTheDocument()
+    expect(actionButton('Tiếp nhận tư vấn')).not.toBeInTheDocument()
+    expect(actionButton('Trả lại cho AI')).toBeInTheDocument()
+    expect(actionButton('Đóng phiên')).toBeInTheDocument()
+    expect(screen.getByText('Bấm Nhận lại phiên để trả lời.')).toBeInTheDocument()
+  })
+
+  test('a manager who declines the confirmation takes nothing', async () => {
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    await renderWith({ status: 'handed_off', assigned_to: 'other', assigned_to_me: false }, {}, 'manager')
+    fireEvent.click(screen.getByRole('button', { name: 'Nhận lại phiên' }))
+    expect(confirmSpy).toHaveBeenCalledWith('Phiên đang do người khác tiếp nhận. Bạn nhận lại?')
+    expect(global.fetch).not.toHaveBeenCalled()
+  })
+
+  test('a manager who confirms takes the session back through the takeover endpoint', async () => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true)
+    ;(global.fetch as jest.Mock).mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: {} }) })
+    await renderWith({ status: 'handed_off', assigned_to: 'other', assigned_to_me: false }, {}, 'manager')
+    fireEvent.click(screen.getByRole('button', { name: 'Nhận lại phiên' }))
+    await waitFor(() =>
+      expect(global.fetch).toHaveBeenCalledWith(`/api/agent/conversations/${ID}/takeover`, { method: 'POST' })
+    )
+  })
+
+  test('an officer on an open conversation nobody holds can take it over or close it, not give it back', async () => {
+    await renderWith({ status: 'open' }, {}, 'officer')
+    expect(actionButton('Tiếp nhận tư vấn')).toBeInTheDocument()
+    expect(actionButton('Đóng phiên')).toBeInTheDocument()
+    expect(actionButton('Nhận lại phiên')).not.toBeInTheDocument()
+    expect(actionButton('Trả lại cho AI')).not.toBeInTheDocument()
+  })
+
+  test('an officer holding a session gives it back or closes it', async () => {
+    await renderWith({ status: 'handed_off', assigned_to: 'me', assigned_to_me: true }, {}, 'officer')
+    expect(actionButton('Trả lại cho AI')).toBeInTheDocument()
+    expect(actionButton('Đóng phiên')).toBeInTheDocument()
+    expect(actionButton('Nhận lại phiên')).not.toBeInTheDocument()
+  })
+
+  test('an officer on a handed-off session nobody holds can take it over, give it back or close it', async () => {
+    await renderWith({ status: 'handed_off', assigned_to: null }, {}, 'officer')
+    expect(actionButton('Tiếp nhận tư vấn')).toBeInTheDocument()
+    expect(actionButton('Trả lại cho AI')).toBeInTheDocument()
+    expect(actionButton('Đóng phiên')).toBeInTheDocument()
+  })
+})
+
 describe('ConversationDetailPanel: conflicts', () => {
+  test('a close answered with care_session_not_yours reloads and says the session is held by someone else', async () => {
+    await renderWith({ status: 'handed_off', assigned_to: 'other', assigned_to_me: false }, {}, 'manager')
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: { code: 'care_session_not_yours', message: 'x' } }),
+    })
+    fetchJsonMock.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng phiên' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Phiên đang do người khác tiếp nhận'))
+    expect(fetchJsonMock).toHaveBeenCalledWith(`/api/agent/conversations/${ID}`)
+  })
+
   test('a takeover answered with 409 reloads the conversation and says someone else took it', async () => {
     await renderWith({ status: 'open' })
     ;(global.fetch as jest.Mock).mockResolvedValue({
