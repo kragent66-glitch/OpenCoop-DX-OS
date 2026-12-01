@@ -1,0 +1,125 @@
+{
+  "sector": "rice",
+  "note": "Values the rice generator needs that reference.json leaves null or does not state (spec 4.1). Each has value, why, confidence.",
+  "values": {
+    "household_count": {
+      "value": {"MX": 30},
+      "why": "Spec 4.2 size of the demo cooperative MX; reference.json: no member count for any cooperative in Ngọc Tố or Tham Đôn (analogues have 17 to 25 households), suggested 20-60.",
+      "confidence": "medium"
+    },
+    "plots_per_household": {
+      "value": {"counts": [1, 2], "weights": [0.55, 0.45]},
+      "why": "Spec 4.2: 1-2 plots per household.",
+      "confidence": "low"
+    },
+    "household_hectares": {
+      "value": {"min": 1.0, "max": 3.0, "mode": 1.8},
+      "why": "Spec 4.2: 1-3 ha per household; reference.json suggests 1.0-5.0 ha with a median about 2.5 for the delta, the demo stays inside the spec.",
+      "confidence": "low"
+    },
+    "plot_area_m2": {
+      "value": {"min": 3000, "max": 30000, "step": 100},
+      "why": "reference.json farm_structure.plot_size suggests 0.3-1.0 ha plots; a household of up to 3 ha in two plots can reach 1.5 ha.",
+      "confidence": "low"
+    },
+    "rotation": {
+      "value": {"rice_shrimp_share": 0.85, "pond_code_format": "A{n:02d}", "pond_first": 3},
+      "why": "reference.json calendar: the rice follows the shrimp on rain-washed fields, so nearly every plot is RICE_SHRIMP; a few are rice only. Pond codes are reference text only (shrimp-farm is another cooperative's data); they start at A03 after the seed demo's A1 and A2.",
+      "confidence": "medium"
+    },
+    "awd_enrolled_share": {
+      "value": 0.65,
+      "why": "reference.json awd: the cooperative follows the low-emission model on part of the plots; the share is a guess.",
+      "confidence": "low"
+    },
+    "varieties": {
+      "value": {"ST25": 0.9, "ST24": 0.1},
+      "why": "reference.json varieties_or_species: ST25 is the variety of the model; ST24 is named next to it with no duration of its own, so it takes the ST25 duration.",
+      "confidence": "low"
+    },
+    "duration_days": {
+      "value": [102, 112],
+      "why": "reference.json calendar.variety_duration_days: ST25 102-110 days in summer, 105-115 in spring; the plugin accepts 80-150.",
+      "confidence": "medium"
+    },
+    "sowing_windows": {
+      "value": [["09-01", "09-15", 0.3], ["09-16", "09-30", 0.3], ["10-01", "10-15", 0.2], ["10-16", "10-31", 0.12], ["11-01", "11-10", 0.08]],
+      "why": "reference.json calendar: sowing from September to early November (Ca Mau analogue: round 1 on 1-15 Sep, round 2 on 15-30 Sep); the shares are guesses. All fall inside the season windows below.",
+      "confidence": "medium"
+    },
+    "planted_share": {
+      "value": 0.97,
+      "why": "A plot left fallow for a season; no source.",
+      "confidence": "low"
+    },
+    "seasons": {
+      "value": {
+        "code_format": "LT{a:02d}{b:02d}", "name_format": "Lúa–tôm {y}–{y1}", "shrimp_code_format": "TOM{y}",
+        "sow_from": "09-01", "sow_to": "11-15", "closed_on": "04-15", "new_season_month": 9
+      },
+      "why": "Spec 5 and reference.json calendar: shrimp March to June, salt washing August to October, ST25 sown September to November, harvest December to March. Two seasons are written, the one sown in the year of the anchor's latest September and the one before it (sowing year y, code LTyyyy+1). A season is CLOSED when its close day (15 April of the next year, after the last harvest and before the next shrimp stocking) is not after the anchor: at 2026-12-01 LT2526 is CLOSED and LT2627 is open and mid-crop. The shrimp season code is reference text only. Codes avoid the seed demo's HT26 and DX2627.",
+      "confidence": "medium"
+    },
+    "stage_done_delay_days": {
+      "value": [0, 3],
+      "why": "The office marks a stage done 0-3 days after its planned day; a stage planned within the last days is still open. No source.",
+      "confidence": "low"
+    },
+    "harvest": {
+      "value": {"start_after_sowing": [-2, 6], "min_days_after_ripening_planned": 10, "yield_kg_per_ha": {"mean": 6300, "sd": 500, "min": 5200, "max": 8000},
+                "lot_kg": [4000, 8000], "min_lot_kg": 300, "moisture_fresh": [21.0, 27.5], "dry_share": 0.12, "moisture_dry": [13.5, 15.0], "days_spread": 3},
+      "why": "reference.json varieties_or_species.yield_t_ha: ST25 typical 6.0-7.0 t/ha fresh, 5.2-9+ reported; fresh paddy 22-28% moisture and dry paddy about 14% (quality_grades, low). The first lot is at least 10 days after the planned RIPENING day. Lot sizes are truck loads; no source.",
+      "confidence": "medium"
+    },
+    "awd": {
+      "value": {"flooded_level_cm": [3, 5], "establish_days": 14, "reflood_to_cm": [3, 5], "wet_days": [2, 4], "dry_rate_cm_per_day": [1.5, 2.6], "floor_cm": -15,
+                "flowering_level_cm": [3, 6], "ripening_floor_cm": -8, "rain_reflood_mm": 25, "reading_hour": 7},
+      "why": "reference.json awd: start a few weeks after sowing, let the water fall to 15 cm below the soil, re-flood to 3-5 cm, about 3 cycles per season, never dry the first 1-2 weeks or at heading and flowering. Between panicle initiation and ripening the field stays flooded (3-6 cm); after ripening it drains slowly toward harvest. A rain of 25 mm or more floods the field before it reaches the floor. Rates are guesses.",
+      "confidence": "medium"
+    },
+    "inputs": {
+      "value": {
+        "seed_kg_per_ha": [76, 84],
+        "basal": {"product": "Mặn Phèn", "kg_per_ha": [100, 160], "days_before_sowing": 2},
+        "urea": {"product": "Urê 46N", "das": [[10, 12], [20, 25]], "kg_per_ha": [50, 70]},
+        "panicle": {"product": "Đầu Trâu Lúa Tôm", "days_before_harvest": 50, "kg_per_ha": [60, 100]},
+        "kcl": {"product": "KCl 60", "share": 0.4, "days_before_harvest": 50, "kg_per_ha": [25, 40]},
+        "pesticide_share": 0.4,
+        "pesticides": [
+          {"product": "Filia 525SE", "kind": "PESTICIDE", "unit": "l", "per_ha": 0.5, "phi_days": 14, "days_before_harvest": [37, 23]},
+          {"product": "Amistar Top 325SC", "kind": "PESTICIDE", "unit": "l", "per_ha": 0.5, "phi_days": 14, "days_before_harvest": [37, 23]},
+          {"product": "Vamylicin 5WP", "kind": "PESTICIDE", "unit": "g", "per_ha": 800, "phi_days": 7, "days_before_harvest": [60]},
+          {"product": "Prevathon 5SC", "kind": "PESTICIDE", "unit": "l", "per_ha": 0.4, "phi_days": 7, "days_before_harvest": [75]},
+          {"product": "Metarhizium anisopliae", "kind": "PESTICIDE", "unit": "kg", "per_ha": 2.0, "phi_days": 0, "days_before_harvest": [70, 55]}
+        ]
+      },
+      "why": "reference.json inputs: seed 80 kg/ha, Mặn Phèn basal 100-160 kg/ha, N 50-60 kg/ha as urea in two top-dressings (DAS 10-12 and 20-25), Đầu Trâu Lúa Tôm and KCl at panicle initiation, blast sprays about 7 days before and after heading (Filia, Amistar Top), leaf folder and sheath blight products, and a biological product safe for shrimp. Farmers in rice-shrimp fields avoid pesticides, so only 40% of plantings get any. Doses per ha come from the reference where it has them, else typical label values.",
+      "confidence": "low"
+    },
+    "phi_policy": {
+      "value": {"default_days": 14},
+      "why": "reference.json inputs.phi_policy: PHI is printed on the label and the product list has no PHI column; the phi_days listed above are conservative planning defaults, not verified (14 days for blast fungicides, 7 for the others, 0 for biologicals). The generator keeps every pesticide at least this long before the first lot of the planting.",
+      "confidence": "low"
+    },
+    "hamlets": {
+      "value": ["Ấp Ngọc Hòa", "Ấp Ngọc Thành", "Ấp Tham Đôn", "Ấp Ngọc Đông", "Ấp Hòa Mỹ", "Ấp Phụng Hiệp"],
+      "why": "reference.json place: Ngọc Tố was formed from Ngọc Đông, Ngọc Tố and Tham Đôn; hamlet names are for variety, not a gazetteer.",
+      "confidence": "low"
+    },
+    "plot_names": {
+      "value": ["Ruộng đầu ấp", "Ruộng sau kênh", "Ruộng cống", "Ruộng giữa", "Ruộng ngoài đê", "Ruộng ven sông"],
+      "why": "Plain names of a rice plot; the seed demo uses Ruộng đầu làng, Ruộng sau kênh.",
+      "confidence": "low"
+    },
+    "khmer_share": {
+      "value": 0.15,
+      "why": "Spec 2: southern names with a part of Khmer family names common in the former Sóc Trăng.",
+      "confidence": "medium"
+    },
+    "bank_bins": {
+      "value": ["970436", "970405", "970415", "970418"],
+      "why": "Real BIN codes of four large banks so a settlement slip can show a VietQR; account numbers are random and belong to nobody.",
+      "confidence": "low"
+    }
+  }
+}

@@ -8,13 +8,15 @@ by the spec. The runner skips what it cannot do and says why, never fails half w
 from datetime import date
 from typing import Callable
 
-from dxos_cli.demo_data import tea
+from dxos_cli.demo_data import lychee, rice, tea
 from dxos_cli.demo_data.common import (
     DEFAULT_SEED, GeneratorError, Rng, already_generated, htx_exists, load_reference, plugin_enabled, reset_plan, write_plan,
 )
 
 HTX_SECTOR = {"TC": "tea", "LB": "tea", "ST": "shrimp", "BT": "dragon-fruit", "LN": "lychee", "MX": "rice"}
 SECTORS = {"tea": tea}  # Tasks B and C add shrimp, dragon-fruit, lychee and rice here
+SECTORS["lychee"] = lychee
+SECTORS["rice"] = rice
 
 
 def run(conn, htxs: list[str], *, reset: bool = False, seed: int = DEFAULT_SEED, anchor: date, say: Callable[[str], None] = print) -> int:
