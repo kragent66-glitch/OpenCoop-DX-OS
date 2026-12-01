@@ -26,6 +26,14 @@ async function expectNoOverflow(page: Page) {
   expect(fits).toBe(true)
 }
 
+/** Below 1024 px the sidebar is off-screen until the top bar's "Mở menu" button opens it; a hidden link is never clicked. */
+async function clickMenu(page: Page, label: string) {
+  if ((page.viewportSize()?.width ?? 1280) < 1024) await page.getByRole('button', { name: 'Mở menu' }).click()
+  const link = page.locator('nav a', { hasText: label }).first()
+  await expect(link).toBeVisible()
+  await link.click()
+}
+
 /** Each run adds a household with a phone of its own, so a repeat run never meets the unique phone of an earlier one. */
 const uniquePhone = () => `0908${String(Date.now()).slice(-6)}`
 
@@ -48,10 +56,11 @@ for (const viewport of VIEWPORTS) {
       test('ST manager adds, edits and reads households without parcel columns; the ST members list has none', async ({ browser }) => {
         const manager = await newPage(browser)
         await keycloakLogin(manager, 'manager_st', DEMO_PASSWORD, 'manager')
-        await manager.locator('nav a', { hasText: 'Nông hộ' }).first().click()
+        await clickMenu(manager, 'Nông hộ')
         await manager.waitForURL('**/manager/households')
         await expect(manager.getByRole('heading', { name: 'Quản lý Nông hộ', level: 1 })).toBeVisible()
         await expect(manager.getByText(NON_TEA_LEAD)).toBeVisible()
+        await expect(manager.getByText('Đang tải...')).toHaveCount(0)
         await expect(manager.getByText('Số thửa')).toHaveCount(0)
         await expectNoOverflow(manager)
 
@@ -72,9 +81,11 @@ for (const viewport of VIEWPORTS) {
         await expect(manager.getByText('Số thửa')).toHaveCount(0)
         await expectNoOverflow(manager)
 
-        await manager.locator('nav a', { hasText: 'Quản lý thành viên' }).first().click()
+        await clickMenu(manager, 'Quản lý thành viên')
         await manager.waitForURL('**/manager/members')
         await expect(manager.getByRole('heading', { name: 'Quản lý thành viên', level: 1 })).toBeVisible()
+        // The table has loaded (its phone column is on screen), so the zero counts below are not read from an empty or failed list.
+        await expect(manager.getByRole('columnheader', { name: 'Số điện thoại' })).toBeVisible()
         await expect(manager.getByRole('columnheader', { name: 'Số thửa' })).toHaveCount(0)
         await expect(manager.getByRole('columnheader', { name: 'Diện tích' })).toHaveCount(0)
         await expectNoOverflow(manager)
@@ -83,7 +94,7 @@ for (const viewport of VIEWPORTS) {
       test('TC officer still sees parcels and area on the shared household page', async ({ browser }) => {
         const officer = await newPage(browser)
         await keycloakLogin(officer, 'officer_tc', DEMO_PASSWORD, 'officer')
-        await officer.locator('nav a', { hasText: 'Nông hộ' }).first().click()
+        await clickMenu(officer, 'Nông hộ')
         await officer.waitForURL('**/officer/households')
         await expect(officer.getByText('Số thửa').first()).toBeVisible()
         await expect(officer.getByText('Diện tích').first()).toBeVisible()
