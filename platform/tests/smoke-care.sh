@@ -177,7 +177,7 @@ CA_R="$(care_web smoke_officer_tc officer POST "/api/agent/conversations/$CA_SID
 assert_eq "$(care_status "$CA_R") $(care_body "$CA_R" | jq -r '.error.code')" "409 care_session_not_yours" "(e) the officer's reply on the manager's conversation is refused with care_session_not_yours"
 CA_R="$(care_web smoke_manager_tc manager POST "/api/agent/conversations/$CA_SID/messages" "$(jq -nc --arg text "$CA_REPLY_STAFF" '{text: $text}')")"
 assert_eq "$(care_status "$CA_R")" "201" "(e) the manager's staff reply is accepted"
-assert_eq "$(psql_app "select count(*) from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply' and text='$CA_REPLY_STAFF'")" "1" "(e) the staff reply is in telegram_outbox with purpose reply"
+assert_eq "$(psql_app "select count(*) from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply' and text=coalesce('[' || (select name from htx_profiles where htx_code='TC') || '] ', '') || '$CA_REPLY_STAFF'")" "1" "(e) the staff reply is in telegram_outbox with purpose reply, after the cooperative's name"
 assert_eq "$(psql_app "select count(*) from platform.chat_messages where session_id='$CA_SID' and role='staff'")" "1" "(e) the staff turn is stored with role staff"
 
 # (f) The events of the session hold ids only.

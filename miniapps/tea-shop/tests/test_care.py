@@ -57,7 +57,9 @@ def test_catalog_lists_what_the_public_page_shows_and_never_the_exact_stock(clie
                                    "in_stock": True, "url": None}  # the price the page shows: promotion applied
     assert by_code[str(sold_out)]["in_stock"] is False
     assert all(isinstance(p["price_vnd"], int) and isinstance(p["in_stock"], bool) for p in body["products"])
-    assert not re.search(r"stock\"\s*:\s*\d", res.text) and "37" not in res.text  # no exact stock anywhere
+    # No exact stock anywhere; the product ids are random uuids, so they are taken out before looking for the stock figure.
+    without_ids = res.text.replace(str(shown), "").replace(str(sold_out), "")
+    assert not re.search(r"stock\"\s*:\s*\d", res.text) and "37" not in without_ids
     assert body["shop_url"] == "/apps/tea-shop/public/TC"
 
 
