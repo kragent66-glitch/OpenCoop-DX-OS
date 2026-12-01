@@ -42,6 +42,9 @@ type suggestion struct {
 // notifications an hour out of reach of the worker alone.
 func (s *Server) watch(w http.ResponseWriter, r *http.Request, c Claims) {
 	ctx, today := r.Context(), s.today()
+	if _, err := s.flushEvents(ctx, c.Htx); err != nil {
+		s.logf("watch: events wait for the next run: %v", err) // the watch itself goes on
+	}
 	found := []suggestion{}
 	add := func(key string, sg suggestion) error {
 		if len(found) >= maxSuggestions {

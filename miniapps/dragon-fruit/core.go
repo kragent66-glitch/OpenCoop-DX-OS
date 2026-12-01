@@ -71,6 +71,7 @@ type Core interface {
 	RetireColdRoom(ctx context.Context, who Caller, code string) error
 	LatestColdRooms(ctx context.Context, who Caller) (map[string]ColdLatest, error)
 	ColdRoomReadings(ctx context.Context, who Caller, code, sensor string, since time.Time, limit int) ([]Reading, error)
+	Emit(ctx context.Context, who Caller, topic, subject string, payload map[string]any) (int64, error)
 }
 
 // CoreClient calls the core through the gateway with the app's own key.
@@ -422,4 +423,14 @@ func (c *CoreClient) ColdRoomReadings(ctx context.Context, who Caller, code, sen
 		return nil, err
 	}
 	return answer.Readings, nil
+}
+
+// Emit sends one event to the core's event box (POST /events, core >= 1.32.0); the core stores it as
+// app.dragon-fruit.<topic> for the cooperative of the call and answers its id.
+func (c *CoreClient) Emit(ctx context.Context, who Caller, topic, subject string, payload map[string]any) (int64, error) {
+	var answer struct {
+		ID int64 `json:"id"`
+	}
+	err := c.do(ctx, who, http.MethodPost, "/events", map[string]any{"topic": topic, "subject": subject, "payload": payload}, &answer)
+	return answer.ID, err
 }

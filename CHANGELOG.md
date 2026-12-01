@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Mini-app `dragon-fruit`, part 5 (PR 5 of 5): events for `coop-finance` and `coop-ledger`.** The plugin now announces, through the core's event box (`POST /events`, service `events`), `app.dragon-fruit.intake.confirmed` when a ticket passes the PHI gate and is saved, `app.dragon-fruit.intake.voided` when it is voided, and `app.dragon-fruit.lighting.advanced` when the cooperative advanced the electricity of a night-lighting log. Payloads hold identifiers and quantities only (ticket, orchard, household, market, grade, date, weight, nights, kWh), never money or names, as the event contract asks. Migration `005_events.sql` adds `pending_events`: each event is written in the same transaction as what it announces, once per (topic, subject), sent right after the commit and, when the core is down, over its limit or answers 5xx, sent again by the `orchard-and-cold-watch` worker in order; after 12 refusals an event stops and the overview card "Sự kiện lõi chưa nhận" shows it. The manifest declares `events` and now asks for core `>=1.36.0`, the release that has `PUT/GET /files/content`, which the certificate pages already use. `coop-finance` and `coop-ledger` still take these records by hand; the operator subscribes a receiver with `./dxos events subscribe`.
+
 ## [1.42.0] - 2026-12-01
 
 ### Added

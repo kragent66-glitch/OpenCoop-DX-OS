@@ -59,5 +59,11 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, c Claims) {
 		}
 		cards = append(cards, coldCard)
 	}
+	if stuck, err := s.store.StuckEvents(r.Context(), c.Htx); err != nil {
+		s.serverError(w, "stuck events", err)
+		return
+	} else if stuck > 0 {
+		cards = append(cards, card{Label: "Sự kiện lõi chưa nhận", Value: stuck, Unit: "sự kiện", Status: "warn", Href: "/intake/tickets"})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"cards": cards})
 }
