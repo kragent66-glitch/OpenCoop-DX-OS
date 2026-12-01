@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -57,7 +58,7 @@ func TestSprayWindowAndUnapprovedProduct(t *testing.T) {
 	contains(t, rec, "Ngày phun phải từ 24/11/2026 đến 01/12/2026.")
 	mustStatus(t, do(server, "POST", "/sprays", officer, sprayForm("B1", "2026-12-02", product.ID)), 400)
 	mustStatus(t, do(server, "POST", "/sprays", officer, sprayForm("B1", "2026-11-24", product.ID)), 303)
-	_ = store.SetApproval(context.Background(), "LN", product.ID, false)
+	_ = store.SetApproval(context.Background(), "LN", product.ID, false, nil)
 	mustStatus(t, do(server, "POST", "/sprays", officer, sprayForm("B1", "2026-12-01", product.ID)), 422)
 	mustStatus(t, do(server, "POST", "/sprays", officer, url.Values{"block_code": {"B1"}}), 422)
 }
@@ -133,5 +134,103 @@ func TestNonFiniteSprayDoseIsRefused(t *testing.T) {
 	}
 	if len(core.audits) != 0 {
 		t.Errorf("audits = %v", core.ops())
+	}
+}
+
+// A lot flagged after its export batch closed is a recall-class signal: the audit names the batch and the office is told once.
+func TestBreachOnAClosedBatchNotifiesOnce(t *testing.T) {
+	server, store, core, product := seeded(t)
+	batch, lot := batchWithLot(t, server, store, "JP")
+	mustStatus(t, do(server, "POST", "/batches/"+batch.Code+"/close", manager, nil), 303)
+	core.audits, core.notified = nil, nil
+	mustStatus(t, do(server, "POST", "/sprays", officer, sprayForm("B1", "2026-12-01", product.ID)), 303)
+	if len(core.audits) != 1 || core.audits[0].Op != "PHI_BREACH_FOUND" {
+		t.Fatalf("audits = %v", core.ops())
+	}
+	if d := core.audits[0].Details; d["batch_code"] != batch.Code || d["batch_status"] != "CLOSED" || d["spray_id"] == "" {
+		t.Errorf("details = %v", d)
+	}
+	if len(core.notified) != 1 {
+		t.Fatalf("notified = %+v", core.notified)
+	}
+	n := core.notified[0]
+	if len(n.Users) != 0 || len(n.Roles) != 2 || n.Roles[0] != "officer" || n.Roles[1] != "manager" || !strings.Contains(n.Body, batch.Code) || !strings.Contains(n.Body, lot.Code) {
+		t.Errorf("notification = %+v", n)
+	}
+	// a lot in a batch that is still open is named in the audit but nobody is notified
+	open, _ := store.CreateBatch(context.Background(), "LN", BatchInput{Market: "JP"}, "2026-12-01")
+	other, _ := store.RecordLot(context.Background(), "LN", LotInput{BlockCode: "B2", HarvestedOn: "2026-11-30", QuantityKg: 10, Source: "form"}, "2026-12-01", nil)
+	mustStatus(t, do(server, "POST", "/batches/"+open.Code+"/lots", officer, url.Values{"lot_code": {other.Code}}), 303)
+	core.audits, core.notified = nil, nil
+	mustStatus(t, do(server, "POST", "/sprays", officer, sprayForm("B2", "2026-12-01", product.ID)), 303)
+	if len(core.audits) != 1 || core.audits[0].Details["batch_code"] != open.Code || core.audits[0].Details["batch_status"] != "OPEN" || len(core.notified) != 0 {
+		t.Errorf("open batch: audits %v notified %v", core.audits, core.notified)
+	}
+	// a spray that flags nothing new tells nobody again
+	core.notified = nil
+	mustStatus(t, do(server, "POST", "/sprays", officer, sprayForm("B1", "2026-12-01", product.ID)), 303)
+	if len(core.notified) != 0 {
+		t.Errorf("notified again: %+v", core.notified)
+	}
+}
+
+func TestProductAndIrradiationChangesAreAudited(t *testing.T) {
+	server, store, core, _ := seeded(t)
+	ctx := context.Background()
+	core.audits = nil
+	post := func(phi string) {
+		mustStatus(t, do(server, "POST", "/products", officer, url.Values{"name": {"Thuốc B"}, "active_ingredient": {"b"}, "phi_days": {phi}}), 303)
+	}
+	post("10")
+	products, _ := store.Products(ctx, "LN")
+	var b Product
+	for _, p := range products {
+		if p.Name == "Thuốc B" {
+			b = p
+		}
+	}
+	post("10") // nothing changed: no entry
+	post("3")
+	if got := core.ops(); len(got) != 2 || got[0] != "SPRAY_PRODUCT_CHANGED product:"+b.ID || got[1] != got[0] {
+		t.Fatalf("audits = %v", got)
+	}
+	if d := core.audits[0].Details; d["from_phi_days"] != nil || d["to_phi_days"] != 10 || d["to_approved"] != true || d["changed_by_sub"] != "o1" {
+		t.Errorf("new product details = %v", d)
+	}
+	if d := core.audits[1].Details; d["from_phi_days"] != 10 || d["to_phi_days"] != 3 || d["from_approved"] != true || d["to_approved"] != true {
+		t.Errorf("change details = %v", d)
+	}
+	core.audits = nil
+	path := "/products/" + b.ID + "/approval"
+	mustStatus(t, do(server, "POST", path, officer, url.Values{"approved": {"false"}}), 303)
+	mustStatus(t, do(server, "POST", path, officer, url.Values{"approved": {"false"}}), 303) // same again: no entry
+	if len(core.audits) != 1 || core.audits[0].Details["from_approved"] != true || core.audits[0].Details["to_approved"] != false || core.audits[0].Details["to_phi_days"] != 3 {
+		t.Fatalf("approval audits = %v %v", core.ops(), core.audits)
+	}
+	// the core refuses: the change is not made
+	core.failAudit = errNoCore
+	mustStatus(t, do(server, "POST", path, officer, url.Values{"approved": {"true"}}), 502)
+	mustStatus(t, do(server, "POST", "/products", officer, url.Values{"name": {"Thuốc B"}, "active_ingredient": {"b"}, "phi_days": {"0"}}), 502)
+	products, _ = store.Products(ctx, "LN")
+	for _, p := range products {
+		if p.Name == "Thuốc B" && (p.Approved || p.PhiDays != 3) {
+			t.Errorf("changed without its audit entry: %+v", p)
+		}
+	}
+	core.failAudit = nil
+	core.audits = nil
+	us, _ := batchWithLot(t, server, store, "US")
+	mustStatus(t, do(server, "POST", "/batches/"+us.Code+"/irradiation", officer, irradiationForm()), 303)
+	if got := core.ops(); len(got) != 1 || got[0] != "IRRADIATION_RECORDED batch:"+us.Code {
+		t.Fatalf("irradiation audits = %v", got)
+	}
+	if d := core.audits[0].Details; d["dose_kgy"] != 0.4 || d["irradiated_on"] != "2026-11-30" || d["recorded_by_sub"] != "o1" {
+		t.Errorf("irradiation details = %v", d)
+	}
+	core.failAudit = errNoCore
+	us2, _ := store.CreateBatch(ctx, "LN", BatchInput{Market: "US"}, "2026-12-01")
+	mustStatus(t, do(server, "POST", "/batches/"+us2.Code+"/irradiation", officer, irradiationForm()), 502)
+	if got, _, _, _ := store.Batch(ctx, "LN", us2.Code); got.Irradiation != nil {
+		t.Errorf("irradiation stored without its audit entry: %+v", got.Irradiation)
 	}
 }

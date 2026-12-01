@@ -110,7 +110,7 @@ func TestSaveBlockRefreshesTheAccountOfTheSameHousehold(t *testing.T) {
 		t.Errorf("block = %+v", b)
 	}
 	// the old account has lost the right, the new one has it
-	product, _ := store.SaveProduct(context.Background(), "LN", Product{Name: "Thuốc Z", ActiveIngredient: "z", PhiDays: 1})
+	product, _ := store.SaveProduct(context.Background(), "LN", Product{Name: "Thuốc Z", ActiveIngredient: "z", PhiDays: 1}, nil)
 	mustStatus(t, do(server, "POST", "/sprays", farmer1, sprayForm("B1", "2026-12-01", product.ID)), 403)
 	mustStatus(t, do(server, "POST", "/sprays", userToken("farmer-1b", "Mới", "LN", "farmer"), sprayForm("B1", "2026-12-01", product.ID)), 303)
 	// a household that had no account at first and got one later

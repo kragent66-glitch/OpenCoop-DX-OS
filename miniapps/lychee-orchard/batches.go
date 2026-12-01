@@ -149,7 +149,11 @@ func (s *Server) saveIrradiation(w http.ResponseWriter, r *http.Request, c Claim
 		if err != nil {
 			return &RuleError{"Liều chiếu xạ là số kGy lớn hơn 0."}
 		}
-		return s.store.SaveIrradiation(ctx, c.Htx, code, irr)
+		who := auditCaller(c)
+		return s.store.SaveIrradiation(ctx, c.Htx, code, irr, hook(func(ctx context.Context, w TxResult) error {
+			return s.core.RecordAudit(ctx, who, auditIrradiation, "batch:"+w.BatchCode, map[string]any{"facility": irr.Facility, "irradiated_on": irr.On,
+				"dose_kgy": irr.DoseKgy, "cert_no": irr.CertNo, "recorded_by_sub": c.Sub})
+		}))
 	})
 }
 

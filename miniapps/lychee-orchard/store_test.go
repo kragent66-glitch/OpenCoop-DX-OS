@@ -181,7 +181,7 @@ func TestDoseBoundsStayUnderTheColumnTypes(t *testing.T) {
 	if _, err := store.RecordSpray(ctx, "LN", in, "2026-12-01", nil); !errors.As(err, &rule) || rule.MessageVI == "" {
 		t.Errorf("dose 99999999.5: %v", err)
 	}
-	if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: "2026-12-01", DoseKgy: 999.5, CertNo: "x"}); !errors.As(err, &rule) {
+	if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: "2026-12-01", DoseKgy: 999.5, CertNo: "x"}, nil); !errors.As(err, &rule) {
 		t.Errorf("dose 999.5 kGy: %v", err)
 	}
 }
@@ -269,12 +269,12 @@ func TestStoreRefusesNonFiniteAndUnstorableDoses(t *testing.T) {
 		}
 	}
 	for _, dose := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), 0.0004} {
-		if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: "2026-12-01", DoseKgy: dose, CertNo: "x"}); !errors.As(err, &rule) {
+		if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: "2026-12-01", DoseKgy: dose, CertNo: "x"}, nil); !errors.As(err, &rule) {
 			t.Errorf("irradiation dose %v: %v", dose, err)
 		}
 	}
 	for _, day := range []string{"1999-12-31", "0000-01-01", "2101-01-01", "x"} {
-		if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: day, DoseKgy: 0.4, CertNo: "x"}); !errors.As(err, &rule) {
+		if err := store.SaveIrradiation(ctx, "LN", "LN-XK-20261201-1", Irradiation{Facility: "TT", On: day, DoseKgy: 0.4, CertNo: "x"}, nil); !errors.As(err, &rule) {
 			t.Errorf("irradiation day %q: %v", day, err)
 		}
 	}

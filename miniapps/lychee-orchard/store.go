@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -147,6 +148,18 @@ type TxResult struct {
 	Cleared  []string     // VoidSpray: codes of the lots whose flag was lifted
 	Batch    *ExportBatch // CloseBatch: the batch as closed
 	Lots     []HarvestLot // CloseBatch: its lots
+
+	BreachedIn  map[string]LotBatch // RecordSpray and VoidSpray: for each newly flagged lot that sits in an export batch, that batch
+	Product     *Product            // SaveProduct and SetApproval: the product as saved
+	Previous    *Product            // SaveProduct and SetApproval: the product before; nil for a new one
+	BatchCode   string              // SaveIrradiation: the batch
+	Irradiation *Irradiation        // SaveIrradiation: the record saved
+}
+
+// LotBatch is the export batch a lot sits in and whether it is already closed.
+type LotBatch struct {
+	Code   string
+	Closed bool
 }
 
 // TxHook runs inside the transaction of a mutating method, after the data writes and before the commit (the audit
@@ -203,8 +216,8 @@ type Store interface {
 	DeactivateBlock(ctx context.Context, htx, code string) error
 
 	Products(ctx context.Context, htx string) ([]Product, error)
-	SaveProduct(ctx context.Context, htx string, p Product) (Product, error) // by name; a new product starts approved
-	SetApproval(ctx context.Context, htx, id string, approved bool) error
+	SaveProduct(ctx context.Context, htx string, p Product, hook TxHook) (Product, error) // by name; a new product starts approved
+	SetApproval(ctx context.Context, htx, id string, approved bool, hook TxHook) error
 
 	Sprays(ctx context.Context, htx, blockCode string, limit int) ([]Spray, error) // blockCode "" means every block
 	RecordSpray(ctx context.Context, htx string, in SprayInput, today string, hook TxHook) (SprayResult, error)
@@ -219,7 +232,7 @@ type Store interface {
 	Batches(ctx context.Context, htx string) ([]ExportBatch, error)
 	AddLot(ctx context.Context, htx, batch, lot string) error
 	RemoveLot(ctx context.Context, htx, batch, lot string) error
-	SaveIrradiation(ctx context.Context, htx, batch string, r Irradiation) error
+	SaveIrradiation(ctx context.Context, htx, batch string, r Irradiation, hook TxHook) error
 	CloseBatch(ctx context.Context, htx, batch, bySub string, hook TxHook) (ExportBatch, []HarvestLot, error)
 
 	Overview(ctx context.Context, htx, today string) (Overview, error)
@@ -252,7 +265,9 @@ WHERE s.htx_code = $1 AND s.id = $2::uuid FOR UPDATE OF b`
 	sqlSaveProduct  = `INSERT INTO spray_products (htx_code, name, active_ingredient, phi_days) VALUES ($1, $2, $3, $4)
 ON CONFLICT (htx_code, name) DO UPDATE SET active_ingredient = EXCLUDED.active_ingredient, phi_days = EXCLUDED.phi_days
 RETURNING ` + productColumns
-	sqlSetApproval = `UPDATE spray_products SET approved = $3 WHERE htx_code = $1 AND id = $2::uuid`
+	sqlLockProductByName = `SELECT ` + productColumns + ` FROM spray_products WHERE htx_code = $1 AND name = $2 FOR UPDATE`
+	sqlLockProductByID   = `SELECT ` + productColumns + ` FROM spray_products WHERE htx_code = $1 AND id = $2::uuid FOR UPDATE`
+	sqlSetApproval       = `UPDATE spray_products SET approved = $3 WHERE htx_code = $1 AND id = $2::uuid`
 
 	sprayColumns = `s.id::text, s.block_code, to_char(s.sprayed_on, 'YYYY-MM-DD'), s.product_id::text, p.name, s.dose_amount::float8, s.dose_unit, s.tanks,
 s.phi_days, to_char(s.phi_until, 'YYYY-MM-DD'), s.recorded_by_sub, s.recorded_by_name, s.voided_at IS NOT NULL`
@@ -279,6 +294,7 @@ VALUES ($1, $2, $3, $4::date, $5, $6, $7, NULLIF($8, '')::date, $9, $10, $11, NU
 COALESCE(irradiation_dose_kgy::float8, 0), COALESCE(irradiation_cert_no, ''), COALESCE(closed_by_sub, '')`
 	sqlListBatches = `SELECT ` + batchColumns + ` FROM export_batches WHERE htx_code = $1 ORDER BY batch_code DESC`
 	sqlGetBatch    = `SELECT ` + batchColumns + ` FROM export_batches WHERE htx_code = $1 AND batch_code = $2`
+	sqlBatchStatus = `SELECT status FROM export_batches WHERE htx_code = $1 AND batch_code = $2`
 	sqlLockBatch   = `SELECT status FROM export_batches WHERE htx_code = $1 AND batch_code = $2 FOR UPDATE`
 	sqlMaxBatchNo  = `SELECT COALESCE(max(substring(batch_code from char_length($2::text) + 1)::int), 0) FROM export_batches
 WHERE htx_code = $1 AND starts_with(batch_code, $2::text) AND substring(batch_code from char_length($2::text) + 1) ~ '^[0-9]{1,6}$'`
@@ -310,10 +326,10 @@ ORDER BY b.code LIMIT $3`
 // allSQL lists every statement, for the test that checks them all.
 var allSQL = []string{
 	sqlListBlocks, sqlGetBlock, sqlSaveBlock, sqlDeactivateBlock, sqlLockBlock, sqlLockBlockOfSpray,
-	sqlListProducts, sqlGetProduct, sqlSaveProduct, sqlSetApproval,
+	sqlListProducts, sqlGetProduct, sqlSaveProduct, sqlLockProductByName, sqlLockProductByID, sqlSetApproval,
 	sqlListSprays, sqlLiveSprays, sqlInsertSpray, sqlVoidSpray,
 	sqlListLots, sqlBlockLots, sqlLockLots, sqlSetBreach, sqlMaxLotNumber, sqlInsertLot,
-	sqlListBatches, sqlGetBatch, sqlLockBatch, sqlMaxBatchNo, sqlInsertBatch, sqlBatchLots, sqlBatchLotsLock, sqlCountBatchLots,
+	sqlListBatches, sqlGetBatch, sqlBatchStatus, sqlLockBatch, sqlMaxBatchNo, sqlInsertBatch, sqlBatchLots, sqlBatchLotsLock, sqlCountBatchLots,
 	sqlLotState, sqlAttachLot, sqlDetachLot, sqlSetIrradiation, sqlCloseBatch, sqlOverview, sqlDueTomorrow, sqlCountBlocks,
 }
 
@@ -437,22 +453,50 @@ func validateProduct(p Product) error {
 	return nil
 }
 
-func (s *PgStore) SaveProduct(ctx context.Context, htx string, p Product) (Product, error) {
+func (s *PgStore) SaveProduct(ctx context.Context, htx string, p Product, hook TxHook) (Product, error) {
 	if err := validateProduct(p); err != nil {
 		return Product{}, err
 	}
-	return scanProduct(s.pool.QueryRow(ctx, sqlSaveProduct, htx, p.Name, p.ActiveIngredient, p.PhiDays))
+	var saved Product
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var previous *Product
+		old, err := scanProduct(tx.QueryRow(ctx, sqlLockProductByName, htx, p.Name))
+		switch {
+		case err == nil:
+			previous = &old
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
+		if saved, err = scanProduct(tx.QueryRow(ctx, sqlSaveProduct, htx, p.Name, p.ActiveIngredient, p.PhiDays)); err != nil {
+			return err
+		}
+		return runHook(ctx, hook, TxResult{Product: &saved, Previous: previous})
+	})
+	if err != nil {
+		return Product{}, err
+	}
+	return saved, nil
 }
 
-func (s *PgStore) SetApproval(ctx context.Context, htx, id string, approved bool) error {
+func (s *PgStore) SetApproval(ctx context.Context, htx, id string, approved bool, hook TxHook) error {
 	if !uuidPattern.MatchString(id) {
 		return &RuleError{"Không tìm thấy thuốc."}
 	}
-	tag, err := s.pool.Exec(ctx, sqlSetApproval, htx, id, approved)
-	if err == nil && tag.RowsAffected() == 0 {
-		return &RuleError{"Không tìm thấy thuốc."}
-	}
-	return err
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		old, err := scanProduct(tx.QueryRow(ctx, sqlLockProductByID, htx, id))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return &RuleError{"Không tìm thấy thuốc."}
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, sqlSetApproval, htx, id, approved); err != nil {
+			return err
+		}
+		now := old
+		now.Approved = approved
+		return runHook(ctx, hook, TxResult{Product: &now, Previous: &old})
+	})
 }
 
 func scanSpray(row pgx.Row) (Spray, error) {
@@ -514,14 +558,14 @@ func lockBlock(ctx context.Context, tx pgx.Tx, htx, code, ownerSub string) (puc,
 
 // recomputeBreach sets phi_breach of every lot of the block from the sprays that are not void (the caller holds the block lock).
 // newly are the lots that became breached, cleared the lots whose flag was lifted.
-func recomputeBreach(ctx context.Context, tx pgx.Tx, htx, block string) (newly, cleared []string, err error) {
+func recomputeBreach(ctx context.Context, tx pgx.Tx, htx, block string) (newly, cleared []string, in map[string]LotBatch, err error) {
 	sprays, err := collectSprays(tx.Query(ctx, sqlLiveSprays, htx, block))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	lots, err := collectLots(tx.Query(ctx, sqlBlockLots, htx, block))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	now := map[string]bool{}
 	for _, code := range breachedLots(sprays, lots) {
@@ -539,17 +583,31 @@ func recomputeBreach(ctx context.Context, tx pgx.Tx, htx, block string) (newly, 
 	changed := append(append([]string(nil), newly...), cleared...)
 	if len(changed) > 0 {
 		if _, err := tx.Exec(ctx, sqlLockLots, htx, block, changed); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	for flag, codes := range map[bool][]string{true: newly, false: cleared} {
 		if len(codes) > 0 {
 			if _, err := tx.Exec(ctx, sqlSetBreach, htx, block, codes, flag); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 	}
-	return newly, cleared, nil
+	// A lot already in an export batch is named with it; the caller tells the office when that batch is closed.
+	for _, l := range lots {
+		if l.ExportBatchCode == "" || !slices.Contains(newly, l.Code) {
+			continue
+		}
+		var status string
+		if err := tx.QueryRow(ctx, sqlBatchStatus, htx, l.ExportBatchCode).Scan(&status); err != nil {
+			return nil, nil, nil, err
+		}
+		if in == nil {
+			in = map[string]LotBatch{}
+		}
+		in[l.Code] = LotBatch{Code: l.ExportBatchCode, Closed: status == "CLOSED"}
+	}
+	return newly, cleared, in, nil
 }
 
 func (s *PgStore) RecordSpray(ctx context.Context, htx string, in SprayInput, today string, hook TxHook) (SprayResult, error) {
@@ -584,11 +642,11 @@ func (s *PgStore) RecordSpray(ctx context.Context, htx string, in SprayInput, to
 		if err != nil {
 			return err
 		}
-		newly, _, err := recomputeBreach(ctx, tx, htx, x.BlockCode)
+		newly, _, in, err := recomputeBreach(ctx, tx, htx, x.BlockCode)
 		if err != nil {
 			return err
 		}
-		if err := runHook(ctx, hook, TxResult{Spray: &x, SprayID: x.ID, Breached: newly}); err != nil {
+		if err := runHook(ctx, hook, TxResult{Spray: &x, SprayID: x.ID, Breached: newly, BreachedIn: in}); err != nil {
 			return err
 		}
 		result = SprayResult{Spray: x, Breached: newly}
@@ -622,11 +680,11 @@ func (s *PgStore) VoidSpray(ctx context.Context, htx, id, reason, bySub string, 
 		if tag.RowsAffected() == 0 {
 			return &RuleError{"Dòng phun này đã huỷ."}
 		}
-		newly, cleared, err := recomputeBreach(ctx, tx, htx, block)
+		newly, cleared, in, err := recomputeBreach(ctx, tx, htx, block)
 		if err != nil {
 			return err
 		}
-		if err := runHook(ctx, hook, TxResult{SprayID: id, Breached: newly, Cleared: cleared}); err != nil {
+		if err := runHook(ctx, hook, TxResult{SprayID: id, Breached: newly, Cleared: cleared, BreachedIn: in}); err != nil {
 			return err
 		}
 		result = VoidResult{Breached: newly, Cleared: cleared}
@@ -830,7 +888,7 @@ func (s *PgStore) RemoveLot(ctx context.Context, htx, batch, lot string) error {
 	})
 }
 
-func (s *PgStore) SaveIrradiation(ctx context.Context, htx, batch string, r Irradiation) error {
+func (s *PgStore) SaveIrradiation(ctx context.Context, htx, batch string, r Irradiation, hook TxHook) error {
 	if !irradiationDayOK(r.On) || !irradiationDoseOK(r.DoseKgy) ||
 		utf8.RuneCountInString(r.Facility) < 1 || utf8.RuneCountInString(r.Facility) > 120 ||
 		utf8.RuneCountInString(r.CertNo) < 1 || utf8.RuneCountInString(r.CertNo) > 60 {
@@ -840,8 +898,10 @@ func (s *PgStore) SaveIrradiation(ctx context.Context, htx, batch string, r Irra
 		if err := lockOpenBatch(ctx, tx, htx, batch); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, sqlSetIrradiation, htx, batch, r.Facility, r.On, r.DoseKgy, r.CertNo)
-		return err
+		if _, err := tx.Exec(ctx, sqlSetIrradiation, htx, batch, r.Facility, r.On, r.DoseKgy, r.CertNo); err != nil {
+			return err
+		}
+		return runHook(ctx, hook, TxResult{BatchCode: batch, Irradiation: &r})
 	})
 }
 
