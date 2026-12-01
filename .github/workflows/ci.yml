@@ -1182,7 +1182,7 @@ jobs:
         run: |
           set -euo pipefail
           psql_ci() { docker compose -f docker/docker-compose.yml exec -T postgres psql -U agrimarket -d agrimarket -tA -c "$1"; }
-          got=$(psql_ci "select app_id || '|' || htx_code from platform.app_enablements where app_id in ('shrimp-farm', 'lychee-orchard', 'rice-coop') order by 1, 2")
+          got=$(psql_ci "select app_id || '|' || htx_code from platform.app_enablements where app_id in ('shrimp-farm', 'lychee-orchard', 'rice-coop') order by 1")
           want=$'lychee-orchard|LN\nrice-coop|MX\nshrimp-farm|ST'
           if [ "$got" != "$want" ]; then
             echo "app enablements are not one cooperative each: expected" >&2; echo "$want" >&2; echo "got" >&2; echo "$got" >&2
