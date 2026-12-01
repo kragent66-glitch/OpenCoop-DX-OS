@@ -349,6 +349,7 @@ jobs:
             miniapps/dragon-fruit/go.sum
             miniapps/coop-finance/go.sum
             miniapps/coop-ledger/go.sum
+            miniapps/lychee-orchard/go.sum
             platform/outbox/go.sum
       - name: Outbox Unit Tests
         run: cd platform/outbox && go vet ./... && go test ./...
@@ -386,6 +387,7 @@ jobs:
           (cd miniapps/dragon-fruit && go vet ./... && go test ./...)
           (cd miniapps/coop-finance && go vet ./... && go test ./...)
           (cd miniapps/coop-ledger && go vet ./... && go test ./...)
+          (cd miniapps/lychee-orchard && go vet ./... && go test ./...)
           for app in tea-tour leaf-purchase tea-shop farm-supply custom-books htx-dashboard ocop-dossier tea-cupping workshop-hygiene; do
             (cd "miniapps/$app" && python -m pip install -r requirements-dev.txt && python -m pytest tests -q -W error)
           done

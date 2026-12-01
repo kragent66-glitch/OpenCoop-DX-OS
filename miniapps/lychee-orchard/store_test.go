@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+package main
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// There is no database in the unit tests, so the SQL is checked as text: every statement is a constant,
+// takes its values as $n parameters, and is bound to the cooperative in $1.
+func TestEveryStatementIsParameterisedAndFilteredByCooperative(t *testing.T) {
+	bound := regexp.MustCompile(`(?i)\bhtx_code = \$1\b`)
+	insert := regexp.MustCompile(`(?is)^\s*INSERT INTO \w+ \(htx_code, .*\)\s+VALUES \(\$1, `)
+	for _, statement := range allSQL {
+		if !bound.MatchString(statement) && !insert.MatchString(statement) {
+			t.Errorf("not filtered by htx_code from $1:\n%s", statement)
+		}
+		for _, bad := range []string{"%s", "%v", "%d", "' +", "+ '", "||"} {
+			if strings.Contains(statement, bad) {
+				t.Errorf("looks assembled by hand (%q):\n%s", bad, statement)
+			}
+		}
+	}
+}
+
+func TestEveryStatementOfTheFileIsListed(t *testing.T) {
+	// A statement added to store.go and left out of allSQL would escape the checks above.
+	data, err := os.ReadFile("store.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := regexp.MustCompile(`(?m)^\s*(sql\w+)\s+=`).FindAllStringSubmatch(string(data), -1)
+	listed := regexp.MustCompile(`(?s)var allSQL = \[\]string\{(.*?)\n\}`).FindStringSubmatch(string(data))
+	if listed == nil {
+		t.Fatal("allSQL not found")
+	}
+	for _, d := range declared {
+		if !regexp.MustCompile(`\b` + d[1] + `\b`).MatchString(listed[1]) {
+			t.Errorf("%s is not in allSQL", d[1])
+		}
+	}
+	if len(declared) != len(allSQL) {
+		t.Errorf("%d statements declared, %d listed", len(declared), len(allSQL))
+	}
+}
+
+func TestEveryParameterNumberIsUsedFromOneWithoutGaps(t *testing.T) {
+	number := regexp.MustCompile(`\$(\d+)`)
+	for _, statement := range allSQL {
+		seen := map[string]bool{}
+		for _, m := range number.FindAllStringSubmatch(statement, -1) {
+			seen[m[1]] = true
+		}
+		for i := 1; i <= len(seen); i++ {
+			if !seen[strconv.Itoa(i)] {
+				t.Errorf("parameters of this statement have a gap at $%d:\n%s", i, statement)
+			}
+		}
+	}
+}
+
+// Review Focus 1, the part CI can run: the lot, spray and void paths take the block row lock before they read the
+// sprays or the lots. The order of the statements is read from the source of each method.
+func TestLockPathsTakeTheBlockLockBeforeAnyRead(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "store.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockers := map[string][]string{ // method -> the lock helper it must call first, and the statement it uses
+		"tryLot":      {"lockBlock"},
+		"RecordSpray": {"lockBlock"},
+		"VoidSpray":   {"sqlLockBlockOfSpray"},
+	}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || lockers[fn.Name.Name] == nil {
+			continue
+		}
+		type use struct {
+			pos  token.Pos
+			name string
+		}
+		var uses []use
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && (strings.HasPrefix(id.Name, "sql") || id.Name == "lockBlock" || id.Name == "recomputeBreach") {
+				uses = append(uses, use{id.Pos(), id.Name})
+			}
+			return true
+		})
+		sort.Slice(uses, func(i, j int) bool { return uses[i].pos < uses[j].pos })
+		if len(uses) == 0 || uses[0].name != lockers[fn.Name.Name][0] {
+			t.Errorf("%s must start with %s, its statements are in the order %v", fn.Name.Name, lockers[fn.Name.Name][0], uses)
+		}
+		delete(lockers, fn.Name.Name)
+	}
+	if len(lockers) != 0 {
+		t.Errorf("methods not found: %v", lockers)
+	}
+	// lockBlock runs exactly sqlLockBlock, and both lock statements lock the row of the block.
+	if !strings.Contains(sqlLockBlock, "FROM orchard_blocks WHERE htx_code = $1 AND code = $2 FOR UPDATE") {
+		t.Errorf("sqlLockBlock:\n%s", sqlLockBlock)
+	}
+	if !strings.HasSuffix(sqlLockBlockOfSpray, "FOR UPDATE OF b") || !strings.Contains(sqlLockBlockOfSpray, "JOIN orchard_blocks b") {
+		t.Errorf("sqlLockBlockOfSpray:\n%s", sqlLockBlockOfSpray)
+	}
+	data, _ := os.ReadFile("store.go")
+	body := string(data[strings.Index(string(data), "func lockBlock("):])
+	body = body[:strings.Index(body, "\n}\n")]
+	if !strings.Contains(body, "sqlLockBlock") {
+		t.Error("lockBlock does not run sqlLockBlock")
+	}
+}
+
+func TestTheLotPathReadsEverySprayOfTheBlockWhateverItsDate(t *testing.T) {
+	if strings.Contains(sqlLiveSprays, "sprayed_on") && strings.Contains(strings.SplitN(sqlLiveSprays, "WHERE", 2)[1], "sprayed_on") {
+		t.Errorf("the spray read of the gate filters on the spray date:\n%s", sqlLiveSprays)
+	}
+	if !strings.Contains(sqlLiveSprays, "s.voided_at IS NULL") {
+		t.Errorf("the gate would count void sprays:\n%s", sqlLiveSprays)
+	}
+}
+
+func readMigration(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("migrations/001_init.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestMigrationGivesEveryTableACooperativeColumn(t *testing.T) {
+	tables := regexp.MustCompile(`(?s)CREATE TABLE (\w+) \((.*?)\n\);`).FindAllStringSubmatch(readMigration(t), -1)
+	if len(tables) != 5 {
+		t.Fatalf("tables = %d, want the five tables of the schema", len(tables))
+	}
+	for _, table := range tables {
+		if !regexp.MustCompile(`(?m)^\s*htx_code\s+text\s+NOT NULL`).MatchString(table[2]) {
+			t.Errorf("table %s has no htx_code text NOT NULL", table[1])
+		}
+	}
+}
+
+func TestMigrationHasNoCheckForThePhiGate(t *testing.T) {
+	sql := readMigration(t)
+	for _, line := range strings.Split(sql, "\n") {
+		code, _, _ := strings.Cut(line, "--")
+		if strings.Contains(code, "CHECK") && strings.Contains(code, "phi_clear_from") {
+			t.Errorf("a CHECK mentions phi_clear_from: %s", line)
+		}
+	}
+	// phi_clear_from stays, as display data.
+	if !regexp.MustCompile(`phi_clear_from\s+date\s+NULL`).MatchString(sql) {
+		t.Error("phi_clear_from is missing or not nullable display data")
+	}
+	if !strings.Contains(sql, "no CHECK for the PHI gate") {
+		t.Error("the comment that says where the PHI CHECK would be is missing")
+	}
+}

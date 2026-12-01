@@ -257,6 +257,14 @@ Same pins as `leaf-purchase` (fastapi, uvicorn, python-multipart, Jinja2, psycop
 | [segno](https://github.com/heuer/segno) | 1.6.6 | BSD-3-Clause | QR code of the public result sheet, drawn on the server as inline SVG (pure Python, no dependencies) |
 | [Pillow](https://github.com/python-pillow/Pillow) | 13.0.0 | MIT-CMU | Reads uploaded sample photos and scans, shrinks them and re-encodes them as JPEG without metadata (drops the phone's GPS position) |
 
+### Mini-app `lychee-orchard` (`miniapps/lychee-orchard`)
+
+Go 1.27, built into a `FROM scratch` image like `shrimp-farm`. One direct dependency (the indirect ones are the ones of `pgx`):
+
+| Package | Version | License | Purpose |
+|---------|---------|---------|---------|
+| [jackc/pgx](https://github.com/jackc/pgx) | v5.13.0 | MIT | PostgreSQL driver and pool for the plugin's own schema; the same pin as `shrimp-farm` and `dragon-fruit` |
+
 > **\* n8n License Note:** n8n uses the Sustainable Use License (fair-code, source-available,
 > not OSI-approved). DX-AgriMarket does NOT import, link, or bundle n8n source code.
 > Communication is exclusively via HTTP API. n8n is an optional, replaceable component.
