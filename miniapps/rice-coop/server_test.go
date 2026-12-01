@@ -436,3 +436,14 @@ func TestAnotherCooperativeSeesAndChangesNothing(t *testing.T) {
 }
 
 func contains2(body, want string) bool { return strings.Contains(body, want) }
+
+// The photo upload uses PUT /files/content, which the core has had since 1.38.0: the manifest must not promise an older core.
+func TestManifestFloorCoversTheFilesRoute(t *testing.T) {
+	data, err := os.ReadFile("app.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `core: ">=1.38.0"`) || strings.Contains(string(data), `">=1.36.0"`) {
+		t.Error("app.yaml must require core >=1.38.0")
+	}
+}

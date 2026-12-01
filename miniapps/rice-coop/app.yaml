@@ -7,7 +7,7 @@ description: Quản lý HTX trồng lúa gồm thửa ruộng, vụ và lịch t
 version: 0.1.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.36.0", services: [audit, files, notify, events] }
+requires: { core: ">=1.38.0", services: [audit, files, notify, events] }
 runtime:
   build: .
   port: 8080

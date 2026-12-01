@@ -559,7 +559,7 @@ CREATE TABLE harvest_lots (
 | Khoá | Giá trị |
 |---|---|
 | `id`, `name`, `version`, `license` | `rice-coop`, "Lúa gạo", `0.1.0`, `MIT` |
-| `requires` | `core: ">=1.36.0"`, `services: [audit, files, notify, events]` |
+| `requires` | `core: ">=1.38.0"` (sàn của `PUT /files/content` mà ảnh ống đo dùng, có từ 1.38.0; các khoá còn lại cần tối đa 1.36), `services: [audit, files, notify, events]` |
 | `runtime` | `build: .`, `port: 8080`, `health: /healthz`, `healthcheck: ["CMD", "/rice-coop", "healthcheck"]` |
 | `database.migrations` | `migrations` |
 | `pack` | không khai |

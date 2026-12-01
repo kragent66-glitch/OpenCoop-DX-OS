@@ -47,7 +47,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
   | Stage dates | `SOWING S`, `TILLERING S+20`, `PANICLE S+N−50`, `FLOWERING S+N−30`, `RIPENING S+N−15`, `HARVEST S+N` |
   | Lot codes | `<BLOCK or PLOT>-<YYMMDD>-<n>`, unique per HTX; export batch `<HTX>-XK-YYYYMMDD-<n>`; `n` = max + 1, retried on a key clash |
   | Events | topic ≤ 2 segments `^[a-z][a-z0-9_-]*$`; payload ≤ 4096 B; no names, phones, addresses, money |
-  | Plugin floors | `requires.core ">=1.36.0"`; services lychee `[audit, notify, events]`, rice `[audit, files, notify, events]`; check timeout 3 s (core) |
+  | Plugin floors | `requires.core` lychee `">=1.36.0"`, rice `">=1.38.0"` (`PUT /files/content` first exists in 1.38.0); services lychee `[audit, notify, events]`, rice `[audit, files, notify, events]`; check timeout 3 s (core) |
   | `dxos dev` | `127.0.0.1` only; ports 8090 (`--port`), 18080 (`--app-port`); `--wait` 90 s; default `--role manager`, `--htx DEV` (`^[A-Z0-9_-]{1,20}$`); token JWT `alg:none`, exp +1 h; body ≤ 11 MB; unsupported core path → 501 `CORE_NOT_SIMULATED` |
   | `dxos-cli` | `requires-python >=3.11`; `PyYAML>=6.0.3,<7`, `jsonschema>=4.26,<5`; operator extra `psycopg[binary]>=3.3.6,<4`; id `^[a-z][a-z0-9-]{1,30}$` |
   | CI | `sdk-quickstart`: measured block < 300 s, job `timeout-minutes: 10`; `sector-acceptance`: `timeout-minutes: 45` |
