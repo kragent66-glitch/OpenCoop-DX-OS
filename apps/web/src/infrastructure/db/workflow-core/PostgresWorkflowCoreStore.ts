@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { FEEDBACK_ASKED_OP } from '@/domain/workflow-core/ops'
-import type { CareSessionFacts, DayDigest, DemandSignals, WorkflowCoreStore, WorkflowRunKey } from '@/domain/workflow-core/ops'
+import type { CareSessionFacts, DayDigest, DemandSignals, OutboxEventFacts, WorkflowCoreStore, WorkflowRunKey } from '@/domain/workflow-core/ops'
 import { CUSTOMER_CARE_AGENT } from '@/domain/agent/settings'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
@@ -38,14 +38,31 @@ export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
 
   async careSession(htxCode: string, sessionId: string): Promise<CareSessionFacts | null> {
     const rows = await prisma.$queryRaw<
-      { id: string; status: CareSessionFacts['status']; channel: CareSessionFacts['channel']; external_user_id: string; assigned_to: string | null; last_message_at: Date }[]
+      { id: string; status: CareSessionFacts['status']; channel: CareSessionFacts['channel']; external_user_id: string; assigned_to: string | null; last_message_at: Date; last_role: CareSessionFacts['lastRole'] }[]
     >`
-      SELECT id::text AS id, status, channel, external_user_id, assigned_to, last_message_at
+      SELECT id::text AS id, status, channel, external_user_id, assigned_to, last_message_at,
+             (SELECT m.role FROM platform.chat_messages m WHERE m.session_id = chat_sessions.id ORDER BY m.turn_index DESC LIMIT 1) AS last_role
       FROM platform.chat_sessions
       WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode} AND workflow_kind IN ('sales', 'cs')
     `
     const r = rows[0]
-    return r ? { id: r.id, status: r.status, channel: r.channel, externalUserId: r.external_user_id, assignedTo: r.assigned_to, lastMessageAt: r.last_message_at } : null
+    return r ? { id: r.id, status: r.status, channel: r.channel, externalUserId: r.external_user_id, assignedTo: r.assigned_to, lastMessageAt: r.last_message_at, lastRole: r.last_role } : null
+  }
+
+  async findEvent(eventId: number): Promise<OutboxEventFacts | null> {
+    const rows = await prisma.$queryRaw<{ topic: string; htx_code: string | null; subject: string | null; payload: Record<string, unknown> | null }[]>`
+      SELECT topic, htx_code, subject, payload FROM core.outbox WHERE id = ${eventId}::bigint
+    `
+    const r = rows[0]
+    return r ? { topic: r.topic, htxCode: r.htx_code, subject: r.subject, payload: r.payload ?? {} } : null
+  }
+
+  async customerOptedOut(htxCode: string, channel: string, externalUserId: string): Promise<boolean> {
+    const rows = await prisma.$queryRaw<{ one: number }[]>`
+      SELECT 1 AS one FROM platform.chat_sessions
+      WHERE htx_code = ${htxCode} AND channel = ${channel} AND external_user_id = ${externalUserId} AND care_opt_out LIMIT 1
+    `
+    return rows.length > 0
   }
 
   async wasAsked(htxCode: string, sessionId: string): Promise<boolean> {

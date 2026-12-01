@@ -176,3 +176,15 @@ describe('customer care: the idle scan', () => {
     expect(queryRaw).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('customer care: opt-out', () => {
+  it('flags every care session of that customer in that cooperative and closes the live ones', async () => {
+    executeRaw.mockResolvedValueOnce(2)
+    expect(await repo.optOutCustomer('TC', 'telegram', '42')).toBe(2)
+    const { text, values } = sqlOf(executeRaw.mock.calls[0])
+    expect(text).toContain('care_opt_out = true')
+    expect(text).toContain("status = CASE WHEN status IN ('open', 'handed_off') THEN 'closed' ELSE status END")
+    expect(text).toContain("workflow_kind IN ('sales', 'cs')")
+    expect(values).toEqual(['TC', 'telegram', '42'])
+  })
+})

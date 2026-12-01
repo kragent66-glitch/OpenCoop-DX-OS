@@ -7,19 +7,31 @@ import { join } from 'node:path'
 import { WorkflowCoreService } from '@/application/workflow-core/WorkflowCoreService'
 import { FEEDBACK_ASKED_OP, WORKFLOW_CORE_OPS } from '@/domain/workflow-core/ops'
 import { digestLine } from '@/infrastructure/db/workflow-core/PostgresWorkflowCoreStore'
-import type { CareSessionFacts, DayDigest, DemandSignals, WorkflowCoreStore, WorkflowRunKey } from '@/domain/workflow-core/ops'
+import type { CareSessionFacts, DayDigest, DemandSignals, OutboxEventFacts, WorkflowCoreStore, WorkflowRunKey } from '@/domain/workflow-core/ops'
 import type { AppNotification, AppNotifyResult } from '@/domain/apps/ports/AppNotifier'
 
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: {} }))
+jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn(), info: jest.fn(), warn: jest.fn() } }))
 
 const NOW = new Date('2026-12-02T10:00:00Z') // 17:00 in Vietnam
 const DAY = '2026-12-02'
 const SESSION = '11111111-1111-4111-8111-111111111111'
-const ctx = { appId: 'tea-shop', manifest: { name: 'Cửa hàng chè' }, htxCode: 'TC', htxProfileId: 'htx-tc' }
+const manifest = {
+  name: 'Cửa hàng chè',
+  workflows: [
+    { name: 'care-idle', on: 'chat.session.idle', ops: ['care.nudge_staff'] },
+    { name: 'care-handoff', on: 'chat.session.handed_off', ops: ['care.handoff_notify'] },
+    { name: 'care-delivered-feedback', on: 'app.tea-shop.order.delivered', ops: ['care.feedback_request'] },
+    { name: 'care-daily-digest', ops: ['care.daily_digest'] },
+  ],
+}
+const ctx = { appId: 'tea-shop', manifest, htxCode: 'TC', htxProfileId: 'htx-tc' }
 
 class FakeStore implements WorkflowCoreStore {
   runs = new Set<string>()
   sessions = new Map<string, CareSessionFacts>()
+  events = new Map<number, OutboxEventFacts>()
+  optedOut = new Set<string>()
   digest: DayDigest = { sessions: 0, waiting: 0, lines: [] }
   demand: DemandSignals = { products: [], intents: [] }
   private k = (key: WorkflowRunKey) => [key.op, key.htxCode, key.subject, key.day].join('|')
@@ -38,6 +50,12 @@ class FakeStore implements WorkflowCoreStore {
     const found = this.sessions.get(id)
     return found && htxCode === 'TC' ? found : null
   }
+  async findEvent(id: number) {
+    return this.events.get(id) ?? null
+  }
+  async customerOptedOut(_htx: string, channel: string, external: string) {
+    return this.optedOut.has(`${channel}:${external}`)
+  }
   async wasAsked(_htx: string, id: string) {
     return Array.from(this.runs).some((r) => r.startsWith(`${FEEDBACK_ASKED_OP}|TC|${id}|`))
   }
@@ -51,76 +69,108 @@ class FakeStore implements WorkflowCoreStore {
 
 function setup(session: Partial<CareSessionFacts> | null = {}) {
   const store = new FakeStore()
-  if (session) store.sessions.set(SESSION, { id: SESSION, status: 'open', channel: 'telegram', externalUserId: '555', assignedTo: null, lastMessageAt: new Date('2026-11-30T10:00:00Z'), ...session })
+  if (session) store.sessions.set(SESSION, { id: SESSION, status: 'open', channel: 'telegram', externalUserId: '555', assignedTo: null, lastMessageAt: new Date('2026-11-30T10:00:00Z'), lastRole: 'user', ...session })
   const sent: AppNotification[] = []
   let result: AppNotifyResult = { limited: false, queued: { in_app: 1, telegram: 0 } }
   const notifier = { send: jest.fn(async (_c: unknown, n: AppNotification) => { sent.push(n); return result }) }
-  const sessions = { recordAssistantTurn: jest.fn(async () => undefined) }
-  const telegram = { enqueue: jest.fn(async () => undefined) }
+  const sessions = { recordAssistantTurn: jest.fn(async (..._args: unknown[]) => undefined) }
+  const telegram = { enqueue: jest.fn(async (..._args: unknown[]) => undefined) }
   const service = new WorkflowCoreService({ store, notifier, sessions, telegram, now: () => NOW })
+  // The events the outbox holds: 1 idle, 2 handed off, 3 delivered (of order-1), 4 delivered of another cooperative.
+  store.events.set(1, { topic: 'chat.session.idle', htxCode: 'TC', subject: SESSION, payload: { session_id: SESSION } })
+  store.events.set(2, { topic: 'chat.session.handed_off', htxCode: 'TC', subject: SESSION, payload: { session_id: SESSION } })
+  store.events.set(3, { topic: 'app.tea-shop.order.delivered', htxCode: 'TC', subject: 'order-1', payload: { session_id: SESSION } })
+  store.events.set(5, { topic: 'app.tea-shop.order.delivered', htxCode: 'TC', subject: 'order-2', payload: { session_id: SESSION } })
+  store.events.set(4, { topic: 'app.tea-shop.order.delivered', htxCode: 'XX', subject: 'order-9', payload: { session_id: SESSION } })
   return { store, sent, notifier, sessions, telegram, service, limit: () => { result = { limited: true } } }
 }
 
 describe('care.nudge_staff', () => {
   it('notifies the officers and the manager, once a day for one session', async () => {
     const t = setup()
-    expect(await t.service.run('care.nudge_staff', ctx, { subject: SESSION })).toEqual({ htxCode: 'TC', status: 'done' })
+    expect(await t.service.run('care.nudge_staff', ctx, { eventId: 1 })).toEqual({ htxCode: 'TC', status: 'done' })
     expect(t.sent).toHaveLength(1)
     expect(t.sent[0].audience).toEqual({ roles: ['officer', 'manager'] })
     expect(t.sent[0].channels).toEqual(['in_app', 'telegram'])
-    expect(await t.service.run('care.nudge_staff', ctx, { subject: SESSION })).toEqual({ htxCode: 'TC', status: 'duplicate' })
+    expect(await t.service.run('care.nudge_staff', ctx, { eventId: 1 })).toEqual({ htxCode: 'TC', status: 'duplicate' })
     expect(t.sent).toHaveLength(1)
   })
-  it('reads the session from the payload when the subject is not one', async () => {
+  it('skips a session that was answered since the idle event', async () => {
+    const t = setup({ lastRole: 'staff' })
+    expect(await t.service.run('care.nudge_staff', ctx, { eventId: 1 })).toMatchObject({ status: 'skipped', reason: 'already_answered' })
+    expect(t.sent).toHaveLength(0)
+  })
+  it('is one run per event, so a retry after midnight does not notify twice', async () => {
     const t = setup()
-    expect((await t.service.run('care.nudge_staff', ctx, { payload: { session_id: SESSION } })).status).toBe('done')
+    await t.service.run('care.nudge_staff', ctx, { eventId: 1 })
+    const late = new WorkflowCoreService({ store: t.store, notifier: t.notifier, sessions: t.sessions, telegram: t.telegram, now: () => new Date('2026-12-03T18:00:00Z') })
+    expect((await late.run('care.nudge_staff', ctx, { eventId: 1 })).status).toBe('duplicate')
+    expect(t.sent).toHaveLength(1)
   })
   it.each([
     ['a session of another cooperative or one that does not exist', null],
     ['a closed session', { status: 'closed' as const }],
   ])('does nothing for %s', async (_name, session) => {
     const t = setup(session)
-    expect(await t.service.run('care.nudge_staff', ctx, { subject: SESSION })).toMatchObject({ status: 'skipped' })
+    expect(await t.service.run('care.nudge_staff', ctx, { eventId: 1 })).toMatchObject({ status: 'skipped' })
     expect(t.sent).toHaveLength(0)
   })
-  it('skips a subject that is not a session id, without touching the store', async () => {
+})
+
+describe('a body that does not match the outbox', () => {
+  it.each([
+    ['no event id', {}],
+    ['an event id that does not exist', { eventId: 99 }],
+    ['an event of another cooperative', { eventId: 4 }],
+    ['an event of another topic (handed off, for nudge)', { eventId: 2 }],
+    ['a subject that is not the event\'s', { eventId: 1, subject: '22222222-2222-4222-8222-222222222222' }],
+  ])('403 EVENT_NOT_FOUND and nothing runs for %s', async (_name, input) => {
     const t = setup()
-    expect(await t.service.run('care.nudge_staff', ctx, { subject: "x'; drop" })).toMatchObject({ status: 'skipped', reason: 'no_session' })
+    await expect(t.service.run('care.nudge_staff', ctx, input)).rejects.toMatchObject({ code: 'EVENT_NOT_FOUND' })
+    expect(t.sent).toHaveLength(0)
+    expect(t.store.runs.size).toBe(0)
+  })
+  it('refuses an op whose workflow declared no topic matching the event (a prefix topic matches)', async () => {
+    const t = setup()
+    const prefixed = { ...ctx, manifest: { workflows: [{ name: 'x', on: 'chat.session.*', ops: ['care.nudge_staff'] }] } }
+    expect((await t.service.run('care.nudge_staff', prefixed, { eventId: 1 })).status).toBe('done')
+    const other = { ...ctx, manifest: { workflows: [{ name: 'x', on: 'chat.session.handed_off', ops: ['care.nudge_staff'] }] } }
+    await expect(t.service.run('care.nudge_staff', other, { eventId: 1 })).rejects.toMatchObject({ code: 'EVENT_NOT_FOUND' })
   })
 })
 
 describe('care.handoff_notify', () => {
   it('notifies the assignee only', async () => {
     const t = setup({ status: 'handed_off', assignedTo: 'user-7' })
-    expect((await t.service.run('care.handoff_notify', ctx, { subject: SESSION })).status).toBe('done')
+    expect((await t.service.run('care.handoff_notify', ctx, { eventId: 2 })).status).toBe('done')
     expect(t.sent[0].audience).toEqual({ users: ['user-7'] })
   })
   it('notifies the officers when nobody took it', async () => {
     const t = setup({ status: 'handed_off', assignedTo: null })
-    await t.service.run('care.handoff_notify', ctx, { subject: SESSION })
+    await t.service.run('care.handoff_notify', ctx, { eventId: 2 })
     expect(t.sent[0].audience).toEqual({ roles: ['officer'] })
   })
   it('is idempotent for the same session and day', async () => {
     const t = setup({ status: 'handed_off' })
-    await t.service.run('care.handoff_notify', ctx, { subject: SESSION })
-    expect((await t.service.run('care.handoff_notify', ctx, { subject: SESSION })).status).toBe('duplicate')
+    await t.service.run('care.handoff_notify', ctx, { eventId: 2 })
+    expect((await t.service.run('care.handoff_notify', ctx, { eventId: 2 })).status).toBe('duplicate')
     expect(t.sent).toHaveLength(1)
   })
 })
 
 describe('care.feedback_request', () => {
-  const input = { subject: 'order-1', payload: { session_id: SESSION } }
+  const input = { eventId: 3, subject: 'order-1' }
   it('asks one fixed polite question in the telegram chat and records the session as asked', async () => {
     const t = setup()
     expect((await t.service.run('care.feedback_request', ctx, input)).status).toBe('done')
-    expect(t.sessions.recordAssistantTurn).toHaveBeenCalledWith('TC', SESSION, expect.stringContaining('ý kiến'), null)
+    expect(t.sessions.recordAssistantTurn).toHaveBeenCalledWith('TC', SESSION, expect.stringContaining('ý kiến'), null, 'open')
     expect(t.telegram.enqueue).toHaveBeenCalledWith([expect.objectContaining({ htxCode: 'TC', chatId: '555', op: 'send', purpose: 'reply' })])
     expect(await t.store.wasAsked('TC', SESSION)).toBe(true)
   })
   it('does not ask the same session twice, even for another order', async () => {
     const t = setup()
     await t.service.run('care.feedback_request', ctx, input)
-    expect(await t.service.run('care.feedback_request', ctx, { ...input, subject: 'order-2' })).toMatchObject({ status: 'skipped', reason: 'already_asked' })
+    expect(await t.service.run('care.feedback_request', ctx, { eventId: 5, subject: 'order-2' })).toMatchObject({ status: 'skipped', reason: 'already_asked' })
     expect(t.telegram.enqueue).toHaveBeenCalledTimes(1)
   })
   it('does nothing when the same order event arrives twice', async () => {
@@ -134,14 +184,39 @@ describe('care.feedback_request', () => {
     expect(await t.service.run('care.feedback_request', ctx, input)).toMatchObject({ status: 'skipped', reason: 'session_too_old' })
     expect(t.telegram.enqueue).not.toHaveBeenCalled()
   })
-  it.each([['no session in the event', { subject: 'order-1', payload: {} }], ['a session of another cooperative', { subject: 'o', payload: { session_id: '22222222-2222-4222-8222-222222222222' } }]])(
-    'skips %s',
-    async (_name, body) => {
-      const t = setup()
-      expect((await t.service.run('care.feedback_request', ctx, body)).status).toBe('skipped')
-      expect(t.telegram.enqueue).not.toHaveBeenCalled()
-    },
-  )
+  it.each([['no session in the event', 6], ['a session that is not this cooperative\'s', 7]])('skips %s', async (_name, eventId) => {
+    const t = setup()
+    t.store.events.set(6, { topic: 'app.tea-shop.order.delivered', htxCode: 'TC', subject: 'o', payload: {} })
+    t.store.events.set(7, { topic: 'app.tea-shop.order.delivered', htxCode: 'TC', subject: 'o', payload: { session_id: '22222222-2222-4222-8222-222222222222' } })
+    expect((await t.service.run('care.feedback_request', ctx, { eventId })).status).toBe('skipped')
+    expect(t.telegram.enqueue).not.toHaveBeenCalled()
+  })
+  it.each([['handed off to staff', 'handed_off' as const], ['closed', 'closed' as const]])('writes nothing into a session that is %s', async (_name, status) => {
+    const t = setup({ status })
+    expect(await t.service.run('care.feedback_request', ctx, input)).toMatchObject({ status: 'skipped', reason: 'session_not_open' })
+    expect(t.telegram.enqueue).not.toHaveBeenCalled()
+    expect(t.sessions.recordAssistantTurn).not.toHaveBeenCalled()
+  })
+  it('never asks a customer who opted out', async () => {
+    const t = setup()
+    t.store.optedOut.add('telegram:555')
+    expect(await t.service.run('care.feedback_request', ctx, input)).toMatchObject({ status: 'skipped', reason: 'opted_out' })
+    expect(t.telegram.enqueue).not.toHaveBeenCalled()
+  })
+  it('queues first and records the turn after, and a failing turn never makes a second send', async () => {
+    const t = setup()
+    const order: string[] = []
+    t.telegram.enqueue.mockImplementation(async () => void order.push('enqueue'))
+    t.sessions.recordAssistantTurn.mockImplementation(async () => {
+      order.push('turn')
+      throw new Error('session changed')
+    })
+    expect((await t.service.run('care.feedback_request', ctx, input)).status).toBe('done')
+    expect(order).toEqual(['enqueue', 'turn'])
+    expect(await t.store.wasAsked('TC', SESSION)).toBe(true)
+    expect((await t.service.run('care.feedback_request', ctx, input)).status).toBe('duplicate')
+    expect(t.telegram.enqueue).toHaveBeenCalledTimes(1)
+  })
   it('sends nothing on a channel that cannot be reached yet, and leaves the session unasked', async () => {
     const t = setup({ channel: 'zalo' })
     expect(await t.service.run('care.feedback_request', ctx, input)).toMatchObject({ status: 'skipped', reason: 'channel_unsupported' })
@@ -204,19 +279,20 @@ describe('the notification limit and failures', () => {
   it('releases the run when the app hit its hourly limit, so the retry can send', async () => {
     const t = setup()
     t.limit()
-    expect(await t.service.run('care.nudge_staff', ctx, { subject: SESSION })).toMatchObject({ status: 'skipped', reason: 'rate_limited' })
+    expect(await t.service.run('care.nudge_staff', ctx, { eventId: 1 })).toMatchObject({ status: 'skipped', reason: 'rate_limited' })
     expect(t.store.runs.size).toBe(0)
   })
   it('releases the run and rethrows when the notifier fails', async () => {
     const t = setup()
     t.notifier.send.mockRejectedValueOnce(new Error('boom'))
-    await expect(t.service.run('care.nudge_staff', ctx, { subject: SESSION })).rejects.toThrow('boom')
+    await expect(t.service.run('care.nudge_staff', ctx, { eventId: 1 })).rejects.toThrow('boom')
     expect(t.store.runs.size).toBe(0)
   })
   it('keeps the Vietnam day: 18:30 UTC is already tomorrow', async () => {
     const t = setup()
     const late = new WorkflowCoreService({ store: t.store, notifier: t.notifier, sessions: t.sessions, telegram: t.telegram, now: () => new Date('2026-12-02T18:30:00Z') })
-    await late.run('care.nudge_staff', ctx, { subject: SESSION })
+    t.store.digest = { sessions: 1, waiting: 0, lines: [] }
+    await late.run('care.daily_digest', ctx, {})
     expect(Array.from(t.store.runs)[0]).toContain('2026-12-03')
     expect(DAY).toBe('2026-12-02')
   })

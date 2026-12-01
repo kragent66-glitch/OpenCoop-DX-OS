@@ -6,7 +6,7 @@ import { ChatSessionService } from '@/application/agent/session/ChatSessionServi
 import type { ChatSessionRepository } from '@/domain/agent/ports/ChatSessionRepository'
 
 // The customer care methods are covered in care-session-service.test.ts.
-const careStubs = { listCareSessions: jest.fn(), getCareSession: jest.fn(), handOff: jest.fn(), release: jest.fn(), closeCareSession: jest.fn(), notifyIdleSessions: jest.fn() }
+const careStubs = { listCareSessions: jest.fn(), getCareSession: jest.fn(), handOff: jest.fn(), release: jest.fn(), closeCareSession: jest.fn(), optOutCustomer: jest.fn(), notifyIdleSessions: jest.fn() }
 
 describe('ChatSessionService', () => {
   it('caps recent_turns to 6 messages, truncates text & summary, and appends the incoming user turn', async () => {

@@ -416,6 +416,18 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
     return rows[0] ? mapSession(rows[0]) : null
   }
 
+  async optOutCustomer(htxCode: string, channel: ChatSessionChannel, externalUserId: string): Promise<number> {
+    return prisma.$executeRaw`
+      UPDATE platform.chat_sessions
+      SET care_opt_out = true, updated_at = now(),
+          status = CASE WHEN status IN ('open', 'handed_off') THEN 'closed' ELSE status END,
+          active_flow = CASE WHEN status IN ('open', 'handed_off') THEN NULL ELSE active_flow END,
+          active_step = CASE WHEN status IN ('open', 'handed_off') THEN NULL ELSE active_step END
+      WHERE htx_code = ${htxCode} AND channel = ${channel} AND external_user_id = ${externalUserId}
+        AND workflow_kind IN (${CARE_KINDS_SQL})
+    `
+  }
+
   async notifyIdleSessions(htxCode: string, idleBefore: Date): Promise<number> {
     return prisma.$transaction(async (tx) => {
       // Marking and emitting share one transaction: a session is notified exactly when its event exists, once per waiting episode.

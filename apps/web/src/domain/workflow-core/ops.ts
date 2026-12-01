@@ -15,6 +15,17 @@ export const SCHEDULED_OPS: readonly WorkflowCoreOp[] = ['care.daily_digest', 'c
 /** The marker `care.feedback_request` leaves for a session it asked; kept in the same table as the runs. */
 export const FEEDBACK_ASKED_OP = 'care.feedback_asked'
 
+/** The ops that react to one outbox event: they must name an event that exists, and they run once per event. */
+export const EVENT_OPS: readonly WorkflowCoreOp[] = ['care.nudge_staff', 'care.handoff_notify', 'care.feedback_request']
+
+/** A row of `core.outbox` as the dispatcher sent it to n8n. */
+export interface OutboxEventFacts {
+  topic: string
+  htxCode: string | null
+  subject: string | null
+  payload: Record<string, unknown>
+}
+
 /** One run of an operation: at most one per key, which is what makes a redelivered event harmless. `day` is the Vietnam calendar day. */
 export interface WorkflowRunKey {
   op: string
@@ -30,6 +41,8 @@ export interface CareSessionFacts {
   externalUserId: string
   assignedTo: string | null
   lastMessageAt: Date
+  /** Who wrote the last message; a session is waiting for staff while it is the customer. */
+  lastRole: 'user' | 'assistant' | 'staff' | null
 }
 
 export interface DayDigest {
@@ -52,6 +65,10 @@ export interface WorkflowCoreStore {
   careHtxCodes(): Promise<string[]>
   /** A customer session of this cooperative (sales or cs), or null. */
   careSession(htxCode: string, sessionId: string): Promise<CareSessionFacts | null>
+  /** The `core.outbox` row with this id, or null. */
+  findEvent(eventId: number): Promise<OutboxEventFacts | null>
+  /** True when any session of this customer (channel and external id) in this cooperative has `care_opt_out`. */
+  customerOptedOut(htxCode: string, channel: string, externalUserId: string): Promise<boolean>
   /** True when `care.feedback_request` has already asked this session (on any day). */
   wasAsked(htxCode: string, sessionId: string): Promise<boolean>
   dayDigest(htxCode: string, since: Date): Promise<DayDigest>

@@ -399,3 +399,6 @@ CREATE TABLE IF NOT EXISTS platform.workflow_core_runs (
   PRIMARY KEY (op, htx_code, subject, day)
 );
 CREATE INDEX IF NOT EXISTS workflow_core_runs_subject ON platform.workflow_core_runs (op, htx_code, subject);
+
+-- A customer who told the shop to stop (the /dung command): no proactive message (care.feedback_request) reaches them again.
+ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS care_opt_out boolean NOT NULL DEFAULT false;

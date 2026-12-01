@@ -3,13 +3,18 @@
 
 import type { AppNotification, AppNotifier, AppNotifyContext } from '@/domain/apps/ports/AppNotifier'
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
-import { FEEDBACK_ASKED_OP, type WorkflowCoreOp, type WorkflowCoreStore, type WorkflowRunKey } from '@/domain/workflow-core/ops'
+import { ForbiddenError } from '@/domain/errors'
+import { logger } from '@/lib/logger'
+import { EVENT_OPS, FEEDBACK_ASKED_OP, type WorkflowCoreOp, type WorkflowCoreStore, type WorkflowRunKey } from '@/domain/workflow-core/ops'
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 
-export type WorkflowCoreResult = { htxCode: string; status: 'done' | 'duplicate' | 'skipped'; reason?: string }
-export type WorkflowCoreInput = { subject?: string | null; payload?: Record<string, unknown> }
+export type WorkflowCoreResult = { htxCode: string; status: 'done' | 'duplicate' | 'skipped' | 'failed'; reason?: string }
+/** `eventId` is the `id` of the outbox envelope; event ops (nudge, handoff, feedback) refuse to run without a real one. */
+export type WorkflowCoreInput = { eventId?: number | null; subject?: string | null }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** The key day of an event op: the key is (op, event id), whatever day it arrives. */
+const EVENT_DAY = '2000-01-01'
 const DAY_MS = 24 * 60 * 60 * 1000
 const FEEDBACK_WINDOW_MS = 30 * DAY_MS
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000
@@ -36,11 +41,16 @@ export class WorkflowCoreService {
   async run(op: WorkflowCoreOp, ctx: Ctx, input: WorkflowCoreInput): Promise<WorkflowCoreResult> {
     const now = (this.deps.now ?? (() => new Date()))()
     const day = vietnamDay(now)
-    const sessionId = sessionOf(input)
-    const subject = this.subjectOf(op, input, sessionId)
-    if (subject === null) return skipped(ctx, 'no_session')
-    // The week's Monday stands for the day of a weekly run, so the key still reads (op, cooperative, subject, day).
-    const key: WorkflowRunKey = { op, htxCode: ctx.htxCode, subject, day: op === 'care.demand_signals' ? mondayOf(day) : day }
+    // An event op acts on what the outbox says happened, never on the body: the n8n webhook has no secret, so the body may be forged.
+    const event = EVENT_OPS.includes(op) ? await this.verifiedEvent(op, ctx, input) : null
+    const sessionId = event === null ? null : sessionOf(event)
+    // Event ops run once per event (the key's day is a constant, so a retry after midnight is still the same run); the week's
+    // Monday stands for the day of a weekly run.
+    const key: WorkflowRunKey =
+      event !== null
+        ? { op, htxCode: ctx.htxCode, subject: `event:${input.eventId}`, day: EVENT_DAY }
+        : { op, htxCode: ctx.htxCode, subject: op === 'care.daily_digest' ? 'digest' : 'demand', day: op === 'care.demand_signals' ? mondayOf(day) : day }
+    if (event !== null && sessionId === null) return skipped(ctx, 'no_session')
     if (!(await this.deps.store.claim(key))) return { htxCode: ctx.htxCode, status: 'duplicate' }
     try {
       const outcome = await this.perform(op, ctx, sessionId, now, key)
@@ -62,11 +72,13 @@ export class WorkflowCoreService {
     }
   }
 
-  private subjectOf(op: WorkflowCoreOp, input: WorkflowCoreInput, sessionId: string | null): string | null {
-    if (op === 'care.daily_digest') return 'digest'
-    if (op === 'care.demand_signals') return 'demand'
-    if (op === 'care.feedback_request') return sessionId === null ? null : (input.subject?.slice(0, 200) || sessionId)
-    return sessionId
+  /** The outbox row must exist with this id, for this cooperative, with a topic that one of this app's workflows declared for this op. */
+  private async verifiedEvent(op: WorkflowCoreOp, ctx: Ctx, input: WorkflowCoreInput) {
+    const event = input.eventId ? await this.deps.store.findEvent(input.eventId) : null
+    if (event === null || event.htxCode !== ctx.htxCode || (input.subject != null && input.subject !== event.subject) || !declaredTopics(ctx.manifest, op).some((on) => topicMatches(on, event.topic))) {
+      throw new ForbiddenError('EVENT_NOT_FOUND', 'EVENT_NOT_FOUND')
+    }
+    return event
   }
 
   private async perform(op: WorkflowCoreOp, ctx: Ctx, sessionId: string | null, now: Date, key: WorkflowRunKey): Promise<Outcome> {
@@ -89,6 +101,7 @@ export class WorkflowCoreService {
     if (session === null) return { skip: 'no_session' }
     if (op === 'care.nudge_staff') {
       if (session.status === 'closed') return { skip: 'session_closed' }
+      if (session.lastRole !== 'user') return { skip: 'already_answered' }
       return notify(['officer', 'manager'], 'Khách đang chờ trả lời', 'Một phiên tư vấn khách đã chờ từ 4 giờ trở lên mà chưa có ai trả lời. Hãy mở trang Hội thoại để tiếp nhận.')
     }
     if (op === 'care.handoff_notify') {
@@ -103,15 +116,23 @@ export class WorkflowCoreService {
     if (now.getTime() - session.lastMessageAt.getTime() > FEEDBACK_WINDOW_MS) return { skip: 'session_too_old' }
     // Only Telegram can be answered today; Zalo stays behind its verification gates and the web has no chat to push into.
     if (session.channel !== 'telegram') return { skip: 'channel_unsupported' }
+    // The AI stays silent while staff hold the session, and a closed one has no conversation to write into.
+    if (session.status !== 'open') return { skip: 'session_not_open' }
+    if (await store.customerOptedOut(ctx.htxCode, session.channel, session.externalUserId)) return { skip: 'opted_out' }
     if (await store.wasAsked(ctx.htxCode, session.id)) return { skip: 'already_asked' }
     const asked: WorkflowRunKey = { op: FEEDBACK_ASKED_OP, htxCode: ctx.htxCode, subject: session.id, day: key.day }
     if (!(await store.claim(asked))) return { skip: 'already_asked' }
     try {
-      await this.deps.sessions.recordAssistantTurn(ctx.htxCode, session.id, FEEDBACK_TEXT, null)
       await this.deps.telegram.enqueue([{ htxCode: ctx.htxCode, chatId: session.externalUserId, op: 'send', text: FEEDBACK_TEXT, purpose: 'reply' }])
     } catch (error) {
       await store.release(asked)
       throw error
+    }
+    // The message is queued, so the session stays "asked" whatever happens next: a failure here must never lead to a second send.
+    try {
+      await this.deps.sessions.recordAssistantTurn(ctx.htxCode, session.id, FEEDBACK_TEXT, null, 'open')
+    } catch (error) {
+      logger.error('care.feedback_request: queued, but the assistant turn was not recorded', { sessionId: session.id, error })
     }
     return { done: true }
   }
@@ -130,9 +151,9 @@ function notify(roles: ('officer' | 'manager')[], title: string, body: string): 
 }
 
 /** The session an event is about: its payload says so; the subject of a `chat.session.*` event is the session id too. */
-function sessionOf(input: WorkflowCoreInput): string | null {
-  const fromPayload = input.payload?.session_id
-  const candidate = typeof fromPayload === 'string' ? fromPayload : (input.subject ?? '')
+function sessionOf(event: { payload: Record<string, unknown>; subject: string | null }): string | null {
+  const fromPayload = event.payload.session_id
+  const candidate = typeof fromPayload === 'string' ? fromPayload : (event.subject ?? '')
   return UUID_RE.test(candidate) ? candidate.toLowerCase() : null
 }
 
@@ -144,4 +165,14 @@ export function vietnamDay(now: Date): string {
 function mondayOf(day: string): string {
   const date = new Date(`${day}T00:00:00Z`)
   return new Date(date.getTime() - ((date.getUTCDay() + 6) % 7) * DAY_MS).toISOString().slice(0, 10)
+}
+
+/** The `on` topics of this app's workflows that declare `op`. */
+function declaredTopics(manifest: Record<string, unknown>, op: string): string[] {
+  const items = Array.isArray(manifest.workflows) ? (manifest.workflows as { on?: unknown; ops?: unknown }[]) : []
+  return items.flatMap((w) => (typeof w.on === 'string' && Array.isArray(w.ops) && w.ops.includes(op) ? [w.on] : []))
+}
+
+function topicMatches(pattern: string, topic: string): boolean {
+  return pattern.endsWith('.*') ? topic.startsWith(pattern.slice(0, -1)) : pattern === topic
 }

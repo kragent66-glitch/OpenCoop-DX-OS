@@ -176,6 +176,49 @@ def _node_errors(app_id: str, n: int, node, public_prefixes, ops=None) -> list[s
     return out
 
 
+def _wait_seconds(node) -> float:
+    params = node.get("parameters") if isinstance(node, dict) and node.get("type") == "n8n-nodes-base.wait" else None
+    if isinstance(params, dict) and _wait_amount(params.get("amount")) and params.get("unit") in _WAIT_UNIT_SECONDS:
+        return params["amount"] * _WAIT_UNIT_SECONDS[params["unit"]]
+    return 0
+
+
+def _graph_errors(where: str, nodes, connections) -> list[str]:
+    """No cycle (a loop through a wait would keep one run alive for ever) and no path whose waits add up to over 7 days."""
+    by_name = {n["name"]: n for n in nodes if isinstance(n, dict) and isinstance(n.get("name"), str)}
+    edges = {name: [] for name in by_name}
+    for source, outputs in (connections.items() if isinstance(connections, dict) else []):
+        for branch in (outputs.get("main") or [] if isinstance(outputs, dict) and isinstance(outputs.get("main"), list) else []):
+            edges.setdefault(source, []).extend(t["node"] for t in (branch if isinstance(branch, list) else []) if isinstance(t, dict) and t.get("node") in by_name)
+    longest, state = {}, {}  # state: 1 on the current path, 2 done
+
+    def visit(name) -> bool:
+        """True when a cycle is reachable from `name`; fills longest[name] = the most wait seconds on a path from it."""
+        if state.get(name) == 2:
+            return False
+        if state.get(name) == 1:
+            return True
+        state[name] = 1
+        below = 0
+        for nxt in edges.get(name, []):
+            if visit(nxt):
+                return True
+            below = max(below, longest[nxt])
+        state[name] = 2
+        longest[name] = _wait_seconds(by_name.get(name)) + below
+        return False
+
+    try:
+        cyclic = any(visit(name) for name in list(edges))
+    except RecursionError:  # a chain of hundreds of nodes is no workflow of ours
+        return [f"{where}: 'connections' quá sâu"]
+    if cyclic:
+        return [f"{where}: 'connections' có vòng lặp; workflow không được lặp lại"]
+    if longest and max(longest.values()) > WAIT_MAX_SECONDS:
+        return [f"{where}: tổng thời gian chờ trên một đường đi vượt quá 7 ngày"]
+    return []
+
+
 def _no_constant(name):
     raise ValueError(f"giá trị {name} không hợp lệ trong JSON")
 
@@ -208,6 +251,8 @@ def workflow_errors(app_id: str, name: str, text: str, public_prefixes=None, ops
         out.append(f"{where}: 'connections' phải là một đối tượng")
     for n, node in enumerate(nodes if isinstance(nodes, list) else []):
         out += [f"{where}: {e}" for e in _node_errors(app_id, n, node, public_prefixes, ops)]
+    if isinstance(nodes, list) and nodes and isinstance(data.get("connections"), dict):
+        out += _graph_errors(where, nodes, data["connections"])
     return out
 
 

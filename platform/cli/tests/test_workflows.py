@@ -729,3 +729,46 @@ def test_each_care_workflow_calls_only_its_own_op_and_the_scheduled_ones_have_no
     kinds = {n["type"].split(".")[1] for n in data["nodes"]}
     assert ("webhook" in kinds) == (CARE_WORKFLOWS[name][0] is not None) and ("scheduleTrigger" in kinds) == (CARE_WORKFLOWS[name][0] is None)
     assert ("wait" in kinds) == (name == "care-delivered-feedback")
+
+
+# --- graph rules: no cycle, and the waits along any path add up to 7 days at most ---------------------------------------------
+
+def graph(valid, nodes, edges):
+    named = [{**n, "name": n["name"]} for n in nodes]
+    connections = {}
+    for a, b in edges:
+        connections.setdefault(a, {"main": [[]]})["main"][0].append({"node": b, "type": "main", "index": 0})
+    return {**valid, "nodes": named, "connections": connections}
+
+
+def w(name, amount, unit="days"):
+    return {**wait_node(amount, unit), "name": name}
+
+
+def call_node(name):
+    return {**core_call(), "name": name}
+
+
+def test_a_chain_of_waits_over_seven_days_in_total_is_refused(valid):
+    data = graph(valid, [w("A", 4), w("B", 4), call_node("C")], [("A", "B"), ("B", "C")])
+    errs = core_errors_data(data)
+    assert any("7 ngày" in e for e in errs)
+
+
+def test_a_chain_of_waits_within_seven_days_in_total_is_accepted(valid):
+    assert core_errors_data(graph(valid, [w("A", 3), w("B", 4), call_node("C")], [("A", "B"), ("B", "C")])) == []
+
+
+def test_only_the_longest_path_counts_not_the_sum_of_branches(valid):
+    data = graph(valid, [w("A", 4), w("B", 4), call_node("C")], [("A", "C"), ("B", "C")])
+    assert core_errors_data(data) == []
+
+
+@pytest.mark.parametrize("edges", [[("A", "B"), ("B", "A")], [("A", "A")], [("A", "B"), ("B", "C"), ("C", "B")]])
+def test_a_workflow_with_a_cycle_is_refused(valid, edges):
+    data = graph(valid, [w("A", 1), w("B", 1), call_node("C")], edges)
+    assert any("vòng" in e for e in core_errors_data(data))
+
+
+def core_errors_data(data):
+    return workflows.workflow_errors("workflow-app", "ping", json.dumps(data), None, ("care.nudge_staff",))
