@@ -1,8 +1,9 @@
 {{/* SPDX-License-Identifier: MIT */}}
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
-{{define "content"}}{{with .Data}}<div class="print-sheet">
+{{define "content"}}{{with .Data}}<div class="print-sheet df-label">
+<span class="df-slice df-slice-lg" aria-hidden="true"></span>
 <h1>Thanh long – Lô {{.Lot.LotCode}}</h1>
-<table>
+<table class="df-facts">
 <tbody>
 <tr><th>Thị trường</th><td data-label="Thị trường">{{.Lot.Market}}</td></tr>
 <tr><th>Mã vùng trồng</th><td data-label="Mã vùng trồng">{{if .Lot.PUCCodes}}{{join .Lot.PUCCodes ", "}}{{else}}Không có{{end}}</td></tr>
