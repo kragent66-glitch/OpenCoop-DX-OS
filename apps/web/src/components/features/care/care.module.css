@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: MIT */
+/* SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px 18px; }
+.filters > label { flex: 1 1 160px; min-width: 0; }
+
+.stateBox { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 18px; }
+.error { margin: 0; color: var(--color-danger); font-weight: 600; font-size: 13px; }
+.empty { margin: 0; padding: 14px 18px; color: var(--color-ink-secondary); font-size: 14px; }
+
+.rows { margin: 0; padding: 0; list-style: none; }
+.row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px 16px; min-height: 44px; padding: 12px 18px; border-bottom: 1px solid var(--color-border-row); color: var(--color-foreground); text-decoration: none; min-width: 0; }
+.row:hover { background: var(--color-muted); }
+.row:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
+.rowMain { display: flex; flex: 1 1 220px; flex-direction: column; gap: 4px; min-width: 0; }
+.rowTop { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.customer { font-size: 14px; overflow-wrap: anywhere; }
+.meta { font-size: 12.5px; color: var(--color-ink-secondary); }
+.badge { display: inline-block; padding: 1px 8px; border: 1px solid var(--color-border); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--color-ink-secondary); }
+.preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13.5px; color: var(--color-ink-secondary); overflow-wrap: anywhere; }
+.rowSide { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.pillOpen { background: var(--color-info-subtle); color: var(--color-info); }
+.pillHandedOff { background: var(--color-warning-subtle); color: var(--color-warning); }
+.pillClosed { background: var(--color-muted); color: var(--color-muted-foreground); }
+.mine { font-size: 12.5px; font-weight: 700; color: var(--color-primary); }
+.time { font-size: 12.5px; color: var(--color-muted-foreground); }
+
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 14px 18px; font-size: 13.5px; }
+
+.filters select:focus-visible, .filters button:focus-visible, .pager button:focus-visible, .stateBox button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
