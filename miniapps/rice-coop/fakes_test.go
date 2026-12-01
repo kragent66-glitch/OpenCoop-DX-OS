@@ -209,14 +209,14 @@ func (f *fakeStore) openSeason(htx, code string) error {
 }
 
 // usablePlot is lockPlot of the fake.
-func (f *fakeStore) usablePlot(htx, code, ownerSub string, needAWD bool) (Plot, error) {
+func (f *fakeStore) usablePlot(htx, code, ownerSub string, needActive, needAWD bool) (Plot, error) {
 	p, ok := f.plots[htx][code]
 	switch {
 	case !ok:
 		return Plot{}, &RuleError{"Không có thửa ruộng " + code + "."}
 	case ownerSub != "" && p.HouseholdUserID != ownerSub:
 		return Plot{}, &NotYourPlotError{Plot: code}
-	case !p.Active:
+	case needActive && !p.Active:
 		return Plot{}, &RuleError{"Thửa " + code + " đã ngừng hoạt động."}
 	case needAWD && !p.AWDEnrolled:
 		return Plot{}, &RuleError{"Thửa " + code + " không theo dõi AWD."}
@@ -242,7 +242,7 @@ func (f *fakeStore) AddPlanting(_ context.Context, htx string, p Planting, _, _ 
 	if err := f.openSeason(htx, p.SeasonCode); err != nil {
 		return err
 	}
-	if _, err := f.usablePlot(htx, p.PlotCode, "", false); err != nil {
+	if _, err := f.usablePlot(htx, p.PlotCode, "", true, false); err != nil {
 		return err
 	}
 	if f.planted(htx, p.SeasonCode, p.PlotCode) {
@@ -305,7 +305,7 @@ func (f *fakeStore) AddInput(_ context.Context, htx string, in InputInput, today
 	if err := f.openSeason(htx, in.SeasonCode); err != nil {
 		return InputLog{}, err
 	}
-	if _, err := f.usablePlot(htx, in.PlotCode, in.OwnerSub, false); err != nil {
+	if _, err := f.usablePlot(htx, in.PlotCode, in.OwnerSub, false, false); err != nil {
 		return InputLog{}, err
 	}
 	if !f.planted(htx, in.SeasonCode, in.PlotCode) {
@@ -357,7 +357,7 @@ func (f *fakeStore) AddReading(ctx context.Context, htx string, in ReadingInput,
 	}
 	var out WaterReading
 	err := f.hooked(ctx, hook, func() (TxResult, error) {
-		if _, err := f.usablePlot(htx, in.PlotCode, in.OwnerSub, true); err != nil {
+		if _, err := f.usablePlot(htx, in.PlotCode, in.OwnerSub, true, true); err != nil {
 			return TxResult{}, err
 		}
 		for _, r := range f.readings[htx] {
@@ -431,7 +431,7 @@ func (f *fakeStore) AddLot(ctx context.Context, htx string, in LotInput, today s
 		if err := f.openSeason(htx, in.SeasonCode); err != nil {
 			return TxResult{}, err
 		}
-		plot, err := f.usablePlot(htx, in.PlotCode, "", false)
+		plot, err := f.usablePlot(htx, in.PlotCode, "", false, false)
 		if err != nil {
 			return TxResult{}, err
 		}
@@ -558,5 +558,37 @@ func TestFakeStoreFollowsTheRulesOfTheRealStore(t *testing.T) {
 	}
 	if v, _ := f.PlotAWD(ctx, htx, "R1", today); !v.Known || !v.HasReading {
 		t.Errorf("verdict = %+v", v)
+	}
+}
+
+// A plot stopped mid-season still takes the inputs and the harvest of its planting (the crop is in the field), but no AWD reading and no new planting.
+func TestFakeStoreStoppedPlotKeepsItsSeasonOpenForInputsAndLots(t *testing.T) {
+	f, ctx, htx, today := newFakeStore(), context.Background(), "MX", "2026-12-01"
+	for _, err := range []error{
+		f.SavePlot(ctx, htx, Plot{Code: "R1", Name: "Ruộng 1", AWDEnrolled: true, Rotation: "RICE_ONLY"}),
+		f.SavePlot(ctx, htx, Plot{Code: "R2", Name: "Ruộng 2", Rotation: "RICE_ONLY"}),
+		f.SaveSeason(ctx, htx, Season{Code: "DX2627", Name: "Đông Xuân", SowFrom: "2026-11-01", SowTo: "2026-12-15"}),
+		f.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R1", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "o1", "n"),
+		f.DeactivatePlot(ctx, htx, "R1"),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.AddInput(ctx, htx, InputInput{SeasonCode: "DX2627", PlotCode: "R1", AppliedOn: today, Kind: "FERTILIZER", Product: "NPK", Unit: "kg", Amount: 5}, today); err != nil {
+		t.Errorf("input on a stopped plot: %v", err)
+	}
+	if _, err := f.AddLot(ctx, htx, LotInput{SeasonCode: "DX2627", PlotCode: "R1", HarvestedOn: today, WeightKg: 100}, today, nil); err != nil {
+		t.Errorf("lot on a stopped plot: %v", err)
+	}
+	var rule *RuleError
+	if _, err := f.AddReading(ctx, htx, ReadingInput{PlotCode: "R1", MeasuredOn: today, LevelCm: 1, Source: "form"}, today, nil); !errors.As(err, &rule) {
+		t.Errorf("reading on a stopped plot: %v", err)
+	}
+	if err := f.DeactivatePlot(ctx, htx, "R2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.AddPlanting(ctx, htx, Planting{SeasonCode: "DX2627", PlotCode: "R2", Variety: "ST25", DurationDays: 95, SowedOn: "2026-11-21"}, "o1", "n"); !errors.As(err, &rule) {
+		t.Errorf("planting on a stopped plot: %v", err)
 	}
 }

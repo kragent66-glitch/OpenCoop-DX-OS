@@ -452,9 +452,10 @@ func lockSeason(ctx context.Context, tx pgx.Tx, htx, code string) error {
 }
 
 // lockPlot takes the shared row lock of the plot and returns its household; a missing or stopped plot is a *RuleError, and a
-// plot that is not the owner's is a *NotYourPlotError (ownerSub "" means no owner check: the office). needAWD also refuses a
+// plot that is not the owner's is a *NotYourPlotError (ownerSub "" means no owner check: the office). needActive refuses a stopped
+// plot (a new planting, an AWD reading); inputs and lots go on being recorded on a plot stopped mid-season. needAWD also refuses a
 // plot that does not follow AWD.
-func lockPlot(ctx context.Context, tx pgx.Tx, htx, code, ownerSub string, needAWD bool) (householdID string, err error) {
+func lockPlot(ctx context.Context, tx pgx.Tx, htx, code, ownerSub string, needActive, needAWD bool) (householdID string, err error) {
 	var active, awd bool
 	var userID string
 	err = tx.QueryRow(ctx, sqlLockPlot, htx, code).Scan(&active, &awd, &householdID, &userID)
@@ -467,7 +468,7 @@ func lockPlot(ctx context.Context, tx pgx.Tx, htx, code, ownerSub string, needAW
 	if ownerSub != "" && userID != ownerSub {
 		return "", &NotYourPlotError{Plot: code}
 	}
-	if !active {
+	if needActive && !active {
 		return "", &RuleError{"Thửa " + code + " đã ngừng hoạt động."}
 	}
 	if needAWD && !awd {
@@ -484,7 +485,7 @@ func (s *PgStore) AddPlanting(ctx context.Context, htx string, p Planting, creat
 		if err := lockSeason(ctx, tx, htx, p.SeasonCode); err != nil {
 			return err
 		}
-		if _, err := lockPlot(ctx, tx, htx, p.PlotCode, "", false); err != nil {
+		if _, err := lockPlot(ctx, tx, htx, p.PlotCode, "", true, false); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, sqlInsertPlanting, htx, p.SeasonCode, p.PlotCode, p.Variety, p.DurationDays, p.SowedOn, p.ShrimpSeasonCode, createdBySub, createdByName); err != nil {
@@ -528,7 +529,7 @@ func (s *PgStore) AddInput(ctx context.Context, htx string, in InputInput, today
 		if err := lockSeason(ctx, tx, htx, in.SeasonCode); err != nil {
 			return err
 		}
-		if _, err := lockPlot(ctx, tx, htx, in.PlotCode, in.OwnerSub, false); err != nil {
+		if _, err := lockPlot(ctx, tx, htx, in.PlotCode, in.OwnerSub, false, false); err != nil {
 			return err
 		}
 		if err := requirePlanting(ctx, tx, htx, in.SeasonCode, in.PlotCode); err != nil {
@@ -584,7 +585,7 @@ func (s *PgStore) AddReading(ctx context.Context, htx string, in ReadingInput, t
 	}
 	var out WaterReading
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := lockPlot(ctx, tx, htx, in.PlotCode, in.OwnerSub, true); err != nil {
+		if _, err := lockPlot(ctx, tx, htx, in.PlotCode, in.OwnerSub, true, true); err != nil {
 			return err
 		}
 		out = WaterReading{PlotCode: in.PlotCode, MeasuredOn: in.MeasuredOn, LevelCm: in.LevelCm, PhotoKey: in.PhotoKey, Source: in.Source,
@@ -677,7 +678,7 @@ func (s *PgStore) tryLot(ctx context.Context, htx string, in LotInput, hook TxHo
 		if err := lockSeason(ctx, tx, htx, in.SeasonCode); err != nil {
 			return err
 		}
-		household, err := lockPlot(ctx, tx, htx, in.PlotCode, "", false)
+		household, err := lockPlot(ctx, tx, htx, in.PlotCode, "", false, false)
 		if err != nil {
 			return err
 		}

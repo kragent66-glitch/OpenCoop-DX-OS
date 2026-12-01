@@ -454,3 +454,22 @@ func TestPGRotationCheckRefusesRiceOnlyWithAPond(t *testing.T) {
 		t.Errorf("plots of another cooperative = %d", len(list))
 	}
 }
+
+func TestPGStoppedPlotKeepsItsSeasonOpenForInputsAndLots(t *testing.T) {
+	store, ctx, htx := pgStore(t), context.Background(), "PGI"
+	today := pgFixture(t, store, htx)
+	plantR1(t, store, htx, today)
+	if err := store.DeactivatePlot(ctx, htx, "R1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddInput(ctx, htx, InputInput{SeasonCode: "DX2627", PlotCode: "R1", AppliedOn: today, Kind: "FERTILIZER", Product: "NPK", Unit: "kg", Amount: 5}, today); err != nil {
+		t.Errorf("input on a stopped plot: %v", err)
+	}
+	if _, err := store.AddLot(ctx, htx, LotInput{SeasonCode: "DX2627", PlotCode: "R1", HarvestedOn: today, WeightKg: 100}, today, nil); err != nil {
+		t.Errorf("lot on a stopped plot: %v", err)
+	}
+	var rule *RuleError
+	if _, err := store.AddReading(ctx, htx, readingOn("R1", today, 1), today, nil); !errors.As(err, &rule) {
+		t.Errorf("reading on a stopped plot: %v", err)
+	}
+}
