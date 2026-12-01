@@ -28,10 +28,12 @@ func main() {
 	switch {
 	case len(args) == 1 && args[0] == "healthcheck":
 		err = healthcheck()
+	case len(args) == 2 && args[0] == "seed-demo":
+		err = runSeed(args[1])
 	case len(args) == 0:
 		err = serve()
 	default:
-		err = errors.New("usage: rice-coop [healthcheck]")
+		err = errors.New("usage: rice-coop [healthcheck | seed-demo <HTX>]")
 	}
 	if err != nil {
 		log.Print(err)
@@ -77,5 +79,25 @@ func serve() error {
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	return nil
+}
+
+// runSeed is `rice-coop seed-demo <HTX>`: it fills the plugin's own tables for the demo, only when the cooperative has no plot yet, and
+// prints one summary line.
+func runSeed(htx string) error {
+	if err := checkSeedHtx(htx); err != nil {
+		return err
+	}
+	ctx := context.Background()
+	store, err := NewPgStore(ctx, os.Getenv("DXOS_APP_DB_URL"), dbSchema)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	counts, err := store.Seed(ctx, htx, vnDay(time.Now()))
+	if err != nil {
+		return fmt.Errorf("seed-demo: %w", err)
+	}
+	fmt.Println(counts.Line(htx))
 	return nil
 }

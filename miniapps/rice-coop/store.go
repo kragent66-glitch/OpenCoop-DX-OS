@@ -180,6 +180,12 @@ type Store interface {
 
 	AddLot(ctx context.Context, htx string, in LotInput, today string, hook TxHook) (RiceLot, error)
 	Lots(ctx context.Context, htx string, limit int) ([]RiceLot, error)
+
+	Overview(ctx context.Context, htx, today string) (Overview, error)
+	// DueStages lists the undone stages of active plots in open seasons planned in [today, today + withinDays] (SOWING left out), earliest first.
+	DueStages(ctx context.Context, htx, today string, withinDays, limit int) ([]Stage, error)
+	// Seed writes the demo of spec 4.6 relative to today, only when the cooperative has no plot yet; no window checks.
+	Seed(ctx context.Context, htx, today string) (SeedCounts, error)
 }
 
 const (
@@ -239,6 +245,21 @@ VALUES ($1, $2, $3::date, $4, NULLIF($5, ''), $6, $7, $8, NULLIF($9, '')) RETURN
 	sqlListLots     = `SELECT ` + lotColumns + ` FROM harvest_lots WHERE htx_code = $1 ORDER BY harvested_on DESC, lot_code DESC LIMIT $2`
 	sqlMaxLotNumber = `SELECT COALESCE(max(substring(lot_code from char_length($2::text) + 1)::int), 0) FROM harvest_lots
 WHERE htx_code = $1 AND starts_with(lot_code, $2::text) AND substring(lot_code from char_length($2::text) + 1) ~ '^[0-9]{1,6}$'`
+	sqlCountPlots = `SELECT count(*) FROM plots WHERE htx_code = $1`
+	sqlOverview   = `SELECT
+  (SELECT count(*) FROM plots WHERE htx_code = $1 AND active),
+  (SELECT count(*) FROM plots WHERE htx_code = $1 AND active AND awd_enrolled),
+  (SELECT count(DISTINCT w.plot_code) FROM water_readings w JOIN plots p ON p.htx_code = w.htx_code AND p.code = w.plot_code
+    WHERE w.htx_code = $1 AND p.active AND p.awd_enrolled AND w.measured_on > $2::date - 7 AND w.measured_on <= $2::date),
+  (SELECT count(*) FROM stages st JOIN seasons s ON s.htx_code = st.htx_code AND s.code = st.season_code
+    WHERE st.htx_code = $1 AND st.done_on IS NULL AND s.status = 'OPEN' AND st.planned_on BETWEEN $2::date AND $2::date + 7),
+  (SELECT COALESCE(sum(l.weight_kg), 0) FROM harvest_lots l JOIN seasons s ON s.htx_code = l.htx_code AND s.code = l.season_code
+    WHERE l.htx_code = $1 AND s.status = 'OPEN')`
+	sqlDueStages = `SELECT st.season_code, st.plot_code, st.stage, to_char(st.planned_on, 'YYYY-MM-DD'), ''
+FROM stages st JOIN seasons s ON s.htx_code = st.htx_code AND s.code = st.season_code JOIN plots p ON p.htx_code = st.htx_code AND p.code = st.plot_code
+WHERE st.htx_code = $1 AND st.done_on IS NULL AND st.stage <> 'SOWING' AND s.status = 'OPEN' AND p.active
+  AND st.planned_on BETWEEN $2::date AND $2::date + $3::int
+ORDER BY st.planned_on, st.plot_code, st.stage LIMIT $4`
 	sqlInsertLot = `INSERT INTO harvest_lots (htx_code, lot_code, season_code, plot_code, harvested_on, weight_kg, moisture_pct, recorded_by_sub, recorded_by_name)
 VALUES ($1, $2, $3, $4, $5::date, $6, $7::float8, $8, $9)`
 )
@@ -249,7 +270,7 @@ var allSQL = []string{
 	sqlListSeasons, sqlGetSeason, sqlInsertSeason, sqlUpdateSeason, sqlCloseSeason, sqlCountPlants,
 	sqlListPlantings, sqlHasPlanting, sqlInsertPlanting, sqlListStages, sqlInsertStage, sqlUpdateStage, sqlMarkHarvest,
 	sqlListInputs, sqlInsertInput, sqlListReadings, sqlGetReading, sqlHasReading, sqlInsertReading,
-	sqlListLots, sqlMaxLotNumber, sqlInsertLot,
+	sqlListLots, sqlMaxLotNumber, sqlInsertLot, sqlCountPlots, sqlOverview, sqlDueStages,
 }
 
 // maxCodeAttempts is how often a lot is numbered again after a clash on the unique key.
@@ -705,4 +726,101 @@ func (s *PgStore) tryLot(ctx context.Context, htx string, in LotInput, hook TxHo
 		return RiceLot{}, err
 	}
 	return lot, nil
+}
+
+func (s *PgStore) Overview(ctx context.Context, htx, today string) (Overview, error) {
+	if !validDate(today) {
+		return Overview{}, errors.New("today is not a date")
+	}
+	var o Overview
+	err := s.pool.QueryRow(ctx, sqlOverview, htx, today).Scan(&o.Plots, &o.AWDPlots, &o.AWDRead, &o.StagesDue, &o.KgOpen)
+	return o, err
+}
+
+func (s *PgStore) DueStages(ctx context.Context, htx, today string, withinDays, limit int) ([]Stage, error) {
+	if !validDate(today) {
+		return nil, errors.New("today is not a date")
+	}
+	rows, err := s.pool.Query(ctx, sqlDueStages, htx, today, withinDays, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Stage, error) {
+		var x Stage
+		err := row.Scan(&x.SeasonCode, &x.PlotCode, &x.Stage, &x.PlannedOn, &x.DoneOn)
+		return x, err
+	})
+}
+
+// Seed writes the plan of the demo in one transaction, only when the cooperative has no plot yet, so a rerun on any day adds nothing.
+func (s *PgStore) Seed(ctx context.Context, htx, today string) (SeedCounts, error) {
+	if !validDate(today) {
+		return SeedCounts{}, errors.New("today is not a date")
+	}
+	var counts SeedCounts
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var existing int
+		if err := tx.QueryRow(ctx, sqlCountPlots, htx).Scan(&existing); err != nil {
+			return err
+		}
+		if existing > 0 {
+			return nil
+		}
+		plan := demoPlan(today)
+		for _, p := range plan.Plots {
+			if _, err := tx.Exec(ctx, sqlSavePlot, htx, p.Code, p.Name, p.HouseholdID, p.HouseholdUserID, p.AreaM2, p.AWDEnrolled, p.Rotation, p.ShrimpPondCode); err != nil {
+				return err
+			}
+			counts.Plots++
+		}
+		for _, x := range plan.Seasons {
+			if _, err := tx.Exec(ctx, sqlInsertSeason, htx, x.Code, x.Name, x.SowFrom, x.SowTo); err != nil {
+				return err
+			}
+		}
+		done := map[string]bool{}
+		for _, p := range plan.DoneAll {
+			done[p.SeasonCode+"/"+p.PlotCode] = true
+		}
+		for _, p := range plan.Plantings {
+			if _, err := tx.Exec(ctx, sqlInsertPlanting, htx, p.SeasonCode, p.PlotCode, p.Variety, p.DurationDays, p.SowedOn, p.ShrimpSeasonCode, "seed-demo", "Dữ liệu mẫu"); err != nil {
+				return err
+			}
+			for _, d := range stageDates(p.SowedOn, p.DurationDays) {
+				if _, err := tx.Exec(ctx, sqlInsertStage, htx, p.SeasonCode, p.PlotCode, d.Stage, d.PlannedOn); err != nil {
+					return err
+				}
+				if finished := done[p.SeasonCode+"/"+p.PlotCode] || d.Stage == "SOWING"; finished { // a sown plot has done its first stage
+					day := d.PlannedOn
+					if _, err := tx.Exec(ctx, sqlUpdateStage, htx, p.SeasonCode, p.PlotCode, d.Stage, nil, &day); err != nil {
+						return err
+					}
+				}
+			}
+			counts.Plantings++
+		}
+		for _, r := range plan.Readings {
+			if _, err := tx.Exec(ctx, sqlInsertReading, htx, r.PlotCode, r.MeasuredOn, r.LevelCm, "", "form", "seed-demo", "Dữ liệu mẫu", ""); err != nil {
+				return err
+			}
+			counts.Readings++
+		}
+		for _, in := range plan.Inputs {
+			if _, err := tx.Exec(ctx, sqlInsertInput, htx, in.SeasonCode, in.PlotCode, in.AppliedOn, in.Kind, in.Product, in.Amount, in.Unit, in.RecordedBySub, in.RecordedByName); err != nil {
+				return err
+			}
+		}
+		for _, l := range plan.Lots {
+			if _, err := tx.Exec(ctx, sqlInsertLot, htx, l.Code, l.SeasonCode, l.PlotCode, l.HarvestedOn, l.WeightKg, l.MoisturePct, l.RecordedBySub, l.RecordedByName); err != nil {
+				return err
+			}
+			counts.Lots++
+		}
+		_, err := tx.Exec(ctx, sqlCloseSeason, htx, "HT26") // closed last: the plan writes its plantings and lot first
+		return err
+	})
+	if err != nil {
+		return SeedCounts{}, err
+	}
+	return counts, nil
 }

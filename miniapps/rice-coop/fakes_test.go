@@ -592,3 +592,114 @@ func TestFakeStoreStoppedPlotKeepsItsSeasonOpenForInputsAndLots(t *testing.T) {
 		t.Errorf("planting on a stopped plot: %v", err)
 	}
 }
+
+func (f *fakeStore) Overview(_ context.Context, htx, today string) (Overview, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var o Overview
+	awd := map[string]bool{}
+	for code, p := range f.plots[htx] {
+		if p.Active {
+			o.Plots++
+			if p.AWDEnrolled {
+				o.AWDPlots++
+				awd[code] = true
+			}
+		}
+	}
+	read := map[string]bool{}
+	for _, r := range f.readings[htx] {
+		if awd[r.PlotCode] && r.MeasuredOn > addDays(today, -7) && r.MeasuredOn <= today {
+			read[r.PlotCode] = true
+		}
+	}
+	o.AWDRead = len(read)
+	for _, x := range f.stages[htx] {
+		if x.DoneOn == "" && f.seasons[htx][x.SeasonCode].Status == "OPEN" && x.PlannedOn >= today && x.PlannedOn <= addDays(today, 7) {
+			o.StagesDue++
+		}
+	}
+	for _, l := range f.lots[htx] {
+		if f.seasons[htx][l.SeasonCode].Status == "OPEN" {
+			o.KgOpen += l.WeightKg
+		}
+	}
+	return o, f.fail("Overview")
+}
+
+func (f *fakeStore) DueStages(_ context.Context, htx, today string, withinDays, limit int) ([]Stage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var live []Stage
+	for _, x := range f.stages[htx] {
+		if x.Stage != "SOWING" && f.seasons[htx][x.SeasonCode].Status == "OPEN" && f.plots[htx][x.PlotCode].Active {
+			live = append(live, x)
+		}
+	}
+	out := dueStages(live, today, withinDays)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.PlannedOn != b.PlannedOn {
+			return a.PlannedOn < b.PlannedOn
+		}
+		if a.PlotCode != b.PlotCode {
+			return a.PlotCode < b.PlotCode
+		}
+		return a.Stage < b.Stage
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, f.fail("DueStages")
+}
+
+func (f *fakeStore) Seed(_ context.Context, htx, today string) (SeedCounts, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var counts SeedCounts
+	if len(f.plots[htx]) > 0 {
+		return counts, nil
+	}
+	plan := demoPlan(today)
+	f.plots[htx], f.seasons[htx] = map[string]Plot{}, map[string]Season{}
+	for _, p := range plan.Plots {
+		p.Active = true
+		f.plots[htx][p.Code] = p
+		counts.Plots++
+	}
+	for _, x := range plan.Seasons {
+		x.Status = "OPEN"
+		f.seasons[htx][x.Code] = x
+	}
+	done := map[string]bool{}
+	for _, p := range plan.DoneAll {
+		done[p.SeasonCode+"/"+p.PlotCode] = true
+	}
+	for _, p := range plan.Plantings {
+		f.plantings[htx] = append(f.plantings[htx], p)
+		for _, d := range stageDates(p.SowedOn, p.DurationDays) {
+			x := Stage{SeasonCode: p.SeasonCode, PlotCode: p.PlotCode, Stage: d.Stage, PlannedOn: d.PlannedOn}
+			if done[p.SeasonCode+"/"+p.PlotCode] || d.Stage == "SOWING" {
+				x.DoneOn = d.PlannedOn
+			}
+			f.stages[htx] = append(f.stages[htx], x)
+		}
+		counts.Plantings++
+	}
+	for _, r := range plan.Readings {
+		f.readings[htx] = append(f.readings[htx], WaterReading{ID: f.newID(), PlotCode: r.PlotCode, MeasuredOn: r.MeasuredOn, LevelCm: r.LevelCm, Source: "form", RecordedBySub: "seed-demo", RecordedByName: "Dữ liệu mẫu"})
+		counts.Readings++
+	}
+	for _, in := range plan.Inputs {
+		f.inputs[htx] = append(f.inputs[htx], InputLog{ID: f.newID(), SeasonCode: in.SeasonCode, PlotCode: in.PlotCode, AppliedOn: in.AppliedOn, Kind: in.Kind, Product: in.Product,
+			Unit: in.Unit, Amount: in.Amount, RecordedBySub: in.RecordedBySub, RecordedByName: in.RecordedByName})
+	}
+	for _, l := range plan.Lots {
+		f.lots[htx] = append(f.lots[htx], l)
+		counts.Lots++
+	}
+	closed := f.seasons[htx]["HT26"]
+	closed.Status = "CLOSED"
+	f.seasons[htx]["HT26"] = closed
+	return counts, nil
+}

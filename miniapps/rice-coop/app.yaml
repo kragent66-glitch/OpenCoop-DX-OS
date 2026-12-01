@@ -22,6 +22,56 @@ routes:
     /inputs: [farmer, officer, manager]
     /water: [farmer, officer, manager]
     /lots: [officer, manager]
+    /dashboards: [officer, manager]
+    /agent: [officer, manager]
+agent:
+  checks_path: /agent/checks
+  actions:
+    - name: record_water_level
+      title_vi: Ghi mực nước ruộng AWD
+      risk: low
+      money: false
+      approver_roles: [officer, manager]
+      path: /agent/actions/record-water-level
+      origins: [user]
+      starters: [farmer, officer, manager]
+      editable: [level_cm]
+      photo: optional
+      payload:
+        type: object
+        required: [plot_code, level_cm]
+        additionalProperties: false
+        properties:
+          plot_code: { type: string, minLength: 1, maxLength: 40 }
+          level_cm: { type: integer, minimum: -50, maximum: 50 }
+      preview_vi: "Ruộng {plot_code}: mực nước {level_cm} cm so với mặt ruộng"
+      guardrails:
+        bounds:
+          level_cm: { min: -40, max: 30, reason_vi: "Mực nước ngoài khoảng −40 đến +30 cm so với mặt ruộng là bất thường với ống đo AWD; kiểm lại số và dấu." }
+        checks: [plot_awd]
+      intake:
+        examples_vi: ["ruộng R1 nước âm 12 cm", "thửa R2 nước trên mặt ruộng 5 cm"]
+        fields:
+          plot_code: { description_vi: "Mã thửa ruộng, ví dụ R1" }
+          level_cm: { description_vi: "Mực nước trong ống đo, cm; dưới mặt ruộng là số âm" }
+    - name: notify_stage_due
+      title_vi: Nhắc mốc thời vụ
+      risk: low
+      money: false
+      approver_roles: [manager, officer]
+      path: /agent/actions/notify-stage-due
+      payload:
+        type: object
+        required: [plot_code, stage]
+        additionalProperties: false
+        properties:
+          plot_code: { type: string, minLength: 1, maxLength: 40 }
+          stage: { type: string, enum: [TILLERING, PANICLE, FLOWERING, RIPENING, HARVEST] }
+      preview_vi: "Nhắc hộ và cán bộ: ruộng {plot_code} tới mốc {stage_vi} ngày {planned_on_vi}"
+  workers:
+    - { name: season-watch, path: /agent/season-watch, every_minutes: 1440 }
+dashboards:
+  - { id: overview, title_vi: Tổng quan đồng lúa, path: /dashboards/overview, roles: [manager, officer] }
 menu:
   - { label: Thửa ruộng, path: /plots, roles: [farmer, officer, manager] }
   - { label: Lịch thời vụ, path: /seasons, roles: [farmer, officer, manager] }
@@ -49,3 +99,4 @@ store:
     - Gửi và mở ảnh ống đo qua dịch vụ tệp của lõi (chỉ mở khi đã quét sạch)
     - Ghi sự kiện vào chuỗi kiểm toán (số đo AWD, lô thu hoạch, đổi hộ của thửa)
     - Phát sự kiện harvest_lot.recorded khi ghi lô thu hoạch
+    - Gửi thông báo nhắc mốc thời vụ cho hộ và cán bộ (sau khi người có quyền duyệt)

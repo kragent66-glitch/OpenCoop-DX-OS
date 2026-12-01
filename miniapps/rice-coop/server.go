@@ -93,6 +93,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /water/{id}/photo", s.protected(userRoute, farm, s.waterPhoto))
 	mux.HandleFunc("GET /lots", s.protected(userRoute, office, s.listLots))
 	mux.HandleFunc("POST /lots", s.protected(userRoute, office, s.addLot))
+	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
+	mux.HandleFunc("GET /agent/season-watch", s.protected(agentRoute, []string{"agent"}, s.seasonWatch))
+	mux.HandleFunc("POST /agent/actions/record-water-level", s.protected(actorRoute, office, s.recordWaterLevel))
+	mux.HandleFunc("POST /agent/actions/notify-stage-due", s.protected(actorRoute, office, s.notifyStageDue))
+	mux.HandleFunc("GET /agent/checks/plot_awd", s.protected(checkRoute, append(append([]string{}, farm...), "accountant"), s.checkPlotAWD))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {

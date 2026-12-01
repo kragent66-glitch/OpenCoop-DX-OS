@@ -473,3 +473,42 @@ func TestPGStoppedPlotKeepsItsSeasonOpenForInputsAndLots(t *testing.T) {
 		t.Errorf("reading on a stopped plot: %v", err)
 	}
 }
+
+// The demo, the overview and the due stages through the real SQL; a rerun on a later day adds nothing and the data satisfies the CHECKs.
+func TestPGSeedOverviewAndDueStages(t *testing.T) {
+	store, ctx, htx := pgStore(t), context.Background(), "PGJ"
+	today := vnDay(time.Now())
+	counts, err := store.Seed(ctx, htx, today)
+	if err != nil || counts.Line(htx) != "seed-demo PGJ: plots=4 plantings=4 readings=20 lots=1" {
+		t.Fatalf("seed = %+v, %v", counts, err)
+	}
+	for _, day := range []string{today, addDays(today, 3)} {
+		if again, err := store.Seed(ctx, htx, day); err != nil || again != (SeedCounts{}) {
+			t.Errorf("rerun on %s = %+v, %v", day, again, err)
+		}
+	}
+	if other, err := store.Seed(ctx, "PGK", today); err != nil || other.Plots != 4 {
+		t.Errorf("another cooperative = %+v, %v", other, err)
+	}
+	o, err := store.Overview(ctx, htx, today)
+	if err != nil || o.Plots != 4 || o.AWDPlots != 2 || o.AWDRead != 2 || o.KgOpen != 0 || o.StagesDue != 1 {
+		t.Errorf("overview = %+v, %v", o, err)
+	}
+	due, err := store.DueStages(ctx, htx, today, 2, 10)
+	if err != nil || len(due) != 1 || due[0].PlotCode != "R2" || due[0].Stage != "TILLERING" || due[0].PlannedOn != addDays(today, 1) {
+		t.Errorf("due = %+v, %v", due, err)
+	}
+	if none, _ := store.DueStages(ctx, "OTHER", today, 2, 10); len(none) != 0 {
+		t.Errorf("due of another cooperative = %+v", none)
+	}
+	// a reading for today is accepted (the seed stops at yesterday), and the closed season keeps its stages done
+	if _, err := store.AddReading(ctx, htx, readingOn("R1", today, 1), today, nil); err != nil {
+		t.Errorf("reading for today: %v", err)
+	}
+	_, _, stages, _, _ := store.Season(ctx, htx, "HT26")
+	for _, s := range stages {
+		if s.DoneOn == "" {
+			t.Errorf("stage %s of HT26 is not done", s.Stage)
+		}
+	}
+}

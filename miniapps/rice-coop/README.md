@@ -4,17 +4,19 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 # Mini-app `rice-coop`: HTX lúa gạo, viết bằng Go
 
-Plugin ngành thứ năm (chè, tôm, thanh long, vải thiều, lúa), cùng khuôn `shrimp-farm`: Go 1.27, `pgx/v5`, ảnh `FROM scratch`, schema riêng `app_rice_coop`, mọi bảng có `htx_code`. Đặc tả: [`docs/specs/2026-12-01-v2-phase4-sectors-and-sdk-design.md`](../../docs/specs/2026-12-01-v2-phase4-sectors-and-sdk-design.md), mục 4.5. Bản 0.1.0 này là phần 1 và 2: lược đồ, kho dữ liệu, luật, các trang, ảnh ống đo, kiểm toán và sự kiện. Hành động có người duyệt, worker, kiểm `plot_awd`, bảng số liệu và dữ liệu mẫu `MX` đến ở phần 3.
+Plugin ngành thứ năm (chè, tôm, thanh long, vải thiều, lúa), cùng khuôn `shrimp-farm`: Go 1.27, `pgx/v5`, ảnh `FROM scratch`, schema riêng `app_rice_coop`, mọi bảng có `htx_code`. Đặc tả: [`docs/specs/2026-12-01-v2-phase4-sectors-and-sdk-design.md`](../../docs/specs/2026-12-01-v2-phase4-sectors-and-sdk-design.md), mục 4.5. Bản 0.1.0 gồm lược đồ, kho dữ liệu, luật, các trang, ảnh ống đo, kiểm toán và sự kiện (phần 1 và 2), cùng hành động có người duyệt, worker `season-watch`, kiểm `plot_awd`, bảng số liệu và dữ liệu mẫu `MX` (phần 3). Cần lõi `>=1.38.0` (dịch vụ `files`, `PUT /files/content`).
 
 ```
 miniapps/rice-coop/
 ├── app.yaml                  # manifest: route theo vai, menu, thông tin cửa hàng
 ├── Dockerfile                # golang:1.27-alpine -> FROM scratch, uid 10001, không shell
-├── main.go                   # chạy máy chủ, `healthcheck`
+├── main.go                   # chạy máy chủ, `healthcheck`, `seed-demo <HTX>`
 ├── server.go core.go         # chốt gateway, claim, vai trò; client gọi lõi (kiểm toán, sự kiện, tệp, hộ qua Hasura)
 ├── rules.go                  # luật thuần: cửa sổ ngày, lịch thời vụ, mã lô, sự kiện, kiểm giá trị
 ├── store.go                  # giao diện Store, bản pgx (mọi câu SQL ở đây), lỗi có kiểu
 ├── plots.go seasons.go inputs.go water.go lots.go format.go
+├── agent.go dashboard.go     # hành động có người duyệt, worker season-watch, kiểm plot_awd, bảng số liệu
+├── seed.go                   # `seed-demo MX`: dữ liệu mẫu của HTX MX
 ├── templates/*.html          # html/template, tiếng Việt, không script (CSP script-src 'none')
 ├── migrations/001_init.sql
 └── *_test.go                 # go test ./...; store_pg_test.go cần RICE_TEST_DB_URL
@@ -30,6 +32,11 @@ miniapps/rice-coop/
 | `GET/POST /inputs` | xem: 3 vai; ghi: officer, manager (mọi thửa), farmer (thửa của hộ mình) | nhật ký vật tư |
 | `GET/POST /water`, `GET /water/{id}/photo` | xem: 3 vai; ghi: như `/inputs` | số đo AWD (form nhiều phần, ảnh tuỳ chọn), 14 ngày gần nhất |
 | `GET/POST /lots` | officer, manager | lô thu hoạch |
+| `GET /dashboards/overview` | officer, manager | bốn thẻ: thửa đang hoạt động; thửa AWD có số đo trong 7 ngày trên tổng thửa AWD; mốc thời vụ trong 7 ngày; kg thu của vụ đang mở |
+| `GET /agent/season-watch` | agent | worker `season-watch` (mỗi 1440 phút): mốc chưa làm (trừ `SOWING`) của thửa đang hoạt động trong vụ mở, ngày dự kiến trong hôm nay đến hôm nay + 2, gợi ý `notify_stage_due` (tối đa 10, sớm nhất trước) |
+| `GET /agent/checks/plot_awd?plot_code=` | actor (mọi vai của người gửi, cả kế toán) | `{ok, reason_vi}` theo ngày Việt Nam của `Requested-At` nếu đủ bốn header hợp lệ, không thì hôm nay: thửa có, còn hoạt động, theo AWD, chưa có số đo ngày đó; ngày của bản nháp ngoài [hôm nay − 3, hôm nay] cũng `ok: false`; với người gửi `farmer`, thửa phải thuộc hộ của người gửi; chỉ đọc, không khoá |
+| `POST /agent/actions/record-water-level` | actor | ghi số đo `source = message` từ tin nhắn, xem dưới |
+| `POST /agent/actions/notify-stage-due` | actor | nhắc mốc: báo tài khoản của hộ trước, rồi cán bộ và trưởng HTX |
 | `GET /healthz` | không cần token | kiểm tra sống |
 
 Mọi route đi qua gateway (`X-Dxos-App-Gateway`) và kiểm lại token và vai ở đây. Token của agent và của actor không dùng được ở các route người dùng.
@@ -61,6 +68,17 @@ Ngoài khoảng, kể cả ngày tương lai, trang báo 400 với khoảng cho 
 
 - Mã lô `<mã thửa>-<YYMMDD>-<n>`, duy nhất trong HTX (`n` = số lớn nhất + 1, thử lại khi đụng khoá).
 - Ghi lô đánh dấu mốc `HARVEST` của gieo sạ là đã làm, ghi kiểm toán `RICE_LOT_RECORDED` và phát sự kiện `harvest_lot.recorded` (`subject = harvest_lot:<mã>`, payload `{lot_code, season_code, plot_code, household_id, weight_kg}`, không tên, không tiền) trong cùng giao dịch. Cuộc gọi lõi trong giao dịch có hạn 2 giây riêng; quá hạn hay lõi từ chối thì 502 và không lưu gì. Thử lại sau lỗi commit có thể phát thêm một sự kiện cùng `subject`; nơi nhận bỏ trùng theo mã lô.
+
+## Hành động có người duyệt
+
+Cả hai hành động `risk: low`, `money: false`, **không có `food_safety`**: lúa không có khoá cách ly ở 0.1.0 (quyết định 15 của đặc tả), nên theo luật của Giai đoạn 3 hai hành động này không bị ép luôn chờ người duyệt; chúng có thể tự chạy khi HTX bật chế độ tự vận hành, còn mặc định vẫn chờ người có quyền duyệt.
+
+- `record_water_level` (người dùng nhắn "ruộng R1 nước âm 12 cm"): người gửi (`Requested-By`) là người ghi, người duyệt (header Acting) là `approved_by_sub`; thiếu người gửi thì 400. Ngày đo là ngày Việt Nam của `Requested-At`, ngoài [hôm nay − 3, hôm nay] thì 409. Người gửi `farmer` phải có thửa của hộ mình (xét lại trên dòng thửa đã khoá). Số đo đi qua cùng `AddReading` như form nên khoá duy nhất của ngày là người quyết cuối (409 nếu trùng ngày). Mực nước ngoài [−40, +30] bị từ chối ở bước guardrail và ở đây. Ảnh của đề xuất không chuyển vào số đo (hợp đồng actor chưa mang tệp). Kiểm toán `AWD_RECORDED` kèm `source`, `recorded_by_sub`, `approved_by_sub` (mã, không tên); lõi không nhận thì 502 và không lưu gì.
+- `notify_stage_due` (từ worker): `preview_vi` dùng nhãn ngày dd/mm/yyyy (`planned_on_vi`). Báo hộ trước (tài khoản của hộ, nếu có), rồi cán bộ và trưởng HTX; thông báo hộ lỗi thì 424 và chưa báo cán bộ.
+
+## Dữ liệu mẫu
+
+`rice-coop seed-demo MX` (chỉ chấp nhận mã `MX`: dữ liệu mang mã hộ `hh_mx_1..3` và tài khoản `farmer_mx`): thửa R1, R2 (AWD, hộ 1 và 2), R3, R4 (luân canh, ao A1, A2, hộ 3); vụ `HT26` đã đóng (một gieo sạ R1, mọi mốc đã làm, một lô 5.400 kg) và vụ `DX2627` mở với gieo sạ R1 (hôm nay − 12), R2 (hôm nay − 19, mốc đẻ nhánh ngày mai) và R3 (hôm nay − 5, mã vụ tôm `DX-2026`); 20 số đo AWD của R1, R2 từ hôm nay − 10 đến hôm nay − 1 (không có hôm nay) và bốn dòng vật tư. Chỉ ghi khi HTX chưa có thửa nào, nên chạy lại vào ngày khác không thêm gì. In `seed-demo MX: plots=4 plantings=4 readings=20 lots=1`, lần sau `seed-demo MX: nothing added`.
 
 ## Nông hộ và liên kết lúa–tôm
 
