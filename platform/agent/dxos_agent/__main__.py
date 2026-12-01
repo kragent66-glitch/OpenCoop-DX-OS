@@ -141,7 +141,6 @@ def _reported(cfg: Config, providers: dict[str, LLMProvider]) -> list[str]:
     return names
 
 
-_warned_missing_model = False
 
 
 def _build_providers(cfg: Config, token_client: KeycloakTokenClient) -> dict[str, LLMProvider]:
@@ -155,12 +154,7 @@ def _build_providers(cfg: Config, token_client: KeycloakTokenClient) -> dict[str
             model=cfg.llm_model,
         ),
     }
-    if cfg.anthropic_api_key and not cfg.anthropic_model:
-        global _warned_missing_model
-        if not _warned_missing_model:
-            _warned_missing_model = True
-            log.error("ANTHROPIC_BASE_URL is not api.anthropic.com and DXOS_ANTHROPIC_MODEL is not set: the anthropic provider is not used")
-    elif cfg.anthropic_api_key:
+    if cfg.anthropic_api_key:
         providers["anthropic"] = AnthropicProvider(
             api_key=cfg.anthropic_api_key,
             default_model=cfg.anthropic_model,

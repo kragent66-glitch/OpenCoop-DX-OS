@@ -48,7 +48,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 - **Files:** `platform/agent/dxos_agent/providers/{anthropic,openai}.py`, `platform/agent/dxos_agent/{config,settings,__main__}.py`, `platform/agent/dxos_agent/agents/assistant.py`, `apps/web/src/application/agent/agent-settings.ts`, `docker/docker-compose.yml`, `docker/.env.local.example`
 - **Tests:** `platform/agent/tests/test_external_providers.py`, `platform/agent/tests/test_main.py`, `apps/web/src/__tests__/application/agent/agent-settings.test.ts`
 - [x] Add `normalize_anthropic_base_url` (`/v1` strip), `"stream": False`, and `User-Agent` header in `AnthropicProvider` (plus `OPENAI_BASE_URL` symmetry)
-- [x] Read `ANTHROPIC_BASE_URL` before `ANTHROPIC_API_BASE` in `Config.from_env`, with no model guessed for a host other than `api.anthropic.com` (`DXOS_ANTHROPIC_MODEL` is required there)
+- [x] Read `ANTHROPIC_BASE_URL` before `ANTHROPIC_API_BASE` in `Config.from_env`, with no vendor-specific model guess (the generic `claude-haiku-5-5` default when `DXOS_ANTHROPIC_MODEL` is empty) (`DXOS_ANTHROPIC_MODEL` is required there)
 - [x] Add `defaultAgentProvider` in `apps/web/src/application/agent/agent-settings.ts` and `default_provider` + `budget_has_limit` handling in `settings.py`, `__main__.py`, `assistant.py`
 - [x] Wire `DXOS_AGENT_PROVIDER`, and `ANTHROPIC_BASE_URL` in `docker/docker-compose.yml` & `docker/.env.local.example`
 
