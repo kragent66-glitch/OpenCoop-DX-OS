@@ -112,7 +112,7 @@ agent:
       title_vi: Tạo khuyến mãi              # 1-80 ký tự
       risk: medium                         # low | medium | high
       approver_roles: [manager]            # tập con của officer, manager
-      money: true                          # true: động tới tiền, chỉ tự chạy khi chế độ tự vận hành mở khoá riêng, cửa sổ chặn 2 giờ
+      money: true                          # true: động tới tiền, không bao giờ tự chạy, không vào lô hay "Duyệt cả chiến dịch"
       path: /agent/actions/promotion-create   # POST, dưới routes.protected
       payload:                             # tập con của JSON Schema (bên dưới)
         type: object
