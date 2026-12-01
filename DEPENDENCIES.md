@@ -131,6 +131,15 @@ ImageNet weights it downloads are credited in `ai-models/ATTRIBUTION.md`.
 | [psycopg[binary]](https://github.com/psycopg/psycopg) | 3.3.6 | LGPL-3.0 | PostgreSQL driver (dynamically linked, unmodified) |
 | [pytest](https://github.com/pytest-dev/pytest) | 9.1.1 | MIT | Unit tests (dev only) |
 
+The pip package `dxos-cli` (`platform/cli/pyproject.toml`, installed outside the repository) uses compatible ranges so it does not clash with a plugin author's environment; the images still pin the exact versions above (`platform/cli/requirements.txt`).
+
+| Package | Range | License | Purpose |
+|---------|-------|---------|---------|
+| PyYAML | `>=6.0.3,<7` | MIT | Reads `app.yaml` (`dxos validate`, `dxos init`) |
+| jsonschema | `>=4.26,<5` | MIT | Validates manifests |
+| psycopg[binary] | `>=3.3.6,<4` | LGPL-3.0 | Optional extra `operator`, only for the operator commands (`python -m dxos_cli`); the SDK commands never import it |
+| setuptools | `>=69` | MIT | Build backend (build time only) |
+
 ### Data pipeline (`platform/dataops`)
 
 | Package | Version | License | Purpose |

@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opentea.dev/dxos/v1/manifest.schema.json",
+  "title": "DX-OS mini-app manifest (app.yaml)",
+  "$comment": "SPDX-License-Identifier: MIT; SPDX-FileCopyrightText: 2026 OpenTea Developers",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "id", "name", "version", "license", "publisher", "requires", "runtime", "routes"],
+  "$defs": {
+    "route": { "type": "string", "pattern": "^/([a-z0-9_-]+(/[a-z0-9_-]+)*/?)?$" },
+    "role": { "enum": ["farmer", "officer", "accountant", "manager"] },
+    "fieldName": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}$" },
+    "agentRole": { "enum": ["officer", "manager"] },
+    "payloadField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["string", "integer", "number", "boolean"] },
+        "enum": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": ["string", "number"] } },
+        "minimum": { "type": "number" },
+        "maximum": { "type": "number" },
+        "minLength": { "type": "integer", "minimum": 0 },
+        "maxLength": { "type": "integer", "minimum": 1, "maximum": 2000 }
+      }
+    },
+    "agentAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "title_vi", "risk", "approver_roles", "money", "path", "payload", "preview_vi"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_.]{2,40}$" },
+        "title_vi": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "risk": { "enum": ["low", "medium", "high"] },
+        "approver_roles": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/agentRole" } },
+        "money": { "type": "boolean" },
+        "path": { "$ref": "#/$defs/route" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "additionalProperties", "properties"],
+          "properties": {
+            "type": { "const": "object" },
+            "additionalProperties": { "const": false },
+            "required": { "type": "array", "items": { "type": "string" } },
+            "properties": {
+              "type": "object",
+              "maxProperties": 20,
+              "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,40}$" },
+              "additionalProperties": { "$ref": "#/$defs/payloadField" }
+            }
+          }
+        },
+        "preview_vi": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "editable": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/fieldName" } },
+        "food_safety": { "type": "boolean" },
+        "guardrails": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "bounds": {
+              "type": "object",
+              "propertyNames": { "$ref": "#/$defs/fieldName" },
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["reason_vi"],
+                "properties": {
+                  "min": { "type": "number" },
+                  "max": { "type": "number" },
+                  "reason_vi": { "type": "string", "minLength": 1, "maxLength": 200 }
+                }
+              }
+            },
+            "checks": { "type": "array", "maxItems": 3, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,30}$" } }
+          }
+        },
+        "origins": { "enum": [["agent"], ["agent", "user"], ["user"]] },
+        "starters": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/role" } },
+        "intake": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "examples_vi": { "type": "array", "maxItems": 5, "items": { "type": "string", "minLength": 1, "maxLength": 120 } },
+            "fields": {
+              "type": "object",
+              "propertyNames": { "$ref": "#/$defs/fieldName" },
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["description_vi"],
+                "properties": { "description_vi": { "type": "string", "minLength": 1, "maxLength": 120 } }
+              }
+            }
+          }
+        },
+        "photo": { "enum": ["none", "optional", "required"] }
+      }
+    },
+    "relativeDir": { "type": "string", "pattern": "^(\\.|[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*/?)$" }
+  },
+  "properties": {
+    "apiVersion": { "const": "dxos/v1" },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "description": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" },
+    "license": { "type": "string", "minLength": 1 },
+    "publisher": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "requires": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["core"],
+      "properties": {
+        "core": { "type": "string", "pattern": "^>=\\d+\\.\\d+\\.\\d+$" },
+        "services": { "type": "array", "uniqueItems": true, "items": { "enum": ["audit", "events", "files", "notify"] } }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["port", "health"],
+      "oneOf": [{ "required": ["build"] }, { "required": ["image"] }],
+      "properties": {
+        "build": { "$ref": "#/$defs/relativeDir" },
+        "image": { "type": "string", "pattern": "^[^\\s@]+@sha256:[0-9a-f]{64}$" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "health": { "$ref": "#/$defs/route" },
+        "healthcheck": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "type": "string", "minLength": 1 },
+          "prefixItems": [{ "const": "CMD" }]
+        }
+      }
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["migrations"],
+      "properties": { "migrations": { "$ref": "#/$defs/relativeDir" } }
+    },
+    "routes": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "public": { "type": "array", "items": { "$ref": "#/$defs/route" } },
+        "protected": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/route" },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/$defs/role" }
+          }
+        }
+      }
+    },
+    "store": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "category": { "enum": ["production", "sales", "members", "tourism", "sample"] },
+        "icon": {
+          "enum": ["leaf", "scale", "shopping-bag", "package", "map-pinned", "users", "calendar", "clipboard-list", "truck", "sparkles"]
+        },
+        "about": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "data": { "type": "array", "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 160 } },
+        "personal_data": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "core_reads": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 160 } },
+        "screenshots": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "caption"],
+            "properties": {
+              "file": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[A-Za-z0-9._/-]{1,120}$" },
+              "caption": { "type": "string", "minLength": 1, "maxLength": 120 }
+            }
+          }
+        }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset_types"],
+      "properties": {
+        "asset_types": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "label_vi", "sensors"],
+            "properties": {
+              "kind": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,30}$", "not": { "enum": ["plot", "batch"] } },
+              "label_vi": { "type": "string", "minLength": 1, "maxLength": 60 },
+              "ngsi_type": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]{1,40}$" },
+              "sensors": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name", "unit", "min", "max"],
+                  "properties": {
+                    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,40}$" },
+                    "unit": { "type": "string", "minLength": 1, "maxLength": 16 },
+                    "min": { "type": "number" },
+                    "max": { "type": "number" },
+                    "alert": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "minProperties": 1,
+                      "properties": { "below": { "type": "number" }, "above": { "type": "number" } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "workflows": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "file"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
+          "file": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[A-Za-z0-9._/-]{1,120}\\.json$" }
+        }
+      }
+    },
+    "generated": { "type": "boolean" },
+    "pack": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actions"],
+      "anyOf": [{ "required": ["suggestions"] }, { "required": ["workers"] }],
+      "properties": {
+        "suggestions": { "$ref": "#/$defs/route" },
+        "checks_path": { "type": "string", "pattern": "^/[a-z0-9_-]+(/[a-z0-9_-]+)*$" },
+        "workers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "path"],
+            "anyOf": [{ "required": ["every_minutes"] }, { "required": ["on"] }],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
+              "path": { "$ref": "#/$defs/route" },
+              "every_minutes": { "type": "integer", "minimum": 30, "maximum": 1440 },
+              "on": { "type": "array", "minItems": 1, "maxItems": 5, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_.*-]{2,80}$" } }
+            }
+          }
+        },
+        "actions": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "$ref": "#/$defs/agentAction" } }
+      }
+    },
+    "dashboards": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title_vi", "path", "roles"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
+          "title_vi": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "path": { "$ref": "#/$defs/route" },
+          "roles": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/role" } }
+        }
+      }
+    },
+    "feed": { "$ref": "#/$defs/route" },
+    "menu": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "path", "roles"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "path": { "$ref": "#/$defs/route" },
+          "roles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/role" } }
+        }
+      }
+    }
+  }
+}
