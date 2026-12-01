@@ -1,6 +1,6 @@
 {
   "name": "agrimarket-web",
-  "version": "1.39.0",
+  "version": "1.40.0",
   "private": true,
   "scripts": {
     "dev": "cross-env NODE_OPTIONS=--dns-result-order=ipv4first next dev -p 3000",

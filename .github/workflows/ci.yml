@@ -375,6 +375,8 @@ jobs:
         run: PYTHONPATH=platform/cli python -m dxos_cli validate miniapps/*
       - name: Mini-app Kit Check
         run: bash scripts/appkit-sync.sh --check
+      - name: SDK Data Check
+        run: bash scripts/sdk-sync.sh --check
       - name: Mini-app Kit Unit Tests
         run: cd platform/appkit && python -m pip install -r ../../miniapps/tea-shop/requirements-dev.txt && python -m pytest tests -q -W error
       - name: Mini-app Unit Tests
@@ -1002,3 +1004,88 @@ jobs:
             docker logs --tail 200 "$name" 2>&1 || true
           done
           docker compose -f docker/docker-compose.yml logs
+
+  # The five-minute promise of dxos-cli: init, validate, dev and a health check from an installed package, outside the
+  # repository and without the stack. Only steps 2 to 7 are timed; installing the package and the Docker steps are not.
+  sdk-quickstart:
+    name: sdk-quickstart (${{ matrix.template }}, python ${{ matrix.py }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        template: [python, node, go]
+        py: ['3.12']
+        include:
+          - template: python
+            py: '3.11'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.py }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+
+      - name: Quickstart
+        env:
+          T: ${{ matrix.template }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/quickstart"
+          mkdir -p "$work" && cd "$work"
+          python -m venv venv
+          . venv/bin/activate
+          pip install -q "$GITHUB_WORKSPACE/platform/cli"   # step 1, not timed
+          dev_pid=""
+          cleanup() {
+            [ -n "$dev_pid" ] && kill -TERM "$dev_pid" 2>/dev/null || true
+            docker rm -f "demo-$T" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          wait_for() {  # wait_for <url> <seconds>
+            for _ in $(seq 1 "$2"); do
+              curl -fsS "$1" >/dev/null 2>&1 && return 0
+              sleep 1
+            done
+            echo "no answer from $1 after $2 seconds" >&2
+            return 1
+          }
+          case "$T" in
+            python) test_cmd=(python -m unittest -v) ;;
+            node) test_cmd=(node --test) ;;
+            go) test_cmd=(sh -c 'go vet ./... && go test ./...') ;;
+          esac
+          start=$SECONDS
+          dxos init "demo-$T" --template "$T" --publisher "CI"                       # step 2
+          dxos validate "demo-$T"                                                    # step 3
+          dxos reuse "demo-$T"
+          (cd "demo-$T" && "${test_cmd[@]}")                                         # step 4
+          dxos dev "demo-$T" --port 8090 > dev.log 2>&1 &                            # step 5
+          dev_pid=$!
+          wait_for http://127.0.0.1:8090/_dxos/health 120 || { cat dev.log; exit 1; }
+          curl -fsS "http://127.0.0.1:8090/apps/demo-$T/" | tee page.html           # step 6
+          grep -q DEV page.html
+          kill -TERM "$dev_pid"                                                      # step 7
+          wait "$dev_pid" || true
+          dev_pid=""
+          elapsed=$((SECONDS - start))
+          echo "init to health: ${elapsed} seconds"
+          if [ "$elapsed" -ge 300 ]; then
+            echo "Too slow: ${elapsed} seconds (limit 300)" >&2
+            exit 1
+          fi
+          docker build -q -t "demo-$T" "demo-$T"                                     # step 8, not timed
+          docker run -d --name "demo-$T" --user 10001:10001 --read-only -p 18081:8080 "demo-$T"   # step 9
+          wait_for http://127.0.0.1:18081/healthz 30 || { docker logs "demo-$T"; exit 1; }
+
+      - name: Remove build leftovers of the package
+        if: always()
+        run: rm -rf platform/cli/build platform/cli/*.egg-info

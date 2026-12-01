@@ -140,9 +140,9 @@ Một lần chạy đầy đủ (không có mẫu đường dẫn) còn thử đ
 
 **Schema `core` và `DATABASE_URL`.** Tám bảng `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data` nằm ở schema `core`; migration đặt `search_path = "$user", public, core, app_tea` cho role chủ trong cơ sở dữ liệu này nên SQL không ghi schema (n8n, script, smoke, `./dxos`) vẫn chạy. Kết nối đang mở giữ đường dẫn cũ tới khi nối lại, nên sau `migrate` phải khởi động lại các dịch vụ (`make platform-up` khởi động lại `hasura`, `apisix` và `n8n` đang chạy; `make web-stop` dừng web trước khi migrate trên cài đặt đang chạy). `DATABASE_URL` không được có `?schema=`: Prisma ghim `search_path` về một schema và SQL thô không thấy bảng đã dời (web bỏ tham số này và cảnh báo một lần; bộ lọc không bắt khoá mã hoá phần trăm như `sch%65ma=` và `options=-c search_path=...`, hai dạng này vẫn ghim đường dẫn). SQL mới ghi `core.<bảng>` khi cần chắc chắn, không ghi `public.<bảng lõi>`. Từ v1.31.0 hai mươi tám bảng chè (`parcels`, `lots`, `member_ledger_entries`, ...; danh sách trong `scripts/schema-move-rollback-tea.sql`) nằm ở schema `app_tea` theo đúng cách đó: SQL mới ghi `app_tea.<bảng>`, không ghi `public.<bảng chè>`.
 
-### Nâng cấp từ 1.29.0 lên 1.39.0
+### Nâng cấp từ 1.29.0 lên 1.40.0
 
-Một cài đặt đi thẳng từ 1.29.x lên 1.39.0 áp mọi thay đổi dưới đây trong một lần (một lần `migrate` chạy cả hai migration). Lệnh từng bước cho ba loại cài đặt nằm ở README, mục "Nâng cấp một cài đặt đang chạy" (và "Lùi về bản trước"); ghi chú đầy đủ của từng bản nằm ở "Upgrade notes" của [CHANGELOG.md](../CHANGELOG.md). Web cũ không được chạy trong lúc `migrate` (hai migration đổi schema của bảng), và sao lưu cơ sở dữ liệu trước.
+Một cài đặt đi thẳng từ 1.29.x lên 1.40.0 áp mọi thay đổi dưới đây trong một lần (một lần `migrate` chạy cả hai migration). Lệnh từng bước cho ba loại cài đặt nằm ở README, mục "Nâng cấp một cài đặt đang chạy" (và "Lùi về bản trước"); ghi chú đầy đủ của từng bản nằm ở "Upgrade notes" của [CHANGELOG.md](../CHANGELOG.md). Web cũ không được chạy trong lúc `migrate` (hai migration đổi schema của bảng), và sao lưu cơ sở dữ liệu trước.
 
 | Bản | Cơ sở dữ liệu và dịch vụ | Việc làm tay |
 | --- | --- | --- |
@@ -156,8 +156,9 @@ Một cài đặt đi thẳng từ 1.29.x lên 1.39.0 áp mọi thay đổi dư�
 | 1.37.0 | `09-telegram.sql` thêm `platform.assistant_requests.channel` và `zalo_user_id` (`telegram_user_id`, `chat_id` thành nullable dưới một CHECK mà dòng cũ thoả); `10-zalo.sql` thêm bảng `zalo_links` (có kiểm toán), `zalo_link_codes`, `zalo_inbound`, `zalo_conversations`, `zalo_cs_outbox` và hai cột `app_id`, `webhook_secret_enc` của `zalo_credentials`. Route công khai `zalo-webhook` và plugin `client-control` ở cổng. Không migration, không dịch vụ mới | Lượt `platform-init` phải chạy trước khi web mới khởi động (web chọn các cột mới của `zalo_credentials`); rồi `make gateway-sync` và khởi động lại `apisix`. Nhận tin từ Zalo vẫn đóng (503 `ZALO_INBOUND_NOT_VERIFIED`) cho tới khi hàm kiểm chữ ký được điền từ tài liệu chính thức; xem "Upgrade notes" của 1.37.0 trong CHANGELOG |
 | 1.38.0 | Không migration, không bảng hay cột mới của lõi, không dịch vụ mới. Giao diện Trung tâm duyệt v2 (hai làn, duyệt lô, chip luật, ảnh bằng chứng); route mới của lõi cho app `PUT /files/content` (dịch vụ `files`); metadata Hasura: vai `accountant` đọc `households` và `htx_profiles` của HTX mình. Ba app mới hoặc nâng cấp trong repo: `shrimp-farm` 0.7.0 (migration `002` đến `005` của chính app), `coop-finance` 0.1.0, `coop-ledger` 0.1.0 | Khởi động lại Hasura để nạp metadata (`make platform-up` / `make demo-up` làm; gói phát hành thì `restart hasura apisix`). App `shrimp-farm` đã cài: `./dxos upgrade miniapps/shrimp-farm` sau khi web đã lên 1.38.0 (manifest đòi lõi từ 1.38.0 vì tải tệp chứng nhận cần route mới). Không bước nào khác cho Trung tâm duyệt |
 | 1.39.0 | Không migration, không bảng hay cột mới, không dịch vụ mới, không đổi metadata Hasura. Chỉ mã web: trang Nông hộ (`/manager/households`, `/officer/households`) và API `/api/farm/households` thành lõi cho mọi HTX (HTX không có `tea-core` chỉ thấy hội viên và liên hệ, danh sách hội viên bỏ cột thửa và diện tích); `manager` tạo được hộ (cả Telegram `household.add` cho `officer` và `manager`); `accountant` không còn `PUT` hộ (403); đổi số điện thoại của hộ đã liên kết tài khoản trả 409 `HOUSEHOLD_PHONE_LOCKED` | Dựng hoặc kéo lại image web (`make web-up` / `make demo-up`; gói phát hành thì `pull web` rồi `up -d`). Không bước nào khác; không cần khởi động lại Hasura |
+| 1.40.0 | Không migration, không bảng hay cột mới, không dịch vụ mới, không đổi metadata Hasura. Chỉ thêm gói pip `dxos-cli` (`platform/cli`, lệnh `dxos init`, `validate`, `reuse`, `dev`) cho người viết plugin ngoài repo; `psycopg` chuyển sang extra `operator` của gói (image CLI vận hành vẫn cài nó từ `requirements.txt`); bash `./dxos` không đổi | Không có. Người viết plugin cài gói theo `platform/cli/README.md` (thẻ `v1.40.0`) |
 
-Lùi về bản trước: về 1.38.x, 1.37.x, 1.36.x, 1.35.x, 1.34.x, 1.33.x và 1.32.x không cần SQL (1.39.0 và 1.38.0 không đổi cơ sở dữ liệu của lõi; 1.37.0 chỉ thêm bảng và cột mà bản cũ bỏ qua; 1.36.0 chỉ thêm hai cột nullable mà bản cũ bỏ qua; 1.35.0 chỉ thêm một bảng mà bản cũ không đọc; 1.34.0 chỉ thêm cột nullable mà web cũ bỏ qua; 1.33.0 không đổi cơ sở dữ liệu); về 1.30.x chạy script lùi của chè; về 1.29.x chạy script chè rồi script lõi. Lệnh nằm ở README, mục "Lùi về bản trước".
+Lùi về bản trước: về 1.39.x, 1.38.x, 1.37.x, 1.36.x, 1.35.x, 1.34.x, 1.33.x và 1.32.x không cần SQL (1.40.0, 1.39.0 và 1.38.0 không đổi cơ sở dữ liệu của lõi; 1.37.0 chỉ thêm bảng và cột mà bản cũ bỏ qua; 1.36.0 chỉ thêm hai cột nullable mà bản cũ bỏ qua; 1.35.0 chỉ thêm một bảng mà bản cũ không đọc; 1.34.0 chỉ thêm cột nullable mà web cũ bỏ qua; 1.33.0 không đổi cơ sở dữ liệu); về 1.30.x chạy script lùi của chè; về 1.29.x chạy script chè rồi script lõi. Lệnh nằm ở README, mục "Lùi về bản trước".
 
 ## Demo sân khấu 10 phút
 
@@ -207,3 +208,17 @@ Ghi nhật ký cho ăn bằng một câu nhắn (từ v1.36.0, `shrimp-farm` 0.3
   ```
 
   Lệnh dùng đúng hàm mà lịch hằng ngày gọi (cùng ngưỡng cài đặt của HTX), không kiểm tra lịch. Mỗi khoản ứng và mỗi bậc vượt định mức chỉ được báo một lần, nên chạy lại không tạo thêm đề xuất. Xem đề xuất ở `/manager/ai` hoặc `/officer/ai`.
+
+## Phát hành
+
+Danh sách kiểm sau khi gắn thẻ `vX.Y.Z` (gói pip `dxos-cli` được cài từ thẻ, không đăng PyPI; số phiên bản của gói là `platform/cli/dxos_cli/sdk_data/core-version.txt`, đồng bộ bằng `make sdk-sync` mỗi lần tăng phiên bản lõi). Chạy trong một venv sạch, ngoài repo:
+
+```bash
+python3 -m venv /tmp/dxos-check && . /tmp/dxos-check/bin/activate
+pip install "dxos-cli @ git+https://github.com/maiychrus25/OpenCoop-DX-OS@vX.Y.Z#subdirectory=platform/cli"
+dxos --version                                   # dxos-cli X.Y.Z
+cd "$(mktemp -d)" && dxos init demo --template python --publisher x
+dxos validate demo
+```
+
+Bước này không nằm trong CI vì thẻ chưa có khi CI chạy.

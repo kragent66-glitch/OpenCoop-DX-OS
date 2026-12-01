@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.40.0] - 2026-12-01
+
+### Added
+
+- **`dxos-cli` pip package with `dxos init`, `validate` and `reuse` (Phase 4, SDK).** `platform/cli` is now installable (`pyproject.toml`, name `dxos-cli`, version read from `dxos_cli/sdk_data/core-version.txt`, Python 3.11+, compatible dependency ranges; the operator commands keep `psycopg` behind the `operator` extra). The `dxos` command of the package has only the SDK commands: `init <id> --template python|node|go` writes a runnable plugin (greeting page from the token claims, open `GET /healthz`, the gateway key check, a test and a Dockerfile; the listen address comes from `DXOS_APP_LISTEN`, default `:8080`) and then runs `validate` and `reuse`; `validate` is the former `cmd_validate` (moved to `dxos_cli/sdk.py`, `./dxos validate` still goes through Docker and is unchanged); `reuse` is an approximate per-file SPDX header check that does not replace `reuse lint`. Outside the repository the commands use the schema, `dxos-app.css` and core version packaged in `sdk_data/` (copies kept equal by the new `scripts/sdk-sync.sh`, `make sdk-sync`, `make lint` and the CI step "SDK Data Check"); inside it, or with `DXOS_REPO_ROOT`, they use the repo files. `REUSE.toml` gets an override entry for the template files, whose headers hold the `__YEAR__ __PUBLISHER__` placeholders. **`dxos dev <dir>`** runs the plugin and stands in front of it as a loopback-only (`127.0.0.1`) gateway and login simulator, for development only: an unsigned token with the claims the plugins read, a random gateway key per run, routes matched with the manifest rules, a foreign `Host` or `Origin` and `Sec-Fetch-Site: cross-site` refused, the whole process group stopped on exit. It does not simulate the agent, the actor, the core services (answered 501 `CORE_NOT_SIMULATED`) or Hasura. CI job **`sdk-quickstart`** (templates python, node, go on Python 3.12, python also on 3.11) installs the package from the repo path outside the repository and runs init, validate, the template test, dev and a health check under a 300 second limit, then builds each template image and checks `/healthz` of the running container; it does not need the stack. `docs/miniapps.md` section 9 is now "Năm phút với `dxos`" and the Go skeleton block points to the Go template; `docs/dev-setup.md` has the post-release check of the pip install.
+
+### Upgrade notes
+
+- **No database migration and no service change.** No new table, column, service, image or init script change; only the web image carries the new version number, and `platform/cli` is a separate pip package that is not part of any image. `make platform-up` / `make demo-up` (or the release steps in the README, "Nâng cấp một cài đặt đang chạy") are enough.
+- **New CLI package for plugin authors.** Install it outside the repository with `pipx install "dxos-cli @ git+https://github.com/maiychrus25/OpenCoop-DX-OS@v1.40.0#subdirectory=platform/cli"` (Python 3.11 or later; not on PyPI), or with `pip install -e platform/cli` inside a clone. The commands (`dxos init`, `validate`, `reuse`, `dev`) are listed in `platform/cli/README.md` and in `docs/miniapps.md` sections 9 and 11; the root README has a short block that points there.
+- **`psycopg` moved to the `operator` extra.** A plain `pip install dxos-cli` no longer installs it. Only the operator commands (`python -m dxos_cli`, which the `dxos` bash script runs inside the CLI image) need it; the CLI image still installs `psycopg` from `platform/cli/requirements.txt`, so nothing changes for `./dxos`. Install `dxos-cli[operator]` yourself only if you run those commands on the host.
+- **The bash `./dxos` is unchanged**, including `./dxos validate`, which still goes through Docker. The pip `dxos` command is a different, SDK-only entry point.
+- **Rolling back to 1.39.x needs no script**: nothing in the database or the stack changed.
+
 ## [1.39.0] - 2026-12-01
 
 ### Added

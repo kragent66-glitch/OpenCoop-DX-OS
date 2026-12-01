@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: __YEAR__ __PUBLISHER__
+
+package main
+
+import (
+	"crypto/subtle"
+	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"html/template"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+const (
+	maxBody             = 16 << 10
+	actorClient         = "dxos-apps-actor" // the azp of the web's executor of an approved proposal
+	agentClientPrefix   = "dxos-agent-"     // the azp of a cooperative's agent token is dxos-agent-<htx>
+	unauthenticatedText = "Cần đăng nhập"
+)
+
+//go:embed templates/*.html
+var templateFiles embed.FS
+
+var (
+	htxPattern = regexp.MustCompile(`^[A-Z0-9_-]{1,20}$`) // the core's rule for a cooperative code
+	userRoles  = []string{"farmer", "officer", "accountant", "manager"}
+	themes     = []string{"light", "dark"} // the shell passes ?theme=; without it /dxos-app.css follows the system setting
+)
+
+// Server holds the plugin's dependencies.
+type Server struct {
+	secret string // DXOS_APP_GATEWAY_SECRET
+	home   *template.Template
+}
+
+// NewServer parses the page templates; html/template escapes every value it prints.
+func NewServer(secret string) *Server {
+	home := template.Must(template.ParseFS(templateFiles, "templates/layout.html", "templates/home.html"))
+	return &Server{secret: secret, home: home}
+}
+
+// Handler is the whole app: /healthz, then the gateway guard around the routes.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.protected(userRoles, s.showHome))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write([]byte("ok")) // the health check, the only open path
+			return
+		}
+		if !s.fromGateway(r) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		w.Header().Set("Content-Security-Policy", "script-src 'none'")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// fromGateway: only the gateway knows the secret and sets it in X-Dxos-App-Gateway. An empty secret refuses everything.
+func (s *Server) fromGateway(r *http.Request) bool {
+	given := r.Header.Get("X-Dxos-App-Gateway")
+	return s.secret != "" && subtle.ConstantTimeCompare([]byte(given), []byte(s.secret)) == 1
+}
+
+// Claims are who is calling: a signed-in person of one cooperative.
+type Claims struct {
+	Sub   string
+	Name  string
+	Htx   string
+	Roles []string
+}
+
+// Has reports whether the caller has the role.
+func (c Claims) Has(role string) bool { return slices.Contains(c.Roles, role) }
+
+// readClaims decodes the bearer token (the gateway already verified it; the signature is not checked here). Only a
+// signed-in person's token gives claims: the agent's and the actor's tokens, odd claims and a cooperative that is not a
+// cooperative code give none.
+func readClaims(authorization string) (Claims, bool) {
+	token, found := strings.CutPrefix(authorization, "Bearer ")
+	parts := strings.Split(token, ".")
+	if !found || len(parts) < 2 {
+		return Claims{}, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
+	if err != nil {
+		return Claims{}, false
+	}
+	var payload struct {
+		Sub               string `json:"sub"`
+		Name              string `json:"name"`
+		PreferredUsername string `json:"preferred_username"`
+		HtxCode           string `json:"htx_code"`
+		Azp               string `json:"azp"`
+		RealmAccess       struct {
+			Roles []string `json:"roles"`
+		} `json:"realm_access"`
+	}
+	if json.Unmarshal(raw, &payload) != nil || payload.Sub == "" || !htxPattern.MatchString(payload.HtxCode) {
+		return Claims{}, false
+	}
+	if payload.Azp == actorClient || strings.HasPrefix(payload.Azp, agentClientPrefix) {
+		return Claims{}, false
+	}
+	claims := Claims{Sub: payload.Sub, Name: payload.Name, Htx: payload.HtxCode}
+	if claims.Name == "" {
+		claims.Name = payload.PreferredUsername
+	}
+	for _, role := range payload.RealmAccess.Roles {
+		if slices.Contains(userRoles, role) {
+			claims.Roles = append(claims.Roles, role)
+		}
+	}
+	return claims, true
+}
+
+// protected checks the token and the role before the handler runs; the gateway checked them too, this is the second lock.
+func (s *Server) protected(roles []string, handler func(http.ResponseWriter, *http.Request, Claims)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		claims, ok := readClaims(r.Header.Get("Authorization"))
+		if !ok {
+			http.Error(w, unauthenticatedText, http.StatusUnauthorized)
+			return
+		}
+		for _, role := range roles {
+			if claims.Has(role) {
+				handler(w, r, claims)
+				return
+			}
+		}
+		http.Error(w, "Vai trò của bạn không dùng được trang này", http.StatusForbidden)
+	}
+}
+
+type homeData struct {
+	Theme string
+	Name  string
+	Htx   string
+	Role  string
+}
+
+func (s *Server) showHome(w http.ResponseWriter, r *http.Request, claims Claims) {
+	theme := r.URL.Query().Get("theme")
+	if !slices.Contains(themes, theme) {
+		theme = ""
+	}
+	var held []string
+	for _, role := range userRoles {
+		if claims.Has(role) {
+			held = append(held, role)
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = s.home.ExecuteTemplate(w, "layout", homeData{Theme: theme, Name: claims.Name, Htx: claims.Htx, Role: strings.Join(held, ", ")})
+}

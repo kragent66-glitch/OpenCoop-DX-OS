@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: __YEAR__ __PUBLISHER__
+
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+const secret = "test-gateway-secret"
+
+func bearer(claims map[string]any) string {
+	raw, _ := json.Marshal(claims)
+	return "Bearer h." + base64.RawURLEncoding.EncodeToString(raw) + ".s"
+}
+
+func get(t *testing.T, server *Server, path string, headers map[string]string) (int, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	body, _ := io.ReadAll(rec.Result().Body)
+	return rec.Code, string(body)
+}
+
+func TestHealthzIsOpen(t *testing.T) {
+	if status, _ := get(t, NewServer(secret), "/healthz", nil); status != http.StatusOK {
+		t.Fatalf("status %d", status)
+	}
+	if status, _ := get(t, NewServer(""), "/healthz", nil); status != http.StatusOK {
+		t.Fatalf("without a secret: status %d", status)
+	}
+}
+
+func TestRefusesARequestWithoutTheGatewayKey(t *testing.T) {
+	auth := bearer(map[string]any{"sub": "x", "htx_code": "TC"})
+	for _, key := range []string{"", "wrong", secret + "x"} {
+		if status, _ := get(t, NewServer(secret), "/", map[string]string{"Authorization": auth, "X-Dxos-App-Gateway": key}); status != http.StatusForbidden {
+			t.Fatalf("key %q: status %d", key, status)
+		}
+	}
+	if status, _ := get(t, NewServer(""), "/", map[string]string{"Authorization": auth, "X-Dxos-App-Gateway": ""}); status != http.StatusForbidden {
+		t.Fatalf("an empty secret must refuse everything: status %d", status)
+	}
+}
+
+func TestWithoutATokenItIs401(t *testing.T) {
+	if status, _ := get(t, NewServer(secret), "/", map[string]string{"X-Dxos-App-Gateway": secret}); status != http.StatusUnauthorized {
+		t.Fatalf("status %d", status)
+	}
+}
+
+func TestGreetsNameHtxAndRoleEscapingTheName(t *testing.T) {
+	headers := map[string]string{"X-Dxos-App-Gateway": secret, "Authorization": bearer(map[string]any{
+		"sub": "u1", "name": "An & <b>", "htx_code": "TC", "realm_access": map[string]any{"roles": []string{"manager", "x"}}})}
+	status, body := get(t, NewServer(secret), "/", headers)
+	if status != http.StatusOK {
+		t.Fatalf("status %d", status)
+	}
+	if !strings.Contains(body, "Xin chào An &amp; &lt;b&gt;, HTX TC, vai trò manager") {
+		t.Fatalf("body: %s", body)
+	}
+}
+
+func TestRefusesATokenThatIsNotAPersons(t *testing.T) {
+	for _, azp := range []string{"dxos-apps-actor", "dxos-agent-TC"} {
+		headers := map[string]string{"X-Dxos-App-Gateway": secret, "Authorization": bearer(map[string]any{
+			"sub": "u1", "htx_code": "TC", "azp": azp, "realm_access": map[string]any{"roles": []string{"manager"}}})}
+		if status, _ := get(t, NewServer(secret), "/", headers); status != http.StatusUnauthorized {
+			t.Fatalf("azp %s: status %d", azp, status)
+		}
+	}
+}
+
+func TestAPersonWithoutAStarterRoleIs403(t *testing.T) {
+	headers := map[string]string{"X-Dxos-App-Gateway": secret, "Authorization": bearer(map[string]any{
+		"sub": "u1", "htx_code": "TC", "realm_access": map[string]any{"roles": []string{"agent"}}})}
+	if status, _ := get(t, NewServer(secret), "/", headers); status != http.StatusForbidden {
+		t.Fatalf("status %d", status)
+	}
+}
+
+func TestAnUnknownThemeIsIgnored(t *testing.T) {
+	headers := map[string]string{"X-Dxos-App-Gateway": secret, "Authorization": bearer(map[string]any{
+		"sub": "u1", "htx_code": "TC", "realm_access": map[string]any{"roles": []string{"farmer"}}})}
+	_, body := get(t, NewServer(secret), "/?theme=%22%3E%3Cb%3E", headers)
+	if strings.Contains(body, "data-theme") {
+		t.Fatalf("body: %s", body)
+	}
+	_, body = get(t, NewServer(secret), "/?theme=dark", headers)
+	if !strings.Contains(body, `data-theme="dark"`) {
+		t.Fatalf("body: %s", body)
+	}
+}
