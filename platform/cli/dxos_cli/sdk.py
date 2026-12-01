@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
-"""Lệnh `dxos` của gói pip dxos-cli: init, validate, reuse. Không nhập psycopg hay module vận hành."""
+"""Lệnh `dxos` của gói pip dxos-cli: init, validate, reuse, dev. Không nhập psycopg hay module vận hành."""
 import argparse
 import datetime
+import re
 import shutil
 import subprocess
 import sys
@@ -81,6 +82,32 @@ def cmd_init(args) -> int:
     return 0
 
 
+def cmd_dev(args) -> int:
+    from dxos_cli import devserver  # not imported for the other commands
+
+    app_dir = Path(args.dir)
+    try:
+        manifest = load_manifest(app_dir)
+        errors = validate_manifest(manifest, core_version(), set())
+    except ManifestError as exc:
+        errors = [str(exc)]
+    for message in errors:
+        print(f"{args.dir}: {message}", file=sys.stderr)
+    if errors:
+        return 1
+    command = args.plugin_command or devserver.default_command(app_dir)
+    if not command:
+        print("Không nhận ra loại plugin (không có go.mod, app.js hay app.py); thêm `-- <lệnh chạy plugin>`", file=sys.stderr)
+        return 1
+    return devserver.run(app_dir, manifest, args.port, args.app_port, args.role, args.htx, args.wait, command)
+
+
+def _htx_code(text: str) -> str:
+    if not re.fullmatch(r"[A-Z0-9_-]{1,20}", text):
+        raise argparse.ArgumentTypeError("mã HTX phải khớp ^[A-Z0-9_-]{1,20}$")
+    return text
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dxos", description="Công cụ viết plugin DX-OS ngoài repo: init, validate, reuse")
     parser.add_argument("--version", action="version", version=f"dxos-cli {core_version()}")
@@ -93,12 +120,28 @@ def main(argv: list[str] | None = None) -> int:
     init.add_argument("--publisher")
     sub.add_parser("validate", help="Kiểm app.yaml (không cần Docker)").add_argument("dirs", nargs="+")
     sub.add_parser("reuse", help="Kiểm header SPDX gần đúng, không thay `reuse lint` của repo đích").add_argument("dirs", nargs="+")
+    dev = sub.add_parser("dev", help="Chạy thử plugin trên máy (giả lập gateway và đăng nhập, chỉ dùng khi phát triển)")
+    dev.add_argument("dir")
+    dev.add_argument("--port", type=int, default=8090)
+    dev.add_argument("--app-port", type=int, default=18080)
+    dev.add_argument("--role", choices=("farmer", "officer", "accountant", "manager"), default="manager")
+    dev.add_argument("--htx", type=_htx_code, default="DEV")
+    dev.add_argument("--wait", type=int, default=90, help="số giây chờ plugin lên")
+    dev.epilog = "Thêm `-- <lệnh chạy plugin>` ở cuối để thay lệnh mặc định (go run ., node app.js, python app.py)."
+    argv = sys.argv[1:] if argv is None else argv
+    plugin_command: list[str] = []
+    if "--" in argv:  # argparse's REMAINDER would swallow the options placed after <dir>
+        cut = argv.index("--")
+        argv, plugin_command = argv[:cut], argv[cut + 1:]
     try:
         args = parser.parse_args(argv)
+        args.plugin_command = plugin_command
     except SystemExit as exc:  # argparse: 2 for a bad command line, 0 for --version
         return exc.code if isinstance(exc.code, int) else 1
     if args.command == "init":
         return cmd_init(args)
+    if args.command == "dev":
+        return cmd_dev(args)
     return cmd_validate(args.dirs) if args.command == "validate" else cmd_reuse(args.dirs)
 
 

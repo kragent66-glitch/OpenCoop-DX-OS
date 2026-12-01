@@ -193,3 +193,17 @@ Ghi nhật ký cho ăn bằng một câu nhắn (từ v1.36.0, `shrimp-farm` 0.3
   ```
 
   Lệnh dùng đúng hàm mà lịch hằng ngày gọi (cùng ngưỡng cài đặt của HTX), không kiểm tra lịch. Mỗi khoản ứng và mỗi bậc vượt định mức chỉ được báo một lần, nên chạy lại không tạo thêm đề xuất. Xem đề xuất ở `/manager/ai` hoặc `/officer/ai`.
+
+## Phát hành
+
+Danh sách kiểm sau khi gắn thẻ `vX.Y.Z` (gói pip `dxos-cli` được cài từ thẻ, không đăng PyPI; số phiên bản của gói là `platform/cli/dxos_cli/sdk_data/core-version.txt`, đồng bộ bằng `make sdk-sync` mỗi lần tăng phiên bản lõi). Chạy trong một venv sạch, ngoài repo:
+
+```bash
+python3 -m venv /tmp/dxos-check && . /tmp/dxos-check/bin/activate
+pip install "dxos-cli @ git+https://github.com/maiychrus25/OpenCoop-DX-OS@vX.Y.Z#subdirectory=platform/cli"
+dxos --version                                   # dxos-cli X.Y.Z
+cd "$(mktemp -d)" && dxos init demo --template python --publisher x
+dxos validate demo
+```
+
+Bước này không nằm trong CI vì thẻ chưa có khi CI chạy.

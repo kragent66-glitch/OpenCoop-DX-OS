@@ -597,7 +597,25 @@ Tệp đang được git theo dõi không bao giờ bị sửa lúc chạy. `mak
 
 > **Cảnh báo:** `make apps-smoke` xoá dữ liệu của `tea-tour`, `leaf-purchase`, `tea-shop`, `farm-supply` (`--purge`), gỡ `htx-dashboard` cùng số đo cảm biến mẫu của nó và xoá dữ liệu của các fixture. Không chạy nó trên stack có dữ liệu thật; hãy dùng stack riêng như `COMPOSE_PROJECT_NAME=dxos-clean`. Script tự dừng với mã 1 khi `./dxos list` cho thấy một trong các app đó hoặc `hello` đang được cài, và tự bật `./dxos worker` của riêng nó nên không chạy được khi đã có một worker khác.
 
-## 9. Mười phút với `hello`
+## 9. Năm phút với `dxos`
+
+Cách nhanh nhất để có một plugin chạy được, không cần Docker hay stack. Cài `dxos-cli` một lần (xem `platform/cli/README.md`), rồi:
+
+```bash
+dxos init my-app --template python --publisher "Tên của anh"   # hoặc node, go; dựng, kiểm manifest và header
+cd my-app && python -m unittest -v                              # node --test | go vet ./... && go test ./...
+cd .. && dxos dev my-app                                        # mở http://127.0.0.1:8090/
+```
+
+- `dxos dev` chạy plugin ở `127.0.0.1:18080` và đứng trước nó ở `127.0.0.1:8090` như gateway: đăng nhập giả bằng token không ký (vai `--role`, mặc định `manager`; HTX `--htx`, mặc định `DEV`), thêm khoá gateway ngẫu nhiên mỗi lần chạy, cắt tiền tố `/apps/<id>`, và áp `routes.public`, `routes.protected` như gateway thật. Trang mục lục ở `/` liệt kê menu của vai đó.
+- **Chỉ dùng khi phát triển.** Chỉ nghe ở `127.0.0.1`, từ chối `Host` hay `Origin` lạ. Không giả lập agent, actor, dịch vụ lõi (đường `/api/internal/apps/core/` trả 501 `CORE_NOT_SIMULATED`) hay Hasura; các phần đó thử trên stack ở dưới. Plugin có database cần `DXOS_DEV_DB_URL`; `dxos dev` không tạo schema hay chạy migration.
+- Lệnh chạy plugin mặc định theo tệp: `go.mod` thì `go run .`, `app.js` thì `node app.js`, `app.py` thì `python app.py`; tuỳ ý `dxos dev my-app -- <lệnh>`.
+- Mỗi lần đẩy lên repo, CI chạy đúng chuỗi `init`, `validate`, test, `dev` và kiểm sức khoẻ cho cả ba mẫu (job `sdk-quickstart`, giới hạn 300 giây cho các bước đo).
+- Sau đó cài lên stack thật để thử phần dev không giả lập: `./dxos validate my-app`, `./dxos install my-app` (xem phần đọc `hello` dưới đây).
+
+### Đọc thêm: mười phút với `hello` trên stack
+
+`hello` là ví dụ nhỏ nhất trong repo, dùng khi đã có stack (`make platform-up`).
 
 1. **Khởi động lõi** (một lần): `make platform-up`, rồi bật web như trên. Đăng nhập được tại http://localhost:3000.
 2. **Kiểm tra manifest:**
@@ -710,69 +728,7 @@ Giới hạn: `details` của kiểm toán 8 KB; `attributes` 4 KB; 1.000 thực
 
 **8. Vòng đời và dữ liệu.** `./dxos install` kiểm manifest, tạo schema `app_<id>` (mọi bảng có `htx_code text NOT NULL`), đăng ký loại thực thể, ghi route, chạy container, nạp và bật workflow. `./dxos remove` gỡ container, route và workflow nhưng **không bao giờ** xoá dòng nào của `audit.events`, `telemetry.assets` hay `telemetry.asset_readings` (cả với `--purge`, chỉ xoá schema riêng của plugin): loại thực thể chuyển sang ngừng, nên số đo mới bị từ chối `unknown_kind`; cài lại thì thực thể cũ nhận số đo lại. Khoá gateway của plugin đã gỡ không còn được lõi nhận.
 
-**Khung Go tối thiểu** (cùng một hợp đồng; `-healthcheck` thay cho `wget` mà image không có):
-
-```go
-package main
-
-import (
-	"bytes"
-	"crypto/subtle"
-	"net/http"
-	"os"
-	"time"
-)
-
-var secret = os.Getenv("DXOS_APP_GATEWAY_SECRET")
-
-func fromGateway(r *http.Request) bool {
-	given := r.Header.Get("X-Dxos-App-Gateway")
-	return secret != "" && subtle.ConstantTimeCompare([]byte(given), []byte(secret)) == 1
-}
-
-// callCore: exactly one of authorization (user mode) or htxCode (app mode).
-func callCore(method, path string, body []byte, authorization, htxCode string) (*http.Response, error) {
-	base := os.Getenv("DXOS_CORE_INTERNAL_URL")
-	if base == "" {
-		base = "http://apisix:9081"
-	}
-	req, err := http.NewRequest(method, base+"/api/internal/apps/core"+path, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("X-Dxos-App-Gateway", secret)
-	if authorization != "" {
-		req.Header.Set("Authorization", authorization)
-	} else {
-		req.Header.Set("X-Dxos-Htx", htxCode)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return client.Do(req)
-}
-
-func main() {
-	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" { // runtime.healthcheck: ["CMD", "/app", "-healthcheck"]
-		resp, err := http.Get("http://127.0.0.1:8080/healthz")
-		if err != nil || resp.StatusCode >= 300 {
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if !fromGateway(r) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		// ... the routes of the plugin
-	})
-	_ = http.ListenAndServe(":8080", mux)
-}
-```
+**Khung Go tối thiểu:** chạy `dxos init <id> --template go` (xem mục 9). Mẫu có `main.go` (`serve` và `healthcheck`, thay cho `wget` mà image không có), `server.go` (khoá gateway, đọc claim, vai trò, `/healthz`), `templates/`, test và Dockerfile `FROM scratch`; nguồn của nó là `platform/cli/dxos_cli/sdk_data/templates/go/`.
 
 **Gói ngành (`pack`, từ v1.29.0).** Plugin dành cho một ngành khai `pack: <mã gói>` ở cấp cao nhất của manifest (ví dụ `shrimp-farm` không khai, vì nó giới hạn bằng `./dxos install --htx ST`; các app chè khai `pack: tea-core`). Nền tảng chỉ cho HTX có gói đó thấy và dùng app; app không khai `pack` dùng được cho mọi HTX đã bật nó. Gói là phạm vi sản phẩm chứ không phải lớp bảo mật: kiểm tra `htx_code` của app vẫn giữ nguyên.
 
@@ -786,4 +742,4 @@ Người viết plugin ngoài repo cài gói pip `dxos-cli` (từ `platform/cli`
 - `dxos validate <thư mục>...` kiểm manifest như `./dxos validate` nhưng không cần Docker.
 - `dxos reuse <thư mục>...` kiểm header SPDX gần đúng; không thay `reuse lint` của repo nhận plugin.
 
-Schema, `dxos-app.css` và phiên bản lõi được đóng gói trong `platform/cli/dxos_cli/sdk_data/`; sau mỗi lần đổi một trong ba nguồn hoặc tăng phiên bản lõi, chạy `make sdk-sync` (`make lint` kiểm). Ngoài repo `dxos` dùng bản đóng gói; trong repo nó dùng chính tệp của repo. Mục này là bản tóm tắt; bản đầy đủ có khi `dxos dev` (chạy thử trên máy) vào cùng bản phát hành.
+Schema, `dxos-app.css` và phiên bản lõi được đóng gói trong `platform/cli/dxos_cli/sdk_data/`; sau mỗi lần đổi một trong ba nguồn hoặc tăng phiên bản lõi, chạy `make sdk-sync` (`make lint` kiểm). Ngoài repo `dxos` dùng bản đóng gói; trong repo nó dùng chính tệp của repo. `dxos dev <thư mục>` chạy thử plugin trên máy với gateway và đăng nhập giả (chỉ đường của người dùng); xem mục 9. Claim của token và chi tiết bảo vệ nằm trong `platform/cli/dxos_cli/devserver.py`.

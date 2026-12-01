@@ -21,7 +21,7 @@ Thay `vX.Y.Z` bằng thẻ phát hành (cùng số với `dxos_cli/sdk_data/core
 | `dxos init <id> --template {python,node,go} [--dir <thư mục>] [--name <tên>] [--publisher <tên>]` | Dựng plugin từ mẫu rồi tự chạy `validate` và `reuse`. `--publisher` mặc định là `git config user.name`. |
 | `dxos validate <thư mục>...` | Kiểm `app.yaml` bằng schema và các luật của CLI vận hành, kiểm tệp kho app và workflow; không cần Docker. |
 | `dxos reuse <thư mục>...` | Kiểm header SPDX gần đúng từng tệp. Không thay `reuse lint`: kết quả cuối cùng vẫn là `reuse lint` của repo nhận plugin. |
-| `dxos dev <thư mục>` | Chạy thử plugin trên máy (giả lập gateway và đăng nhập). Chỉ giả lập đường của người dùng; không giả lập agent, actor, dịch vụ lõi hay Hasura, các phần đó thử trên stack bằng `./dxos install`. |
+| `dxos dev <thư mục> [--port 8090] [--app-port 18080] [--role {farmer,officer,accountant,manager}] [--htx DEV] [--wait 90] [-- <lệnh>]` | Chạy plugin và đứng trước nó như gateway ở `127.0.0.1:<port>` với đăng nhập giả bằng token không ký. Chỉ dùng khi phát triển; chỉ nghe ở `127.0.0.1`. Chỉ giả lập đường của người dùng: không giả lập agent, actor, dịch vụ lõi (trả 501) hay Hasura, các phần đó thử trên stack bằng `./dxos install`. |
 
 Mã thoát: 0 đạt, 1 kiểm không đạt hoặc lỗi, 2 sai cú pháp.
 
