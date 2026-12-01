@@ -297,7 +297,9 @@ class Ref:
 class TableSpec:
     """One table the generator writes. `columns` are the columns it supplies (the others take the database default).
     `refs` names the foreign keys to rows of the same plan (column -> table), `casts` the enum or uuid columns (column -> type),
-    `json_columns` the jsonb ones; `conflict_skip` makes a clash with a row that already exists (a leaf grade, a price) a no-op."""
+    `json_columns` the jsonb ones; `conflict_skip` makes a clash with a row that already exists (a leaf grade, a price) a no-op.
+    `reset_where` is for a table with no key column of its own (a child keyed by codes): a SQL condition, written by the sector module
+    and never from input, with one %s for the `rd_<HTX>_` prefix; it replaces `starts_with(<reset_col>, %s)` when the rows are deleted."""
     name: str
     columns: tuple[str, ...]
     reset_col: str = "id"
@@ -305,6 +307,7 @@ class TableSpec:
     casts: Mapping[str, str] = field(default_factory=dict)
     json_columns: tuple[str, ...] = ()
     conflict_skip: bool = False
+    reset_where: str | None = None
 
 
 class Plan:
@@ -437,8 +440,8 @@ def reset_plan(conn, htx: str, tables: Sequence[TableSpec]) -> dict[str, int]:
         with conn.cursor() as cur:
             silence_triggers(conn, cur, required=True)
             for spec in reversed(tuple(tables)):
-                cur.execute(sql.SQL("DELETE FROM {} WHERE starts_with({}, %s)").format(_table(spec.name), sql.Identifier(spec.reset_col)),
-                            (prefix(htx),))
+                condition = sql.SQL(spec.reset_where) if spec.reset_where else sql.SQL("starts_with({}, %s)").format(sql.Identifier(spec.reset_col))
+                cur.execute(sql.SQL("DELETE FROM {} WHERE ").format(_table(spec.name)) + condition, (prefix(htx),))
                 counts[spec.name] = cur.rowcount
     return counts
 
