@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Mini-app `rice-coop`, part 1 (v2.0 phase 4, task 6a): schema, store and rules.** A Go plugin in the `shrimp-farm` shape (`FROM scratch`, `pgx/v5 v5.13.0`, own schema, no `pack`). Migration `001_init.sql` adds `plots`, `seasons`, `plantings`, `stages`, `input_logs`, `water_readings` and `harvest_lots`, every table with `htx_code`; the rotation CHECK keeps a pond off `RICE_ONLY`, and `water_readings` is unique per plot and day. The `Store` (pgx implementation plus an in-memory fake for the handler tests) keeps the date windows in the Vietnam day (AWD reading 3 days back, inputs and lots 7), refuses plantings, inputs and lots in a `CLOSED` season but not AWD readings, creates the six crop-calendar stages with the planting, and numbers lots `<plot>-<YYMMDD>-<n>`. The pure rules (`stageDates`, `dueStages`, `awdVerdict`, `rotationValid`, `harvestEvent`) have unit tests; the Postgres tests run in `scripts/db-integration.sh` (`RICE_TEST_DB_URL`). No server, manifest or menu yet: parts 2 and 3 add them.
+
 ## [1.38.0] - 2026-12-01
 
 ### Added
