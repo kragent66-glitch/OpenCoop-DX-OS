@@ -1,17 +1,13 @@
 {{/* SPDX-License-Identifier: MIT */}}
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
-{{define "content"}}{{with .Data}}<h1>Vườn {{.Orchard.Code}}: {{.Orchard.Name}}</h1>
+{{define "content"}}{{with .Data}}<h1 class="df-variety"><span class="df-slice df-slice-lg df-slice-{{.Orchard.Variety}}" aria-hidden="true"></span>Vườn {{.Orchard.Code}}: {{.Orchard.Name}}</h1>
 <p><a href="{{$.Href "/field/orchards"}}">Về danh sách vườn</a></p>
-<table>
-<tbody>
-<tr><th>Giống</th><td data-label="Giống" class="variety-{{.Orchard.Variety}}">{{variety .Orchard.Variety}}</td></tr>
-<tr><th>Số trụ</th><td data-label="Số trụ">{{.Orchard.PillarCount}}</td></tr>
-<tr><th>Diện tích</th><td data-label="Diện tích">{{.Orchard.AreaM2}} m²</td></tr>
-<tr><th>Năm trồng</th><td data-label="Năm trồng">{{.Orchard.PlantedYear}}</td></tr>
-<tr><th>Mã vùng trồng</th><td data-label="Mã vùng trồng">{{if .Orchard.PUCCode}}{{.Orchard.PUCCode}}{{else}}Chưa có{{end}}</td></tr>
-<tr><th>Trạng thái</th><td data-label="Trạng thái">{{if .Orchard.Active}}Đang canh tác{{else}}Đã ngừng{{end}}</td></tr>
-</tbody>
-</table>
+<ul class="df-stats">
+<li class="df-stat"><span class="df-stat-value">{{thousands .Orchard.PillarCount}}</span><span class="df-stat-label">Số trụ</span></li>
+<li class="df-stat"><span class="df-stat-value">{{variety .Orchard.Variety}}</span><span class="df-stat-label">Giống</span></li>
+<li class="df-stat"><span class="df-stat-value">{{thousands .Orchard.AreaM2}} m²</span><span class="df-stat-label">Diện tích, trồng năm {{.Orchard.PlantedYear}}</span></li>
+<li class="df-stat{{if .Orchard.PUCCode}} df-stat-ok{{else}} df-stat-alert{{end}}"><span class="df-stat-value">{{if .Orchard.PUCCode}}{{.Orchard.PUCCode}}{{else}}Chưa có{{end}}</span><span class="df-stat-label">Mã vùng trồng · {{if .Orchard.Active}}Đang canh tác{{else}}Đã ngừng{{end}}</span></li>
+</ul>
 {{if .CanEdit}}<h2>Chứng nhận VietGAP</h2>
 <p>{{if .Orchard.VietGAPFileKey}}<a href="{{$.Href (printf "/manage/orchards/%s/certificate" .Orchard.Code)}}">Tải chứng nhận</a>{{else}}Chưa có tệp.{{end}}</p>
 <form method="post" enctype="multipart/form-data" action="{{$.Action (printf "/manage/orchards/%s/certificate" .Orchard.Code)}}">
@@ -20,22 +16,16 @@
 </form>
 {{end}}<h2>Đợt hoa</h2>
 <p>Một vườn có thể có nhiều đợt hoa cùng lúc, ví dụ đợt tự nhiên và đợt chong đèn chồng lên nhau.</p>
-{{if .Cycles}}<table>
-<thead><tr><th>Mã đợt</th><th>Loại</th><th>Ra hoa</th><th>Dự kiến thu</th><th>Ước tính (kg)</th><th>Trạng thái</th>{{if .CanEdit}}<th></th>{{end}}</tr></thead>
-<tbody>
-{{range .Cycles}}<tr>
-<td data-label="Mã đợt">{{.CycleCode}}</td>
-<td data-label="Loại">{{kind .Kind}}</td>
-<td data-label="Ra hoa">{{day .BloomOn}}</td>
-<td data-label="Dự kiến thu">{{day .ExpectedHarvestOn}}</td>
-<td data-label="Ước tính (kg)">{{number .EstimatedKg}}</td>
-<td data-label="Trạng thái"><span class="pill{{if eq .Status "CLOSED"}} neutral{{end}}">{{status .Status}}</span></td>
-{{if $.Data.CanEdit}}<td>{{if ne .Status "CLOSED"}}<form method="post" action="{{$.Action (printf "/manage/orchards/%s/cycles/%s/advance" $.Data.Orchard.Code .CycleCode)}}">
+{{if .Cycles}}<ul class="df-cycles">
+{{range .Cycles}}<li class="df-cycle{{if eq .Kind "LIGHTING"}} df-cycle-lighting{{end}}">
+<h3><span>{{.CycleCode}} · {{kind .Kind}}</span><span class="pill {{if eq .Status "OPEN"}}df-pill-open{{else if eq .Status "HARVESTING"}}df-pill-harvest{{else}}df-pill-closed{{end}}">{{status .Status}}</span></h3>
+<p>Ra hoa {{day .BloomOn}} · dự kiến thu {{day .ExpectedHarvestOn}}</p>
+<p>Ước tính {{number .EstimatedKg}} kg</p>
+{{if $.Data.CanEdit}}{{if ne .Status "CLOSED"}}<form method="post" action="{{$.Action (printf "/manage/orchards/%s/cycles/%s/advance" $.Data.Orchard.Code .CycleCode)}}">
 <button type="submit" class="secondary">{{if eq .Status "OPEN"}}Bắt đầu thu{{else}}Đóng đợt{{end}}</button>
-</form>{{end}}</td>
-{{end}}</tr>
-{{end}}</tbody>
-</table>
+</form>{{end}}{{end}}
+</li>
+{{end}}</ul>
 {{else}}<p class="empty">Chưa có đợt hoa nào.</p>
 {{end}}{{if and .CanEdit .Orchard.Active}}<form method="post" action="{{$.Action (printf "/manage/orchards/%s/cycles" .Orchard.Code)}}">
 <label>Mã đợt <input name="cycle_code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
@@ -49,7 +39,12 @@
 <button type="submit">Mở đợt hoa</button>
 </form>
 {{end}}<h2>Chong đèn</h2>
-{{if .Lighting}}<p>Cộng {{len .Lighting}} dòng gần nhất: {{number .LightingKWh}} kWh, {{vnd .LightingVND}} đồng, trong đó HTX ứng trước {{vnd .AdvancedVND}} đồng.</p>
+{{if .Lighting}}<ul class="df-stats">
+<li class="df-stat"><span class="df-stat-value">{{number .LightingKWh}} kWh</span><span class="df-stat-label">Điện của {{len .Lighting}} dòng gần nhất</span></li>
+<li class="df-stat"><span class="df-stat-value">{{vnd .LightingVND}} đồng</span><span class="df-stat-label">Tiền điện</span></li>
+<li class="df-stat df-stat-ok"><span class="df-stat-value">{{vnd .AdvancedVND}} đồng</span><span class="df-stat-label">HTX ứng trước</span></li>
+</ul>
+<p>Cộng {{len .Lighting}} dòng gần nhất: {{number .LightingKWh}} kWh, {{vnd .LightingVND}} đồng, trong đó HTX ứng trước {{vnd .AdvancedVND}} đồng.</p>
 <table>
 <thead><tr><th>Bắt đầu</th><th>Đợt</th><th>Số đêm</th><th>Số trụ thắp</th><th>Điện (kWh)</th><th>Tiền điện (đồng)</th><th>HTX ứng</th></tr></thead>
 <tbody>
