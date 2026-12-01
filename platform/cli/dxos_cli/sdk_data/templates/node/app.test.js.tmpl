@@ -57,3 +57,15 @@ test('an unknown theme is ignored', async () => {
   assert.equal(status, 200)
   assert.doesNotMatch(body, /data-theme/)
 })
+
+test('a malformed request target is a 400 and the server keeps running', async () => {
+  const raw = await new Promise((resolve, reject) => {
+    const socket = require('node:net').connect(port, '127.0.0.1', () => socket.write('GET //[ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'))
+    let data = ''
+    socket.on('data', (chunk) => (data += chunk))
+    socket.on('end', () => resolve(data))
+    socket.on('error', reject)
+  })
+  assert.match(raw, /^HTTP\/1\.1 400/)
+  assert.equal((await fetch(`http://127.0.0.1:${port}/healthz`)).status, 200)
+})

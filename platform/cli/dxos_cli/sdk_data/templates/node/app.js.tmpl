@@ -46,8 +46,13 @@ function reply(res, code, body, type = 'text/html; charset=utf-8') {
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost')
   const text = 'text/plain; charset=utf-8'
+  let url
+  try {
+    url = new URL(req.url, 'http://localhost')
+  } catch {
+    return reply(res, 400, 'Bad request', text) // an unparsable target must not throw out of the handler
+  }
   if (req.method === 'GET' && url.pathname === '/healthz') return reply(res, 200, 'ok', text) // the health check, the only open path
   if (!fromGateway(req.headers['x-dxos-app-gateway'])) return reply(res, 403, 'Forbidden', text)
   if (req.method !== 'GET' || url.pathname !== '/') return reply(res, 404, 'Không có trang này', text)
