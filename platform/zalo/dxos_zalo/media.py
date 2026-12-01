@@ -31,7 +31,11 @@ class _HostGuard(urllib.request.HTTPRedirectHandler):
         self._hosts, self._schemes = hosts, schemes
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
-        _check(newurl, self._hosts, self._schemes)
+        try:
+            _check(newurl, self._hosts, self._schemes)
+        except MediaError:
+            fp.close()  # urllib closes the redirect answer only after a new request is built; a refusal leaves its socket open
+            raise
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -57,6 +61,9 @@ def download_image(
             data = resp.read(limit + 1)
     except MediaError:
         raise
+    except urllib.error.HTTPError as exc:
+        exc.close()  # an error answer holds its socket until closed; left to the GC it warns during some later test
+        raise MediaError("download_failed") from None
     except (urllib.error.URLError, OSError, ValueError):
         raise MediaError("download_failed") from None
     if len(data) > limit:
