@@ -61,6 +61,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /public/{htx}/lot/{token}", s.traceLot) // a visitor: no token, no cooperative but the path's
 	mux.HandleFunc("GET /public/{htx}/"+styleFile, s.publicStyle)
 	mux.HandleFunc("GET "+fieldStylePath, s.protected(userRoute, farm, s.fieldStyle))
+	mux.HandleFunc("GET "+fieldFontsPath, s.protected(userRoute, farm, s.fieldFonts))
+	mux.HandleFunc("GET /field/fonts/{file}", s.protected(userRoute, farm, s.fieldFont))
 
 	mux.HandleFunc("GET /manage/cold-rooms", s.protected(userRoute, office, s.listColdRooms))
 	mux.HandleFunc("POST /manage/cold-rooms", s.protected(userRoute, office, s.saveColdRoom))
