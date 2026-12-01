@@ -249,3 +249,26 @@ def test_already_generated_looks_for_the_household_prefix():
         assert common.already_generated(cur, "TC") is True
         assert common.already_generated(FakeCursor([], {}), "TC") is False
 
+
+def test_reset_where_replaces_the_prefix_condition_and_marker_uuids_are_found_by_it():
+    marked = TableSpec("app_x.things", ("id",), reset_where=common.marker_where("ST"))
+    listed = TableSpec("app_x.codes", ("code",), reset_where="htx_code = 'ST' AND starts_with(code, %s)")
+    conn = FakeConn()
+    common.reset_plan(conn, "ST", (marked, listed))
+    deletes = [entry for entry in conn.log if entry[0] == "execute" and entry[1].startswith("DELETE")]
+    assert deletes[0][1] == 'DELETE FROM "app_x"."codes" WHERE htx_code = \'ST\' AND starts_with(code, %s)'
+    assert deletes[0][2] == ("rd_ST_",)
+    assert deletes[1][1] == 'DELETE FROM "app_x"."things" WHERE starts_with(id::text, \'d5d530\')'
+    assert deletes[1][2] is None
+    uid = common.marker_uuid("ST", 7, 12)
+    assert uid == "d5d53007-0000-4000-8000-00000000000c" and uid.startswith(common.marker_prefix("ST"))
+    assert common.marker_prefix("BT") == "d5d540"
+    plan = Plan("ST", (TableSpec("t.a", ("id",)), TableSpec("t.b", ("id", "a_id"), refs={"a_id": "t.a"})))
+    plan.add("t.a", id=uid)
+    plan.add("t.b", id=common.marker_uuid("ST", 8, 1), a_id=uid)
+    plan.validate()
+    other = Plan("ST", plan.tables)
+    other.add("t.a", id=common.marker_uuid("BT", 7, 1))
+    other.add("t.b", id=common.marker_uuid("ST", 8, 1), a_id=common.marker_uuid("BT", 7, 1))
+    with pytest.raises(GeneratorError, match="thuộc HTX khác"):
+        other.validate()

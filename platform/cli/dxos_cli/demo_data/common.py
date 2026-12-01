@@ -281,6 +281,23 @@ def key_uuid(htx: str, table: str, number: int) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, key(htx, table, number)))
 
 
+def marker_prefix(htx: str) -> str:
+    """The first six hex digits of every marker uuid of this HTX (`d5d5` + the two digits of HTX_INDEX)."""
+    return f"d5d5{HTX_INDEX[htx]:02d}"
+
+
+def marker_uuid(htx: str, table_no: int, number: int) -> str:
+    """A uuid primary key that reset can find by its text form: `<marker_prefix><table_no as 2 hex>-0000-4000-8000-<number>`.
+    A plugin table whose rows have a uuid id and no column that can hold an `rd_` key uses this; the other tables of the plugin
+    are found through `reset_where`."""
+    return f"{marker_prefix(htx)}{table_no:02x}-0000-4000-8000-{number:012x}"
+
+
+def marker_where(htx: str, column: str = "id") -> str:
+    """`TableSpec.reset_where` for rows whose uuid `column` is a marker uuid of this HTX."""
+    return f"starts_with({column}::text, '{marker_prefix(htx)}')"
+
+
 # --- Plan -------------------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -297,7 +314,9 @@ class Ref:
 class TableSpec:
     """One table the generator writes. `columns` are the columns it supplies (the others take the database default).
     `refs` names the foreign keys to rows of the same plan (column -> table), `casts` the enum or uuid columns (column -> type),
-    `json_columns` the jsonb ones; `conflict_skip` makes a clash with a row that already exists (a leaf grade, a price) a no-op."""
+    `json_columns` the jsonb ones; `conflict_skip` makes a clash with a row that already exists (a leaf grade, a price) a no-op.
+    `reset_where`, when set, is the whole SQL condition reset deletes by, instead of `starts_with(reset_col, 'rd_<HTX>_')`: for a
+    table keyed by a natural code (a pond code, a telemetry asset) or a marker uuid. It holds one `%s` (given the prefix) or none."""
     name: str
     columns: tuple[str, ...]
     reset_col: str = "id"
@@ -305,6 +324,7 @@ class TableSpec:
     casts: Mapping[str, str] = field(default_factory=dict)
     json_columns: tuple[str, ...] = ()
     conflict_skip: bool = False
+    reset_where: str = ""
 
 
 class Plan:
@@ -343,7 +363,7 @@ class Plan:
                         self._check_ref(value, f"{spec.name}.{column}")
                     elif value not in self.ids.get(target, ()):
                         raise GeneratorError(f"{spec.name}.{column} = {value} không trỏ tới dòng nào của {target} trong kế hoạch {self.htx}")
-                    elif not str(value).startswith(prefix(self.htx)):
+                    elif not str(value).startswith((prefix(self.htx), marker_prefix(self.htx))):
                         raise GeneratorError(f"{spec.name}.{column} = {value} thuộc HTX khác {self.htx}")
 
     def _check_ref(self, ref: Ref, where: str) -> None:
@@ -437,8 +457,11 @@ def reset_plan(conn, htx: str, tables: Sequence[TableSpec]) -> dict[str, int]:
         with conn.cursor() as cur:
             silence_triggers(conn, cur, required=True)
             for spec in reversed(tuple(tables)):
-                cur.execute(sql.SQL("DELETE FROM {} WHERE starts_with({}, %s)").format(_table(spec.name), sql.Identifier(spec.reset_col)),
-                            (prefix(htx),))
+                if spec.reset_where:
+                    condition, params = sql.SQL(spec.reset_where), ((prefix(htx),) if "%s" in spec.reset_where else None)
+                else:
+                    condition, params = sql.SQL("starts_with({}, %s)").format(sql.Identifier(spec.reset_col)), (prefix(htx),)
+                cur.execute(sql.SQL("DELETE FROM {} WHERE {}").format(_table(spec.name), condition), params)
                 counts[spec.name] = cur.rowcount
     return counts
 
