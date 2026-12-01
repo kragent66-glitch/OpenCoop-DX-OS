@@ -157,6 +157,12 @@ export class DecideProposalUseCase {
       }
     }
 
+    // Defence in depth: the tick judges eligibility first, but this path never auto-runs what a person must decide.
+    if (input.channel === 'autopilot' && (definition.risk !== 'low' || definition.money || definition.foodSafety || definition.autonomy !== 'auto' ||
+        proposal.policy?.verdicts.some((v) => v.outcome === 'require_human'))) {
+      return { outcome: 'policy_blocked', reasons: [{ rule: 'rbac', reason_vi: 'Việc này cần người duyệt, không tự chạy.' }] }
+    }
+
     // An auto-run acts as the agent, on behalf of the manager who enabled the mode.
     const autopilot =
       input.channel === 'autopilot' ? { actor: `autopilot:${proposal.agent}`, enabledBy: input.tenant.userId } : undefined
