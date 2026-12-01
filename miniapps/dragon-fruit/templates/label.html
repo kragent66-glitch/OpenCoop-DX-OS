@@ -1,0 +1,19 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}{{with .Data}}<div class="print-sheet">
+<h1>Thanh long – Lô {{.Lot.LotCode}}</h1>
+<table>
+<tbody>
+<tr><th>Thị trường</th><td data-label="Thị trường">{{.Lot.Market}}</td></tr>
+<tr><th>Mã vùng trồng</th><td data-label="Mã vùng trồng">{{if .Lot.PUCCodes}}{{join .Lot.PUCCodes ", "}}{{else}}Không có{{end}}</td></tr>
+<tr><th>Cơ sở đóng gói</th><td data-label="Cơ sở đóng gói">{{if .Lot.PHCCode}}{{.Lot.PHCCode}}{{else}}Không có{{end}}</td></tr>
+<tr><th>Ngày đóng gói</th><td data-label="Ngày đóng gói">{{day .Lot.PackedOn}}</td></tr>
+<tr><th>Khối lượng</th><td data-label="Khối lượng">{{number .Lot.KgOut}} kg, {{.Lot.BoxCount}} thùng{{if .Lot.BoxSpec}} ({{.Lot.BoxSpec}}){{end}}</td></tr>
+</tbody>
+</table>
+{{if .QR}}<p>{{.QR}}</p>
+<p>Quét mã để xem nguồn gốc lô hàng.</p>
+{{else}}<p class="notice">Hệ thống chưa biết địa chỉ công khai (DXOS_PUBLIC_BASE_URL) nên tem chưa có mã QR.</p>
+{{end}}</div>
+<p class="actions"><a class="button secondary" href="{{$.Href "/intake/lots"}}">Quay lại</a></p>
+{{end}}{{end}}

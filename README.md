@@ -181,7 +181,7 @@ Danh sách đầy đủ, kèm phiên bản và giấy phép từng gói, nằm t
    cd ../.. && make demo-seed           # dữ liệu cho buổi trình diễn: giá hôm nay, phiếu cân, mẻ, lô A3, kỳ quyết toán, cảnh báo đối soát
    ./dxos demo accounts                 # đưa năm tài khoản demo về trạng thái dùng được, không yêu cầu hành động lần đầu
    ```
-   `make demo-seed` và `./dxos demo accounts` được thêm trong v1.24.0. Năm tài khoản của TC là `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc` và `farmer_tc`; từ v1.29.0 có thêm ba tài khoản `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST, do `make demo-seed-shrimp` tạo (xem docs/dev-setup.md). Lệnh không đổi mật khẩu trừ khi có `--password`, và `--reset-otp` xoá mã OTP đã đăng ký. Trước mỗi buổi trình diễn trên sân khấu, chạy lại `./dxos demo accounts`. Các bước bấm theo từng vai trò nằm trong [docs/dev-setup.md](./docs/dev-setup.md).
+   `make demo-seed` và `./dxos demo accounts` được thêm trong v1.24.0. Năm tài khoản của TC là `platform_admin`, `manager_tc`, `accountant_tc`, `officer_tc` và `farmer_tc`; từ v1.29.0 có thêm ba tài khoản `manager_st`, `officer_st`, `farmer_st` của HTX tôm mẫu ST, do `make demo-seed-shrimp` tạo (xem docs/dev-setup.md), và ba tài khoản `manager_bt`, `officer_bt`, `farmer_bt` của HTX thanh long mẫu BT, do `make demo-seed-dragon-fruit` tạo (xem miniapps/dragon-fruit/README.md). Lệnh không đổi mật khẩu trừ khi có `--password`, và `--reset-otp` xoá mã OTP đã đăng ký. Trước mỗi buổi trình diễn trên sân khấu, chạy lại `./dxos demo accounts`. Các bước bấm theo từng vai trò nằm trong [docs/dev-setup.md](./docs/dev-setup.md).
 
 4. **Mở dịch vụ:**
 
@@ -249,7 +249,10 @@ Mini-app là app cài thêm qua `app.yaml` và `./dxos`, không sửa lõi. Bả
 | `custom-books` (Sổ tự tạo) | 0.3.0 | Sổ ghi chép trưởng HTX tự tạo từ mẫu, không cần lập trình |
 | `hello` (Xin chào) | 0.1.0 | App mẫu tối giản để bắt đầu |
 | `hello-node` (Xin chào, Node.js) | 0.2.0 | App mẫu bằng Node.js cho người không dùng Python |
-| `shrimp-farm` (Nuôi tôm) | 0.3.0 | Plugin Go đầu tiên và ngành thứ hai: ao, nhật ký cho ăn (cả bằng một câu nhắn Telegram, người duyệt bấm một chạm), lô thu hoạch có trang truy xuất công khai, worker báo oxy thấp; chỉ bật cho HTX tôm (`ST`) |
+| `shrimp-farm` (Nuôi tôm) | 0.7.0 | Plugin Go đầu tiên và ngành thứ hai: tuyến kênh, lịch thả, trại giống và lô giống có giấy kiểm dịch, nhật ký ao, báo bệnh, bán chung, nhật ký cho ăn (cả bằng một câu nhắn Telegram, người duyệt bấm một chạm), lô thu hoạch có trang truy xuất công khai, worker báo oxy thấp; chỉ bật cho HTX tôm (`ST`) |
+| `dragon-fruit` (HTX Thanh long) | 0.1.0 | Plugin Go ngành thứ ba: vườn và số trụ, nhiều đợt hoa chồng nhau, chong đèn, thị trường xuất khẩu, mã vùng trồng (PUC) và cơ sở đóng gói (PHC) có chứng nhận qua kho tệp của lõi; bật theo HTX (`BT`) |
+| `coop-finance` (Mua chung và cho vay nội bộ) | 0.1.0 | Plugin Go ngang cho mọi HTX: mua chung vật tư có so giá và cho vay nội bộ theo trần vốn |
+| `coop-ledger` (Sổ cái và quyết toán HTX) | 0.1.0 | Plugin Go ngang cho mọi HTX: sổ cái tách giao dịch nội bộ và bên ngoài, quyết toán vụ, phân phối thu nhập cuối năm |
 
 Các app `leaf-purchase`, `farm-supply`, `htx-dashboard` và `hub-mobile` đã đóng băng: vẫn nằm trong repo, không được quảng bá, và kho app ẩn chúng khi `DXOS_LABS` tắt. Nghiệp vụ của ba app đầu đã chuyển vào lõi; `hub-mobile` là trang tải app điện thoại, cũng đang đóng băng.
 

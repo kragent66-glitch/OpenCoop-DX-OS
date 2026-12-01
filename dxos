@@ -756,9 +756,11 @@ PY
 
 # The five stage-demo accounts of cooperative TC (docker/keycloak/realm-agrimarket.json): what `demo accounts` handles when given no name.
 # DEMO_USERS_ST are the three accounts of the shrimp cooperative ST; they are accepted by name (make demo-seed-shrimp names them), never by default.
+# DEMO_USERS_BT are the three accounts of the dragon fruit cooperative BT, accepted the same way (make demo-seed-dragon-fruit names them).
 # `demo accounts` touches only these names, so it can never edit a real person's account. The ids of officer_tc and farmer_tc are fixed in
 # the realm because the seed links the farmer's household to them.
 DEMO_USERS="platform_admin manager_tc accountant_tc officer_tc farmer_tc"; DEMO_USERS_ST="manager_st officer_st farmer_st"
+DEMO_USERS_BT="manager_bt officer_bt farmer_bt"
 demo_spec() {  # <username>: role|htx_code|fixed id|first name|last name
   case "$1" in
     platform_admin) echo "platform_admin|||Quản trị|Nền tảng" ;;
@@ -769,6 +771,9 @@ demo_spec() {  # <username>: role|htx_code|fixed id|first name|last name
     manager_st) echo "manager|ST||Quản lý|HTX Sóc Trăng" ;;
     officer_st) echo "officer|ST||Cán bộ kỹ thuật|Sóc Trăng" ;;
     farmer_st) echo "farmer|ST||Nông dân|Sóc Trăng" ;;
+    manager_bt) echo "manager|BT||Quản lý|HTX Hàm Thuận Nam" ;;
+    officer_bt) echo "officer|BT||Cán bộ kỹ thuật|Hàm Thuận Nam" ;;
+    farmer_bt) echo "farmer|BT||Nông dân|Hàm Thuận Nam" ;;
   esac
 }
 
@@ -789,7 +794,7 @@ demo_accounts() {  # [--reset-otp] [--password <password>] [<username>...]
   [ ${#users[@]} -gt 0 ] || users=($DEMO_USERS)
   # Checked before Keycloak is touched, so a wrong name changes nothing at all.
   for u in "${users[@]}"; do
-    [[ " $DEMO_USERS $DEMO_USERS_ST " == *" $u "* ]] || { echo "Tên '$u' không thuộc các tài khoản demo ($DEMO_USERS $DEMO_USERS_ST); lệnh này không sửa tài khoản khác" >&2; exit 1; }
+    [[ " $DEMO_USERS $DEMO_USERS_ST $DEMO_USERS_BT " == *" $u "* ]] || { echo "Tên '$u' không thuộc các tài khoản demo ($DEMO_USERS $DEMO_USERS_ST $DEMO_USERS_BT); lệnh này không sửa tài khoản khác" >&2; exit 1; }
   done
   for u in "${users[@]}"; do
     IFS='|' read -r role htx fixed_id first last <<<"$(demo_spec "$u")"

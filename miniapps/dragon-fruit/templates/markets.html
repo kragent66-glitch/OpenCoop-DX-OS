@@ -1,0 +1,31 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Thị trường</h1>
+<p>Thị trường quyết định số ngày cách ly của từng loại thuốc và mã số nào lô xuất cần có. Thị trường cần mã vùng trồng thì mọi vườn trong lô phải có mã còn hiệu lực cho thị trường đó; cần mã cơ sở đóng gói thì nơi đóng gói cũng vậy.</p>
+{{with .Data}}{{if .Markets}}<table>
+<thead><tr><th>Mã</th><th>Tên</th><th>Cần mã vùng trồng</th><th>Cần mã cơ sở đóng gói</th><th>Trạng thái</th></tr></thead>
+<tbody>
+{{range .Markets}}<tr>
+<td data-label="Mã">{{.Code}}</td>
+<td data-label="Tên">{{.NameVI}}</td>
+<td data-label="Cần mã vùng trồng">{{if .RequiresPUC}}Có{{else}}Không{{end}}</td>
+<td data-label="Cần mã cơ sở đóng gói">{{if .RequiresPHC}}Có{{else}}Không{{end}}</td>
+<td data-label="Trạng thái">{{if .Active}}<span class="pill">Đang dùng</span>{{else}}<span class="pill neutral">Ngừng</span>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">HTX chưa có thị trường nào.</p>
+<form method="post" action="{{$.Action "/manage/markets/defaults"}}">
+<button type="submit">Thêm sáu thị trường thường dùng (VN, CN, EU, US, JP, KR)</button>
+</form>
+{{end}}{{end}}<h2>Thêm hoặc sửa thị trường</h2>
+<p>Nhập mã đã có để sửa tên và yêu cầu.</p>
+<form method="post" action="{{.Action "/manage/markets"}}">
+<label>Mã (2 chữ in hoa) <input name="code" maxlength="2" pattern="[A-Za-z]{2}" required></label>
+<label>Tên <input name="name_vi" maxlength="60" required></label>
+<label><input type="checkbox" name="requires_puc"> Cần mã vùng trồng</label>
+<label><input type="checkbox" name="requires_phc"> Cần mã cơ sở đóng gói</label>
+<label><input type="checkbox" name="active" checked> Đang dùng</label>
+<button type="submit">Lưu thị trường</button>
+</form>
+{{end}}

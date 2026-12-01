@@ -1,0 +1,19 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "layout"}}<!doctype html>
+<html lang="vi"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/dxos-app.css">
+<link rel="stylesheet" href="{{.Style}}">
+</head>
+<body>
+<main>
+{{if .Error}}<p class="error{{if .Blocked}} gate{{end}}" role="alert">{{if .Blocked}}⛔ {{end}}{{.Error}}</p>
+{{end}}{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>
+{{end}}{{template "content" .}}
+</main>
+</body>
+</html>{{end}}

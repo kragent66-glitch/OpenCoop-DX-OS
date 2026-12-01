@@ -1,0 +1,42 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Vườn thanh long</h1>
+{{with .Data}}{{if .Rows}}<table>
+<thead><tr><th>Mã vườn</th><th>Tên vườn</th><th>Giống</th><th>Số trụ</th><th>Diện tích (m²)</th><th>Mã vùng trồng</th>{{if .CanEdit}}<th>Hộ</th>{{end}}</tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td data-label="Mã vườn" class="variety-{{.Orchard.Variety}}"><a href="{{$.Href (printf "/field/orchards/%s" .Orchard.Code)}}">{{.Orchard.Code}}</a></td>
+<td data-label="Tên vườn">{{.Orchard.Name}}{{if not .Orchard.Active}} (đã ngừng){{end}}</td>
+<td data-label="Giống">{{variety .Orchard.Variety}}</td>
+<td data-label="Số trụ">{{.Orchard.PillarCount}}</td>
+<td data-label="Diện tích (m²)">{{.Orchard.AreaM2}}</td>
+<td data-label="Mã vùng trồng">{{if .Orchard.PUCCode}}{{.Orchard.PUCCode}}{{else}}Chưa có{{end}}</td>
+{{if $.Data.CanEdit}}<td data-label="Hộ">{{if .Household}}{{.Household}}{{else}}Chưa gắn hộ{{end}}</td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="empty">Chưa có vườn nào.</p>
+{{end}}{{if .CanEdit}}<h2>Thêm hoặc sửa vườn</h2>
+<p>Nhập mã vườn đã có để sửa thông tin.</p>
+<form method="post" action="{{$.Action "/manage/orchards"}}">
+<label>Mã vườn <input name="code" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required></label>
+<label>Tên vườn <input name="name" maxlength="80" required></label>
+<label>Giống <select name="variety" required>
+<option value="white">Ruột trắng</option>
+<option value="red">Ruột đỏ</option>
+<option value="yellow">Vỏ vàng</option>
+</select></label>
+<label>Số trụ <input name="pillar_count" type="number" min="1" max="100000" step="1" required></label>
+<label>Diện tích (m²) <input name="area_m2" type="number" min="0" step="1" value="0" required></label>
+<label>Năm trồng <input name="planted_year" type="number" min="1950" max="{{.ThisYear}}" step="1" value="{{.ThisYear}}" required></label>
+<label>Mã vùng trồng <select name="puc_code">
+<option value="">Chưa có</option>
+{{range .Areas}}<option value="{{.Code}}">{{.Code}}</option>
+{{end}}</select></label>
+<label>Hộ <select name="household_id">
+<option value="">Chưa gắn hộ</option>
+{{range .Households}}<option value="{{.ID}}">{{.Name}}</option>
+{{end}}</select></label>
+<button type="submit">Lưu vườn</button>
+</form>
+{{end}}{{end}}{{end}}
