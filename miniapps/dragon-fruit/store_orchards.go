@@ -51,6 +51,7 @@ type LightingLog struct {
 	KWh           float64
 	CostVND       int64
 	AdvancedByHTX bool // the cooperative paid the electricity in advance
+	HouseholdID   string // the orchard's household, for the event of an advance; not a column of the log
 	RecordedBySub string
 	CreatedAt     time.Time
 }
@@ -106,7 +107,7 @@ l.kwh_consumed, l.electricity_cost_vnd, l.advanced_by_htx, l.recorded_by_sub, l.
 FROM lighting_logs l JOIN flowering_cycles c ON c.htx_code = l.htx_code AND c.id = l.cycle_id
 WHERE l.htx_code = $1 AND l.orchard_id = $2::uuid ORDER BY l.started_on DESC, l.created_at DESC LIMIT $3`
 	sqlAddLighting = `INSERT INTO lighting_logs (htx_code, orchard_id, cycle_id, started_on, nights, pillars_lit, kwh_consumed,
-electricity_cost_vnd, advanced_by_htx, recorded_by_sub) VALUES ($1, $2::uuid, $3::uuid, $4::date, $5, $6, $7, $8, $9, $10)`
+electricity_cost_vnd, advanced_by_htx, recorded_by_sub) VALUES ($1, $2::uuid, $3::uuid, $4::date, $5, $6, $7, $8, $9, $10) RETURNING id::text`
 
 	sqlOrchardTotals = `SELECT (SELECT count(*) FROM orchards WHERE htx_code = $1 AND active),
 (SELECT COALESCE(sum(pillar_count), 0) FROM orchards WHERE htx_code = $1 AND active),
@@ -193,10 +194,25 @@ func (s *PgStore) ListLighting(ctx context.Context, htx, orchardID string, limit
 	})
 }
 
+// AddLighting saves the log and, when the cooperative advanced the electricity, its lighting.advanced event, in one
+// transaction (coop-finance follows the advance from it).
 func (s *PgStore) AddLighting(ctx context.Context, htx string, l LightingLog) error {
-	_, err := s.pool.Exec(ctx, sqlAddLighting, htx, l.OrchardID, l.CycleID, l.StartedOn.Format(dateLayout), l.Nights, l.PillarsLit,
-		l.KWh, l.CostVND, l.AdvancedByHTX, l.RecordedBySub)
-	return err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+	err = tx.QueryRow(ctx, sqlAddLighting, htx, l.OrchardID, l.CycleID, l.StartedOn.Format(dateLayout), l.Nights, l.PillarsLit,
+		l.KWh, l.CostVND, l.AdvancedByHTX, l.RecordedBySub).Scan(&l.ID)
+	if err != nil {
+		return err
+	}
+	if l.AdvancedByHTX {
+		if err := enqueueEvent(ctx, tx, htx, topicLightingAdvanced, "lighting:"+l.ID, lightingAdvancedPayload(l)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *PgStore) Totals(ctx context.Context, htx string) (OrchardTotals, error) {
