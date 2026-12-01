@@ -1,0 +1,143 @@
+{
+  "sector": "lychee",
+  "note": "Values the lychee generator needs that reference.json leaves null or does not state (spec 4.1). Each has value, why, confidence.",
+  "values": {
+    "household_count": {
+      "value": {"LN": 40},
+      "why": "Spec 4.2 size of the demo cooperative LN; reference.json gap: no member count of a typical cooperative (two sample cooperatives have 18 to 150+ members).",
+      "confidence": "medium"
+    },
+    "blocks_per_household": {
+      "value": {"counts": [1, 2, 3], "weights": [0.35, 0.4, 0.25]},
+      "why": "Spec 4.2: 1-3 blocks per household; the split is a guess.",
+      "confidence": "low"
+    },
+    "block_area_m2": {
+      "value": {"min": 2500, "max": 12000, "step": 100},
+      "why": "reference.json farm_structure suggests 0.5-3 ha lychee per household (generator suggestion, not sourced); 1-3 blocks of 0.25-1.2 ha each stay inside it.",
+      "confidence": "low"
+    },
+    "tree_density_per_ha": {
+      "value": [300, 400],
+      "why": "reference.json varieties_or_species.tree_density_per_ha: 300-400 trees per ha for intensive grafted trees.",
+      "confidence": "medium"
+    },
+    "early_variety_share": {
+      "value": 0.27,
+      "why": "reference.json varieties: early cultivars 27% of the Bac Ninh lychee area, Thanh Ha main crop 73%.",
+      "confidence": "medium"
+    },
+    "varieties": {
+      "value": {"early": "Vải thiều chín sớm", "main": "Vải thiều Thanh Hà"},
+      "why": "Names of the two groups in reference.json varieties_or_species.varieties; the plugin's own default variety is Vải thiều Thanh Hà.",
+      "confidence": "medium"
+    },
+    "first_harvest_window": {
+      "value": {"early": ["05-25", "06-05"], "main": ["06-10", "07-05"]},
+      "why": "reference.json calendar.harvest_windows for 2026: early from 25 May, main from 10 Jun, season 20 May to 20 Jul (month and day, applied to the season of the anchor); harvest stays in May-July.",
+      "confidence": "medium"
+    },
+    "picking_days_per_block": {
+      "value": {"count": [3, 8], "span_days": 14},
+      "why": "A block is picked on several days within about two weeks; reference.json has no picking schedule.",
+      "confidence": "low"
+    },
+    "yield_kg_per_ha": {
+      "value": {"mean": 3200, "sd": 600, "min": 1800, "max": 5200},
+      "why": "reference.json yield_t_per_ha: about 3.2 t/ha for Bac Ninh 2026 (95,068 t on 29,800 ha), a poor year; the spread is a guess.",
+      "confidence": "medium"
+    },
+    "min_lot_kg": {
+      "value": 40,
+      "why": "Smallest lot of one picking day; no source.",
+      "confidence": "low"
+    },
+    "phi_policy": {
+      "value": {"min_days": 15},
+      "why": "reference.json inputs.phi_policy: PHI is on no readable source; stop all sprays at least 15 days before harvest (field practice, S20/S28). Every product below carries a PHI of at least 15 days.",
+      "confidence": "low"
+    },
+    "spray_products": {
+      "value": [
+        {"name": "Andomec 5EC", "active_ingredient": "abamectin", "phi_days": 15, "unit": "ML_PER_16L", "dose": [8, 12]},
+        {"name": "Ankamec 3.6EC", "active_ingredient": "abamectin", "phi_days": 15, "unit": "ML_PER_16L", "dose": [10, 16]},
+        {"name": "Agrovertin 50EC", "active_ingredient": "abamectin", "phi_days": 15, "unit": "ML_PER_16L", "dose": [8, 12]},
+        {"name": "Emingold 160SC", "active_ingredient": "emamectin benzoate + indoxacarb", "phi_days": 21, "unit": "ML_PER_16L", "dose": [8, 12]},
+        {"name": "Actara 25WG", "active_ingredient": "thiamethoxam", "phi_days": 21, "unit": "G_PER_16L", "dose": [2, 4]},
+        {"name": "Trebon 10EC", "active_ingredient": "etofenprox", "phi_days": 21, "unit": "ML_PER_16L", "dose": [16, 24]},
+        {"name": "Sherpa 25EC", "active_ingredient": "cypermethrin", "phi_days": 21, "unit": "ML_PER_16L", "dose": [12, 20]},
+        {"name": "Ridomil Gold 68WG", "active_ingredient": "metalaxyl + mancozeb", "phi_days": 21, "unit": "G_PER_16L", "dose": [32, 48]},
+        {"name": "Mancozeb 80WP", "active_ingredient": "mancozeb", "phi_days": 15, "unit": "G_PER_16L", "dose": [32, 48]},
+        {"name": "Genol", "active_ingredient": "eugenol", "phi_days": 15, "unit": "ML_PER_16L", "dose": [12, 18]}
+      ],
+      "why": "Trade names and active ingredients from reference.json inputs.pesticides (product-list snippets and advisories; registration for lychee is not confirmed for all of them). PHI is null in the reference: 15 days (the stop-spray practice) for the softer actives, 21 days for the pyrethroid, neonicotinoid and mixed ones. Doses per 16 L tank are typical label ranges, not read from labels.",
+      "confidence": "low"
+    },
+    "spray_programme": {
+      "value": [
+        {"pest": "nhện lông nhung", "products": ["Andomec 5EC"], "from": "01-10", "to": "03-05", "count": 1, "gap_days": [7, 10], "share": 0.5},
+        {"pest": "sương mai", "products": ["Ridomil Gold 68WG", "Mancozeb 80WP", "Genol"], "from": "02-18", "to": "03-05", "count": 2, "gap_days": [18, 24], "share": 0.8},
+        {"pest": "bọ xít nhãn vải", "products": ["Actara 25WG", "Trebon 10EC", "Sherpa 25EC"], "from": "03-01", "to": "04-10", "count": 2, "gap_days": [7, 10], "share": 0.6},
+        {"pest": "sâu đục cuống quả", "products": ["Ankamec 3.6EC", "Agrovertin 50EC", "Emingold 160SC"], "from": "04-18", "to": "05-02", "count": 2, "gap_days": [5, 7], "share": 0.85}
+      ],
+      "why": "reference.json pests_diseases months: mites Jan-Mar, downy blight Feb-Apr (two sprays around flowering), stink bug Feb-May (two sprays 7-10 days apart), fruit borer late Apr-early May (double spray 5-7 days apart). A spray whose date plus PHI would pass the block's first harvest is not made. Shares are guesses.",
+      "confidence": "low"
+    },
+    "unsprayed_block_share": {
+      "value": 0.05,
+      "why": "A few blocks with no spray at all (phi_clear_from stays empty); no source.",
+      "confidence": "low"
+    },
+    "voided_spray_share": {
+      "value": 0.015,
+      "why": "A spray written by mistake and voided (it no longer counts for the PHI gate); no source.",
+      "confidence": "low"
+    },
+    "tank_litres": {
+      "value": {"tank": 16, "m2_per_tank": [110, 170]},
+      "why": "The plugin counts doses per 16 L tank; the area one tank covers on lychee trees is a guess.",
+      "confidence": "low"
+    },
+    "puc_and_ggn": {
+      "value": {"puc_format": "VN-BG-{n:04d}", "puc_first": 101, "ggn_format": "GGN-4056-{n:04d}", "ggn_first": 201, "ggn_household_share": 0.1},
+      "why": "reference.json gaps: APHIS and DAFF orchard code formats are not found; the seed demo uses VN-BG-0001 and GGN-4056-0001, so generated codes start at 101 and 201 and one household in ten holds a GlobalGAP number.",
+      "confidence": "low"
+    },
+    "export": {
+      "value": {
+        "domestic_share": 0.25,
+        "batch_lots": [8, 26],
+        "market_weights": {"CN": 0.63, "JP": 0.13, "US": 0.1, "AU": 0.1, "OTHER": 0.04},
+        "eu_share_of_globalgap_days": 0.2,
+        "packhouses": 6
+      },
+      "why": "reference.json markets: China about 98.8% of Bac Ninh exports in 2025, Japan, US and Australia are the other named markets (Singapore goes under OTHER); the shares for a cooperative with irradiation records are shifted toward them so the pages show them. EU only from GlobalGAP blocks. Lots per batch below the plugin's limit of 40. Packhouse count is a guess (Chu town has 20 coded packhouses).",
+      "confidence": "low"
+    },
+    "irradiation": {
+      "value": {
+        "dose_kgy": [0.4, 0.65],
+        "days_after_harvest": [1, 2],
+        "facilities": {"US": "Trung tâm chiếu xạ Toàn Phát (TPI)", "AU": "Trung tâm Chiếu xạ Hà Nội", "JP": "Trung tâm chiếu xạ Toàn Phát (TPI)"},
+        "jp_share": 0.3
+      },
+      "why": "reference.json markets: US and Australia need irradiation at 400 Gy at least (0.4 kGy; the plugin stores kGy, numeric(6,3), above 0 and up to 999). Facilities are the ones the reference names (Toàn Phát plant approved by APHIS in 2026; Hanoi Irradiation Centre recognised by Australia in 2016). A part of the Japan batches is irradiated too (reference: 3 irradiation facilities inspected). The certificate numbers are fictional.",
+      "confidence": "low"
+    },
+    "hamlets": {
+      "value": ["Thôn Quý Sơn", "Thôn Mỹ An", "Thôn Phượng Sơn", "Thôn Đồng Mơ", "Thôn Cổng Bầu"],
+      "why": "reference.json place.absorbed_units names Quý Sơn, Mỹ An and Phượng Sơn; the seed demo has Mỹ An, Đồng Mơ and Cổng Bầu. The list is for variety, not a gazetteer.",
+      "confidence": "low"
+    },
+    "block_names": {
+      "value": ["Vườn đồi", "Vườn suối", "Vườn nhà", "Vườn cổng", "Đồi cây đa", "Vườn trên", "Vườn dưới", "Bãi mới"],
+      "why": "Plain names of a lychee block; the seed demo uses Vườn đồi 1, Vườn suối.",
+      "confidence": "low"
+    },
+    "bank_bins": {
+      "value": ["970436", "970405", "970415", "970418"],
+      "why": "Real BIN codes of four large banks so a settlement slip can show a VietQR; account numbers are random and belong to nobody.",
+      "confidence": "low"
+    }
+  }
+}
