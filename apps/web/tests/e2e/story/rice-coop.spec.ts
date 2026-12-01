@@ -71,9 +71,9 @@ async function alertOf(app: FrameLocator): Promise<string> {
   return (await alert.count()) > 0 ? (await alert.first().innerText()).trim() : ''
 }
 
-/** The row of the table whose cell `label` holds exactly `text`. */
+/** The row of the table whose cell `label` starts with `text` as a whole word (the code cell of an office role also holds the "Sửa" link, so R1 never matches R10 but "R1 Sửa" does). */
 const rowOf = (app: FrameLocator, label: string, text: string): Locator =>
-  app.locator('tbody tr').filter({ has: app.locator(`td[data-label="${label}"]`, { hasText: new RegExp(`^\\s*${text}\\s*$`) }) })
+  app.locator('tbody tr').filter({ has: app.locator(`td[data-label="${label}"]`, { hasText: new RegExp(`^\\s*${text}(\\s|$)`) }) })
 
 /** The Vietnam calendar day `offset` days from today as the page writes it (dd/mm/yyyy) and as the form does (yyyy-mm-dd). */
 function vietnamDay(offset: number): { iso: string; vi: string } {
@@ -119,7 +119,9 @@ test.describe('rice-coop installed for MX', () => {
     await goTo(manager, 'Thửa ruộng', '/plots')
     const app = appFrame(manager, APP_NAME)
     await expect(app.getByRole('heading', { name: 'Thửa ruộng', level: 1, exact: true })).toBeVisible()
+    await expect(rowOf(app, 'Mã thửa', 'R3')).toHaveCount(1)
     await expect(rowOf(app, 'Mã thửa', 'R3')).toContainText('Luân canh với ao A1')
+    await expect(rowOf(app, 'Mã thửa', 'R1')).toHaveCount(1)
     await expect(rowOf(app, 'Mã thửa', 'R1')).not.toContainText('Luân canh với ao')
     await expectNoOverflow(manager, APP_NAME)
 
