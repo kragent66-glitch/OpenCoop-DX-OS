@@ -11,6 +11,8 @@ import type { ZaloCredentials } from '@/lib/zalo/zalo-types'
 import { JSON_HEADERS, formatVn, zaloCall } from '@/lib/zalo/zalo-api'
 
 const CREDENTIALS_URL = '/api/platform/zalo/credentials'
+// The same alphabet the server accepts for an app id.
+const APP_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 
 /** Tokens are write-only: the page shows the last 4 characters and the expiry, never a token. */
 export function ZaloCredentialsForm() {
@@ -49,6 +51,10 @@ export function ZaloCredentialsForm() {
     }
     // datetime-local has no zone; the token expiry is Vietnam time (+07:00), and the route wants an offset.
     const expiresAt = `${expiresLocal.length === 16 ? `${expiresLocal}:00` : expiresLocal}+07:00`
+    if (appId.trim() && !APP_ID_PATTERN.test(appId.trim())) {
+      toast.error('App ID chỉ gồm chữ, số, dấu gạch dưới hoặc gạch ngang (tối đa 64 ký tự).')
+      return
+    }
     // The webhook fields are optional: an empty one keeps what is stored (the server coalesces it).
     const webhook = {
       ...(appId.trim() ? { app_id: appId.trim() } : {}),
@@ -108,7 +114,7 @@ export function ZaloCredentialsForm() {
           </label>
           <label className={styles.field}>
             Khoá ký webhook
-            <input className={styles.input} type="password" value={webhookKey} onChange={(e) => setWebhookKey(e.target.value)} autoComplete="off" />
+            <input className={styles.input} type="password" value={webhookKey} onChange={(e) => setWebhookKey(e.target.value)} autoComplete="new-password" />
           </label>
           <div className={styles.actions}>
             <button type="submit" className={kit.primary} disabled={busy}>Lưu token</button>

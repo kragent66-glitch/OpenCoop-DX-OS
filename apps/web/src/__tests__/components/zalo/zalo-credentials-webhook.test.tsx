@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import React from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
+import { toast } from 'sonner'
 import { ZaloCredentialsForm } from '@/app/platform/zalo/_components/ZaloCredentialsForm'
 
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
@@ -61,5 +62,24 @@ describe('ZaloCredentialsForm webhook fields', () => {
       webhook_secret: 'signing-key',
     })
     expect(document.body.textContent).not.toContain('signing-key')
+  })
+  it('rejects an app id outside the server alphabet before sending, and says why', async () => {
+    const puts: unknown[] = []
+    global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') puts.push(init.body)
+      return wrap({ configured: false, access_token_last4: null, expires_at: null, updated_at: null, app_id: null, webhook_secret_configured: false })
+    }) as unknown as typeof fetch
+    const { container } = render(<ZaloCredentialsForm />)
+    await screen.findByText('Chưa có token')
+
+    fireEvent.change(container.querySelectorAll('input[type="password"]')[0] as HTMLInputElement, { target: { value: 'a' } })
+    fireEvent.change(container.querySelectorAll('input[type="password"]')[1] as HTMLInputElement, { target: { value: 'b' } })
+    fireEvent.change(container.querySelector('input[type="datetime-local"]') as HTMLInputElement, { target: { value: '2026-12-31T00:00' } })
+    fireEvent.change(screen.getByLabelText('App ID Zalo'), { target: { value: 'bad id!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu token' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(puts).toHaveLength(0)
+    expect(screen.getByLabelText('Khoá ký webhook')).toHaveAttribute('autocomplete', 'new-password')
   })
 })
