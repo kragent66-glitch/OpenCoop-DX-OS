@@ -701,3 +701,10 @@ def test_mattermost_has_its_database_and_runs_on_arm64_hosts():
     assert "CREATE DATABASE mattermost;" in (ROOT / "docker" / "postgres-init.sql").read_text()
     up_chat = (ROOT / "Makefile").read_text().split("\nup-chat:")[1].split("\n\n")[0]
     assert "datname='mattermost'" in up_chat and "create database mattermost" in up_chat
+
+
+def test_n8n_runs_in_vietnam_time_so_scheduled_workflows_fire_on_the_local_clock():
+    env = load_compose(COMPOSE)["n8n"]["environment"]
+    assert "GENERIC_TIMEZONE=Asia/Ho_Chi_Minh" in env and "TZ=Asia/Ho_Chi_Minh" in env
+    # The release file only resets the ports of n8n, so it inherits the environment.
+    assert "environment" not in (load_compose(RELEASE).get("n8n") or {})
