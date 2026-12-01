@@ -5,6 +5,8 @@ import { hashLinkCode } from '@/domain/telegram/link-code'
 import type { ZaloInboundEvent } from '@/domain/zalo/webhook-signature'
 import type { ZaloInboundRepository, ZaloLink } from '@/domain/zalo/ports/ZaloInboundRepository'
 
+/** The longest `msg_id` the relay's media route accepts; a longer one could never be reported done. */
+export const MSG_ID_MAX = 128
 export const TIMESTAMP_WINDOW_MS = 5 * 60 * 1000
 export const LINK_INSTRUCTIONS =
   'Bạn chưa liên kết tài khoản. Mở trang Hồ sơ trong ứng dụng, bấm "Kết nối Zalo" để lấy mã, rồi gửi mã đó cho OA này. Mã chỉ dùng một lần và hết hạn sau 10 phút.'
@@ -23,7 +25,12 @@ export interface ZaloIntake {
 
 export const noZaloIntake: ZaloIntake = { onText: async () => undefined }
 
-/** Decides one verified inbound event: replay window, duplicate, link code, link check, then the intake seam. */
+/**
+ * Decides one verified inbound event: replay window, duplicate, link code, link check, then the intake seam.
+ *
+ * KNOWN LIMIT for task 6b: the dedupe row is committed before the link code, the link lookup and the intake run. If one of them
+ * throws, Zalo retries and the retry is a "duplicate", so that event is lost. For a link code the member just asks for a new
+ * one; once the intake carries a farmer's sentence, delete the row on failure or record it after processing in one transaction. */
 export class ZaloWebhookService {
   constructor(
     private readonly repo: ZaloInboundRepository,
@@ -32,6 +39,7 @@ export class ZaloWebhookService {
   ) {}
 
   async handleEvent(event: ZaloInboundEvent): Promise<ZaloWebhookResult> {
+    if (!event.msgId || event.msgId.length > MSG_ID_MAX) return { outcome: 'ignored' }
     const now = this.now()
     if (!Number.isFinite(event.timestampMs) || Math.abs(now.getTime() - event.timestampMs) > TIMESTAMP_WINDOW_MS) return { outcome: 'stale_timestamp' }
     // Only a linked sender's image is downloaded (media pending); an unlinked one is recorded for dedupe and gets the instructions.

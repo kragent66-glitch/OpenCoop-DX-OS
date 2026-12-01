@@ -11,6 +11,7 @@ import styles from '../telegram/TelegramLinkCard.module.css'
 interface ZaloStatus {
   linked: boolean
   linked_at: string | null
+  available: boolean
 }
 
 async function call<T>(url: string, init: RequestInit): Promise<T> {
@@ -68,12 +69,13 @@ export function ZaloLinkCard() {
   if (loadFailed) {
     return <section aria-label="Kết nối Zalo" className={styles.card}>{heading}<p className={styles.description}>{LOAD_FAILED_MESSAGE}</p></section>
   }
-  if (!status) return null
+  // Nothing to offer while the platform cannot receive Zalo messages: hide the card instead of showing a dead button.
+  if (!status || !status.available) return null
   return (
     <section aria-label="Kết nối Zalo" className={styles.card}>
       {heading}
       <p className={styles.description}>
-        {status.linked ? 'Đã kết nối. Bạn có thể nhắn cho Zalo OA của HTX.' : 'Lấy mã, rồi gửi mã đó cho Zalo OA của HTX để kết nối tài khoản.'}
+        {status.linked ? 'Đã kết nối. Bạn có thể nhắn cho Zalo OA của nền tảng.' : 'Lấy mã, rồi gửi mã đó cho Zalo OA của nền tảng để kết nối tài khoản.'}
       </p>
       <div className={styles.actions}>
         {status.linked ? (
@@ -84,7 +86,7 @@ export function ZaloLinkCard() {
       </div>
       {code && !status.linked && (
         <p className={styles.hint}>
-          Gửi mã này cho OA (dùng một lần, hết hạn sau 10 phút): <code className={styles.code}>{code}</code>{' '}
+          Gửi mã này cho Zalo OA của nền tảng (dùng một lần, hết hạn sau 10 phút): <code className={styles.code}>{code}</code>{' '}
           <Button variant="secondary" onClick={copy} disabled={busy}>{copied ? 'Đã sao chép' : 'Sao chép'}</Button>
         </p>
       )}

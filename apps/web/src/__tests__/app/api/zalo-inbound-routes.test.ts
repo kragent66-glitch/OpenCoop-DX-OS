@@ -17,13 +17,16 @@ import { requirePlatformAdmin } from '@/lib/api/platform'
 import { FakeZaloRepository } from '../../../../__tests__/__mocks__/zalo-fakes'
 import { FakeZaloInboundRepository } from '../../../../__tests__/__mocks__/zalo-inbound-fakes'
 
-const state = { creds: new FakeZaloRepository(), inbound: new FakeZaloInboundRepository(), now: new Date() }
+const state = { creds: new FakeZaloRepository(), inbound: new FakeZaloInboundRepository(), now: new Date(), verified: true }
 
 jest.mock('@/lib/api/internal-zalo-auth', () => ({ requireZaloCaller: jest.fn() }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
 jest.mock('@/lib/api/platform', () => ({ requirePlatformAdmin: jest.fn() }))
 jest.mock('@/auth', () => ({ auth: jest.fn(async () => ({ user: { name: 'Lê Thị Hoa' } })) }))
-jest.mock('@/domain/zalo/webhook-signature', () => ({ verifyAndParseZaloEvent: jest.fn() }))
+jest.mock('@/domain/zalo/webhook-signature', () => ({
+  verifyAndParseZaloEvent: jest.fn(),
+  get ZALO_INBOUND_VERIFIED() { return state.verified },
+}))
 jest.mock('@/application/zalo/zalo-services', () => {
   const { ZaloCredentialService: Creds } = jest.requireActual('@/application/zalo/ZaloCredentialService')
   const { ZaloLinkService: Links } = jest.requireActual('@/application/zalo/ZaloLinkService')
@@ -49,6 +52,7 @@ beforeEach(() => {
   state.creds = new FakeZaloRepository()
   state.inbound = new FakeZaloInboundRepository()
   state.now = new Date('2026-12-01T03:00:00Z')
+  state.verified = true
 })
 
 async function configure() {
@@ -67,6 +71,18 @@ describe('POST /api/public/zalo/webhook', () => {
     expect((await postWebhook(post('x'.repeat(65_537)), undefined)).status).toBe(413)
     expect((await postWebhook(post('x'.repeat(65_536)), undefined)).status).toBe(200)
     expect((await postWebhook(post('x', { 'content-length': '70000' }), undefined)).status).toBe(413)
+  })
+
+  it('stops reading a body with no Content-Length at 65 537 bytes', async () => {
+    await configure()
+    verify.mockReturnValue({ status: 'ok', event: null })
+    let pulled = 0
+    const chunk = new Uint8Array(16_384).fill(120)
+    const stream = new ReadableStream<Uint8Array>({ pull(controller) { pulled += chunk.length; controller.enqueue(chunk) } })
+    const request = new Request('http://x/api/public/zalo/webhook', { method: 'POST', body: stream, duplex: 'half' } as RequestInit)
+    expect((await postWebhook(request, undefined)).status).toBe(413)
+    expect(pulled).toBeLessThanOrEqual(65_536 + 3 * 16_384) // a few chunks of read-ahead, never the endless stream
+    expect(verify).not.toHaveBeenCalled()
   })
 
   it('refuses every request with 503 ZALO_INBOUND_NOT_VERIFIED while the formula is unconfirmed, and writes nothing', async () => {
@@ -115,18 +131,53 @@ describe('POST /api/public/zalo/webhook', () => {
 describe('link routes', () => {
   it('issues a 16 character code expiring in ten minutes, links on the code and unlinks', async () => {
     ;(requireTenant as jest.Mock).mockResolvedValue({ userId: 'kc-1', role: 'farmer', htxCode: 'ST', htxProfileId: 'h' })
+    await configure()
     const res = await postLink(json('POST'), undefined)
     const { data } = await res.json()
     expect(res.status).toBe(201)
     expect(data.code).toHaveLength(16)
     expect(data.expires_at).toBe(new Date(state.now.getTime() + 600_000).toISOString())
-    expect((await (await getLinkStatus(json('GET'), undefined)).json()).data).toEqual({ linked: false, linked_at: null })
+    expect((await (await getLinkStatus(json('GET'), undefined)).json()).data).toEqual({ linked: false, linked_at: null, available: true })
     verify.mockReturnValue({ status: 'ok', event: { msgId: 'c1', zaloUserId: 'z-1', kind: 'text', text: data.code, imageUrl: null, timestampMs: state.now.getTime() } })
-    await configure()
     await postWebhook(post('{}'), undefined)
     expect((await (await getLinkStatus(json('GET'), undefined)).json()).data.linked).toBe(true)
     expect((await (await deleteLink(json('DELETE'), undefined)).json()).data).toEqual({ unlinked: true })
     expect((await (await getLinkStatus(json('GET'), undefined)).json()).data.linked).toBe(false)
+  })
+})
+
+describe('link availability', () => {
+  const signIn = () => (requireTenant as jest.Mock).mockResolvedValue({ userId: 'kc-1', role: 'farmer', htxCode: 'ST', htxProfileId: 'h' })
+  const status = async () => (await (await getLinkStatus(json('GET'), undefined)).json()).data
+
+  it('is unavailable until the app id, the key AND the confirmed seam are all there', async () => {
+    signIn()
+    expect((await status()).available).toBe(false) // nothing configured
+    await configure()
+    state.verified = false
+    expect((await status()).available).toBe(false) // configured, seam not confirmed
+    state.verified = true
+    expect((await status()).available).toBe(true)
+  })
+
+  it('refuses a code with 409 ZALO_INBOUND_UNAVAILABLE and writes no code row while unavailable', async () => {
+    signIn()
+    await configure()
+    state.verified = false
+    const res = await postLink(json('POST'), undefined)
+    expect(res.status).toBe(409)
+    expect((await res.json()).error.code).toBe('ZALO_INBOUND_UNAVAILABLE')
+    expect(state.inbound.codes.size).toBe(0)
+    state.verified = true
+    state.creds = new FakeZaloRepository() // no app id and key
+    expect((await postLink(json('POST'), undefined)).status).toBe(409)
+    expect(state.inbound.codes.size).toBe(0)
+  })
+
+  it('still lets a member unlink while unavailable', async () => {
+    signIn()
+    state.verified = false
+    expect((await (await deleteLink(json('DELETE'), undefined)).json()).data).toEqual({ unlinked: false })
   })
 })
 
@@ -179,9 +230,11 @@ describe('platform admin credentials', () => {
     expect(state.creds.stored?.webhookSecretEnc).not.toContain('sekret')
   })
 
-  it('refuses a non-numeric app id', async () => {
+  it('refuses an app id with spaces or over 64 characters', async () => {
     ;(requirePlatformAdmin as jest.Mock).mockResolvedValue({ userId: 'admin-1' })
-    const res = await putAdminCredentials(json('PUT', { access_token: 'a', refresh_token: 'r', expires_at: '2026-12-02T00:00:00Z', app_id: 'x y' }), undefined)
-    expect(res.status).toBe(400)
+    const bad = (app_id: string) => putAdminCredentials(json('PUT', { access_token: 'a', refresh_token: 'r', expires_at: '2026-12-02T00:00:00Z', app_id }), undefined)
+    expect((await bad('x y')).status).toBe(400)
+    expect((await bad('a'.repeat(65))).status).toBe(400)
+    expect((await bad('app_1-Z')).status).toBe(200) // the shape of an app id is not confirmed, so letters are allowed
   })
 })

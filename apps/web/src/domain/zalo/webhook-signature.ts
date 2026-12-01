@@ -10,10 +10,24 @@
 // not used. Everything else of the inbound path is built behind this one function: it is the only place to change once the
 // formula and the event shapes are read from the official page (then also fill ZALO_MEDIA_HOSTS in platform/zalo).
 
+/**
+ * The one switch of the inbound path. It stays false until `verifyAndParseZaloEvent` below is written from Zalo's official
+ * documentation (and `ZALO_MEDIA_HOSTS` in platform/zalo is filled). While it is false the profile cards are hidden and no
+ * link code is issued, so no member is shown a feature that cannot work. The person who fills in the seam flips it.
+ *
+ * Things to check on the official page when filling the seam (they may need more than the function body):
+ * - an image event may carry several attachments under one `msg_id`: then `ZaloInboundEvent`, the primary key of
+ *   `platform.zalo_inbound` and the media lease rows must change, not only this function;
+ * - `msgId` is at most 128 characters (`MSG_ID_MAX`); the service ignores a longer one;
+ * - the signature, the 5 minute window and the dedupe by `msg_id` are already built around it.
+ */
+export const ZALO_INBOUND_VERIFIED = false
+
 export type ZaloInboundKind = 'text' | 'image'
 
 /** An event reduced to what the service needs. `timestampMs` is the event time in epoch milliseconds. */
 export interface ZaloInboundEvent {
+  /** 1 to 128 characters (`MSG_ID_MAX`). */
   msgId: string
   zaloUserId: string
   kind: ZaloInboundKind

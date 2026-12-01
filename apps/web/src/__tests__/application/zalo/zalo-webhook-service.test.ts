@@ -97,6 +97,14 @@ describe('ZaloWebhookService.handleEvent', () => {
     expect(repo.inbound[0]).toMatchObject({ mediaStatus: 'none', imageUrl: null })
   })
 
+  it('ignores an event whose msg_id is empty or longer than 128 characters, and writes nothing', async () => {
+    const { service, repo } = setup()
+    expect((await service.handleEvent(text('x'.repeat(129), 'a'))).outcome).toBe('ignored')
+    expect((await service.handleEvent(text('', 'a'))).outcome).toBe('ignored')
+    expect((await service.handleEvent(text('x'.repeat(128), 'a'))).outcome).toBe('link_instructions')
+    expect(repo.inbound).toHaveLength(1)
+  })
+
   it('stores only the hash of a code', async () => {
     const { links, repo } = setup()
     const { code } = await links.createUserCode(actor)
