@@ -120,3 +120,61 @@ func TestStageDoneDayIsValidatedBeforeItIsCompared(t *testing.T) {
 	form.Set("done_on", "9999-01-01")
 	contains(t, do(server, "POST", "/seasons/DX2627/stages", officer, form), "tương lai")
 }
+
+// The sowing that is recorded is done: on the sowing day or earlier its stage is marked, so the season page does not call it overdue.
+func TestPlantingMarksTheSowingStageDoneUnlessItIsInTheFuture(t *testing.T) {
+	server, store, _ := seeded(t)
+	ctx := context.Background()
+	planting := func(plot, sowed string) url.Values {
+		return url.Values{"plot_code": {plot}, "variety": {"ST25"}, "duration_days": {"95"}, "sowed_on": {sowed}}
+	}
+	mustStatus(t, do(server, "POST", "/seasons/DX2627/plantings", officer, planting("R2", "2026-12-01")), 303) // today
+	mustStatus(t, do(server, "POST", "/seasons/DX2627/plantings", officer, planting("R3", "2026-12-03")), 303) // two days ahead
+	_, _, stages, _, _ := store.Season(ctx, "MX", "DX2627")
+	done := map[string]string{}
+	for _, s := range stages {
+		if s.Stage == "SOWING" {
+			done[s.PlotCode] = s.DoneOn
+		} else if s.DoneOn != "" && s.PlotCode != "R1" {
+			t.Errorf("a stage other than the sowing is done: %+v", s)
+		}
+	}
+	if done["R1"] != "2026-11-21" || done["R2"] != "2026-12-01" || done["R3"] != "" {
+		t.Errorf("sowing done days = %v", done)
+	}
+	// and the page shows no overdue sowing for them
+	if body := do(server, "GET", "/seasons/DX2627", officer, nil).Body.String(); strings.Contains(body, "quá hạn") {
+		t.Error("the season page calls a recorded sowing overdue")
+	}
+}
+
+// The dashboard card counts the stages of the next seven days (today to today + 6), not the sowing, and not a stage already done.
+func TestStagesCardSpansSevenDaysAndSkipsTheSowing(t *testing.T) {
+	_, store, _ := seeded(t)
+	ctx := context.Background()
+	today := "2026-12-01"
+	if err := store.AddPlanting(ctx, "MX", Planting{SeasonCode: "DX2627", PlotCode: "R2", Variety: "ST25", DurationDays: 95, SowedOn: today}, today, "o1", "n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddPlanting(ctx, "MX", Planting{SeasonCode: "DX2627", PlotCode: "R3", Variety: "ST25", DurationDays: 95, SowedOn: addDays(today, 3)}, today, "o1", "n"); err != nil {
+		t.Fatal(err) // its sowing is planned in three days and not done: still not a due stage (the worker leaves the sowing out too)
+	}
+	move := func(plot, stage, day string) {
+		if err := store.SaveStage(ctx, "MX", "DX2627", plot, stage, &day, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move("R1", "TILLERING", addDays(today, 6))  // counted
+	move("R1", "PANICLE", addDays(today, 7))    // the eighth day: not counted
+	move("R1", "FLOWERING", addDays(today, -1)) // past: not counted
+	move("R2", "TILLERING", today)              // counted
+	move("R2", "PANICLE", addDays(today, 3))    // done: not counted
+	done := "2026-12-01"
+	if err := store.SaveStage(ctx, "MX", "DX2627", "R2", "PANICLE", nil, &done); err != nil {
+		t.Fatal(err)
+	}
+	o, err := store.Overview(ctx, "MX", today)
+	if err != nil || o.StagesDue != 2 {
+		t.Errorf("stages due = %+v, %v (R2 sowing is done today and is not a due stage either way)", o, err)
+	}
+}

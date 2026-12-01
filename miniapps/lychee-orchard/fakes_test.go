@@ -129,31 +129,54 @@ func (f *fakeStore) Products(_ context.Context, htx string) ([]Product, error) {
 	return out, f.fail("Products")
 }
 
-func (f *fakeStore) SaveProduct(_ context.Context, htx string, p Product) (Product, error) {
+// undoProducts restores the products when a hook fails (the other tables are covered by hooked's snapshot).
+func (f *fakeStore) undoProducts(htx string, before []Product) { f.products[htx] = before }
+
+func (f *fakeStore) SaveProduct(ctx context.Context, htx string, p Product, hook TxHook) (Product, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := validateProduct(p); err != nil {
 		return Product{}, err
 	}
+	before := append([]Product(nil), f.products[htx]...)
+	var saved Product
+	var err error
 	for i, old := range f.products[htx] {
 		if old.Name == p.Name {
+			previous := f.products[htx][i]
 			f.products[htx][i].ActiveIngredient, f.products[htx][i].PhiDays = p.ActiveIngredient, p.PhiDays
-			return f.products[htx][i], f.fail("SaveProduct")
+			saved = f.products[htx][i]
+			err = runHook(ctx, hook, TxResult{Product: &saved, Previous: &previous})
+			break
 		}
 	}
-	f.nextID++
-	p.ID = fmt.Sprintf("00000000-0000-4000-8000-%012d", f.nextID)
-	p.Approved = true
-	f.products[htx] = append(f.products[htx], p)
-	return p, f.fail("SaveProduct")
+	if saved.ID == "" {
+		f.nextID++
+		p.ID = fmt.Sprintf("00000000-0000-4000-8000-%012d", f.nextID)
+		p.Approved = true
+		f.products[htx] = append(f.products[htx], p)
+		saved = p
+		err = runHook(ctx, hook, TxResult{Product: &saved})
+	}
+	if err != nil {
+		f.undoProducts(htx, before)
+		return Product{}, err
+	}
+	return saved, f.fail("SaveProduct")
 }
 
-func (f *fakeStore) SetApproval(_ context.Context, htx, id string, approved bool) error {
+func (f *fakeStore) SetApproval(ctx context.Context, htx, id string, approved bool, hook TxHook) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i := range f.products[htx] {
 		if f.products[htx][i].ID == id {
+			previous := f.products[htx][i]
 			f.products[htx][i].Approved = approved
+			now := f.products[htx][i]
+			if err := runHook(ctx, hook, TxResult{Product: &now, Previous: &previous}); err != nil {
+				f.products[htx][i] = previous
+				return err
+			}
 			return f.fail("SetApproval")
 		}
 	}
@@ -200,7 +223,7 @@ func (f *fakeStore) blockSprays(htx, block string) []Spray {
 	return out
 }
 
-func (f *fakeStore) recompute(htx, block string) (newly, cleared []string) {
+func (f *fakeStore) recompute(htx, block string) (newly, cleared []string, in map[string]LotBatch) {
 	var blockLots []HarvestLot
 	for _, l := range f.lots[htx] {
 		if l.BlockCode == block {
@@ -219,12 +242,18 @@ func (f *fakeStore) recompute(htx, block string) (newly, cleared []string) {
 		case now[l.Code] && !l.PhiBreach:
 			newly = append(newly, l.Code)
 			f.lots[htx][i].PhiBreach = true
+			if l.ExportBatchCode != "" {
+				if in == nil {
+					in = map[string]LotBatch{}
+				}
+				in[l.Code] = LotBatch{Code: l.ExportBatchCode, Closed: f.batches[htx][f.batchIndex(htx, l.ExportBatchCode)].Status == "CLOSED"}
+			}
 		case !now[l.Code] && l.PhiBreach:
 			cleared = append(cleared, l.Code)
 			f.lots[htx][i].PhiBreach = false
 		}
 	}
-	return newly, cleared
+	return newly, cleared, in
 }
 
 func (f *fakeStore) RecordSpray(ctx context.Context, htx string, in SprayInput, today string, hook TxHook) (SprayResult, error) {
@@ -236,7 +265,7 @@ func (f *fakeStore) RecordSpray(ctx context.Context, htx string, in SprayInput, 
 	if !inWindow(in.SprayedOn, today, sprayBackDays) {
 		return SprayResult{}, &WindowError{"sprayed_on", addDays(today, -sprayBackDays), today}
 	}
-	if in.DoseAmount <= 0 || (in.DoseUnit != "ML_PER_16L" && in.DoseUnit != "G_PER_16L") || in.Tanks < 1 || in.Tanks > 500 {
+	if !sprayDoseOK(in.DoseAmount) || (in.DoseUnit != "ML_PER_16L" && in.DoseUnit != "G_PER_16L") || in.Tanks < 1 || in.Tanks > 500 {
 		return SprayResult{}, &RuleError{"Liều pha phải lớn hơn 0, đơn vị ml hoặc g trên bình 16 lít, số bình từ 1 đến 500."}
 	}
 	var result SprayResult
@@ -261,9 +290,9 @@ func (f *fakeStore) RecordSpray(ctx context.Context, htx string, in SprayInput, 
 			ProductName: product.Name, DoseAmount: in.DoseAmount, DoseUnit: in.DoseUnit, Tanks: in.Tanks, PhiDays: product.PhiDays,
 			PhiUntil: addDays(in.SprayedOn, product.PhiDays), RecordedBySub: in.RecordedBySub, RecordedByName: in.RecordedByName}
 		f.sprays[htx] = append(f.sprays[htx], x)
-		newly, _ := f.recompute(htx, x.BlockCode)
+		newly, _, in := f.recompute(htx, x.BlockCode)
 		result = SprayResult{Spray: x, Breached: newly}
-		return TxResult{Spray: &x, SprayID: x.ID, Breached: newly}, nil
+		return TxResult{Spray: &x, SprayID: x.ID, Breached: newly, BreachedIn: in}, nil
 	})
 	if err != nil {
 		return SprayResult{}, err
@@ -290,9 +319,9 @@ func (f *fakeStore) VoidSpray(ctx context.Context, htx, id, reason, bySub string
 				return TxResult{}, &RuleError{"Dòng phun này đã huỷ."}
 			}
 			f.sprays[htx][i].Voided = true
-			newly, cleared := f.recompute(htx, s.BlockCode)
+			newly, cleared, in := f.recompute(htx, s.BlockCode)
 			result = VoidResult{Breached: newly, Cleared: cleared}
-			return TxResult{SprayID: id, Breached: newly, Cleared: cleared}, nil
+			return TxResult{SprayID: id, Breached: newly, Cleared: cleared, BreachedIn: in}, nil
 		}
 		return TxResult{}, &RuleError{"Không tìm thấy dòng phun."}
 	})
@@ -480,17 +509,22 @@ func (f *fakeStore) RemoveLot(_ context.Context, htx, batch, lot string) error {
 	return &RuleError{"Lô thu hoạch " + lot + " không nằm trong lô xuất khẩu này."}
 }
 
-func (f *fakeStore) SaveIrradiation(_ context.Context, htx, batch string, r Irradiation) error {
+func (f *fakeStore) SaveIrradiation(ctx context.Context, htx, batch string, r Irradiation, hook TxHook) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if r.On == "" || r.DoseKgy <= 0 || r.DoseKgy >= 1000 || strings.TrimSpace(r.Facility) == "" || strings.TrimSpace(r.CertNo) == "" {
+	if !irradiationDayOK(r.On) || !irradiationDoseOK(r.DoseKgy) || strings.TrimSpace(r.Facility) == "" || strings.TrimSpace(r.CertNo) == "" {
 		return &RuleError{"Hồ sơ chiếu xạ cần đủ bốn mục: cơ sở (tối đa 120 ký tự), ngày, liều kGy (lớn hơn 0), số giấy chứng nhận (tối đa 60 ký tự)."}
 	}
 	i, err := f.openBatch(htx, batch)
 	if err != nil {
 		return err
 	}
+	before := f.batches[htx][i].Irradiation
 	f.batches[htx][i].Irradiation = &r
+	if err := runHook(ctx, hook, TxResult{BatchCode: batch, Irradiation: &r}); err != nil {
+		f.batches[htx][i].Irradiation = before
+		return err
+	}
 	return f.fail("SaveIrradiation")
 }
 
@@ -528,7 +562,7 @@ func TestFakeStoreAppliesTheSameRules(t *testing.T) {
 	if err := f.SaveBlock(ctx, htx, Block{Code: "B1", Name: "Vườn 1", PUC: "VN-1", GlobalGAP: "GG-1"}); err != nil {
 		t.Fatal(err)
 	}
-	product, _ := f.SaveProduct(ctx, htx, Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: 7})
+	product, _ := f.SaveProduct(ctx, htx, Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: 7}, nil)
 	lotIn := LotInput{BlockCode: "B1", HarvestedOn: "2026-11-30", QuantityKg: 100, Source: "form", RecordedBySub: "u1", RecordedByName: "An"}
 
 	lot, err := f.RecordLot(ctx, htx, lotIn, today, nil)
@@ -569,7 +603,7 @@ func TestHooksReceiveWhatWasWritten(t *testing.T) {
 	ctx, htx, today := context.Background(), "LN", "2026-12-01"
 	f := newFakeStore()
 	_ = f.SaveBlock(ctx, htx, Block{Code: "B1", Name: "Vườn 1"})
-	product, _ := f.SaveProduct(ctx, htx, Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: 7})
+	product, _ := f.SaveProduct(ctx, htx, Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: 7}, nil)
 	var got TxResult
 	take := func(_ context.Context, w TxResult) error { got = w; return nil }
 	lot, err := f.RecordLot(ctx, htx, LotInput{BlockCode: "B1", HarvestedOn: "2026-11-30", QuantityKg: 10, Source: "form"}, today, take)
@@ -596,7 +630,7 @@ func TestOwnerSubIsCheckedUnderTheBlockLock(t *testing.T) {
 	f := newFakeStore()
 	_ = f.SaveBlock(ctx, htx, Block{Code: "B1", Name: "Vườn 1", HouseholdID: "hh1", HouseholdUserID: "farmer-1"})
 	_ = f.SaveBlock(ctx, htx, Block{Code: "B2", Name: "Vườn 2"}) // no household
-	product, _ := f.SaveProduct(ctx, htx, Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: 3})
+	product, _ := f.SaveProduct(ctx, htx, Product{Name: "Thuốc A", ActiveIngredient: "abc", PhiDays: 3}, nil)
 	spray := func(block, owner string) error {
 		_, err := f.RecordSpray(ctx, htx, SprayInput{BlockCode: block, SprayedOn: today, ProductID: product.ID, DoseAmount: 1, DoseUnit: "G_PER_16L", Tanks: 1, OwnerSub: owner}, today, nil)
 		return err

@@ -74,9 +74,10 @@ Mọi Epic và User Story trong lộ trình v2.0 bám sát 4 nguyên lý cốt l
 * **Mục tiêu PO:** Mở rộng ra nhiều ngành nông-lâm-thủy sản Việt Nam theo mô hình ma trận **Plugin Ngành Dọc + Plugin Bổ trợ Ngang** và thu hút cộng đồng viết plugin.
 * **Epics & User Stories:**
   * **Epic 4.0 (Hoàn thiện `shrimp-farm` v1.0 & Bộ Plugin Tài chính HTX dùng chung — [đặc tả chi tiết](./specs/2026-11-30-shrimp-farm-v1-and-coop-plugins-design.md)):** Nâng cấp `shrimp-farm` lên trọn quy trình `Q0 → Q9` (tuyến kênh, giống kiểm dịch, thuốc thủy sản & Khóa đỏ 3 điểm, cân cỡ `con/kg`), đồng thời phát hành 2 plugin bổ trợ ngang bằng Go dùng chung cho mọi HTX theo Luật HTX 2023 & NĐ 113/2024: **`coop-finance`** (mua chung & cho vay nội bộ trần 5%) và **`coop-ledger`** (quyết toán cấn trừ & chia thu nhập Điều 86).
-  * **Epic 4.1 (Bộ Plugin Chính thức Mở rộng):** Phát hành `lychee-orchard` (Vải thiều xuất khẩu/GlobalGAP/chiếu xạ) và `rice-coop` (Lúa gạo/lịch thời vụ/tín chỉ carbon/lúa-tôm) cắm chung vào `coop-finance` và `coop-ledger`.
-  * **Epic 4.2 (`dxos-sdk` Độc lập):** Đóng gói CLI `dxos init --template python|node|go`, bộ giả lập Gateway/SSO local và kiểm tra chuẩn `REUSE 3.3` + `manifest.schema.json` tự động.
+  * **Epic 4.1 (Bộ Plugin Chính thức Mở rộng) — xong (1.41.0, 1.42.0):** Phát hành `lychee-orchard` (Vải thiều xuất khẩu/GlobalGAP/chiếu xạ) và `rice-coop` (Lúa gạo/lịch thời vụ/AWD/lúa-tôm); cả hai phát sự kiện mà `coop-finance` và `coop-ledger` có thể nhận; nối vào sổ là bước sau. Số đo AWD chỉ được ghi làm bằng chứng; giao dịch và tính toán tín chỉ carbon chưa làm.
+  * **Epic 4.2 (`dxos-sdk` Độc lập) — xong (1.40.0):** Đóng gói CLI `dxos init --template python|node|go`, bộ giả lập Gateway/SSO local và kiểm tra chuẩn `REUSE 3.3` + `manifest.schema.json` tự động.
 * **Nghiệm thu (DoD):** Ít nhất 4 ngành chạy độc lập trên cùng 1 Lõi; dev ngoài tạo xong khung 1 plugin chạy được dưới 5 phút.
+* **Trạng thái (2026-12-01):** Giai đoạn 4 đã triển khai trong 1.39.0 đến 1.42.0 (trang Nông hộ dùng chung, `dxos-cli`, `lychee-orchard`, `rice-coop`, HTX `LN` và `MX`; bốn ngành chạy trên một lõi, job CI `sector-acceptance` đo 15,3 phút). Chưa kiểm: khoá cách ly dưới tải song song thật ngoài test Postgres; hệ số mốc sinh trưởng của lúa; giới hạn liều chiếu xạ; `make demo-up` trên stack sạch (việc của chủ dự án). Đường nâng cấp 1.38.x đến 1.42.0: `docs/dev-setup.md`. Chi tiết: [đặc tả](./specs/2026-12-01-v2-phase4-sectors-and-sdk-design.md), "Ghi chú sau triển khai".
 
 ---
 

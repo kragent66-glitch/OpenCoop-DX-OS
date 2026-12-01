@@ -7,7 +7,6 @@ import (
 	"context"
 	"net/http"
 	"regexp"
-	"strconv"
 )
 
 var (
@@ -144,13 +143,17 @@ func (s *Server) removeBatchLot(w http.ResponseWriter, r *http.Request, c Claims
 }
 
 func (s *Server) saveIrradiation(w http.ResponseWriter, r *http.Request, c Claims) {
-	dose, err := strconv.ParseFloat(trimmed(r.Form.Get("dose_kgy")), 64)
+	dose, err := parseFinite(trimmed(r.Form.Get("dose_kgy")))
 	irr := Irradiation{Facility: trimmed(r.Form.Get("facility")), On: r.Form.Get("irradiated_on"), DoseKgy: dose, CertNo: trimmed(r.Form.Get("cert_no"))}
 	s.batchAction(w, r, c, func(ctx context.Context, code string) error {
 		if err != nil {
 			return &RuleError{"Liều chiếu xạ là số kGy lớn hơn 0."}
 		}
-		return s.store.SaveIrradiation(ctx, c.Htx, code, irr)
+		who := auditCaller(c)
+		return s.store.SaveIrradiation(ctx, c.Htx, code, irr, hook(func(ctx context.Context, w TxResult) error {
+			return s.core.RecordAudit(ctx, who, auditIrradiation, "batch:"+w.BatchCode, map[string]any{"facility": irr.Facility, "irradiated_on": irr.On,
+				"dose_kgy": irr.DoseKgy, "cert_no": irr.CertNo, "recorded_by_sub": c.Sub})
+		}))
 	})
 }
 

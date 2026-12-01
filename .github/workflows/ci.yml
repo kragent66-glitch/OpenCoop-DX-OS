@@ -1094,13 +1094,13 @@ jobs:
         if: always()
         run: rm -rf platform/cli/build platform/cli/*.egg-info
 
-  # ─── Sector acceptance: the household page for every cooperative and the lychee plugin, on a stack of its own ───
-  # A job of its own, so the 35 minutes of apps-smoke and the 25 of browser-store are not touched. Budget (docs/dev-setup.md, "Job
-  # sector-acceptance"): about 20 minutes estimated before the first run, of the 45 allowed; task 8 replaces it with the measured time.
+  # ─── Sector acceptance: the household page for every cooperative and the lychee and rice plugins, on a stack of its own ───
+  # A job of its own, so the 35 minutes of apps-smoke and the 25 of browser-store are not touched. Measured (docs/dev-setup.md, "Job
+  # sector-acceptance"): 15.3 minutes on the green run of the last head of PR #186; the ceiling is 1.5 times that, rounded up to 5.
   sector-acceptance:
     name: Sector Acceptance
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     needs: [lint, changes]
     if: needs.changes.outputs.stack == 'true'
     env:

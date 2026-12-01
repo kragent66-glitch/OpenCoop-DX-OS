@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 # Giai đoạn 4 (v2): Nhân rộng đa ngành và SDK cộng đồng — thiết kế
 
-- **Trạng thái:** Bản nháp đã qua một lần rà soát độc lập (2026-12-01) và đã sửa theo kết luận của người điều phối. Chủ dự án đã giao quyền duyệt; các điểm tự quyết và các điểm cần báo chủ dự án ở §9 chờ ông xem lại sau.
+- **Trạng thái:** Đã triển khai trong 1.39.0 đến 1.42.0 (2026-12-01); xem "Ghi chú sau triển khai" ở cuối. Bản nháp đã qua một lần rà soát độc lập (2026-12-01) và đã sửa theo kết luận của người điều phối. Chủ dự án đã giao quyền duyệt; các điểm tự quyết và các điểm cần báo chủ dự án ở §9 chờ ông xem lại sau.
 - **Nguồn:** `docs/product-roadmap-v2.md` (PHASE 4, ma trận rủi ro), ADR 0006 (quyết định 1, 5, 6), spec `docs/specs/2026-11-30-shrimp-farm-v1-and-coop-plugins-design.md` (Epic 4.0), spec Giai đoạn 3 `docs/specs/2026-12-01-v2-phase3-agentic-workshop-design.md`, khảo sát `scratchpad/phase4-facts.md`.
 - **Nền:** `origin/main` = `69a103f1` (gồm Giai đoạn 3 việc 7, PR #179), lõi `1.37.0` (`apps/web/package.json`). Giai đoạn 4 bắt đầu sau khi bản 1.38.0 (nghiệm thu Giai đoạn 3) phát hành. Đường dẫn `file:line` dưới đây tính trên `69a103f1`.
 
@@ -644,25 +644,23 @@ Mã, số điện thoại và id đã kiểm không trùng trên main và PR #17
   - lúa: ghi số đo AWD lần hai cùng ngày → 409; `farmer_mx` ghi số đo cho thửa của hộ khác → 403; một lô mới → `RICE_LOT_RECORDED` và `app.rice-coop.harvest_lot.recorded` trong `core.outbox`.
 - Test tĩnh mới `platform/tests/test_sector_demos.py` (không sửa `test_smoke_scripts.py`): thứ tự bước của hai script seed; `ln-htx.sql`, `mx-htx.sql` khớp mã, tên, id farmer với realm và `dxos`; `Makefile` có hai đích và `demo-up` gọi chúng; `test_realm_policy.py` có sáu tài khoản mới; job `sector-acceptance` có `timeout-minutes` và gọi `smoke-sectors.sh`.
 
-**Job CI mới `sector-acceptance` (`ci.yml`, đặt ngay trước job `sdk-quickstart` ở cuối tệp; không sửa `apps-smoke`, `browser-store`):** `runs-on: ubuntu-latest`, `timeout-minutes: 45`, cùng chuỗi dựng stack như `browser-store` (checkout, `make platform-up`, `npm run seed`, `make web-up`, Chromium). Thứ tự bước (smoke trước, vì nó cài rồi `--purge`; phần còn lại để app ở trạng thái đã cài):
+**Job CI mới `sector-acceptance` (`ci.yml`, đặt ngay trước job `sdk-quickstart` ở cuối tệp; không sửa `apps-smoke`, `browser-store`):** `runs-on: ubuntu-latest`, `timeout-minutes: 25` (đã đo, xem dưới), cùng chuỗi dựng stack như `browser-store` (checkout, `make platform-up`, `npm run seed`, `make web-up`, Chromium). Thứ tự bước (smoke trước, vì nó cài rồi `--purge`; phần còn lại để app ở trạng thái đã cài):
 1. `bash platform/tests/smoke-sectors.sh` (ba mục trên);
 2. "Seed Shrimp Farm Demo For ST" (`platform/demo/seed-shrimp.sh`), "Seed Lychee Demo For LN", "Seed Rice Demo For MX";
 3. "Lychee Orchard Story Browser Test" và "Rice Coop Story Browser Test" (dưới);
 4. bước kiểm cuối bốn ngành (§6);
 5. tải ảnh, log container khi lỗi (như `browser-store`).
 
-Ngân sách thời gian (ước tính trước khi chạy; nhiệm vụ 8 thay bằng số đo của lần chạy đầu và chỉnh `timeout-minutes`; nếu tổng đo được trên 35 phút thì tách thành `sector-acceptance-smoke` và `sector-acceptance-browser`). Số tham chiếu từ lần chạy thành công gần nhất của `main`: `apps-smoke` 35,3 phút, `browser-store` 24,9, `platform-smoke` 25,1:
+Thời gian đã đo (lần chạy 46634870798 trên đầu cuối của PR #186, việc 142599230759, xanh; số ước tính trước khi chạy đã được thay bằng số đo). Tổng 15,3 phút, dưới ngưỡng tách job 35 phút nên job không tách. `timeout-minutes: 25` = 15,3 × 1,5 làm tròn lên bội số của 5. Một lần chạy đầy đủ trước đó, chỉ hỏng ở bước SQL cuối, mất 13,2 phút.
 
-| Phần | Ước tính (phút) |
+| Phần | Đo được (phút:giây) |
 |---|---|
-| Dựng stack, seed, `make web-up`, Chromium (cùng chuỗi `browser-store`) | 8 |
-| Smoke households | 1 |
-| Smoke vải, gồm build image Go | 4 |
-| Smoke lúa, gồm build image Go | 4 |
-| Seed ST, LN, MX (image đã có trong cache lớp của runner) | 5 |
-| Hai truyện trình duyệt | 4 |
-| Kiểm cuối bốn ngành | 1 |
-| Tổng | 27; trần `timeout-minutes: 45` |
+| Dựng stack: checkout, Node, `npm install`, tải model, giải phóng đĩa (2:01), `make platform-up` (3:53), seed nền (0:10), `make web-up` (3:58), Chromium (0:28) | 10:30 |
+| `smoke-sectors.sh` (ba mục: households, vải, lúa; một bước) | 2:13 |
+| Seed ST (1:08), LN (0:27), MX (0:26) | 2:01 |
+| Hai truyện trình duyệt (vải 0:16, lúa 0:14) | 0:30 |
+| Kiểm cuối bốn ngành và các bước dọn | dưới 0:02 |
+| Tổng, từ bước đầu đến bước cuối | 15:15 |
 
 **Trình duyệt (job `sector-acceptance`, không phải `browser-store`):** hai truyện dưới chạy ở bước 3 của job trên. Vì job mới nằm ở cuối `ci.yml`, không có bước nào trong `browser-store` bị chèn, nên không có điểm chèn chung với PR #173 (sau "Shrimp Farm Story Browser Test", `ci.yml:786`).
 - `apps/web/tests/e2e/story/lychee-orchard.spec.ts` (`E2E_LYCHEE_ORCHARD=installed`): `manager_ln` đăng nhập; thanh bên không có chữ "chè"; Tổng quan có thẻ của app; khối B2 hiện "còn cách ly đến"; ghi lô B2 bị từ chối có lý do; ghi lô B1 hôm nay được; đóng lô US bị nhắc chiếu xạ; ghi chiếu xạ; đóng được.
@@ -832,3 +830,80 @@ Toàn bộ DDL mới nằm trong schema riêng của plugin (§4.4, §4.5). Khô
 4. **Hệ số mốc thời vụ lúa chưa xác minh** từ nguồn chính thức (§4.5).
 5. **Ngưỡng liều chiếu xạ** chưa kiểm (quyết định 12) và **ngân sách thời gian của `sector-acceptance`** là ước tính đến khi nhiệm vụ 8 đo.
 
+
+## Ghi chú sau triển khai
+
+Giai đoạn 4 phát hành qua 1.39.0 (trang Nông hộ dùng chung), 1.40.0 (`dxos-cli`, job `sdk-quickstart`), 1.41.0 (`lychee-orchard`, HTX `LN`, job `sector-acceptance`) và 1.42.0 (`rice-coop`, HTX `MX`, nghiệm thu). Đường nâng cấp 1.38.x đến 1.42.0 nằm ở `docs/dev-setup.md`, "Nâng cấp từ 1.29.0 lên 1.42.0".
+
+### Mục nghiệm thu → kiểm tra
+
+Cột "Việc chạy" là job của `.github/workflows/ci.yml`: `test-unit` (jest), `db-integration` (có test Postgres của hai plugin qua `scripts/db-integration.sh`), `platform-units` (pytest `platform/cli/tests`, `platform/tests`, và `go vet`, `go test` của từng plugin), `browser-core`, `sdk-quickstart`, `sector-acceptance`. Dòng là dòng của tệp ở `dbc3076d`.
+
+| # | Mục §7 | Kiểm tra đã có | Việc chạy |
+| --- | --- | --- | --- |
+| 1 | Nông hộ cho HTX không có `tea-core`; `TC`, `LB` giữ nguyên | `smoke-sectors.sh:95-127` (`manager_st` tạo hộ 201, `officer_st` thấy hộ, `GET /api/households?q=` 403 `PACK_NOT_ENABLED`, kế toán `TC` `PUT` 403, đổi số điện thoại hộ đã nối 409 `HOUSEHOLD_PHONE_LOCKED`); trình duyệt `households-core.spec.ts:56` (ST thêm, sửa, đọc hộ không cột thửa; danh sách thành viên ST không có cột) và `:94` (`officer_tc` vẫn thấy thửa và diện tích), mỗi bước desktop và mobile, sáng và tối; route `farm-households-roles.test.ts:81,90,97,103`, `farm-household-edit-routes.test.ts:44,63,79`. Test cũ của chè không sửa | `sector-acceptance`, `browser-core` (`ci.yml:560`), `test-unit` |
+| 2 | `pip install dxos-cli` ngoài repo; `init` ra ba khung, mỗi khung qua `validate`, `reuse` và test của nó | `test_sdk.py:56` (ba khung, không còn placeholder), `:70` (test của chính khung qua với tên có ký tự đặc biệt), `:79`, `:88`, `:191` (bánh wheel mang dữ liệu gói); CI `ci.yml:1071-1074` chạy `init`, `validate`, `reuse` và test của khung từ `dxos-cli` đã cài trong venv sạch | `platform-units`, `sdk-quickstart` |
+| 3 | `sdk-quickstart` xanh cho ba mẫu và chân Python 3.11, dưới 300 giây, rồi `docker build` và `/healthz` 200 | `ci.yml:1014-1091`: ma trận `python`, `node`, `go` cộng Python 3.11 (`:1025`), kiểm thời gian `elapsed -ge 300` (`:1086`), `docker run` rồi `wait_for …/healthz` (`:1091`) | `sdk-quickstart` |
+| 4 | `dxos dev` chỉ nghe `127.0.0.1`, tự cảnh báo, từ chối `Host`, `Origin`, `Sec-Fetch-Site` lạ | `test_devserver.py:108` (mọi host trừ loopback IPv4 bị từ chối), `:147` (`Host` lạ), `:153` (cross-site trên mọi phương thức), `:159` (ghi cần `Origin` loopback hoặc không có), `:432` (từ chối đọc hết thân và đóng kết nối); `:333` chạy `dev` đầu cuối cho ba mẫu | `platform-units`, `sdk-quickstart` |
+| 5 | `dxos reuse` báo lỗi tệp thiếu header ở nơi `reuse lint` cho qua, cảnh báo mục `**` | `test_reuse_check.py:25` (tệp thiếu header là lỗi dù `REUSE.toml` phủ `**`, và đúng một cảnh báo về `path = "**"`), `:36` (cảnh báo một lần cho nhiều thư mục), `:45` (không cảnh báo khi không có `REUSE.toml` cha) | `platform-units` |
+| 5a | Danh sách kiểm sau khi gắn thẻ | Không có kiểm tra CI, đúng như §8: thẻ chưa có khi CI chạy. Danh sách nằm ở `docs/dev-setup.md`, mục "Phát hành"; người điều phối chạy sau khi gắn thẻ `v1.42.0` | (ngoài CI) |
+| 6 | `lychee-orchard` cho `LN`: khoá cách ly kể cả ghi lùi ngày thu và phun sau ngày thu; lô `US` cần hồ sơ chiếu xạ; đóng lô ghi kiểm toán và phát sự kiện | Luật: `rules_test.go:18` (`phiClearOn`, gồm ca "phun sau ngày lô vẫn chặn"), `:83` (lô vi phạm); store: `sprays_test.go:65` (lần phun phủ lô cũ thì đánh cờ và ghi kiểm toán), `:84` (huỷ phun tính lại cờ), `lots_test.go:18,34,50`, `batches_test.go:49,72`; Postgres: `store_pg_test.go:84,163,291`; smoke `smoke-sectors.sh:179-184` (lô B2 trong thời gian cách ly 409, ghi lùi 4 ngày 400), `:197` (đóng lô `US` thiếu chiếu xạ bị từ chối), `:204-210` (cờ vi phạm rồi huỷ phun), `:214-215` (`EXPORT_BATCH_CLOSED` và `app.lychee-orchard.export_batch.closed`); trình duyệt `lychee-orchard.spec.ts:157,161,165,189` | `platform-units`, `db-integration`, `sector-acceptance` |
+| 7 | `record_harvest_lot` và `notify_phi_ending` có `food_safety: true`, `risk: medium`, khoá trong manifest | `seed_test.go:76` (`TestManifestDeclaresTheActionsAsFoodSafetyMedium`: hai hành động đúng tên, mỗi cái có `food_safety: true`, `risk: medium`, `money: false`); lớp chính sách của lõi: `evaluate-policy.test.ts:82`, `eligibility.test.ts:44`, `batch-decide.test.ts:84`, `app-action-catalog.test.ts:128` | `platform-units`, `test-unit` |
+| 8 | `rice-coop` cho `MX`: lịch sáu mốc, một số đo AWD mỗi ngày có kiểm toán, thửa lúa–tôm có mã ao, lô thu phát sự kiện | Lịch: `rules_test.go:15,29`, `seasons_test.go:33` (sáu mốc mỗi gieo sạ); AWD: `water_test.go:21,43` (số đo kiểm toán một lần, lần hai 409), `store_pg_test.go:95`; ao: `plots_test.go:72` (liên kết "Luân canh với ao A1"), `store_pg_test.go:443`, trình duyệt `rice-coop.spec.ts:123`; lô: `lots_test.go:18`, `store_pg_test.go:301`; smoke `smoke-sectors.sh:282-288` (số đo lần hai 409, `AWD_RECORDED` từ `app:rice-coop`, nông dân khác hộ 403), `:292-298` (vụ đóng 409, lô vụ mở 303, `RICE_LOT_RECORDED` và `app.rice-coop.harvest_lot.recorded`); trình duyệt `rice-coop.spec.ts:139,143,147,176` | `platform-units`, `db-integration`, `sector-acceptance` |
+| 9 | Bốn ngành trên một lõi trong một lượt CI, mỗi plugin chỉ bật cho HTX của nó | Bước "Four Sector Check" (`ci.yml:1181`): `platform.app_enablements` đúng `lychee-orchard\|LN`, `rice-coop\|MX`, `shrimp-farm\|ST`, và `TC`, `LB` giữ `tea-core`; trong smoke `enabled_for` từng plugin (`smoke-sectors.sh:148`, `:253`) và app ở chế độ app với `X-Dxos-Htx TC` bị 403 (`:173`, `:276`); test tĩnh `test_sector_demos.py:186` | `sector-acceptance`, `platform-units` |
+| 10 | `make demo-up` dựng bốn ngành; chín tài khoản đăng nhập được | Đích Makefile và thứ tự trong `demo-up`: `test_sector_demos.py:83,177`; ba tài khoản mỗi HTX khớp giữa realm, `dxos`, SQL: `:65,159`, `test_realm_policy.py:24-29`; `sector-acceptance` chạy `seed-lychee.sh` và `seed-rice.sh` rồi hai truyện đăng nhập `manager_ln` và `manager_mx`. Chín tài khoản đăng nhập trên một stack sạch chưa kiểm: xem "Chưa chạy `make demo-up`" dưới | `platform-units`, `sector-acceptance` (một phần) |
+| 11 | Giai đoạn 4 không sửa tệp nào của dragon-fruit | Lệnh dưới. Không có kiểm tra tự động (mục này là hồi tố, không phải hành vi) | (kiểm tay) |
+
+Mục 11 đã sửa lời: PR #173 (dragon-fruit) vào `main` trước khi Giai đoạn 4 bắt đầu, nên §4.7 không còn điểm chèn chung và mục trở thành "Giai đoạn 4 không sửa tệp nào của dragon-fruit". Lệnh và kết quả (không in dòng nào):
+
+```
+$ git diff --name-only v1.38.0..HEAD -- miniapps/dragon-fruit
+$ git diff --name-only v1.38.0..HEAD -- miniapps/dragon-fruit | wc -l
+       0
+```
+
+Ba tệp khác mà bản gốc của mục 11 cấm sửa, `apps/web/prisma/demo-cooperatives.ts`, `apps/web/prisma/seed.ts`, `platform/tests/test_smoke_scripts.py`, cũng không đổi từ `v1.38.0` (`git diff --stat v1.38.0..HEAD` trên ba tệp không có dòng nào). `scripts/db-integration.sh` thì đổi: xem "Điểm khác spec", ý 9.
+
+### Thời gian đo của `sector-acceptance`
+
+Đã thay vào bảng ở §4.6 và `docs/dev-setup.md`. Lần chạy 46634870798, việc 142599230759 (xanh, đầu cuối của PR #186): 15 phút 15 giây từ bước đầu đến bước cuối (stack 10:30, smoke 2:13, ba seed 2:01, hai truyện 0:30). Lần chạy đầy đủ trước đó, chỉ hỏng ở bước SQL cuối, mất 13,2 phút. `timeout-minutes` từ 45 xuống 25 (15,3 × 1,5 = 22,9, làm tròn lên bội số của 5); tổng dưới 35 phút nên job không tách.
+
+### Thử gộp (rebase rehearsal)
+
+PR #173 đã vào `main`, nên thử với PR #184 (dragon-fruit sự kiện 5/5, đầu `c190e38f`, mở): `git merge-tree --write-tree origin/main c190e38f` và với đầu nhánh nghiệm thu này. Xung đột ở đúng hai tệp, cả hai là tệp nối thêm: `CHANGELOG.md` (hai khối `[Unreleased]` và đầu `[1.42.0]` cùng đứng đầu tệp) và `docs/timelines/2026-12-01.md` (cả hai thêm mục cuối ngày). Không có xung đột nào ở mã, ở `ci.yml`, `Makefile`, `dxos` hay realm; dòng kiểm tên của `dxos` (điểm xung đột dự kiến trước đây) không xung đột. Cách giải: giữ cả hai bên, mục của #184 đặt dưới `[1.42.0]` hoặc `[Unreleased]` tuỳ thứ tự gộp. Thông tin cho đồng đội; không sửa nhánh của #184.
+
+### Chưa chạy `make demo-up`
+
+Bước 5 của kế hoạch (`make demo-up` trên stack sạch, chín tài khoản đăng nhập) chưa chạy: Docker tắt trên máy này và không được bật, và không chạy trên stack của chủ dự án. CI đã chứng minh một phần: job `sector-acceptance` chạy `seed-shrimp.sh`, `seed-lychee.sh` và `seed-rice.sh` (chính các bước mà `demo-up` gọi), tạo tài khoản bằng `./dxos demo accounts`, và hai truyện đăng nhập `manager_ln` và `manager_mx` qua Keycloak. Còn lại cho chủ dự án: chạy `make demo-up OPENTEA_VERSION=1.42.0` trên một stack sạch rồi đăng nhập đủ chín tài khoản `_st`, `_ln`, `_mx` (mật khẩu theo mục "Tài khoản demo" của `docs/dev-setup.md`).
+
+### Điểm khác spec
+
+1. **Audit và sự kiện của plugin ghi ở chế độ app** (§4.4, §4.5): ghi với khoá của app, người ghi là `app:<id>` trong cột `source`, mã người trong `details` (`recorded_by_sub`, `voided_by_sub`, `changed_by_sub`, `closed_by_sub`). Lý do: web chỉ nhận token người dùng chuyển tiếp từ client `nextjs-web`, nên ghi bằng token của người gọi trả 401 (lần chạy `sector-acceptance` đầu tiên); `dragon-fruit` làm đúng như vậy. Danh sách hộ vẫn đọc bằng token người dùng (Hasura cần). Ảnh số đo AWD của `rice-coop` cũng giữ token người dùng và smoke không chạm tới (truyện và test plugin phủ).
+2. **Sàn `requires.core`:** `lychee-orchard` `>=1.36.0`, `rice-coop` `>=1.38.0` (rice dùng `PUT /files/content` của lõi từ 1.38.0). Hai sàn đã nằm ở §4.4 và §4.5 (sàn của rice nâng từ 1.36.0 lên 1.38.0 sau rà soát phần 6b); ghi lại để khớp với `app.yaml`.
+3. **Migration `002_stage_reminders.sql` của `rice-coop`** (cột `stages.reminded_on`): không có trong DDL của §4.5. Cần để `season-watch` chỉ nhắc một mốc đến khi đã gửi, không nhắc lại ba ngày liền; plugin chưa phát hành nên đi cùng `001` ở bản đầu.
+4. **Chữ trên trang khối của vải:** "(còn cách ly)" cạnh ngày được thu từ (`templates/blocks.html:16`), không phải "còn cách ly đến" như §4.6. Chữ của mẫu được giữ theo quyết định của người điều phối; truyện và test khẳng định chữ thật.
+5. **Kiểm tra `--purge` so các dòng tới `max(id)` lấy trước khi gỡ**, không so tổng: CLI không ghi kiểm toán khi gỡ nhưng một bộ ghi khác của stack sống thêm dòng trong lúc gỡ (lần chạy thấy 58 so với 57). Bất biến vẫn là "gỡ không xoá dòng nào", và dòng cũ bị xoá vẫn bị bắt.
+6. **Mục 11 của §7 sửa lời** vì dragon-fruit vào `main` trước Giai đoạn 4 (xem trên).
+7. **Smoke lúa thêm một khẳng định:** ghi lô cho vụ đóng `HT26` trả 409 (spec chỉ nêu lô vụ mở). Smoke vải thêm cờ vi phạm (lần phun hôm nay trên B1 đánh cờ lô, đóng lô bị từ chối, huỷ phun xoá cờ) ngoài các ca spec nêu.
+8. **Tên hộ của HTX `MX`** (và địa chỉ) là dữ liệu demo do người làm chọn, không phải do spec chốt.
+9. **`scripts/db-integration.sh` đổi** (+45 −1): chạy test Postgres của hai plugin (`LYCHEE_TEST_DB_URL`, `RICE_TEST_DB_URL`). Mục 11 gốc cấm sửa tệp này theo cách tránh #173; Postgres của `db-integration` nằm trong chính script nên không có chỗ nào khác để nối; #173 đã vào `main` nên không còn xung đột. `go vet` và `go test` của hai plugin chạy ở `platform-units` (`ci.yml:393-394`).
+10. **Vị trí job `sector-acceptance`** nằm sau `sdk-quickstart` (cuối `ci.yml`), không "ngay trước" như §4.6; không ảnh hưởng gì.
+11. **Giới hạn `timeout-minutes`** 25 thay vì 45 (xem trên); bước seed đặt tên "Seed Rice Coop Demo For MX", không phải "Seed Rice Demo For MX".
+
+### Chưa kiểm
+
+- Khoá hàng khối (PHI) dưới tải song song thật ngoài test Postgres: `TestPGConcurrentSprayAndLotNeverEscapeTheFlag` (`store_pg_test.go:163`) chạy ở `db-integration`, nhưng không có kiểm tra tải nhiều tiến trình trên stack đầy đủ.
+- Các hệ số mốc sinh trưởng (S+20, S+N−50, S+N−30, S+N−15) là giả định nông học của người thiết kế, chưa có chuyên gia lúa xác nhận (§4.5).
+- Giới hạn liều chiếu xạ: plugin chỉ kiểm có đủ bốn trường hồ sơ (cơ sở, ngày, liều kGy, số giấy chứng nhận), không kiểm liều so với giới hạn của thị trường đích.
+
+### Sửa sau review cuối
+
+Ba người rà soát cả giai đoạn (lõi và SDK, vải, lúa); người điều phối chọn mười mục sửa trước khi gắn thẻ 1.42.0: F1 mẫu Node trả 400 khi dòng yêu cầu không phân tích được (trước đó sập tiến trình), F2 test chéo HTX cho `PUT /api/farm/households/[id]` (404, không ghi), F3 NaN và Inf bị từ chối ở liều phun và liều chiếu xạ, F4 lô vi phạm trong lô xuất đã đóng được ghi tên lô xuất vào kiểm toán và báo cán bộ, quản lý, F5 kiểm toán `SPRAY_PRODUCT_CHANGED` và `IRRADIATION_RECORDED` (các sửa khối khác không kiểm toán: không phải an toàn thực phẩm), F6 kiểm số và ngày trước khi ghi (int4, liều làm tròn về 0, ngày chiếu xạ ngoài 2000–2100, kiểm khối trước kiểm toán), F7 README: hạn hook 2 giây và kiểm toán ghi vào lõi trước lúc commit, F8 ảnh AWD gọi ở chế độ app, lõi từ chối 4xx không bảo thử lại, một ảnh PNG trong smoke (route `files` của lõi nhận chế độ app: `requireAppCaller` không phân biệt chế độ), F9 mốc `SOWING` làm xong khi ghi gieo sạ và thẻ bảng số liệu đếm 7 ngày không tính `SOWING`, F10 mọi dòng lùi về bản trước khi một plugin có mặt bảo gỡ plugin đó trước. Trong đó F8 đảo phán quyết "ảnh giữ token người dùng" ở nhiệm vụ 6b: CI không bao giờ gửi ảnh nên không thể báo 401, quyết định phải đọc mã.
+
+### Còn lại sau 1.42.0
+
+Chưa sửa, ghi cho chủ dự án (mỗi dòng một việc):
+
+- Lõi và SDK: `devserver.py` đọc thân `Transfer-Encoding: chunked` thành rỗng; `devserver.py` cho `Sec-Fetch-Site: same-site` và không kiểm `Origin` ở GET; `stop_process` gọi `killpg` cả khi tiến trình đã thu dọn; `sdk-quickstart` không kiểm cổng đã giải phóng sau khi dừng; `scaffold.init` để lại tệp khi thư mục có sẵn rồi lỗi; mẫu Python và Node không lọc `azp` và `htx_code` như mẫu Go; `db-integration.sh` đếm `--- PASS: TestPG` không neo đầu dòng; số dòng của bảng nghiệm thu trôi, tên mới là chuẩn.
+- `lychee-orchard`: M3 (một hạn 2 giây cho cả vòng lời gọi lõi), M4 (nông hộ thấy cả khối và lần phun của hộ khác, trang khối ghi "Chưa đọc được" thay vì "Hộ khác"), M5 (câu "chưa thu được" khi ngày hết cách ly đã qua, từ "lõi" trong câu lỗi), M6 (bản nháp do kế toán khởi tạo không bị giới hạn theo chủ khối), M7 (`azp` không buộc với htx, giống shrimp-farm và dragon-fruit), M8 (test đua không khẳng định có tranh chấp thật, kiểm cách ly chéo HTX chỉ phủ `Lots` và `RecordLot`), M9 (`DeactivateBlock` im lặng khi sai mã, không chống nhấp đúp ở `POST /lots`, mỗi khối vài truy vấn `PhiClear`, lần phun huỷ khi không cờ lô nào thì không ghi kiểm toán).
+- `rice-coop`: sửa mốc và đổi tên vụ khi vụ đã đóng; lưu mốc xoá `reminded_on` dù ngày không đổi; mục kiểm toán sống sót khi commit lỗi (đã nêu ở README, F7); đổi tài khoản của hộ không ghi kiểm toán; web cắt app ở 10 giây còn plugin cho 35 giây; smoke chưa có ca nông hộ ghi thành công trên thửa của mình; danh sách `/water` cắt ở 300 dòng không báo; `seed-rice.sh` đòi web chạy; `002_stage_reminders.sql` không có `IF NOT EXISTS`; ngày thu lô chưa so với ngày sạ.

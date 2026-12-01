@@ -215,7 +215,7 @@ func TestCapsReturnARuleErrorBeforeTheDatabase(t *testing.T) {
 	if _, err := store.AddReading(ctx, "MX", ReadingInput{PlotCode: "R1", MeasuredOn: "2026-12-01", LevelCm: 51, Source: "form"}, "2026-12-01", nil); !errors.As(err, &rule) {
 		t.Errorf("level 51: %v", err)
 	}
-	if err := store.AddPlanting(ctx, "MX", Planting{SeasonCode: "S", PlotCode: "R1", Variety: "ST25", DurationDays: 151, SowedOn: "2026-12-01"}, "u", "n"); !errors.As(err, &rule) {
+	if err := store.AddPlanting(ctx, "MX", Planting{SeasonCode: "S", PlotCode: "R1", Variety: "ST25", DurationDays: 151, SowedOn: "2026-12-01"}, "2026-12-01", "u", "n"); !errors.As(err, &rule) {
 		t.Errorf("duration 151: %v", err)
 	}
 	// The window is checked first: a date outside it is a WindowError whatever the rest holds.
