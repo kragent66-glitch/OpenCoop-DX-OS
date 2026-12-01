@@ -1786,7 +1786,7 @@ Yêu cầu token nội bộ `agent`. Body `{ "result": { reply_parts[1..3 x <=28
 
 ### `POST /api/internal/agent/care/requests/{id}/release` (v2.5 Đợt 2, A13)
 
-Yêu cầu token nội bộ `agent`. Không có body. Đưa yêu cầu `claimed` của HTX trong token về `pending` để chu kỳ sau thử lại (chỉ khi mô hình cục bộ đang bận). Mỗi yêu cầu được nhận tối đa 3 lần (`attempts`; `claim` bỏ qua yêu cầu đã đủ 3). Lỗi khác thì agent giữ nguyên yêu cầu và hết hạn 60 giây mới giao người thật. `200 { ok: true }`, `404` khi không phải yêu cầu `claimed` của HTX.
+Yêu cầu token nội bộ `agent`. Không có body. Đưa yêu cầu `claimed` của HTX trong token về `pending` để chu kỳ sau thử lại (chỉ khi mô hình cục bộ chuyển sang bận ngay sau khi nhận; agent không nhận việc khi mô hình bận và không có nhà cung cấp ngoài; lượt nhận được hoàn lại, `attempts` giảm 1, không dưới 0). Mỗi yêu cầu được nhận tối đa 3 lần (`attempts`; `claim` bỏ qua yêu cầu đã đủ 3). Lỗi khác thì agent giữ nguyên yêu cầu và hết hạn 60 giây mới giao người thật. `200 { ok: true }`, `404` khi không phải yêu cầu `claimed` của HTX.
 
 ### Hết hạn
 

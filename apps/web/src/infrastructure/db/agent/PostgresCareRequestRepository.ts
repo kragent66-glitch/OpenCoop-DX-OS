@@ -92,7 +92,7 @@ export class PostgresCareRequestRepository implements CareRequestRepository {
 
   async requeue(id: string, htxCode: string): Promise<boolean> {
     const rows = await prisma.$queryRaw<{ id: string }[]>`
-      UPDATE platform.care_requests SET status = 'pending', claimed_at = NULL
+      UPDATE platform.care_requests SET status = 'pending', claimed_at = NULL, attempts = GREATEST(attempts - 1, 0)
       WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'claimed'
       RETURNING id::text AS id
     `

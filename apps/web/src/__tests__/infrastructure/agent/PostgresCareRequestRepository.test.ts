@@ -89,7 +89,7 @@ describe('PostgresCareRequestRepository', () => {
     queryRaw.mockResolvedValueOnce([{ id: 'r-1' }])
     expect(await repo.requeue('r-1', 'TC')).toBe(true)
     const { text, values } = sqlOf(queryRaw.mock.calls[0])
-    expect(text).toContain("status = 'pending', claimed_at = NULL")
+    expect(text).toContain("status = 'pending', claimed_at = NULL, attempts = GREATEST(attempts - 1, 0)")
     expect(text).toContain("htx_code = ? AND status = 'claimed'")
     expect(values).toEqual(['r-1', 'TC'])
   })

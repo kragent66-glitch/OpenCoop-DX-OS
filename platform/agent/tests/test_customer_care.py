@@ -23,8 +23,10 @@ class Gateway:
         self.runs_finished: list[dict[str, Any]] = []
         self.results: list[dict[str, Any]] = []
         self.released: list[str] = []
+        self.claims = 0
 
     def claim_care_requests(self, limit: int) -> list[dict[str, Any]]:
+        self.claims += 1
         claimed, self._requests = self._requests[:limit], self._requests[limit:]
         return claimed
 
@@ -101,17 +103,52 @@ def test_an_unexpected_error_after_the_claim_also_keeps_it():
     assert gateway.released == [] and gateway.results == []
 
 
-def test_a_busy_local_model_is_not_called_and_the_request_goes_back():
-    class Busy(ReplayProvider):
+class Busy(ReplayProvider):
+    name = "ollama"
+    busy = True
+
+    def _generate(self, messages, schema):
+        raise AssertionError("no LLM call expected")
+
+
+def test_a_busy_local_model_at_cycle_start_makes_no_claim_and_no_release():
+    gateway = Gateway([REQUEST])
+    assert run_care_once(gateway, {"ollama": Busy()}, lambda: AgentSettings(), NOW) == 0
+    assert gateway.claims == 0 and gateway.released == [] and gateway.runs_started == []
+
+
+def test_a_model_that_turns_busy_after_the_claim_releases_the_request():
+    class Racy(ReplayProvider):
         name = "ollama"
-        busy = True
+        busy = False
 
         def _generate(self, messages, schema):
             raise AssertionError("no LLM call expected")
 
+    provider = Racy()
+
+    def settings() -> AgentSettings:
+        provider.busy = True  # the bulletin starts between the claim and the model choice
+        return AgentSettings()
+
     gateway = Gateway([REQUEST])
-    assert run_care_once(gateway, {"ollama": Busy()}, lambda: AgentSettings(), NOW) == 1
-    assert gateway.released == ["r1"] and gateway.runs_started == [] and gateway.results == []
+    assert run_care_once(gateway, {"ollama": provider}, settings, NOW) == 1
+    assert gateway.claims == 1 and gateway.released == ["r1"] and gateway.results == []
+
+
+def test_an_available_external_provider_still_claims_while_the_local_model_is_busy():
+    class External(ReplayProvider):
+        name = "anthropic"
+        external = True
+        default_model = "m"
+
+    settings = AgentSettings.from_payload(
+        {"agents": {"customer_care": {"provider": "anthropic", "model": "m"}}, "budget": {"exhausted": False, "monthly_limit_usd": 10}}
+    )
+    gateway = Gateway([REQUEST])
+    external = External(fixtures={"default": GOOD})
+    run_care_once(gateway, {"ollama": Busy(), "anthropic": external}, lambda: settings, NOW)
+    assert gateway.claims == 1 and gateway.results and gateway.released == []
 
 
 def test_empty_claim_makes_no_run_and_no_llm_call():
