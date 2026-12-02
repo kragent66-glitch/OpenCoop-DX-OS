@@ -47,7 +47,7 @@ export interface AppEventCall {
   appId: string
   path: string
   /** The canonical outbox row. */
-  row: { id: number; occurred_at: string; htx_code: string; topic: string; subject: string | null; payload: Record<string, unknown> }
+  row: { id: string; occurred_at: string; htx_code: string; topic: string; subject: string | null; payload: Record<string, unknown> }
 }
 
 export interface AppReadCall {
@@ -167,7 +167,7 @@ export class AppsActorClient {
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
-        'X-Dxos-Event-Id': String(call.row.id),
+        'X-Dxos-Event-Id': call.row.id,
         'X-Dxos-Htx': htx,
         'X-DXOS-Acting-Role': 'system',
         'X-DXOS-Acting-Htx': htx,

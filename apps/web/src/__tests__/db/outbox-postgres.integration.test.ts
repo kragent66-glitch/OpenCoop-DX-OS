@@ -54,6 +54,17 @@ maybe('core.outbox and core.emit_event on a real Postgres', () => {
     expect(rows[0]).toMatchObject({ htx_code: 'TC', subject: 's2', payload: { ticket_id: 'x1', grade: 'A' } })
   })
 
+  it('findOutboxRow reads a committed row by its bigint id as a string, and nothing for an unknown id', async () => {
+    const { findOutboxRow } = require('@/infrastructure/db/outbox/find-outbox-row') as typeof import('@/infrastructure/db/outbox/find-outbox-row')
+    const t = topic('by_id')
+    const id = await prisma.$transaction((tx) => emitEvent(tx, { topic: t, htxCode: 'TC', subject: 'ticket:1:confirmed', payload: { ticket_id: 1 } }))
+    expect(await findOutboxRow(String(id))).toEqual({
+      id: String(id), occurred_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/), htx_code: 'TC', topic: t, subject: 'ticket:1:confirmed', payload: { ticket_id: 1 },
+    })
+    // Above 2^31: the cast must be bigint, never int.
+    expect(await findOutboxRow('3000000000999')).toBeNull()
+  })
+
   it('a system-wide event has no cooperative, and the subject and payload may be left out', async () => {
     const t = topic('system')
     await prisma.$transaction((tx) => emitEvent(tx, { topic: t, htxCode: null }))

@@ -5,14 +5,14 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { AppsActorClient } from '@/application/agent/app-actions/apps-actor-client'
-import { deliverAppEvent, type DeliverEventDeps, type OutboxRow } from '@/application/apps/events/deliver-app-event'
-import { prisma } from '@/infrastructure/db/prisma.client'
+import { deliverAppEvent, type DeliverEventDeps } from '@/application/apps/events/deliver-app-event'
+import { findOutboxRow } from '@/infrastructure/db/outbox/find-outbox-row'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
 export const dynamic = 'force-dynamic'
 
-const bodySchema = z.object({ id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER) })
+const bodySchema = z.object({ id: z.union([z.string(), z.number().int().nonnegative()]).transform(String).pipe(z.string().regex(/^[0-9]{1,19}$/)) })
 const NAME_RE = /^[a-z][a-z0-9-]{1,30}$/
 const APP_ID_RE = /^[a-z][a-z0-9-]{0,62}$/
 
@@ -22,12 +22,7 @@ const actor = new AppsActorClient()
 const deps: DeliverEventDeps = {
   findManifest: (appId) => installedApps.findManifest(appId),
   isEnabledFor: (appId, htxCode) => installedApps.isEnabledFor(appId, htxCode),
-  findOutboxRow: async (id) => {
-    const rows = await prisma.$queryRaw<(Omit<OutboxRow, 'occurred_at'> & { occurred_at: Date })[]>`
-      SELECT id::int AS id, occurred_at, htx_code, topic, subject, payload FROM core.outbox WHERE id = ${id}::bigint`
-    const r = rows[0]
-    return r ? { ...r, occurred_at: r.occurred_at.toISOString(), payload: r.payload ?? {} } : null
-  },
+  findOutboxRow,
   send: (call) => actor.event(call),
 }
 

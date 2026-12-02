@@ -132,7 +132,7 @@ describe('AppsActorClient.call with a requester (actor v2)', () => {
 
 describe('AppsActorClient.event and read', () => {
   const stream = (text: string, status = 200) => new Response(text, { status })
-  const row = { id: 7, occurred_at: '2026-12-02T01:00:00.000Z', htx_code: 'TC', topic: 'intake.confirmed', subject: null, payload: {} }
+  const row = { id: '7', occurred_at: '2026-12-02T01:00:00.000Z', htx_code: 'TC', topic: 'intake.confirmed', subject: null, payload: {} }
 
   it('event posts the canonical row with the event headers and acting role system, and returns the status', async () => {
     const { client, calls } = makeClient(stream('{}', 202))

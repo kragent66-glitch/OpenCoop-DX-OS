@@ -4,7 +4,8 @@
 import { logger } from '@/lib/logger'
 
 export interface OutboxRow {
-  id: number
+  /** The outbox id is a bigint: a decimal string end to end. */
+  id: string
   occurred_at: string
   htx_code: string | null
   topic: string
@@ -15,7 +16,7 @@ export interface OutboxRow {
 export interface DeliverEventDeps {
   findManifest(appId: string): Promise<Record<string, unknown> | null>
   isEnabledFor(appId: string, htxCode: string): Promise<boolean>
-  findOutboxRow(id: number): Promise<OutboxRow | null>
+  findOutboxRow(id: string): Promise<OutboxRow | null>
   /** Posts the row to the app and returns its HTTP status; a transport failure throws. */
   send(call: { appId: string; path: string; row: OutboxRow & { htx_code: string } }): Promise<number>
 }
@@ -43,7 +44,7 @@ function receiver(manifest: Record<string, unknown>, name: string): { on: string
  * Not for this app or cooperative: skipped (the outbox moves on). The app's answer: 2xx delivered, 5xx/408/429 or no
  * answer transient (503), any other 4xx permanent (422).
  */
-export async function deliverAppEvent(deps: DeliverEventDeps, appId: string, name: string, eventId: number): Promise<DeliverEventResult> {
+export async function deliverAppEvent(deps: DeliverEventDeps, appId: string, name: string, eventId: string): Promise<DeliverEventResult> {
   const row = await deps.findOutboxRow(eventId)
   if (!row) return skipped('no_event')
   const htxCode = row.htx_code

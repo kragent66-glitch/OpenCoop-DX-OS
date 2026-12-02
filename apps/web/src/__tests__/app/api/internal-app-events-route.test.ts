@@ -11,7 +11,7 @@ jest.mock('@/infrastructure/db/repositories/prisma-installed-app-repository', ()
   })),
 }))
 const mockQuery = jest.fn()
-jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { $queryRaw: (...args: unknown[]) => mockQuery(...args) } }))
+jest.mock('@/infrastructure/db/outbox/find-outbox-row', () => ({ findOutboxRow: async (id: string) => ((await mockQuery(id)) as unknown[])[0] ?? null }))
 const mockEvent = jest.fn()
 jest.mock('@/application/agent/app-actions/apps-actor-client', () => ({
   AppsActorClient: jest.fn().mockImplementation(() => ({ event: (call: unknown) => mockEvent(call) })),
@@ -21,7 +21,7 @@ import { POST } from '@/app/api/internal/app-events/[appId]/[name]/route'
 
 const SECRET = 'outbox-secret'
 const manifest = { events: { receive: [{ name: 'ledger', on: ['intake.*', 'loan.repaid'], path: '/internal/events/ledger' }] } }
-const row = { id: 7, occurred_at: new Date('2026-12-02T01:00:00Z'), htx_code: 'TC', topic: 'intake.confirmed', subject: 'ticket:1:confirmed', payload: { ticket_id: 1 } }
+const row = { id: '7', occurred_at: '2026-12-02T01:00:00.000Z', htx_code: 'TC', topic: 'intake.confirmed', subject: 'ticket:1:confirmed', payload: { ticket_id: 1 } }
 
 function call(body: unknown = { id: 7 }, headers: Record<string, string> = { 'x-dxos-outbox-secret': SECRET }, appId = 'coop-ledger', name = 'ledger') {
   const req = new Request(`http://web/api/internal/app-events/${appId}/${name}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
@@ -45,7 +45,7 @@ describe('POST /api/internal/app-events/[appId]/[name]', () => {
     expect(mockEvent).toHaveBeenCalledWith({
       appId: 'coop-ledger',
       path: '/internal/events/ledger',
-      row: { id: 7, occurred_at: '2026-12-02T01:00:00.000Z', htx_code: 'TC', topic: 'intake.confirmed', subject: 'ticket:1:confirmed', payload: { ticket_id: 1 } },
+      row: { id: '7', occurred_at: '2026-12-02T01:00:00.000Z', htx_code: 'TC', topic: 'intake.confirmed', subject: 'ticket:1:confirmed', payload: { ticket_id: 1 } },
     })
   })
 
@@ -113,6 +113,20 @@ describe('POST /api/internal/app-events/[appId]/[name]', () => {
   it('a transport failure is transient: 503', async () => {
     mockEvent.mockRejectedValue(new Error('ECONNREFUSED'))
     expect((await call()).status).toBe(503)
+  })
+
+  it('an id above 2^31 is read as a bigint string and sent on unchanged, whether it arrives as a string or a number', async () => {
+    mockQuery.mockResolvedValue([{ ...row, id: '3000000000' }])
+    expect((await call({ id: '3000000000' })).status).toBe(200)
+    expect((await call({ id: 3000000000 })).status).toBe(200)
+    expect(mockQuery.mock.calls[0]).toEqual(['3000000000'])
+    expect(mockEvent.mock.calls[0][0].row.id).toBe('3000000000')
+    expect(mockEvent.mock.calls[1][0].row.id).toBe('3000000000')
+  })
+
+  it.each([[''], ['-1'], ['1.5'], ['12345678901234567890'], ['1; DROP']])('the id %j is refused before any lookup', async (id) => {
+    expect((await call({ id })).status).toBe(422)
+    expect(mockQuery).not.toHaveBeenCalled()
   })
 
   it('a bad body or a bad name is 422 without any lookup', async () => {
