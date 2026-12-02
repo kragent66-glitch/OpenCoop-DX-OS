@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 # v2.5 Đợt 4 — Mở băng A8, A11, A12: việc của cán bộ, chiến lược đa ngành, xưởng app chuẩn SDK
 
-- **Trạng thái:** Đã duyệt hướng (chủ dự án chốt (a), (1a), (2a) và 5 lưu ý ngày 2026-12-02). Đang triển khai. Dự kiến phát hành 1.45.0.
+- **Trạng thái:** Đã duyệt hướng (chủ dự án chốt (a), (1a), (2a) và 5 lưu ý ngày 2026-12-02). Đã phát hành trong 1.45.0.
 - **Spec cha:** [2026-12-01-v2-5-agentic-workshop-design.md](./2026-12-01-v2-5-agentic-workshop-design.md) §Đợt 4.
 - **Kế thừa:** [ADR 0005](../adr/0005-multi-tenant-tea-value-chain-dxos.md) (đóng băng), [ADR 0006](../adr/0006-opencoop-multi-coop-agentic-dxos.md), Đợt 2 ([care](./2026-12-02-v2-5-batch2-care-design.md)), Đợt 3 ([money](./2026-12-02-v2-5-batch3-money-design.md): `reads`, đường app-actor).
 
