@@ -32,4 +32,11 @@ describe('miniAppTarget (C3)', () => {
   it('does not send a role to another role\'s page', () => {
     expect(miniAppTarget('farmer', '/manager/ai')).toBe('/farmer/dashboard')
   })
+
+  it('opens the accountant inbox for an accountant, and nothing else of the other roles', () => {
+    expect(miniAppTarget('accountant', '/accountant/ai?proposal=abc')).toBe('/accountant/ai?proposal=abc')
+    expect(miniAppTarget('accountant', null)).toBe('/accountant/ai')
+    expect(miniAppTarget('accountant', '/manager/ai')).toBe('/accountant/ai')
+    expect(miniAppTarget('manager', '/accountant/ai')).toBe('/manager/dashboard')
+  })
 })

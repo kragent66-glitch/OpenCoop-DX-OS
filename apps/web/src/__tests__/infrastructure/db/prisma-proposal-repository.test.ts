@@ -113,11 +113,11 @@ describe('PrismaProposalRepository', () => {
   })
 
   test('claim of a money proposal audits the full verdicts and the edited fields before and after', async () => {
-    const row = { id: 'prop-1', htx_code: 'TC', agent: 'a', kind: 'app.ledger.settlement.issue', payload: { fee_vnd: 100 }, evidence: { rows: [], sha256: 'abc' }, risk: 'low', status: 'approved', origin: 'agent', created_at: new Date(), expires_at: new Date() }
+    const row = { id: 'prop-1', htx_code: 'TC', agent: 'a', kind: 'app.ledger.settlement.issue', payload: { fee_vnd: 100, memo: 'same' }, evidence: { rows: [], sha256: 'abc' }, risk: 'low', status: 'approved', origin: 'agent', created_at: new Date(), expires_at: new Date() }
     mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([row])
     const verdicts = [{ rule: 'money' as const, outcome: 'require_human' as const, reason_vi: 'Liên quan tiền, cần người duyệt.' }]
     await new PrismaProposalRepository().claim('TC', 'prop-1', {
-      userId: 'u1', userName: 'Kế toán', role: 'accountant', channel: 'web', note: null, editedPayload: { fee_vnd: 200 },
+      userId: 'u1', userName: 'Kế toán', role: 'accountant', channel: 'web', note: null, editedPayload: { fee_vnd: 200, memo: 'same' },
       policy: { rules: ['money'], digest: 'd', verdicts },
     })
     const details = JSON.parse((mockPrisma.__tx.$executeRaw.mock.calls[1] as unknown[])[2] as string)
@@ -125,6 +125,7 @@ describe('PrismaProposalRepository', () => {
       role: 'accountant', evidence_sha256: 'abc', policy: { digest: 'd', verdicts },
       edited: { fee_vnd: { before: 100, after: 200 } },
     })
+    expect(Object.keys(details.edited)).toEqual(['fee_vnd'])
   })
 
   test('claim guards on status=proposed, sets actor and records approved audit event', async () => {

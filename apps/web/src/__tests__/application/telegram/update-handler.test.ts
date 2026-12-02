@@ -11,7 +11,7 @@ import { TELEGRAM_TEXT } from '@/application/telegram/messages'
 import type { Campaign, CampaignItem, CampaignStatus } from '@/domain/agent/campaign'
 import type { Proposal } from '@/domain/agent/proposal'
 import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
-import { signCallbackData, verifyCallbackData } from '@/domain/telegram/callback-data'
+import { signCallbackData, signConfirmCallback, verifyConfirmCallback } from '@/domain/telegram/callback-data'
 import { hashLinkCode } from '@/domain/telegram/link-code'
 import type { LiveRoleReader, LiveUserState } from '@/domain/telegram/ports/LiveRoleReader'
 import type { LinkCodeRecord, TelegramLink, TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
@@ -618,17 +618,61 @@ describe('money proposals on Telegram', () => {
     expect(decide).toHaveBeenCalledWith(expect.objectContaining({ tenant: expect.objectContaining({ role: 'accountant' }) }))
   })
 
-  test('a high-risk money action needs two presses: the first only asks, the second decides', async () => {
+  const confirmOf = async (handler: TelegramUpdateHandler) => {
+    const first = await handler.handle(callback(approveData))
+    return (first.replies[0] as { buttons: { callback_data: string }[][] }).buttons[0][0].callback_data
+  }
+
+  test('a bare approve on a high-risk money action only sends the confirm card, never decides', async () => {
     const { handler, repo, decide } = withMoney('high')
     await linkAccountant(handler, repo)
     const first = await handler.handle(callback(approveData))
     expect(decide).not.toHaveBeenCalled()
     expect(first.replies).toHaveLength(1)
-    const confirm = (first.replies[0] as { buttons: { callback_data: string }[][] }).buttons[0][0]
-    expect(verifyCallbackData(KEY, confirm.callback_data)).toEqual({ proposalId: PROPOSAL_ID, op: 'c' })
+    const data = (first.replies[0] as { buttons: { callback_data: string }[][] }).buttons[0][0].callback_data
+    expect(data.length).toBeLessThanOrEqual(64)
+    expect(verifyConfirmCallback(KEY, data, String(TG_MANAGER), NOW)).toEqual({ proposalId: PROPOSAL_ID })
+  })
 
-    await handler.handle(callback(confirm.callback_data))
+  test('the confirm press decides, and a double press decides once', async () => {
+    const { handler, repo, decide, current } = withMoney('high')
+    await linkAccountant(handler, repo)
+    const data = await confirmOf(handler)
+    decide.mockImplementationOnce(async () => {
+      current.value = { ...proposal({ kind: MONEY_KIND, risk: 'high' }), status: 'executed', decidedByName: 'Kế toán', decidedAt: NOW }
+      return { outcome: 'executed', result: {} }
+    })
+    await handler.handle(callback(data))
+    const again = await handler.handle(callback(data))
     expect(decide).toHaveBeenCalledTimes(1)
+    expect(again.answer_callback?.text).toBe(TELEGRAM_TEXT.alreadyDecided('Kế toán'))
+  })
+
+  test.each([
+    ['a non-money proposal', () => proposal({ kind: MONEY_KIND, risk: 'high' }), false],
+    ['a low-risk money proposal', () => proposal({ kind: MONEY_KIND, risk: 'low' }), true],
+  ])('a confirm press on %s is refused', async (_n, make, money) => {
+    const { handler, repo, decide, current } = withMoney('high')
+    await linkAccountant(handler, repo)
+    const data = await confirmOf(handler)
+    current.value = make()
+    if (!money) jest.spyOn(appActionCatalog, 'find').mockReturnValue({ ...moneyDef('high'), money: false } as never)
+    const res = await handler.handle(callback(data))
+    expect(res.answer_callback).toEqual({ text: TELEGRAM_TEXT.moneyConfirmRefused, show_alert: true })
+    expect(decide).not.toHaveBeenCalled()
+  })
+
+  test('an expired, forged or foreign confirm press is refused', async () => {
+    const { handler, repo, decide } = withMoney('high')
+    await linkAccountant(handler, repo)
+    const old = signConfirmCallback(KEY, PROPOSAL_ID, String(TG_MANAGER), new Date(NOW.getTime() - 11 * 60_000))
+    expect((await handler.handle(callback(old))).answer_callback).toEqual({ text: TELEGRAM_TEXT.moneyConfirmExpired, show_alert: true })
+    const data = await confirmOf(handler)
+    const forged = data.slice(0, -1) + (data.endsWith('A') ? 'B' : 'A')
+    expect((await handler.handle(callback(forged))).answer_callback?.text).toBe(TELEGRAM_TEXT.invalidButton)
+    const foreign = signConfirmCallback(KEY, PROPOSAL_ID, '999', NOW)
+    expect((await handler.handle(callback(foreign))).answer_callback?.text).toBe(TELEGRAM_TEXT.invalidButton)
+    expect(decide).not.toHaveBeenCalled()
   })
 
   test('the accountant is refused at tap time when the role was removed', async () => {

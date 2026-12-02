@@ -106,7 +106,8 @@ function truncateText(value: string, maxLen = 500): string {
 
 /** Persistence adapter for `platform.agent_proposals` using parameterized raw queries and audit events. */
 function editedFields(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, { before: unknown; after: unknown }> {
-  return Object.fromEntries(Object.keys(after).map((key) => [key, { before: before?.[key] ?? null, after: after[key] }]))
+  const changed = Object.keys(after).filter((key) => JSON.stringify(before?.[key] ?? null) !== JSON.stringify(after[key]))
+  return Object.fromEntries(changed.map((key) => [key, { before: before?.[key] ?? null, after: after[key] }]))
 }
 
 export class PrismaProposalRepository implements ProposalRepository {
