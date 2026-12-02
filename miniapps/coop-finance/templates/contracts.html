@@ -3,7 +3,7 @@
 {{define "content"}}<h1>Hợp đồng vay nội bộ</h1>
 <p>Mỗi hộ một hợp đồng mỗi vụ. Dư nợ là số đã giải ngân (phiếu giao xã viên đã xác nhận) trừ số đã trả. Lãi và quyết toán vụ thuộc sổ cái HTX (coop-ledger).</p>
 {{with .Data}}{{if .Rows}}<table>
-<thead><tr><th>Hộ</th><th>Vụ</th><th>Hạn mức</th><th>Lãi / năm</th><th>Hạn trả</th><th>Đã giải ngân</th><th>Chờ nhận</th><th>Đã trả</th><th>Dư nợ</th></tr></thead>
+<thead><tr><th>Hộ</th><th>Vụ</th><th>Hạn mức</th><th>Lãi / năm</th><th>Hạn trả</th><th>Đã giải ngân</th><th>Chờ nhận</th><th>Đã trả</th><th>Dư nợ</th><th>Giao vật tư</th></tr></thead>
 <tbody>
 {{range .Rows}}<tr>
 <td data-label="Hộ">{{.Contract.HouseholdName}}</td>
@@ -15,6 +15,8 @@
 <td data-label="Chờ nhận">{{money .Contract.PendingVND}}</td>
 <td data-label="Đã trả">{{money .Contract.RepaidVND}}</td>
 <td data-label="Dư nợ">{{money .Outstanding}}</td>
+<td data-label="Giao vật tư">{{if .Contract.HeldAt}}<span class="pill">Đang tạm dừng</span> từ {{day .Contract.HeldAt}}{{if $.Data.CanEdit}}
+<form method="post" action="{{$.Action (printf "/contracts/%s/release" .Contract.ID)}}"><button type="submit">Bỏ tạm dừng</button></form>{{end}}{{else}}Bình thường{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table>

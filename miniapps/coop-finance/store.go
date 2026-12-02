@@ -35,6 +35,8 @@ type Contract struct {
 	ConfirmedVND  int64
 	PendingVND    int64
 	RepaidVND     int64
+	HeldAt        *time.Time // set while the contract is held: no new delivery, no confirmation of a waiting one
+	HeldBy        string     // the sub of the approver who held it
 }
 
 // Outstanding is the principal still owed: disbursed less repaid.
@@ -95,6 +97,8 @@ var (
 	errNoPool            = errors.New("the cooperative has no lending pool yet")
 	errDuplicateContract = errors.New("the household already has a contract for this season")
 	errNotPending        = errors.New("the delivery is not waiting for confirmation")
+	errNoContract        = errors.New("no such contract in the cooperative")
+	errNotHeld           = errors.New("the contract is not held")
 )
 
 // Store is the plugin's own database. The cooperative always comes from the verified token, never from a form.
@@ -120,6 +124,12 @@ type Store interface {
 	ConfirmDelivery(ctx context.Context, htx, id, by string, at time.Time, check func(Pool, []Contract, Delivery) error, record func(Delivery) error) error
 	VoidDelivery(ctx context.Context, htx, id string) (bool, error) // a PENDING delivery only
 
+	// HoldContract holds a contract under the pool lock. A contract that is already held changes nothing and succeeds; else check
+	// may refuse, the hold is saved and record runs before the commit. errNoContract when the cooperative has no such contract.
+	HoldContract(ctx context.Context, htx, id, by string, at time.Time, check func(Contract) error, record func(Contract) error) error
+	// ReleaseContract lifts the hold under the same lock; errNotHeld when there is none. record runs before the commit.
+	ReleaseContract(ctx context.Context, htx, id string, record func(Contract) error) error
+
 	// AddRepayment checks the contract's balance under the pool lock, saves the repayment and runs record before commit.
 	AddRepayment(ctx context.Context, htx string, r Repayment, check func([]Contract) error, record func(Repayment) error) error
 	ListRepayments(ctx context.Context, htx string, limit int) ([]Repayment, error)
@@ -136,10 +146,14 @@ max_overdue_bp = EXCLUDED.max_overdue_bp, updated_by_name = EXCLUDED.updated_by_
 	sqlListContracts = `SELECT c.id::text, c.household_id, c.household_name, c.season_code, c.limit_vnd, c.interest_bp_per_year, c.due_on, c.created_by_name,
 COALESCE((SELECT sum(d.amount_vnd) FROM deliveries d WHERE d.htx_code = c.htx_code AND d.contract_id = c.id AND d.status = 'CONFIRMED'), 0)::bigint,
 COALESCE((SELECT sum(d.amount_vnd) FROM deliveries d WHERE d.htx_code = c.htx_code AND d.contract_id = c.id AND d.status = 'PENDING'), 0)::bigint,
-COALESCE((SELECT sum(r.amount_vnd) FROM repayments r WHERE r.htx_code = c.htx_code AND r.contract_id = c.id), 0)::bigint
+COALESCE((SELECT sum(r.amount_vnd) FROM repayments r WHERE r.htx_code = c.htx_code AND r.contract_id = c.id), 0)::bigint,
+c.held_at, COALESCE(c.held_by, '')
 FROM loan_contracts c WHERE c.htx_code = $1 ORDER BY c.due_on, c.household_name`
 	sqlCreateContract = `INSERT INTO loan_contracts (htx_code, household_id, household_name, season_code, limit_vnd, interest_bp_per_year, due_on, created_by_name)
 VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8) RETURNING id::text`
+
+	sqlHoldContract    = `UPDATE loan_contracts SET held_at = $3, held_by = $4 WHERE htx_code = $1 AND id = $2::uuid AND held_at IS NULL`
+	sqlReleaseContract = `UPDATE loan_contracts SET held_at = NULL, held_by = NULL WHERE htx_code = $1 AND id = $2::uuid AND held_at IS NOT NULL`
 
 	sqlListPurchases  = `SELECT id::text, item_name, unit, status, COALESCE(awarded_quote_id::text, ''), created_by_name FROM purchases WHERE htx_code = $1 ORDER BY created_at DESC LIMIT $2`
 	sqlGetPurchase    = `SELECT id::text, item_name, unit, status, COALESCE(awarded_quote_id::text, ''), created_by_name FROM purchases WHERE htx_code = $1 AND id = $2::uuid`
@@ -169,7 +183,7 @@ JOIN loan_contracts c ON c.htx_code = r.htx_code AND c.id = r.contract_id WHERE 
 var allSQL = []string{
 	sqlGetPool, sqlLockPool, sqlSavePool, sqlListContracts, sqlCreateContract, sqlListPurchases, sqlGetPurchase, sqlPurchaseQuotes,
 	sqlCreatePurchase, sqlAddQuote, sqlAwardPurchase, sqlListDeliveries, sqlGetDelivery, sqlAddDelivery, sqlConfirmDelivery,
-	sqlVoidDelivery, sqlAddRepayment, sqlListRepayments,
+	sqlVoidDelivery, sqlAddRepayment, sqlListRepayments, sqlHoldContract, sqlReleaseContract,
 }
 
 const dateLayout = "2006-01-02"
@@ -231,7 +245,7 @@ func listContracts(ctx context.Context, q querier, htx string) ([]Contract, erro
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Contract, error) {
 		var c Contract
 		err := row.Scan(&c.ID, &c.HouseholdID, &c.HouseholdName, &c.SeasonCode, &c.LimitVND, &c.InterestBP, &c.DueOn, &c.CreatedByName,
-			&c.ConfirmedVND, &c.PendingVND, &c.RepaidVND)
+			&c.ConfirmedVND, &c.PendingVND, &c.RepaidVND, &c.HeldAt, &c.HeldBy)
 		return c, err
 	})
 }
@@ -382,6 +396,54 @@ func (s *PgStore) ConfirmDelivery(ctx context.Context, htx, id, by string, at ti
 func (s *PgStore) VoidDelivery(ctx context.Context, htx, id string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, sqlVoidDelivery, htx, id)
 	return tag.RowsAffected() == 1, err
+}
+
+func (s *PgStore) HoldContract(ctx context.Context, htx, id, by string, at time.Time, check func(Contract) error, record func(Contract) error) error {
+	tx, _, contracts, err := s.locked(ctx, htx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	c, found := findContract(contracts, id)
+	if !found {
+		return errNoContract
+	}
+	if c.HeldAt != nil {
+		return nil // already held: running the action twice gives one hold
+	}
+	if err := check(c); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, sqlHoldContract, htx, id, at, by); err != nil {
+		return err
+	}
+	c.HeldAt, c.HeldBy = &at, by
+	if err := record(c); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *PgStore) ReleaseContract(ctx context.Context, htx, id string, record func(Contract) error) error {
+	tx, _, contracts, err := s.locked(ctx, htx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	c, found := findContract(contracts, id)
+	switch {
+	case !found:
+		return errNoContract
+	case c.HeldAt == nil:
+		return errNotHeld
+	}
+	if _, err := tx.Exec(ctx, sqlReleaseContract, htx, id); err != nil {
+		return err
+	}
+	if err := record(c); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *PgStore) AddRepayment(ctx context.Context, htx string, r Repayment, check func([]Contract) error, record func(Repayment) error) error {

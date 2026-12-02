@@ -83,6 +83,52 @@ func (s *fakeStore) CreateContract(_ context.Context, htx string, c Contract) (s
 	return c.ID, nil
 }
 
+func (s *fakeStore) HoldContract(ctx context.Context, htx, id, by string, at time.Time, check func(Contract) error, record func(Contract) error) error {
+	if _, ok := s.pools[htx]; !ok {
+		return errNoPool
+	}
+	contracts, _ := s.ListContracts(ctx, htx)
+	for i, c := range s.contracts[htx] {
+		if c.ID != id {
+			continue
+		}
+		if c.HeldAt != nil {
+			return nil // already held: nothing changes
+		}
+		listed, _ := findContract(contracts, id)
+		if err := check(listed); err != nil {
+			return err
+		}
+		c.HeldAt, c.HeldBy = &at, by
+		if err := record(c); err != nil {
+			return err
+		}
+		s.contracts[htx][i] = c
+		return nil
+	}
+	return errNoContract
+}
+
+func (s *fakeStore) ReleaseContract(_ context.Context, htx, id string, record func(Contract) error) error {
+	if _, ok := s.pools[htx]; !ok {
+		return errNoPool
+	}
+	for i, c := range s.contracts[htx] {
+		if c.ID != id {
+			continue
+		}
+		if c.HeldAt == nil {
+			return errNotHeld
+		}
+		if err := record(c); err != nil {
+			return err
+		}
+		s.contracts[htx][i].HeldAt, s.contracts[htx][i].HeldBy = nil, ""
+		return nil
+	}
+	return errNoContract
+}
+
 func (s *fakeStore) ListPurchases(_ context.Context, htx string, limit int) ([]Purchase, error) {
 	return append([]Purchase(nil), s.purchases[htx]...), nil
 }
