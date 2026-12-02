@@ -1811,12 +1811,12 @@ Cửa nhận sự kiện liên-plugin: chỉ `dxos-outbox` gọi, trực tiếp 
 | `200 { delivered: true }` | app trả 2xx |
 | `200 { skipped, reason }` | sự kiện không dành cho app hay HTX này |
 | `503` | app trả 5xx, 408, 429 hoặc mất kết nối (outbox thử lại) |
-| `422` | app trả 4xx khác (lỗi vĩnh viễn); thân hay `name` sai cũng `422` |
+| `422` | app trả 4xx khác (lỗi vĩnh viễn); thân hay `name` sai, thân quá 16 KB, `id` quá giới hạn bigint cũng `422` |
 | `401` | bí mật sai |
 
 ### `GET /api/internal/app-core/[appId]/reads/[provider]/[name]` (v2.5 Đợt 3)
 
-App này đọc số của app khác qua lõi, bằng route `app-core` như các dịch vụ khác (cổng gắn `X-Dxos-Gateway`; HTX lấy từ `X-Dxos-Htx` ở chế độ app, không bao giờ từ query). Cần `reads.use` có đúng cặp `{ app: <provider>, name }` ở app gọi, `reads.provide` có `name` ở app cung cấp, và cả hai app bật cho HTX đó; không thì `403 READ_NOT_DECLARED` hoặc `APP_NOT_ENABLED`. Web gọi `GET {CORE_GATEWAY_URL}/apps/<provider><path>?<query>` (5 giây) bằng token `dxos-apps-actor`, `X-Dxos-Htx` và `X-DXOS-Acting-Role: system`, rồi trả nguyên mã và JSON của app cung cấp. Thời gian chờ, thân quá 64 KB hoặc không phải JSON: `502 PROVIDER_FAILED`. Quá 600 lần mỗi phút cho mỗi bộ (app gọi, app cung cấp, HTX): `429 RATE_LIMITED`.
+App này đọc số của app khác qua lõi, bằng route `app-core` như các dịch vụ khác (cổng gắn `X-Dxos-Gateway`; HTX lấy từ `X-Dxos-Htx` ở chế độ app, không bao giờ từ query). Cần `reads.use` có đúng cặp `{ app: <provider>, name }` ở app gọi, `reads.provide` có `name` ở app cung cấp, và cả hai app bật cho HTX đó; không thì `403 READ_NOT_DECLARED` hoặc `APP_NOT_ENABLED`. Web gọi `GET {CORE_GATEWAY_URL}/apps/<provider><path>?<query>` (5 giây) bằng token `dxos-apps-actor`, `X-Dxos-Htx` và `X-DXOS-Acting-Role: system`, rồi trả nguyên mã và JSON của app cung cấp. Chỉ chế độ app (token người dùng bị `403`); `htx_code` và `htx` trong query bị bỏ. Thời gian chờ, thân quá 64 KB, không phải JSON, hoặc app cung cấp tự trả `401`/`403`: `502 PROVIDER_FAILED`. Quá 600 lần mỗi phút cho mỗi bộ (app gọi, app cung cấp, HTX): `429 RATE_LIMITED`.
 
 ### `POST /api/internal/agent/care/claim` (v2.5 Đợt 2, A13)
 

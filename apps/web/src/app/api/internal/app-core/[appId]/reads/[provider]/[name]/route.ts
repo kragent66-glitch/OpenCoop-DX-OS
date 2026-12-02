@@ -4,7 +4,7 @@
 import { NextResponse } from 'next/server'
 import { AppsActorClient } from '@/application/agent/app-actions/apps-actor-client'
 import { relayAppRead, type RelayReadDeps } from '@/application/apps/reads/relay-app-read'
-import { ValidationError } from '@/domain/errors'
+import { ForbiddenError, ValidationError } from '@/domain/errors'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { requireAppCaller } from '@/lib/api/internal-app-auth'
 import { createIpLimiter } from '@/lib/ip-rate-limit'
@@ -30,6 +30,7 @@ const deps: RelayReadDeps = {
 async function read(request: Request, context: { params: Promise<{ appId: string; provider: string; name: string }> }) {
   const { appId, provider, name } = await context.params
   const caller = await requireAppCaller(request, appId, 'reads')
+  if (caller.mode === 'user') throw new ForbiddenError('USER_MODE_NOT_ALLOWED', 'USER_MODE_NOT_ALLOWED') // C5: the cooperative comes from X-Dxos-Htx only
   if (!APP_ID_RE.test(provider) || !NAME_RE.test(name)) throw new ValidationError('Invalid read')
   const result = await relayAppRead(deps, caller.manifest, caller, provider, name, new URL(request.url).search.slice(1))
   return NextResponse.json(result.body, { status: result.http })

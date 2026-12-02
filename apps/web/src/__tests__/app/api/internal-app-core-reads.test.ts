@@ -10,9 +10,10 @@ jest.mock('@/infrastructure/db/repositories/prisma-installed-app-repository', ()
     isEnabledFor: (id: string, htx: string) => mockIsEnabledFor(id, htx),
   })),
 }))
+const mockVerify = jest.fn()
 jest.mock('@/infrastructure/auth/agent-token-verifier', () => ({
   HTX_CODE_RE: /^[A-Z0-9_-]{1,20}$/,
-  KeycloakUserTokenVerifier: jest.fn().mockImplementation(() => ({ verify: jest.fn() })),
+  KeycloakUserTokenVerifier: jest.fn().mockImplementation(() => ({ verify: (token: string) => mockVerify(token) })),
 }))
 jest.mock('@/infrastructure/db/farm/PrismaHtxProfileRepository', () => ({
   PrismaHtxProfileRepository: jest.fn().mockImplementation(() => ({ findByCode: async (code: string) => ({ id: `htx-${code}` }) })),
@@ -79,6 +80,30 @@ describe('GET /reads/[provider]/[name]', () => {
     mockIsEnabledFor.mockImplementation(async (id: string) => id !== 'dragon-fruit')
     expect((await call()).status).toBe(403)
     expect(mockRead).not.toHaveBeenCalled()
+  })
+
+  it('drops htx_code and htx in any case from the query and sends the exact rest', async () => {
+    await call({ query: '?ticket_id=5&HTX_CODE=OTHER&Htx=X&htx_code=Y&note=a%20b' })
+    expect(mockRead.mock.calls[0][0].query).toBe('ticket_id=5&note=a+b')
+  })
+
+  it('a user token is refused: the cooperative comes from X-Dxos-Htx only', async () => {
+    mockVerify.mockResolvedValue({ sub: 'u1', htxCode: 'TC' })
+    const req = new Request('http://web/x?ticket_id=5', { headers: { 'x-dxos-gateway': SECRET, authorization: 'Bearer abc', 'x-dxos-htx': 'TC' } })
+    const res = await GET(req, { params: Promise.resolve({ appId: 'coop-ledger', provider: 'dragon-fruit', name: 'ticket-amount' }) })
+    expect(res.status).toBe(403)
+    expect(mockRead).not.toHaveBeenCalled()
+  })
+
+  it('403 when the consumer itself is not enabled for the cooperative', async () => {
+    mockIsEnabledFor.mockImplementation(async (id: string) => id !== 'coop-ledger')
+    expect((await call()).status).toBe(403)
+    expect(mockRead).not.toHaveBeenCalled()
+  })
+
+  it.each([[401], [403]])('a provider %i is 502, so it is not read as the consumer own refusal', async (status) => {
+    mockRead.mockResolvedValue({ status, body: { error: 'x' } })
+    expect((await call()).status).toBe(502)
   })
 
   it('passes the provider status and body through', async () => {

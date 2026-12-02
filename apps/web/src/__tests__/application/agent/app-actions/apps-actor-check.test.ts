@@ -153,6 +153,24 @@ describe('AppsActorClient.event and read', () => {
     expect([h['X-Dxos-Htx'], h['X-DXOS-Acting-Role']]).toEqual(['TC', 'system'])
   })
 
+  it.each([['event', 10_000], ['read', 5_000]])('%s aborts after %i ms', async (kind, ms) => {
+    const spy = jest.spyOn(AbortSignal, 'timeout')
+    const { client } = makeClient(stream('{}'))
+    if (kind === 'event') await client.event({ appId: 'a', path: '/p', row })
+    else await client.read({ appId: 'a', path: '/p', query: '', htxCode: 'TC' })
+    expect(spy).toHaveBeenCalledWith(ms)
+    spy.mockRestore()
+  })
+
+  it('a fetch aborted by its timeout makes read throw and event reject', async () => {
+    const hang = (_url: string, init: RequestInit) => new Promise((_resolve, reject) => (init.signal?.aborted ? reject(new Error('aborted')) : init.signal?.addEventListener('abort', () => reject(new Error('aborted')))))
+    const spy = jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => AbortSignal.abort())
+    const client = new AppsActorClient((async (url: string, init: RequestInit) => (String(url).includes('openid') ? token : hang(url, init))) as unknown as typeof fetch, async () => '', { CORE_GATEWAY_URL: 'http://gw:9081', DXOS_APPS_ACTOR_SECRET: 's3' }, () => 1_000_000)
+    await expect(client.read({ appId: 'a', path: '/p', query: '', htxCode: 'TC' })).rejects.toThrow()
+    await expect(client.event({ appId: 'a', path: '/p', row })).rejects.toThrow()
+    spy.mockRestore()
+  })
+
   it('read rejects a body over 64 KB and a body that is not JSON', async () => {
     await expect(makeClient(stream(`"${'x'.repeat(70_000)}"`)).client.read({ appId: 'a', path: '/p', query: '', htxCode: 'TC' })).rejects.toThrow()
     await expect(makeClient(stream('<html>')).client.read({ appId: 'a', path: '/p', query: '', htxCode: 'TC' })).rejects.toThrow()

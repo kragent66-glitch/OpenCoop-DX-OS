@@ -129,6 +129,30 @@ describe('POST /api/internal/app-events/[appId]/[name]', () => {
     expect(mockQuery).not.toHaveBeenCalled()
   })
 
+  it('intake.* does not match intakex.y: the dot is part of the prefix', async () => {
+    mockQuery.mockResolvedValue([{ ...row, topic: 'intakex.y' }])
+    expect(await (await call()).json()).toEqual({ skipped: true, reason: 'topic_not_subscribed' })
+  })
+
+  it('an id above the bigint range is 422 without a lookup; a Postgres class 22 error is 422, other errors stay 500', async () => {
+    expect((await call({ id: '9223372036854775808' })).status).toBe(422)
+    expect(mockQuery).not.toHaveBeenCalled()
+    expect((await call({ id: '9223372036854775807' })).status).toBe(200)
+    mockQuery.mockRejectedValueOnce(Object.assign(new Error('bad'), { meta: { code: '22003' } }))
+    expect((await call()).status).toBe(422)
+    mockQuery.mockRejectedValueOnce(new Error('connection lost'))
+    expect((await call()).status).toBe(500)
+  })
+
+  it('a body over 16 KB is 422, by content-length or by what is read', async () => {
+    expect((await call({ id: 7, pad: 'x'.repeat(17_000) })).status).toBe(422)
+    const req = new Request('http://web/x', { method: 'POST', body: JSON.stringify({ id: 7, pad: 'x'.repeat(17_000) }), headers: { 'x-dxos-outbox-secret': SECRET } })
+    req.headers.delete('content-length')
+    const res = await POST(req, { params: Promise.resolve({ appId: 'coop-ledger', name: 'ledger' }) })
+    expect(res.status).toBe(422)
+    expect(mockQuery).not.toHaveBeenCalled()
+  })
+
   it('a bad body or a bad name is 422 without any lookup', async () => {
     expect((await call({ id: 'x' })).status).toBe(422)
     expect((await call({ id: 7 }, undefined, 'coop-ledger', 'Bad_Name')).status).toBe(422)

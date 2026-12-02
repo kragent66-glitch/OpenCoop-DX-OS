@@ -13,6 +13,13 @@ export interface RelayReadDeps {
 
 export type RelayReadResult = { http: number; body: unknown }
 
+/** The cooperative is the caller's `X-Dxos-Htx`; a query naming another one is dropped, in any case. */
+const withoutHtx = (query: string) => {
+  const kept = new URLSearchParams()
+  new URLSearchParams(query).forEach((value, key) => { if (!['htx_code', 'htx'].includes(key.toLowerCase())) kept.append(key, value) })
+  return kept.toString()
+}
+
 const denied = (code: string) => new ForbiddenError(code, code)
 
 const list = (manifest: Record<string, unknown>, key: 'provide' | 'use'): Record<string, unknown>[] => {
@@ -34,7 +41,9 @@ export async function relayAppRead(deps: RelayReadDeps, consumerManifest: Record
     return { http: 429, body: { error: { code: 'RATE_LIMITED', message: 'At most 600 reads a minute for one pair of apps and one cooperative' } } }
   }
   try {
-    const { status, body } = await deps.read({ appId: provider, path, query, htxCode: consumer.htxCode })
+    const { status, body } = await deps.read({ appId: provider, path, query: withoutHtx(query), htxCode: consumer.htxCode })
+    // The provider's own 401/403 is its fault, not the consumer's: the consumer must not read it as its own refusal.
+    if (status === 401 || status === 403) return { http: 502, body: { error: { code: 'PROVIDER_FAILED', message: 'The provider app refused the read' } } }
     return { http: status, body }
   } catch {
     return { http: 502, body: { error: { code: 'PROVIDER_FAILED', message: 'The provider app did not answer in time or answered badly' } } }

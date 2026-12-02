@@ -35,12 +35,22 @@ function outboxAuthorized(req: Request): boolean {
   return Boolean(expected) && given !== null && timingSafeEqual(sha(given), sha(expected as string))
 }
 
+const MAX_BODY_BYTES = 16 * 1024
+
 const refuse = (status: number, code: string) => NextResponse.json({ error: { code, message: code } }, { status })
+
+/** At most 16 KB, by the declared length and again by what was read; anything else is null. */
+async function cappedJson(request: Request): Promise<unknown> {
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) return null
+  const text = await request.text().catch(() => '')
+  if (Buffer.byteLength(text) > MAX_BODY_BYTES) return null
+  try { return JSON.parse(text) } catch { return null }
+}
 
 async function deliver(request: Request, context: { params: Promise<{ appId: string; name: string }> }) {
   if (!outboxAuthorized(request)) return refuse(401, 'OUTBOX_SECRET_INVALID')
   const { appId, name } = await context.params
-  const parsed = bodySchema.safeParse(await request.json().catch(() => null))
+  const parsed = bodySchema.safeParse(await cappedJson(request))
   if (!APP_ID_RE.test(appId) || !NAME_RE.test(name) || !parsed.success) return refuse(422, 'INVALID_REQUEST')
   const result = await deliverAppEvent(deps, appId, name, parsed.data.id)
   return NextResponse.json(result.body, { status: result.http })

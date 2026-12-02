@@ -25,6 +25,8 @@ export type DeliverEventResult =
   | { http: 200; body: { delivered: true } | { skipped: true; reason: string } }
   | { http: 422 | 503; body: { error: { code: string; message: string } } }
 
+const MAX_BIGINT = BigInt('9223372036854775807')
+const invalid: DeliverEventResult = { http: 422, body: { error: { code: 'INVALID_REQUEST', message: 'INVALID_REQUEST' } } }
 const skipped = (reason: string): DeliverEventResult => ({ http: 200, body: { skipped: true, reason } })
 
 /** `prefix.*` matches `prefix.<anything>`; any other pattern is an exact topic. */
@@ -45,7 +47,16 @@ function receiver(manifest: Record<string, unknown>, name: string): { on: string
  * answer transient (503), any other 4xx permanent (422).
  */
 export async function deliverAppEvent(deps: DeliverEventDeps, appId: string, name: string, eventId: string): Promise<DeliverEventResult> {
-  const row = await deps.findOutboxRow(eventId)
+  if (BigInt(eventId) > MAX_BIGINT) return invalid
+  let row: OutboxRow | null
+  try {
+    row = await deps.findOutboxRow(eventId)
+  } catch (error) {
+    // A Postgres invalid-input or range error (class 22) means the id was bad, not that the database is down.
+    const sqlState = (error as { meta?: { code?: unknown } })?.meta?.code
+    if (typeof sqlState === 'string' && sqlState.startsWith('22')) return invalid
+    throw error
+  }
   if (!row) return skipped('no_event')
   const htxCode = row.htx_code
   if (!htxCode) return skipped('no_htx')
