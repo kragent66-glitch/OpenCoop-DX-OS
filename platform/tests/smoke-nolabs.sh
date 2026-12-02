@@ -74,10 +74,12 @@ internal_status() {  # <path>: "<status> <body>" of an unauthenticated call to t
 }
 M12_SEASON="$(psql_app "select to_char(now() at time zone 'Asia/Ho_Chi_Minh', 'YYYY') || '-Q' || extract(quarter from now() at time zone 'Asia/Ho_Chi_Minh')::int")"
 for route in /api/internal/staff/tasks "/api/internal/agent/strategy/inputs?season=$M12_SEASON"; do
-  case "$(internal_status "$route")" in
+  M12_OUT="$(internal_status "$route")"
+  case "$M12_OUT" in
     *'chưa mở'*|404*) fail "GET ${route%%\?*} is still frozen without labs" ;;
-    *) pass "GET ${route%%\?*} is open without labs (not the web's 404)" ;;
   esac
+  [[ "$M12_OUT" =~ ^[0-9]{3}\  ]] || fail "GET ${route%%\?*} gave no HTTP status from the web: ${M12_OUT:0:120}"
+  pass "GET ${route%%\?*} is open without labs (not the web's 404)"
 done
 assert_frozen /api/mcp/tools GET "GET /api/mcp/tools is still frozen without labs (the web's own 404)"
 echo "no-labs smoke passed"

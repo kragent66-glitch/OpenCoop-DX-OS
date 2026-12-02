@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run `./dxos upgrade` on the five plugins you have installed (`dragon-fruit`, `shrimp-farm`, `lychee-orchard`, `rice-coop`, `coop-ledger`) so that their goals appear in the strategy plan.
 - `DXOS_LABS` is no longer needed for A8, A11 or A12. Drop it if you set it only for them. MCP and "create a lot from parcels" still need it.
 - Existing agents keep their settings. New proposals of kind `staff.task.create` from care appear in the manager's inbox, and the assignee finds the task under "Việc của tôi".
+- A complaint task marked "Xong" while its chat stays `handed_off` is proposed again after 24 hours (up to 7 days); close the chat to stop it.
+- A proposal sent to the staff app by the old web between `migrate` and the new web start has no task row (only if the old web ran with `DXOS_LABS=1`): decide such proposals again after the upgrade, or re-run it.
+- Before rolling back to 1.44.x, decide or reject every open `staff.task.create` proposal: the 1.44 schema refuses the 1.45 payload.
 - Rollback: the core can go back to 1.44.x without SQL. The new table and column stay and 1.44.x ignores them. The five apps require core `>=1.45.0`, so remove them first (`./dxos remove <app>` from the 1.45.0 checkout) or stay on 1.45.0.
 
 ## [1.44.0] - 2026-12-02

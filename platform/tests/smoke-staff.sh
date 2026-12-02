@@ -197,7 +197,7 @@ M10_CARE_TASK=$(psql_app "select id from platform.staff_tasks where proposal_id=
 assert_eq "$(psql_app "select status || ':' || assignee_kind || ':' || source_kind || ':' || (source_session_id = '$M10_SESSION')::text from platform.staff_tasks where id='$M10_CARE_TASK'")" \
   "open:user:care.complaint:true" "the task is open, for a web user, and points at the conversation"
 # web_status_as cuts a body at 300 characters, so the list is asked for its status only; the DB row proves whose task it is.
-assert_eq "$(psql_app "select assignee_ref from platform.staff_tasks where id='$M10_CARE_TASK'")" "user:$M10_MGR_SUB" "the task belongs to the manager who will read the list"
+assert_eq "$(psql_app "select assignee_kind || ':' || assignee_ref from platform.staff_tasks where id='$M10_CARE_TASK'")" "user:$M10_MGR_SUB" "the task belongs to the manager who will read the list"
 assert_eq "$(web_status_as smoke_manager_tc TC "/api/staff-tasks?scope=mine&status=open")" "200" "the recipient reads /api/staff-tasks?scope=mine&status=open"
 
 # "Xong": the task is done and nothing stays open for the conversation.

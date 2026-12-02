@@ -92,7 +92,8 @@ def test_scenario_case(case: dict[str, Any]) -> None:
     assert gateway.seasons == ["2026-Q4"]
     assert outcome.status == expect["status"]
     if expect["status"] != "posted":
-        assert gateway.posted == [] and gateway.runs_started == []  # nothing to do: no run row and no LLM call
+        assert gateway.posted == []  # nothing to do: no LLM call, and at most a skipped run row that says why
+        assert all(run["status"] == "skipped" for run in gateway.runs_finished) and len(gateway.runs_started) == len(gateway.runs_finished)
         return
     body = gateway.posted[0]
     assert body["season"] == "2026-Q4"
@@ -161,13 +162,15 @@ def test_the_tea_goals_get_the_same_targets_as_before() -> None:
     assert {g["key"]: g["target"] for g in planned} == {"yield_kg": 1050, "journal_on_time_rate": 84, "diseased_parcel_rate": 9.0, "shop_revenue_vnd": 2100000}
 
 
-def test_no_goals_is_skipped_with_no_run_and_no_llm_call() -> None:
+def test_no_goals_is_skipped_with_a_skipped_run_row_and_no_llm_call() -> None:
     provider = CountingProvider()
     gateway = StrategyGateway(_plugin_inputs(goals=[]))
 
     outcome = run_strategy(gateway, NOW, [provider])
 
-    assert outcome.status == "skipped" and provider.calls == 0 and gateway.runs_started == []
+    assert outcome.status == "skipped" and provider.calls == 0
+    assert len(gateway.runs_started) == 1 and gateway.runs_started[0]["provider"] == "rules"
+    assert gateway.runs_finished == [{"id": "run-1", "status": "skipped", "error": "chưa có chỉ tiêu"}]
 
 
 def test_demand_section_appears_only_when_there_are_sessions() -> None:

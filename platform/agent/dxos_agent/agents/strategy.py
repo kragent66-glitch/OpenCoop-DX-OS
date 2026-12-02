@@ -173,9 +173,11 @@ def run_strategy(gateway: CoreGatewayClient, now: datetime, providers: Sequence[
     if inputs.get("draft_exists") or adopted.get("season") == season:  # no run row and no LLM call, as A9 does for an empty campaign
         return StrategyOutcome(status="skipped", run_id="", plan_id=None)
     goals = plan_goals(inputs.get("goals") or [], inputs.get("last_year") or {})
-    if not goals:  # chưa có chỉ tiêu: nothing to plan, so no run row and no LLM call
+    if not goals:  # chưa có chỉ tiêu: nothing to plan and no LLM call, but the run row says why (spec section 4)
         log.info("A11 skipped %s: chưa có chỉ tiêu", season)
-        return StrategyOutcome(status="skipped", run_id="", plan_id=None)
+        run_id = gateway.start_run(agent=AGENT_NAME, trigger="schedule", provider=RULES_PROVIDER, model=RULES_MODEL, prompt_version=PROMPT_VERSION, input_hash=sha256_hex(season))
+        gateway.finish_run(run_id, status="skipped", error="chưa có chỉ tiêu")
+        return StrategyOutcome(status="skipped", run_id=run_id, plan_id=None)
     primary = providers[0] if providers else None
     run_id = gateway.start_run(
         agent=AGENT_NAME,
