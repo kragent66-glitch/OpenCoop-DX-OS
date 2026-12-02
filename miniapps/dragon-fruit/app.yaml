@@ -4,7 +4,7 @@ apiVersion: dxos/v1
 id: dragon-fruit
 name: HTX Thanh long
 description: Quản lý vườn thanh long xuất khẩu của HTX, gồm số trụ, các đợt hoa chồng nhau, chong đèn, mã vùng trồng và cơ sở đóng gói.
-version: 0.1.0
+version: 0.2.0
 license: MIT
 publisher: OpenTea Developers
 requires: { core: ">=1.44.0", services: [audit, files, notify, events] }

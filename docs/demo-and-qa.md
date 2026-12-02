@@ -11,8 +11,8 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 ## 1. Chuẩn bị trước giờ trình bày (1 lệnh dựng sạch)
 
 ```bash
-# Trên máy demo với release v1.43.1 (hoặc make platform-up && make web-up ở môi trường dev)
-make demo-up OPENTEA_VERSION=1.43.1
+# Trên máy demo với release v1.44.0 (hoặc make platform-up && make web-up ở môi trường dev)
+make demo-up OPENTEA_VERSION=1.44.0
 ```
 
 | HTX mẫu | Ngành | Tài khoản demo (`Test1234!`) | Vai trò trình diễn chính |

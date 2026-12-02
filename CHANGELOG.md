@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.44.0] - 2026-12-02
+
+### Added
+
+- **The accountant's money flows (v2.5 Batch 3).** Spec `docs/specs/2026-12-02-v2-5-batch3-money-design.md`, plan `docs/plans/2026-12-02-v2-5-batch3-money.md`.
+  - **Plugins receive each other's events (`events.receive`).**
+    - An official plugin declares up to 5 receivers (`name`, `on`, `path`). Install, upgrade and remove keep one `core.outbox_subscriptions` row each (`app-<id>-recv-<name>`, 41 characters at most), subscribing before unsubscribing, aimed at `http://web:3000/api/internal/app-events/<id>/<name>`.
+    - `dxos-outbox` sends `X-Dxos-Outbox-Secret` (`DXOS_OUTBOX_SECRET`) only to the host `web`.
+    - The web checks the secret, re-reads the event by id in `core.outbox` (the body is never trusted), checks the declared `on`, the row's `htx_code` and that the app is enabled for it, then calls the app through the internal gateway (route kind `event`, client `dxos-apps-actor`, `X-Dxos-Event-Id`, `X-Dxos-Htx`). It maps the app's answer to the outbox's transient (503) or permanent (422) classes.
+    - Order is kept per receiver; apps dedupe by event id. `generated: true` apps cannot receive.
+  - **Internal reads between plugins (`reads.provide`, `reads.use`).**
+    - An app calls `/core/reads/<provider>/<name>` on its app-core route. The web checks both declarations and that both apps are enabled for the HTX, which comes from app mode only (user tokens refused, `htx_code` stripped from the query).
+    - The web calls the provider over the gateway (route kind `read`): 5 s timeout, 64 KB cap, 600 calls per minute per pair and HTX.
+    - Events still carry no money and no personal data; amounts travel only through reads.
+  - **Money actions locked to one human approval; the accountant approves them on web and Telegram.**
+    - `approver_roles` accepts `accountant`, only on `money: true` actions (validated by `./dxos validate` and the web catalogue).
+    - The accountant lists and decides only proposals that name accountant (filtered in SQL; 404 for others), on `/accountant/ai` with no batch controls, and through Telegram cards. A high-risk money action needs a signed confirm press, valid 10 minutes and bound to the pressing user.
+    - Money approvals audit the full verdicts and the edited fields (before/after).
+    - MCP create stays manager/officer only. Money is never batched, autopiloted or approved with a campaign, and self-approval is blocked at every risk.
+  - **AppKit and Go helpers:** `receive_event`, `serve_read`, and the Go `eventRoute`/`readRoute` pattern with `received_events`.
+  - **dragon-fruit 0.2.0.**
+    - Event subjects `ticket:<id>:confirmed`, `ticket:<id>:voided`, `lighting:<id>:advanced`. Lighting is only announced when the HTX advanced the electricity.
+    - Reads `ticket-amount` (the price stored at weighing) and `lighting-cost` (household from the orchard).
+  - **coop-finance 0.2.0.**
+    - Simple daily interest (actual/365 from each delivery's confirmation, floored per item, repayments to the oldest delivery first; advances interest-free).
+    - Events `loan.disbursed` and `loan.repaid`.
+    - Receivers for electricity advances and for settlement offsets. Offsets are applied interest → principal → advances, dated at the settlement's `as_of` and clamped to what is owed. A shortfall is audited and listed for refund ("Bù trừ vượt dư nợ, cần hoàn cho thành viên"). Replays never apply twice.
+    - Reads `loan-balance`, `disbursement`, `repayment`.
+    - Four risk signals: overdue or due within 14 days; a member at 80 % of the 5 % cap; the pool overdue ratio at 80 % of its cap; unrepaid advances.
+    - Money actions `loan.remind` (member and officers, audited per audience, claimed before sending) and `loan.hold`.
+  - **coop-ledger 0.2.0.**
+    - Documents post themselves into the append-only ledger: SALE, reversal of a voided ticket, ADVANCE, LOAN_DISBURSEMENT, LOAN_REPAYMENT, through a generic posting-rule table.
+    - A season calendar, unassigned documents, and a "Công nợ nội bộ" group. Debt kinds are excluded from results, distribution and usage.
+    - `settlement.issue`: one approval issues the season settlement (due in 7 days, SETTLEMENT_ISSUED in the audit chain). The checks before issuing:
+      - the amounts are recomputed and `basis_digest` must still match;
+      - a proposal older than 3 days, or with lower debt than at proposal time, is refused;
+      - a per-member lock is taken, and the basis is re-checked inside the transaction.
+    - The service fee is the only editable amount. Offset postings and `settlement.issued` are written in the same transaction; reads `settlement-offset` and `seasons`.
+  - **Acceptance:** `platform/tests/smoke-money.sh` runs the end-to-end scenario in CI, and the Go plugin Postgres tests now run in CI.
+
+### Upgrade notes
+
+- Set `DXOS_OUTBOX_SECRET` (a long random string) in `docker/.env.local` before `make platform-up && make web-up`. Without it the web refuses every event delivery to plugins.
+- Run `./dxos upgrade miniapps/dragon-fruit`, `miniapps/coop-finance` and `miniapps/coop-ledger`. The receivers subscribe on upgrade and start after the newest event, with no history replay.
+- In coop-ledger, add the season calendar before the first season ends. Optionally fill `member_user_id` on loan contracts so reminders reach the member.
+- On the platform AI page of each cooperative, nothing changes for existing agents. The new money actions appear in the accountant's `/accountant/ai`.
+- Rollback: the core can go back to 1.43.x without SQL (no core schema change). Do not roll the three apps back to 0.1.x once they hold new data: their migrations do not reverse.
+
 ## [1.43.1] - 2026-12-02
 
 ### Changed

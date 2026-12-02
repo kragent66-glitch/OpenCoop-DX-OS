@@ -4,7 +4,7 @@ apiVersion: dxos/v1
 id: coop-ledger
 name: Sổ cái và quyết toán HTX
 description: Sổ cái tách giao dịch nội bộ và bên ngoài, quyết toán vụ cho từng thành viên, phân phối thu nhập cuối năm theo mức độ sử dụng dịch vụ; dùng cho mọi HTX.
-version: 0.1.0
+version: 0.2.0
 license: MIT
 publisher: OpenTea Developers
 requires: { core: ">=1.44.0", services: [audit, events] }
