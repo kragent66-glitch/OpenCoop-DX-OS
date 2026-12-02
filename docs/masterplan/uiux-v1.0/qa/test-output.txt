@@ -1,0 +1,17 @@
+PASS Mini: incomplete and H60/P20/D10/I10, level 2; save distinct history
+PASS FULL blocks publication even after one sample evidence
+PASS Note -> task -> start -> complete with proof
+PASS Time block rejects overlap then saves free slot
+PASS Ticket assign -> linked task -> proof required close -> CSAT
+PASS AI: stale denied, reason required, decision not execution, emergency stop
+PASS Retry requires receipt check then demo receipt
+PASS Data issue requires evidence and confirmation
+PASS PHI hard-block demo and valid fixture; settlement cannot close
+PASS 0-plugin: no tea routes or tea operational fixture on core views
+PASS Spotlight, theme/palette, lock/unlock
+PASS Window maximize, restore, minimize, reopen, drag, close
+PASS Mobile farmer 390x844: pending sync, demo receipt, own record scope
+Mobile role/screen renders: 101
+PASS Mobile role/screen rendering, no horizontal main content overflow
+Screen IDs: 41 page errors: []
+TOTAL 14 / 14
