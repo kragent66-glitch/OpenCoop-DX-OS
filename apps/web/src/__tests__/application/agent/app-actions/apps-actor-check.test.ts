@@ -48,6 +48,28 @@ describe('AppsActorClient token', () => {
   })
 })
 
+describe('AppsActorClient token expiry', () => {
+  it('clears the in-flight token after a success, so an expired token is fetched again', async () => {
+    let tokenCalls = 0
+    let nowMs = 1_000_000
+    const fetchImpl = jest.fn(async (url: string) => {
+      if (url.includes('/token')) {
+        tokenCalls++
+        return json(200, { access_token: 'tok', expires_in: 10 })
+      }
+      return { status: 200, body: new Response('{}').body }
+    })
+    const client = new AppsActorClient(fetchImpl as never, async () => '', { CORE_GATEWAY_URL: 'http://gw', DXOS_APPS_ACTOR_SECRET: 's' }, () => nowMs)
+    const read = () => client.read({ appId: 'a', path: '/p', query: '', htxCode: 'TC' })
+    await read()
+    await read()
+    expect(tokenCalls).toBe(1)
+    nowMs += 60_000
+    await read()
+    expect(tokenCalls).toBe(2)
+  })
+})
+
 describe('AppsActorClient.check', () => {
   it('sends a GET with the acting headers, no body and no redirect following, and returns the answer', async () => {
     const { client, calls } = makeClient(json(200, { ok: false, reason_vi: 'Ao A1 đã ngừng nuôi.' }))
