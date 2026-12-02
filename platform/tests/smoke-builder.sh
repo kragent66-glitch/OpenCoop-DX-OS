@@ -204,6 +204,10 @@ DXOS_BUILDER_TOOL="$BUILDER_TOOL" ./dxos builder --once >>"$WORKER_OUT" 2>&1 || 
 assert_eq "$(psql_app "select status from platform.app_builds where request_id='$REQ'")" "passed" "the build passed"
 assert_eq "$(psql_app "select (jsonb_array_length(gates) >= 7 and not exists (select 1 from jsonb_array_elements(gates) g where g->>'ok' <> 'true'))::text from platform.app_builds where request_id='$REQ'")" \
   "true" "every gate is green (at least seven)"
+# The reuse gate (SPDX header of every generated file): the builder writes a log line only for a failed gate, so the green one is
+# read from its row in app_builds.gates.
+assert_eq "$(psql_app "select exists (select 1 from jsonb_array_elements(gates) g where g->>'name' = 'reuse' and g->>'ok' = 'true')::text from platform.app_builds where request_id='$REQ'")" \
+  "true" "the reuse gate ran and is green"
 assert_eq "$(psql_app "select count(*) from platform.app_build_files where build_id=(select id from platform.app_builds where request_id='$REQ') and name like '%.png'")" "4" "the four screenshots are stored"
 assert_eq "$(psql_app "select owner_htx from platform.app_catalog where id='$APP_ID'")" "TC" "the app is listed for TC only (owner_htx)"
 [ -d "generated-apps/TC/$APP_ID/.git" ] && git -C "generated-apps/TC/$APP_ID" rev-parse -q --verify "refs/tags/v0.1.0" >/dev/null \

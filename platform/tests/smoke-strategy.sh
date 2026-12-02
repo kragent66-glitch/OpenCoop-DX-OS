@@ -40,6 +40,12 @@ M11_NOTICE=""
 # campaigns and runs of the run, the lot and the parcel. The agent itself is left to llm_cleanup. The EXIT trap of
 # smoke-autopilot is replaced, so this one chains it after its own cleanup.
 strategy_cleanup() {
+  local st_rows="select proposal_id from platform.strategy_plans where htx_code='ST' and proposal_id is not null and created_at >= '$M11_T0'"
+  psql_app "delete from platform.telegram_outbox where proposal_id in ($st_rows)" >/dev/null 2>&1 || true
+  psql_app "delete from platform.telegram_conversations where proposal_id in ($st_rows)" >/dev/null 2>&1 || true
+  psql_app "delete from platform.agent_proposals where id in ($st_rows)" >/dev/null 2>&1 || true
+  psql_app "delete from platform.strategy_plans where htx_code='ST' and created_at >= '$M11_T0'" >/dev/null 2>&1 || true
+  psql_app "delete from platform.agent_runs where htx_code='ST' and agent='strategy' and started_at >= '$M11_T0'" >/dev/null 2>&1 || true
   local rows="select id from platform.agent_proposals where id in ('${M11_HARVEST:-$M11_NONE}','${M11_NOTICE:-$M11_NONE}') or id in ($M11_PLAN_ROWS) or subject_ids && array['$M11_PARCEL']"
   psql_app "delete from platform.telegram_outbox where proposal_id in ($rows) or (chat_id=$TG_OWNER and created_at >= '$M11_T0')" >/dev/null 2>&1 || true
   psql_app "delete from platform.telegram_conversations where proposal_id in ($rows)" >/dev/null 2>&1 || true
@@ -142,3 +148,48 @@ wait_psql "select count(*) from platform.campaign_items i join platform.campaign
   || fail "no TC campaign for today with both proposals within 180 s"
 assert_eq "$(psql_app "select i.proposal_id from platform.campaign_items i join platform.campaigns c on c.id = i.campaign_id where c.htx_code='TC' and c.day = $M11_DAY_SQL and i.position = 1")" "$M11_HARVEST" \
   "the campaign after the adoption puts the harvest item first"
+
+# A cooperative without tea (v2.5 Batch 4): ST grows shrimp. The core knows no shrimp: the goal comes from the shrimp-farm
+# manifest (`strategy:` in 0.8.0), so ST is offered `shrimp-farm.harvest_kg` and no tea key. shrimp-farm stays installed for ST
+# by smoke-app-actions.sh until the EXIT trap, so this block only reads and posts; it skips when that block was skipped.
+if [ "$(./dxos list 2>/dev/null | cut -f1 | grep -cx 'shrimp-farm' || true)" = "0" ]; then
+  echo "SKIP: shrimp-farm is not installed for ST (the app actions smoke did not run)"
+else
+  M11_ST_AT=$(client_token ST)
+  [ -n "$M11_ST_AT" ] || fail "agent token for ST is empty (strategy smoke); ./dxos agent enable ST first"
+  # Prints "<status> <body>" of a call to an internal route as the ST agent.
+  m11_st_call() {  # <method> <path> [body json]
+    $COMPOSE exec -T web node -e '
+const [token, method, path, body] = process.argv.slice(1);
+fetch("http://apisix:9081" + path, {
+  method,
+  headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+  body: body || undefined,
+}).then(async (res) => { console.log(res.status + " " + (await res.text())); })
+  .catch((err) => { console.error(err); process.exit(1); });' "$M11_ST_AT" "$@"
+  }
+  M11_ST_SEASON=$(psql_app "select $M11_SEASON_SQL")
+  M11_ST_IN="$(m11_st_call GET "/api/internal/agent/strategy/inputs?season=$M11_ST_SEASON")"
+  assert_eq "${M11_ST_IN%% *}" "200" "ST reads its strategy inputs"
+  M11_ST_IN="${M11_ST_IN#* }"
+  assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '[.data.goals[].key] | index("shrimp-farm.harvest_kg") != null')" "true" \
+    "ST (no tea) is offered the plugin goal shrimp-farm.harvest_kg"
+  assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '[.data.goals[].key | select(. == "yield_kg" or . == "journal_on_time_rate")] | length')" "0" \
+    "ST is offered no tea goal (the tea pack is off)"
+  # A plan with last year's figure behind it is accepted; without one the goal is dropped and the route refuses an empty plan.
+  M11_ST_BASE="$(printf '%s' "$M11_ST_IN" | jq -r '.data.last_year["shrimp-farm.harvest_kg"] // empty')"
+  M11_ST_PLAN="$(m11_st_call POST /api/internal/agent/strategy/plans \
+    "$(jq -nc --arg season "$M11_ST_SEASON" '{season: $season, goals: [{key: "shrimp-farm.harvest_kg", target: 1000}], priorities: ["Kiểm thử HTX không chè"], initiatives: [], run_id: null}')")"
+  if [ -n "$M11_ST_BASE" ]; then
+    # 200 means A11 of ST had already drafted this quarter's plan (an existing draft answers 200), which holds the goal too.
+    case "${M11_ST_PLAN%% *}" in
+      200|201) pass "ST's plan with shrimp-farm.harvest_kg is accepted or already drafted (last year's figure exists)" ;;
+      *) fail "ST's plan with shrimp-farm.harvest_kg was refused: ${M11_ST_PLAN:0:200}" ;;
+    esac
+    assert_eq "$(psql_app "select count(*) from platform.strategy_plans p, jsonb_array_elements(p.goals) g where p.htx_code='ST' and p.created_at >= '$M11_T0' and g->>'key'='shrimp-farm.harvest_kg'")" "1" \
+      "the plan of ST holds the goal shrimp-farm.harvest_kg"
+  else
+    assert_eq "${M11_ST_PLAN%% *}" "422" "ST's plan is refused when last year's shrimp figure is missing"
+    assert_eq "$(printf '%s' "${M11_ST_PLAN#* }" | jq -r '.error.code')" "NO_USABLE_GOALS" "the refusal is NO_USABLE_GOALS, not UNKNOWN_GOAL (the key is known)"
+  fi
+fi

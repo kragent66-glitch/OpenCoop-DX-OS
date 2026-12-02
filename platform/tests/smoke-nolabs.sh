@@ -4,8 +4,8 @@
 # The no-labs path on a real stack (run last, after make web-up): CI sets DXOS_LABS=1 for every stack job, so without this
 # the way a cooperative really runs (labs off) is never tried. It restarts the web with DXOS_LABS empty and asks the web itself
 # (not the gateway: it has no route for the user API, and a gateway 404 would pass for any value of the flag) as a signed-in
-# manager: the autopilot answers (it left labs in Phase 3), while A12 app requests and the MCP tool list still answer the
-# web's own "Tính năng này chưa mở" 404. Then it restarts the web as it was. Standalone: it is not sourced by smoke-agentic.sh,
+# manager: the autopilot answers (it left labs in Phase 3) and so do the A12 app requests (they left in 1.45.0), while the MCP
+# tool list still answers the web's own "Tính năng này chưa mở" 404. Then it restarts the web as it was. Standalone: it is not sourced by smoke-agentic.sh,
 # so no PASS count that CI compares changes. It must stay the LAST step of the job: the restart gives the web the job's own
 # environment, so a step-level variable of an earlier step (the Start Web step's DXOS_APP_PUBLIC_LIMIT) is not carried over.
 set -euo pipefail
@@ -52,7 +52,7 @@ echo "[nolabs]"
 kc_wait
 ensure_user smoke_manager_tc manager TC
 
-# Control, with labs still on: the frozen routes are open, so the 404 below is the flag and not a missing route.
+# Control, with labs still on: the frozen route is open, so the 404 below is the flag and not a missing route.
 case "$(web_status_as smoke_manager_tc TC /api/mcp/tools GET body)" in
   *'chưa mở'*) fail "the MCP tool route is frozen while DXOS_LABS=$LABS_BEFORE (the control is wrong)" ;;
   *) pass "control: the MCP tool route is not the frozen 404 while labs is on" ;;
@@ -62,6 +62,10 @@ restart_web "" || fail "the web did not answer /api/health within 60 s after the
 assert_eq "$($COMPOSE exec -T web printenv DXOS_LABS || true)" "" "the web runs with DXOS_LABS empty"
 
 assert_eq "$(web_status_as smoke_manager_tc TC /api/agent/autopilot)" "200" "GET /api/agent/autopilot answers 200 for the manager without labs"
-assert_frozen /api/agent/app-requests POST "POST /api/agent/app-requests is still frozen without labs (the web's own 404)"
+# A12 left labs in 1.45.0: an empty body is refused by validation (400/422), never by the labs 404.
+case "$(web_status_as smoke_manager_tc TC /api/agent/app-requests POST body)" in
+  *'chưa mở'*|404*) fail "POST /api/agent/app-requests is still frozen without labs" ;;
+  *) pass "POST /api/agent/app-requests is open without labs (not the web's 404)" ;;
+esac
 assert_frozen /api/mcp/tools GET "GET /api/mcp/tools is still frozen without labs (the web's own 404)"
 echo "no-labs smoke passed"

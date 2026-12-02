@@ -4,7 +4,8 @@
 # Staff tasks (M10, agent A8) for TC and LB. The smoke acts as the staff app with curl and a dxos-staff-tc token: it pushes
 # a roster and the attendance, seeds an executed harvest.approve, restarts the agent, and A8 proposes a staff.task.create
 # with an assignee. The manager approves it from the stub's recorded keyboard; TC pulls it, LB pulls nothing (test 42), TC
-# acknowledges it and the proposal is executed with the staff app's task id. Sourced by smoke-agentic.sh after
+# acknowledges it and the proposal is executed with the staff app's task id. A care part follows: a complaint handoff makes A8
+# propose a task for the manager, who approves it, finds it in /api/staff-tasks?scope=mine and marks it done. Sourced by smoke-agentic.sh after
 # smoke-mcp.sh, which took the Telegram relay down; it brings the relay up itself and does not run on its own. It adds no
 # PASS line to make platform-smoke, so smoke-apps.sh keeps its count.
 
@@ -26,11 +27,15 @@ M10_SOURCE=$(python3 -c 'import uuid; print(uuid.uuid4())')  # the seeded, alrea
 M10_TODAY_SQL="(now() at time zone 'Asia/Ho_Chi_Minh')::date"
 M10_TASK_ID="smoke-task-m10"
 M10_PROPOSAL=""
+M10_CARE_USER="smoke-m10-care-customer"
 
 # Restores what this smoke changed: its proposals and their messages, the roster, the attendance, the parcel, the two staff
 # clients and the Telegram link. The EXIT trap of smoke-mcp is replaced, so this one chains it after its own cleanup.
 staff_cleanup() {
   local rows="select id from platform.agent_proposals where htx_code='TC' and (id='$M10_SOURCE' or (agent='staff-tasks' and created_at >= '$M10_T0'))"
+  # The task rows go first (the roster task of the staff-app part and the care task), so a rerun on dev starts clean.
+  psql_app "delete from platform.staff_tasks where htx_code='TC' and (created_at >= '$M10_T0' or proposal_id in ($rows))" >/dev/null 2>&1 || true
+  psql_app "delete from platform.chat_sessions where htx_code='TC' and channel='zalo' and external_user_id='$M10_CARE_USER'" >/dev/null 2>&1 || true
   psql_app "delete from platform.telegram_outbox where proposal_id in ($rows)" >/dev/null 2>&1 || true
   psql_app "delete from platform.telegram_conversations where proposal_id in ($rows)" >/dev/null 2>&1 || true
   psql_app "delete from platform.agent_proposals where id in ($rows)" >/dev/null 2>&1 || true
@@ -166,3 +171,37 @@ assert_eq "$(staff_body "$(staff_api "$M10_TC" GET /api/internal/staff/tasks)" |
 # A roster push replaces the roster: a member who is missing becomes inactive and is never suggested again.
 assert_eq "$(staff_status "$(staff_api "$M10_TC" PUT /api/internal/staff/roster '{"staff":[{"staff_ref":"smoke-s1","name":"Smoke An","department":"Sản xuất","active":true}]}')")" "200" "the staff app pushes a shorter roster"
 assert_eq "$(psql_app "select active from platform.staff_roster where htx_code='TC' and staff_ref='smoke-s2'")" "f" "the member missing from the roster is inactive"
+
+# --- care tasks (v2.5 Batch 4): a customer's complaint becomes a task of the person holding the conversation ---------------
+# The web side is asked as the manager's browser session; the session is seeded as the care agent would leave it after a handoff.
+ensure_user smoke_manager_tc manager TC
+M10_MGR_SUB="$(python3 -c 'import base64, json, sys; p = sys.argv[1].split(".")[1]; p += "=" * (-len(p) % 4); print(json.loads(base64.urlsafe_b64decode(p))["sub"])' "$(user_token smoke_manager_tc)")"
+[ -n "$M10_MGR_SUB" ] || fail "no token for smoke_manager_tc (staff care smoke)"
+$COMPOSE stop dxos-agent >/dev/null
+M10_SESSION=$(psql_app "insert into platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind, status, handoff_reason, assigned_to, handed_off_at, last_message_at, last_customer_at)
+  values ('TC', 'zalo', '$M10_CARE_USER', 'cs', 'handed_off', 'complaint', '$M10_MGR_SUB', now(), now(), now()) returning id" | head -1)
+[ -n "$M10_SESSION" ] || fail "the handed-off care session was not seeded"
+ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+
+M10_CARE_FIND="select id from platform.agent_proposals where htx_code='TC' and kind='staff.task.create' and agent='staff-tasks' and created_at >= '$M10_T0' and payload->'source'->>'session_id' = '$M10_SESSION'"
+wait_psql "select count(*) from ($M10_CARE_FIND) t" "1" 90 || fail "A8 proposed no staff.task.create for the complaint within 180 s"
+M10_CARE=$(psql_app "$M10_CARE_FIND")
+pass "A8 proposes a task for the complaint handoff"
+assert_eq "$(psql_app "select status || ':' || (payload->'source'->>'kind') || ':' || (payload->>'assignee_ref') || ':' || (payload->>'due_date' = $M10_TODAY_SQL::text)::text from platform.agent_proposals where id='$M10_CARE'")" \
+  "proposed:care.complaint:user:$M10_MGR_SUB:true" "the care proposal is open, due today, and goes to the manager who holds the conversation"
+
+# The manager approves from Telegram: a web assignee needs no staff app, so the proposal is executed at once and a task row exists.
+approve_by_telegram "m10-care" "$M10_CARE"
+M10_CARE_TASK=$(psql_app "select id from platform.staff_tasks where proposal_id='$M10_CARE' and htx_code='TC'")
+[ -n "$M10_CARE_TASK" ] || fail "the approved care proposal made no staff_tasks row"
+assert_eq "$(psql_app "select status || ':' || assignee_kind || ':' || source_kind || ':' || (source_session_id = '$M10_SESSION')::text from platform.staff_tasks where id='$M10_CARE_TASK'")" \
+  "open:user:care.complaint:true" "the task is open, for a web user, and points at the conversation"
+case "$(web_status_as smoke_manager_tc TC "/api/staff-tasks?scope=mine" GET body)" in
+  "200 "*"$M10_CARE_TASK"*) pass "the task shows in the recipient's /api/staff-tasks?scope=mine" ;;
+  *) fail "the recipient's /api/staff-tasks?scope=mine does not list the care task" ;;
+esac
+
+# "Xong": the task is done and nothing stays open for the conversation.
+assert_eq "$(web_status_as smoke_manager_tc TC "/api/staff-tasks/$M10_CARE_TASK/done" POST)" "200" "the recipient marks the care task done"
+assert_eq "$(psql_app "select status || ':' || closed_reason from platform.staff_tasks where id='$M10_CARE_TASK'")" "done:done" "the task is done by the person"
+assert_eq "$(psql_app "select count(*) from platform.staff_tasks where source_session_id='$M10_SESSION' and status <> 'done'")" "0" "no open task is left for the conversation"

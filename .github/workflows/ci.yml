@@ -435,7 +435,7 @@ jobs:
     if: needs.changes.outputs.stack == 'true'
     env:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
-      # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
+      # The smokes still exercise frozen features (MCP). A8, A11 and A12 left DXOS_LABS in 1.45.0.
       DXOS_LABS: '1'
       # The outbox sends it to the web, which refuses the delivery of an event to a mini-app without it (the money smoke needs it).
       DXOS_OUTBOX_SECRET: ci-outbox-secret-not-a-real-secret
@@ -518,7 +518,7 @@ jobs:
     if: needs.changes.outputs.stack == 'true'
     env:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
-      # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
+      # The browser tests create lots from parcels and export them without a batch (frozen since phase 2). A8, A11 and A12 left DXOS_LABS in 1.45.0.
       DXOS_LABS: '1'
     steps:
       - uses: actions/checkout@v4
@@ -677,7 +677,7 @@ jobs:
     if: needs.changes.outputs.stack == 'true'
     env:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
-      # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
+      # The browser tests create lots from parcels and export them without a batch (frozen since phase 2). A8, A11 and A12 left DXOS_LABS in 1.45.0.
       DXOS_LABS: '1'
     steps:
       - uses: actions/checkout@v4
@@ -897,7 +897,7 @@ jobs:
     if: needs.changes.outputs.stack == 'true'
     env:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
-      # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
+      # The smokes still use apps merged into the core, which show only while labs is on. A8, A11 and A12 left DXOS_LABS in 1.45.0.
       DXOS_LABS: '1'
     steps:
       - uses: actions/checkout@v4
@@ -974,8 +974,6 @@ jobs:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
       # The recorded fertiliser-stock run replaces the coding tool, so no key is needed; the agent's `replay` provider does the same for A12.
       DXOS_BUILDER_TOOL: replay:fertiliser-stock
-      # The factory is a frozen feature (ADR 0005).
-      DXOS_LABS: '1'
     steps:
       - uses: actions/checkout@v4
 

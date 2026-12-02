@@ -831,6 +831,41 @@ def test_nolabs_smoke_is_the_last_step_of_the_platform_smoke_job_and_restores_th
     assert job.index("smoke-outbox.sh") < job.index("smoke-nolabs.sh") < job.index("Docker Logs on Failure")
 
 
+# --- A8, A11 and A12 left DXOS_LABS (v2.5 Batch 4, task 11) ----------------------------------------------------------------------------
+
+
+def test_nolabs_smoke_keeps_the_mcp_route_frozen_and_opens_the_app_requests():
+    text = (TESTS / "smoke-nolabs.sh").read_text(encoding="utf-8")
+    assert 'assert_frozen /api/mcp/tools GET' in text
+    assert 'assert_frozen /api/agent/app-requests' not in text
+    assert "/api/agent/app-requests POST body" in text and "is open without labs" in text
+
+
+def test_staff_smoke_has_a_care_part_that_cleans_its_task_rows():
+    text = (TESTS / "smoke-staff.sh").read_text(encoding="utf-8")
+    assert "Hái chè thửa P-TC-910" in text  # the staff-app part stays as it was
+    for needle in ("platform.staff_tasks", "care.complaint", "/api/staff-tasks?scope=mine", "/done", "approve_by_telegram"):
+        assert needle in text, needle
+    cleanup = text.split("staff_cleanup() {", 1)[1].split("\n}\n", 1)[0]
+    assert "delete from platform.staff_tasks" in cleanup
+    assert cleanup.index("delete from platform.staff_tasks") < cleanup.index("delete from platform.agent_proposals")
+
+
+def test_strategy_smoke_plans_for_a_cooperative_without_tea():
+    text = (TESTS / "smoke-strategy.sh").read_text(encoding="utf-8")
+    assert "shrimp-farm.harvest_kg" in text and "client_token ST" in text
+    assert "NO_USABLE_GOALS" in text
+    assert "htx_code='ST'" in text.split("strategy_cleanup() {", 1)[1].split("\n}\n", 1)[0]
+
+
+def test_builder_smoke_asserts_the_reuse_gate_and_ci_drops_labs_from_the_builder_job():
+    assert "g->>'name' = 'reuse'" in (TESTS / "smoke-builder.sh").read_text(encoding="utf-8")
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    job = ci.split("builder-smoke:", 1)[1].split("steps:", 1)[0]
+    assert "DXOS_LABS" not in job
+    assert "DXOS_LABS: '1'" in ci.split("\n  platform-smoke:", 1)[1].split("\n  browser-core:", 1)[0]  # MCP is still exercised there
+
+
 # --- the event box smoke (v2 phase 2, task 5) ----------------------------------------------------------------------------------------
 
 SMOKE_OUTBOX = ROOT / "platform" / "tests" / "smoke-outbox.sh"
