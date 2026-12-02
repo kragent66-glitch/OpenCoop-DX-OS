@@ -61,7 +61,10 @@ func (s *Server) addSeason(w http.ResponseWriter, r *http.Request, c Claims) {
 }
 
 func (s *Server) deleteSeason(w http.ResponseWriter, r *http.Request, c Claims) {
-	if err := s.store.DeleteSeason(r.Context(), c.Htx, r.PathValue("code")); err != nil {
+	if err := s.store.DeleteSeason(r.Context(), c.Htx, r.PathValue("code")); errors.Is(err, errInUse) {
+		s.seasonsPage(w, r, http.StatusConflict, c.Htx, "Vụ này đã có bút toán hoặc bảng quyết toán nên không xoá được.")
+		return
+	} else if err != nil {
 		s.serverError(w, "delete season", err)
 		return
 	}

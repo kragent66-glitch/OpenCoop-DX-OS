@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func tokenWith(claims map[string]any) string {
@@ -147,7 +148,7 @@ func TestSuggestsOnlyEndedSeasonsWithPostingsAndNoSettlement(t *testing.T) {
 	_, _ = store.CreateSettlement(context.Background(), "ST", Settlement{HouseholdID: "hh3", SeasonCode: "V1", CreatedByName: "n"})
 	core.reads[loanKey("hh3", "V1", "2026-11-30")] = loanAnswer(1, 1, 1)
 	got := suggestions(t, server, agentTokenFor("ST"))
-	if len(got.Suggestions) != 1 || got.Suggestions[0].Payload["household_id"] != "hh1" {
+	if len(got.Suggestions) != 2 || got.Suggestions[0].Payload["household_id"] != "hh1" || got.Suggestions[1].Payload["household_id"] != "hh4" {
 		t.Fatalf("suggestions = %+v", got)
 	}
 }
@@ -310,11 +311,11 @@ func TestIssueDigestIgnoresTheEditedFeeButNotTheOtherFields(t *testing.T) {
 
 func TestIssueRefusesAnOldOrFutureProposal(t *testing.T) {
 	server, store, core := issueFixture(t)
-	for _, asOf := range []string{"2026-11-26", "2026-12-01"} { // four days old, tomorrow
+	for asOf, reason := range map[string]string{"2026-11-26": "quá 3 ngày", "2026-12-01": "ở tương lai"} { // four days old, tomorrow
 		body := fmt.Sprintf(`{"household_id":"hh1","season_code":"V1","service_fee_vnd":0,"as_of":%q,"basis_digest":%q}`, asOf, strings.Repeat("a", 64))
 		rec := callAction(server, issuePath, body, "accountant", "ST")
 		mustStatus(t, rec, 409)
-		if !strings.Contains(rec.Body.String(), "quá 3 ngày") {
+		if !strings.Contains(rec.Body.String(), reason) {
 			t.Errorf("%s: no reason: %s", asOf, rec.Body.String())
 		}
 	}
@@ -449,5 +450,123 @@ func TestIssueAllowsANegativeNet(t *testing.T) {
 	mustStatus(t, callAction(server, issuePath, approved(t, server, nil), "accountant", "ST"), 200)
 	if st := store.settlements["ST"][0]; st.NetVND != -82_000_000 {
 		t.Errorf("net = %d", st.NetVND)
+	}
+}
+
+func bodyFor(t *testing.T, server *Server, household, season string, asOf time.Time, fee int64) string {
+	t.Helper()
+	b, ok, err := server.settlementBasis(context.Background(), "ST", household, season, asOf)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	return fmt.Sprintf(`{"household_id":%q,"season_code":%q,"service_fee_vnd":%d,"as_of":%q,"basis_digest":%q}`, household, season, fee, asOf.Format(dateLayout), b.Digest)
+}
+
+// The repayment case: the suggestion was made at 28 November with a 30 million principal; a 10 million repayment came after.
+func TestIssueRefusesWhenTheLoanFellAfterTheProposalDay(t *testing.T) {
+	server, store, core := issueFixture(t)
+	core.reads[loanKey("hh1", "V1", "2026-11-28")] = loanAnswer(30_000_000, 5_000_000, 4_000_000)
+	body := bodyFor(t, server, "hh1", "V1", day(2026, 11, 28), 0)
+	core.reads[loanKey("hh1", "V1", "2026-11-30")] = loanAnswer(20_000_000, 5_000_000, 4_000_000) // repaid; its event has not reached the ledger yet
+	rec := callAction(server, issuePath, body, "accountant", "ST")
+	mustStatus(t, rec, 409)
+	if !strings.Contains(rec.Body.String(), "Số liệu nợ đã thay đổi") || len(store.settlements["ST"]) != 0 || len(core.audits) != 0 {
+		t.Errorf("deducted a repayment twice: %s", rec.Body.String())
+	}
+	core.reads[loanKey("hh1", "V1", "2026-11-30")] = loanAnswer(30_000_000, 5_000_000, 3_000_000) // advances fell
+	mustStatus(t, callAction(server, issuePath, body, "accountant", "ST"), 409)
+	core.reads[loanKey("hh1", "V1", "2026-11-30")] = loanAnswer(30_000_000, 5_000_000, 4_000_000) // unchanged: issues
+	mustStatus(t, callAction(server, issuePath, body, "accountant", "ST"), 200)
+}
+
+func TestTheDigestPinsRepaymentsDisbursementsAndAdvances(t *testing.T) {
+	for _, kind := range []string{"LOAN_REPAYMENT", "LOAN_DISBURSEMENT", "ADVANCE"} {
+		server, store, _ := issueFixture(t)
+		body := approved(t, server, nil)
+		_ = store.AddPosting(context.Background(), "ST", Posting{PostedOn: day(2026, 6, 2), Scope: "INTERNAL", Kind: kind, HouseholdID: "hh1", SeasonCode: "V1", AmountVND: 10_000_000, SourceApp: "coop-finance", SourceRef: "x:" + kind, CreatedByName: "n"})
+		if rec := callAction(server, issuePath, body, "accountant", "ST"); rec.Code != 409 || len(store.settlements["ST"]) != 0 {
+			t.Errorf("%s after the proposal: %d %s", kind, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestAMemberWithOnlyALoanIsSuggestedWithZeroSales(t *testing.T) {
+	server, store, core := ledgerFixture(t)
+	endSeason(store, "ST", "V1")
+	// No season on the posting: its day (June) falls in V1, so it belongs there.
+	_ = store.AddPosting(context.Background(), "ST", Posting{PostedOn: day(2026, 6, 1), Scope: "INTERNAL", Kind: "LOAN_DISBURSEMENT", HouseholdID: "hh1", HouseholdName: "Hộ hh1", AmountVND: 10_000_000, SourceApp: "coop-finance", SourceRef: "delivery:1:confirmed", CreatedByName: "n"})
+	core.reads = map[string]map[string]any{loanKey("hh1", "V1", "2026-11-30"): loanAnswer(10_000_000, 1_000_000, 0)}
+	got := suggestions(t, server, agentTokenFor("ST"))
+	if len(got.Suggestions) != 1 || got.Suggestions[0].Labels["sales_vnd"] != "0" || got.Suggestions[0].Labels["net_vnd"] != "-11.000.000" {
+		t.Fatalf("suggestions = %+v", got)
+	}
+	body, _ := json.Marshal(got.Suggestions[0].Payload)
+	mustStatus(t, callAction(server, issuePath, string(body), "manager", "ST"), 200)
+	if st := store.settlements["ST"][0]; st.SalesVND != 0 || st.NetVND != -11_000_000 || !strings.Contains(st.CreatedByName, "mã người dùng") {
+		t.Errorf("settlement = %+v", st)
+	}
+}
+
+func TestSuggestionCarriesItsEvidence(t *testing.T) {
+	server, store, core := ledgerFixture(t)
+	endSeason(store, "ST", "V1")
+	for i := 0; i < 35; i++ {
+		_ = store.AddPosting(context.Background(), "ST", Posting{PostedOn: day(2026, 6, 1), Scope: "INTERNAL", Kind: "SALE", HouseholdID: "hh1", HouseholdName: "Hộ hh1", SeasonCode: "V1", AmountVND: 1000, SourceApp: "dragon-fruit", SourceRef: fmt.Sprintf("ticket:T%02d:confirmed", i), CreatedByName: "n"})
+	}
+	core.reads = map[string]map[string]any{}
+	lines := strings.Split(suggestions(t, server, agentTokenFor("ST")).Suggestions[0].Labels["evidence_refs"], "\n")
+	if len(lines) != 31 || lines[0] != "ticket:T00:confirmed" || lines[30] != "… và 5 chứng từ khác" {
+		t.Errorf("evidence = %d lines, first %q last %q", len(lines), lines[0], lines[len(lines)-1])
+	}
+}
+
+func TestAPairThatCannotBeProposedDoesNotHoldTheSlots(t *testing.T) {
+	server, store, core := ledgerFixture(t)
+	endSeason(store, "ST", "V1")
+	core.readErrs = map[string]error{}
+	for i := 0; i < 14; i++ {
+		id := fmt.Sprintf("h%02d", i)
+		seed(store, "ST", id, "V1", "INTERNAL", "SALE", 1000)
+		if i < 3 { // the loan read fails for the first three
+			core.readErrs[loanKey(id, "V1", "2026-11-30")] = &CoreError{Status: 502}
+		}
+	}
+	if n := len(suggestions(t, server, agentTokenFor("ST")).Suggestions); n != 10 {
+		t.Errorf("suggestions = %d, the failing pairs held the slots", n)
+	}
+}
+
+func TestIssueChecksTheSeasonExistsAndHasEnded(t *testing.T) {
+	server, store, _ := issueFixture(t)
+	_ = store.AddSeason(context.Background(), "ST", Season{Code: "V2", Name: "Vụ 2", StartsOn: day(2026, 10, 1), EndsOn: day(2027, 3, 31)})
+	seed(store, "ST", "hh1", "V2", "INTERNAL", "SALE", 5)
+	seed(store, "ST", "hh1", "V7", "INTERNAL", "SALE", 5)
+	for _, season := range []string{"V2", "V7"} { // running, and not in the calendar
+		body := fmt.Sprintf(`{"household_id":"hh1","season_code":%q,"service_fee_vnd":0,"as_of":"2026-11-30","basis_digest":%q}`, season, strings.Repeat("a", 64))
+		if rec := callAction(server, issuePath, body, "accountant", "ST"); rec.Code != 409 {
+			t.Errorf("%s: %d %s", season, rec.Code, rec.Body.String())
+		}
+	}
+	if len(store.settlements["ST"]) != 0 {
+		t.Error("issued for a season that is not over")
+	}
+}
+
+func TestSettlementOffsetReadCarriesTheBasisDay(t *testing.T) {
+	server, store, core := issueFixture(t)
+	core.reads[loanKey("hh1", "V1", "2026-11-28")] = loanAnswer(30_000_000, 5_000_000, 4_000_000)
+	mustStatus(t, callAction(server, issuePath, bodyFor(t, server, "hh1", "V1", day(2026, 11, 28), 0), "accountant", "ST"), 200)
+	rec := relayRead(server, "/internal/reads/settlement-offset?settlement_id="+store.settlements["ST"][0].ID, "ST")
+	mustStatus(t, rec, 200)
+	if !strings.Contains(rec.Body.String(), `"as_of":"2026-11-28"`) || !strings.Contains(rec.Body.String(), `"issued_on":"2026-11-30"`) {
+		t.Errorf("answer = %s", rec.Body.String())
+	}
+}
+
+func TestASeasonInUseIsNotDeleted(t *testing.T) {
+	server, store, _ := issueFixture(t)
+	mustStatus(t, do(server, "POST", "/seasons/V1/delete", accountantST, nil), 409)
+	if len(store.seasons["ST"]) != 1 {
+		t.Error("deleted a season that postings use")
 	}
 }

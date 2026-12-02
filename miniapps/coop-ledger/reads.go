@@ -25,8 +25,12 @@ func (s *Server) settlementOffset(w http.ResponseWriter, r *http.Request, c Clai
 		messageVI(w, http.StatusNotFound, "Không có bảng quyết toán đã phát hành với mã này.")
 		return
 	}
+	asOf := *st.IssuedOn // a settlement written by hand has no basis day: the day it was issued
+	if st.BasisAsOf != nil {
+		asOf = *st.BasisAsOf
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"settlement_id": st.ID, "household_id": st.HouseholdID, "season_code": st.SeasonCode,
-		"principal_vnd": st.PrincipalVND - st.AdvancesVND, "interest_vnd": st.InterestVND, "advances_vnd": st.AdvancesVND, "issued_on": st.IssuedOn.Format(dateLayout)})
+		"principal_vnd": st.PrincipalVND - st.AdvancesVND, "interest_vnd": st.InterestVND, "advances_vnd": st.AdvancesVND, "issued_on": st.IssuedOn.Format(dateLayout), "as_of": asOf.Format(dateLayout)})
 }
 
 // seasonsRead is GET /internal/reads/seasons: the calendar of the cooperative's seasons.

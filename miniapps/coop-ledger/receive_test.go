@@ -378,7 +378,7 @@ func TestSettlementOffsetRead(t *testing.T) {
 	var got map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &got)
 	if got["settlement_id"] != id || got["household_id"] != "hh1" || got["season_code"] != "V1" || got["principal_vnd"] != float64(30_000_000) || got["interest_vnd"] != float64(5_000_000) ||
-		got["advances_vnd"] != float64(4_000_000) || got["issued_on"] != "2026-11-30" || len(got) != 7 {
+		got["advances_vnd"] != float64(4_000_000) || got["issued_on"] != "2026-11-30" || got["as_of"] != "2026-11-30" || len(got) != 8 {
 		t.Errorf("answer = %v", got)
 	}
 	mustStatus(t, relayRead(server, "/internal/reads/settlement-offset?settlement_id="+id, "OTHER"), 404) // another cooperative's id
