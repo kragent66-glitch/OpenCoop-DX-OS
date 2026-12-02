@@ -15,7 +15,7 @@ from math import floor
 from typing import Any, Mapping, Sequence
 
 from ..client import CoreGatewayClient, GatewayHTTPError
-from ..evidence import canonical_json, sha256_hex
+from ..evidence import sha256_hex
 from ..providers.base import LLMMessage, LLMProvider
 from ..providers.pricing import estimate_cost_usd
 from .common import RULES_MODEL, RULES_PROVIDER, vn_day
@@ -107,20 +107,24 @@ def _clean(data: Mapping[str, Any]) -> tuple[list[str], list[dict[str, str]]]:
     return priorities, initiatives
 
 
+def _demand_section(inputs: Mapping[str, Any]) -> str:
+    """Customer demand, only when customers chatted this quarter; it carries customer-typed text, so it is fenced."""
+    demand = inputs.get("demand") or {}
+    if demand.get("sessions", 0) <= 0:
+        return ""
+    data = {key: demand.get(key) for key in ("sessions", "complaints", "top_products", "top_intents", "requests_vi")}
+    return f"\n\nNhu cầu khách:\n<<DEMAND_JSON>>\n{json.dumps(data, ensure_ascii=False, sort_keys=True)}\n<<END_DEMAND_JSON>>"
+
+
 def _messages(season: str, goals: Sequence[Mapping[str, Any]], inputs: Mapping[str, Any]) -> list[LLMMessage]:
     payload: dict[str, Any] = {
         "season": season,
         "goals": list(goals),
         "figures": {name: inputs.get(name) for name in ("current", "last_year", "previous")},
     }
-    demand = inputs.get("demand") or {}
-    if demand.get("sessions", 0) > 0:  # customer demand is only worth a section when customers actually chatted this quarter
-        payload["Nhu cầu khách"] = {
-            key: demand.get(key) for key in ("sessions", "complaints", "top_products", "top_intents", "requests_vi")
-        }
     return [
         LLMMessage(role="system", content=SYSTEM_PROMPT),
-        LLMMessage(role="user", content=json.dumps(payload, ensure_ascii=False, sort_keys=True)),
+        LLMMessage(role="user", content=json.dumps(payload, ensure_ascii=False, sort_keys=True) + _demand_section(inputs)),
     ]
 
 
@@ -177,7 +181,11 @@ def run_strategy(gateway: CoreGatewayClient, now: datetime, providers: Sequence[
         provider=primary.name if primary is not None else RULES_PROVIDER,
         model=primary.model if primary is not None else RULES_MODEL,
         prompt_version=PROMPT_VERSION,
-        input_hash=sha256_hex(canonical_json({"season": season, "last_year": inputs.get("last_year") or {}})),
+        # plain json.dumps: canonical_json refuses the decimal figures real quarters have
+        input_hash=sha256_hex(json.dumps(
+            {"season": season, "goals": sorted(goal["key"] for goal in goals), "last_year": inputs.get("last_year") or {}},
+            sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+        )),
     )
     priorities, initiatives, usage = _word(providers, season, goals, inputs)
     body = {"season": season, "goals": goals, "priorities": priorities, "initiatives": initiatives, "run_id": run_id}
