@@ -16,7 +16,7 @@ from dxos_agent.agents.digest import DigestSchedule
 from dxos_agent.agents.journal_review import AGENT_NAME, run_journal_review
 from dxos_agent.config import Config
 from dxos_agent.providers import AnthropicProvider, LLMMessage, OpenAIProvider, ProviderError, RateLimitError, ReplayProvider
-from dxos_agent.providers.pricing import estimate_cost_usd
+from dxos_agent.providers.pricing import estimate_cost_usd, is_priced
 from dxos_agent.providers.redaction import MASK, redact_text
 from dxos_agent.settings import AgentSettings, AgentChoice, choose_providers, OLLAMA
 
@@ -446,3 +446,39 @@ def test_fetch_settings_fails_closed_to_ollama_when_gateway_fails():
     settings = agent_main.fetch_settings(FailingGateway(), default_provider="anthropic")
     # An unreadable budget must not let paid providers run uncapped: this cycle stays on Ollama.
     assert choose_providers(settings, AGENT_NAME, {OLLAMA: internal, "anthropic": external}, default_provider="anthropic") == (internal, None)
+
+
+def test_is_priced_matches_the_cost_lookup():
+    assert is_priced("claude-haiku-5-5")
+    assert not is_priced("mystery-model")
+    assert estimate_cost_usd("claude-haiku-5-5", 1000, 1000) > 0
+
+
+def test_unpriced_external_model_under_a_budget_limit_stays_on_ollama_and_warns_once(caplog):
+    internal = _ollama_stand_in()
+    external = AnthropicProvider(api_key="sk", default_model="claude-haiku-5-5", base_url="http://127.0.0.1:9")
+    providers = {OLLAMA: internal, "anthropic": external}
+    choice = {AGENT_NAME: AgentChoice(provider="anthropic", model="mystery-model")}
+
+    limited = AgentSettings(agents=choice, budget_exhausted=False, budget_has_limit=True)
+    with caplog.at_level(logging.WARNING, logger="dxos_agent"):
+        assert choose_providers(limited, AGENT_NAME, providers) == (internal, None)
+    warnings = [r.getMessage() for r in caplog.records if "mystery-model" in r.getMessage()]
+    assert len(warnings) == 1 and AGENT_NAME in warnings[0]
+
+    unlimited = AgentSettings(agents=choice, budget_exhausted=False, budget_has_limit=False)
+    chosen, fallback = choose_providers(unlimited, AGENT_NAME, providers)
+    assert (chosen, fallback, chosen.model) == (external, internal, "mystery-model")
+
+    priced = AgentSettings(agents={AGENT_NAME: AgentChoice(provider="anthropic", model="gpt-4o-mini")}, budget_exhausted=False, budget_has_limit=True)
+    assert choose_providers(priced, AGENT_NAME, providers) == (external, internal)
+
+
+def test_unpriced_default_model_under_a_budget_limit_stays_on_ollama_and_warns(caplog):
+    internal = _ollama_stand_in()
+    external = AnthropicProvider(api_key="sk", default_model="vendor/model-x", base_url="http://127.0.0.1:9")
+    providers = {OLLAMA: internal, "anthropic": external}
+    settings = AgentSettings(agents={AGENT_NAME: AgentChoice(provider="anthropic")}, budget_exhausted=False, budget_has_limit=True)
+    with caplog.at_level(logging.WARNING, logger="dxos_agent"):
+        assert choose_providers(settings, AGENT_NAME, providers) == (internal, None)
+    assert len([r for r in caplog.records if "vendor/model-x" in r.getMessage()]) == 1

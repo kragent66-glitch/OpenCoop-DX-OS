@@ -1,6 +1,7 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
+import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { QrCode } from 'lucide-react'
 import { auth } from '@/auth'
@@ -15,6 +16,17 @@ export default async function OfficerLotLabelsPage({ params }: { params: { lot_c
 
   const trace = await loadLotTraceOrNull(params.lot_code)
   if (!trace) notFound()
+
+  if (trace.status !== 'QR_EXPORTED') {
+    return (
+      <div className={kit.page}>
+        <PageHeader icon={<QrCode size={28} />} title={`In tem lô ${trace.lot_code}`} description="Tem chỉ in được sau khi lô đã xuất QR." />
+        <div className={kit.note} role="status">
+          <span>Xuất QR trước khi in tem. <Link href="/officer/lots">Quay lại lô</Link></span>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className={kit.page}>

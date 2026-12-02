@@ -61,7 +61,7 @@ test('a lot is created from the kg taken, the packaging is sent, and the success
   fireEvent.change(screen.getByLabelText('Cách đóng gói'), { target: { value: 'Túi 500 g' } })
   fireEvent.click(screen.getByRole('button', { name: 'Đóng lô' }))
   expect(await screen.findByText(/Đã đóng lô TC-CHE-20261128-001/)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'In tem cho lô này' })).toHaveAttribute('href', '/manager/lots/TC-CHE-20261128-001/labels')
+  expect(screen.getByRole('link', { name: 'Mở lô để xuất QR và in tem' })).toHaveAttribute('href', '/manager/lots/TC-CHE-20261128-001')
   const post = calls.find(c => c.method === 'POST')!
   expect(post.body).toEqual({
     grade: 'DINH',

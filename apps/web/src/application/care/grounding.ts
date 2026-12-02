@@ -6,8 +6,8 @@ import { logger } from '@/lib/logger'
 
 export interface CareGroundingSource {
   profile(htxCode: string): Promise<{ name: string; address: string | null; phone: string | null; email: string | null } | null>
-  /** `READY` or `QR_EXPORTED` lots, newest first. */
-  lots(htxCode: string, limit: number): Promise<{ code: string; commodity: string }[]>
+  /** `READY` or `QR_EXPORTED` lots, newest first. Only a `QR_EXPORTED` lot has a public trace page, so only it gets a link. */
+  lots(htxCode: string, limit: number): Promise<{ code: string; commodity: string; status: string }[]>
   /** Certificates that are valid today (not revoked, not expired). */
   certificates(htxCode: string, today: string): Promise<CareCertificate[]>
   /** The tea-shop catalog, or null when the app is absent, not enabled for the cooperative, or unreadable. */
@@ -49,7 +49,7 @@ export class CareGroundingBuilder {
       this.soft('certificates', () => this.source.certificates(htxCode, this.today()), []),
       this.soft('catalog', () => this.source.catalog(htxCode), null),
     ])
-    const careLots: CareLot[] = lots.map((l) => ({ code: l.code, commodity: l.commodity, url: `${this.origin}/q/${encodeURIComponent(l.code)}` }))
+    const careLots: CareLot[] = lots.map((l) => ({ code: l.code, commodity: l.commodity, url: l.status === 'QR_EXPORTED' ? `${this.origin}/q/${encodeURIComponent(l.code)}` : null }))
     return {
       htx_name: profile?.name ?? '',
       contact: { address: profile?.address ?? null, phone: profile?.phone ?? null, email: profile?.email ?? null },

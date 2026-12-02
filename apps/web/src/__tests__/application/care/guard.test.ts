@@ -36,6 +36,11 @@ describe('care reply rendering: facts come from the grounding, byte for byte', (
       products: ['P1', 'P2'],
     })
   })
+  it('never turns {lot_link:...} of a lot without a trace page into a /q link', () => {
+    const G2: CareGrounding = { ...G, lots: [{ code: 'TC-CHE-READY', commodity: 'Chè', url: null }] }
+    expect(renderCareReply(['Lô {lot:TC-CHE-READY} còn hàng'], G2, SID)).toEqual({ ok: true, parts: ['Lô TC-CHE-READY còn hàng'], products: [] })
+    expect(renderCareReply(['Xem {lot_link:TC-CHE-READY}'], G2, SID)).toEqual({ ok: false, reason: 'unknown_placeholder' })
+  })
   it('allows plain Vietnamese with number words', () => {
     expect(render('Dạ, chè này thơm lắm ạ, để em báo thêm một chút nhé.')).toMatchObject({ ok: true })
     expect(render('Đồng ý ạ. Xu hướng mua chè Shan đang tăng, hai ba hôm nữa có hàng.')).toMatchObject({ ok: true })

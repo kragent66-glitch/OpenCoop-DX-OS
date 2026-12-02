@@ -183,7 +183,7 @@ export function LotFromBatchesPanel({ basePath, initialBatchId }: Props) {
         {error && <p role="alert" className={styles.error}>{error}</p>}
         {notice && (
           <p role="status" className={styles.status}>
-            Đã đóng lô {notice.lotCode}. <Link href={`${basePath}/lots/${notice.lotCode}/labels`} className={styles.link}>In tem cho lô này</Link>
+            Đã đóng lô {notice.lotCode}. <Link href={basePath === '/officer' ? `${basePath}/lots` : `${basePath}/lots/${notice.lotCode}`} className={styles.link}>Mở lô để xuất QR và in tem</Link>
           </p>
         )}
         {stock && stock.length > 0 && <Button isLoading={busy} onClick={create}>Đóng lô</Button>}

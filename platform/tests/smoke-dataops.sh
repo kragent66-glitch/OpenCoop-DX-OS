@@ -169,11 +169,18 @@ echo "[release guards]"
 # `--version` makes kc.sh exit at once, so only the guard decides the exit code.
 # The release override requires DXOS_INTERNAL_GATEWAY_SECRET and DXOS_TELEGRAM_CALLBACK_KEY; give them values so compose
 # reaches the Keycloak guard (without it compose stops first and every case below fails for the wrong reason).
-kc_guard() { DXOS_INTERNAL_GATEWAY_SECRET=smoke-release-guard-0123456789abcdef DXOS_TELEGRAM_CALLBACK_KEY=smoke-release-guard-callback-0123456789 OPENTEA_VERSION=0.0.0 $COMPOSE -f docker/docker-compose.release.yml run --rm --no-deps -e "KEYCLOAK_ADMIN_PASSWORD=$1" keycloak --version >/dev/null 2>&1; }
+# It also requires KEYCLOAK_CLIENT_SECRET and AUTH_URL: compose reads them from the environment (a fake strong value passes
+# that check), and -e then sets what the container sees, so the secret cases can be empty or the published example value.
+KC_EXAMPLE_SECRET=$(sed -n 's/^KEYCLOAK_CLIENT_SECRET=//p' docker/.env.local.example)
+kc_guard() { KEYCLOAK_CLIENT_SECRET=ci-guard-secret-not-real-0123456789 AUTH_URL=http://localhost:3000 DXOS_INTERNAL_GATEWAY_SECRET=smoke-release-guard-0123456789abcdef DXOS_TELEGRAM_CALLBACK_KEY=smoke-release-guard-callback-0123456789 OPENTEA_VERSION=0.0.0 $COMPOSE -f docker/docker-compose.release.yml run --rm --no-deps -e "KEYCLOAK_ADMIN_PASSWORD=$1" -e "KEYCLOAK_CLIENT_SECRET=${2-ci-guard-secret-not-real-0123456789}" ${3:+-e "$3"} keycloak --version >/dev/null 2>&1; }
 for weak in "" admin ADMIN change_me_x CHANGE_ME_Y; do
   kc_guard "$weak" && fail "release keycloak accepted weak admin password '$weak'" || pass "release keycloak refuses admin password '$weak'"
 done
 kc_guard "a-Strong-Pass-1" && pass "release keycloak starts with a strong admin password" || fail "release keycloak refused a strong admin password"
+[ -n "$KC_EXAMPLE_SECRET" ] || fail "docker/.env.local.example has no KEYCLOAK_CLIENT_SECRET"
+kc_guard "a-Strong-Pass-1" "" && fail "release keycloak accepted an empty client secret" || pass "release keycloak refuses an empty client secret"
+kc_guard "a-Strong-Pass-1" "$KC_EXAMPLE_SECRET" && fail "release keycloak accepted the published example client secret" || pass "release keycloak refuses the published example client secret"
+kc_guard "a-Strong-Pass-1" "$KC_EXAMPLE_SECRET" DXOS_DEMO_REALM=1 && pass "release keycloak accepts the example client secret on a demo stack" || fail "release keycloak refused the example secret with DXOS_DEMO_REALM=1"
 
 echo "[migrations]"
 # The migration history must produce the schema the app uses: replaying it into a fresh shadow database must match schema.prisma.

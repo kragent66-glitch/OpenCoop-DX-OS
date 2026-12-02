@@ -127,7 +127,7 @@ def test_main_starts_the_assistant_as_a_daemon_thread(monkeypatch, tmp_path):
 
 def test_assistant_uses_its_own_agent_choice_for_the_provider(cfg):
     settings = AgentSettings.from_payload(
-        {"agents": {"assistant": {"provider": "anthropic", "model": "claude-x"}}, "budget": {"exhausted": False}}
+        {"agents": {"assistant": {"provider": "anthropic", "model": "claude-haiku-5-5"}}, "budget": {"exhausted": False}}
     )
     answer = {"type": "unknown", "name": "", "args": {}}
     providers = {

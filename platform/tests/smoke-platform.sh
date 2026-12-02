@@ -214,7 +214,8 @@ assert_eq "$(psql_app "select first_bad_id is null from audit.verify_chain()")" 
 assert_eq "$(psql_app "select count(*)>=1 from audit.events where table_name='households' and op='INSERT' and row_id='hh_tc_1'")" "t" "fixture insert audited"
 UM=$(psql_app "select coalesce(max(id),0) from audit.events")
 psql_app "update households set address='Smoke street' where id='hh_tc_2'" >/dev/null
-assert_eq "$(psql_app "select count(*) from audit.events where id>$UM and table_name='households' and op='UPDATE' and row_id='hh_tc_2' and new_data->>'address'='Smoke street'")" "1" "update audited exactly once with new_data"
+assert_eq "$(psql_app "select count(*) from audit.events where id>$UM and table_name='households' and op='UPDATE' and row_id='hh_tc_2' and new_data->>'address'='<redacted>' and new_data->'_redacted_changed' ? 'address' and position('Smoke street' in new_data::text)=0")" "1" "update audited exactly once with the address redacted and named as changed"
+assert_eq "$(psql_app "select count(*) from audit.events where id>$UM and table_name='households' and row_id='hh_tc_2' and position('Smoke street' in (coalesce(new_data::text,'')||coalesce(old_data::text,'')))>0")" "0" "the household address never appears in the audit trail"
 CM=$(psql_app "select coalesce(max(id),0) from audit.events")
 CPIDS=""
 for w in 1 2; do

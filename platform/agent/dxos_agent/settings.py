@@ -9,6 +9,7 @@ from typing import Any, Mapping
 
 from .client import CoreGatewayClient
 from .providers import LLMProvider
+from .providers.pricing import is_priced
 
 log = logging.getLogger("dxos_agent")
 
@@ -126,5 +127,9 @@ def choose_providers(
     # Each run sets the model it uses; the provider object keeps its rate-limit state across runs.
     external.model = choice.model or external.default_model
     if not external.model:
+        return internal, None
+    if settings.budget_has_limit and not is_priced(external.model):
+        # An unpriced model costs 0, so the limit would never fill; treat it as an exhausted budget.
+        log.warning("Model %s has no known price; agent %s stays on the local provider while a budget limit is set", external.model, agent)
         return internal, None
     return external, internal

@@ -33,8 +33,8 @@ test.describe('Story 8.10: Registration Flow', () => {
     await page.fill('[data-testid="input-fullname"]', 'Nguyễn Văn An')
     await page.fill('[data-testid="input-phone"]', '0901234567')
     await page.selectOption('[data-testid="select-htx"]', { index: 1 })
-    await page.fill('[data-testid="input-pin"]', '123456')
-    await page.fill('[data-testid="input-confirm-pin"]', '123456')
+    await page.fill('[data-testid="input-pin"]', '482915')
+    await page.fill('[data-testid="input-confirm-pin"]', '482915')
     await page.check('[data-testid="checkbox-consent"]')
     await page.locator('[data-testid="register-submit-btn"]').click()
 
@@ -50,8 +50,8 @@ test.describe('Story 8.10: Registration Flow', () => {
     await page.fill('[data-testid="input-fullname"]', 'Test User')
     await page.fill('[data-testid="input-phone"]', '0901234567')
     await page.selectOption('[data-testid="select-htx"]', { index: 1 })
-    await page.fill('[data-testid="input-pin"]', '123456')
-    await page.fill('[data-testid="input-confirm-pin"]', '123456')
+    await page.fill('[data-testid="input-pin"]', '482915')
+    await page.fill('[data-testid="input-confirm-pin"]', '482915')
     await page.check('[data-testid="checkbox-consent"]')
 
     // Listen for any cookies set during/after submit
@@ -146,8 +146,8 @@ test.describe('Story 8.10: Security (8.10-SEC-001)', () => {
     await page.fill('[data-testid="input-fullname"]', 'Test')
     await page.fill('[data-testid="input-phone"]', '0901234567')
     await page.selectOption('[data-testid="select-htx"]', { index: 1 })
-    await page.fill('[data-testid="input-pin"]', '123456')
-    await page.fill('[data-testid="input-confirm-pin"]', '123456')
+    await page.fill('[data-testid="input-pin"]', '482915')
+    await page.fill('[data-testid="input-confirm-pin"]', '482915')
     await page.check('[data-testid="checkbox-consent"]')
     await page.locator('[data-testid="register-submit-btn"]').click()
     await page.waitForSelector('[data-testid="pending-approval-state"]', { timeout: 5000 })

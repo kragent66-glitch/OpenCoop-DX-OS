@@ -5,7 +5,7 @@ import logging
 
 log = logging.getLogger("dxos_agent")
 
-# shortcut: only the listed models are priced, others cost 0 with a warning; add a row when a cooperative enables a new model.
+# shortcut: only the listed models are priced, others cost 0 with a warning, and under a budget limit they do not run at all; add a row when a cooperative enables a new model.
 # Anthropic: platform.claude.com/docs/en/about-claude/pricing, read 2026-11-25; prompts over 100k tokens cost more, not modelled.
 # OpenAI: developers.openai.com/api/docs/pricing, read 2026-11-25 (the page shows no date); standard tier, short context.
 PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
@@ -16,6 +16,10 @@ PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
     "gpt-4.1-mini": (0.40, 1.60),
     "gpt-4o-mini": (0.15, 0.60),
 }
+
+
+def is_priced(model: str) -> bool:
+    return model in PRICES_PER_MTOK
 
 
 def estimate_cost_usd(model: str, tokens_in: int, tokens_out: int) -> float:

@@ -16,6 +16,7 @@ from typing import Any, Mapping, Sequence
 
 from ..client import CoreGatewayClient, GatewayHTTPError
 from ..evidence import sha256_hex
+from ..fence import fenced_json
 from ..providers.base import LLMMessage, LLMProvider
 from ..providers.pricing import estimate_cost_usd
 from .common import RULES_MODEL, RULES_PROVIDER, vn_day
@@ -115,7 +116,7 @@ def _demand_section(inputs: Mapping[str, Any]) -> str:
     if demand.get("sessions", 0) <= 0:
         return ""
     data = {key: demand.get(key) for key in ("sessions", "complaints", "top_products", "top_intents", "requests_vi")}
-    return f"\n\nNhu cầu khách:\n<<DEMAND_JSON>>\n{json.dumps(data, ensure_ascii=False, sort_keys=True)}\n<<END_DEMAND_JSON>>"
+    return f"\n\nNhu cầu khách:\n<<DEMAND_JSON>>\n{fenced_json(data)}\n<<END_DEMAND_JSON>>"
 
 
 def _messages(season: str, goals: Sequence[Mapping[str, Any]], inputs: Mapping[str, Any]) -> list[LLMMessage]:

@@ -200,6 +200,24 @@ class RealmPolicyTest(unittest.TestCase):
         self.assertEqual(REALM.get("otpPolicyDigits"), 6)
         self.assertEqual(REALM.get("otpPolicyPeriod"), 30)
 
+    def test_brute_force_protection_is_on(self):
+        self.assertIs(REALM.get("bruteForceProtected"), True)
+        self.assertIs(REALM.get("permanentLockout"), False)
+        self.assertEqual(REALM.get("failureFactor"), 5)
+        self.assertEqual(REALM.get("waitIncrementSeconds"), 60)
+        self.assertEqual(REALM.get("maxFailureWaitSeconds"), 900)
+        self.assertEqual(REALM.get("maxDeltaTimeSeconds"), 43200)
+
+    def test_password_policy_keeps_six_digit_pins(self):
+        # Farmers use 6-digit PINs by product decision; weak PINs are refused at registration, not here.
+        self.assertEqual(REALM.get("passwordPolicy"), "length(6) and notUsername")
+
+    def test_login_and_admin_events_are_recorded(self):
+        self.assertIs(REALM.get("eventsEnabled"), True)
+        self.assertEqual(REALM.get("eventsExpiration"), 2592000)
+        self.assertIs(REALM.get("adminEventsEnabled"), True)
+        self.assertIs(REALM.get("adminEventsDetailsEnabled"), False)
+
     def test_account_attributes_declared_admin_only(self):
         # Keycloak drops undeclared attributes on Admin API writes, and the web app writes these on every new account.
         components = REALM["components"]["org.keycloak.userprofile.UserProfileProvider"]

@@ -199,6 +199,41 @@ def test_release_web_refuses_the_dev_or_empty_telegram_callback_key(value):
     assert refused.returncode == 1 and "DXOS_TELEGRAM_CALLBACK_KEY" in refused.stderr and "started" not in refused.stdout
 
 
+def example_client_secret():
+    for line in (ROOT / "docker" / ".env.local.example").read_text(encoding="utf-8").splitlines():
+        if line.startswith("KEYCLOAK_CLIENT_SECRET="):
+            return line.split("=", 1)[1]
+    raise AssertionError("KEYCLOAK_CLIENT_SECRET missing from docker/.env.local.example")
+
+
+def run_keycloak_guard(secret, **extra):
+    return run_release_wrapper("keycloak", KEYCLOAK_ADMIN_PASSWORD="a-Strong-Pass-1", KEYCLOAK_CLIENT_SECRET=secret, **extra)
+
+
+@pytest.mark.parametrize("secret", ["", "EXAMPLE"])
+def test_release_keycloak_refuses_an_empty_or_example_client_secret(secret):
+    refused = run_keycloak_guard(example_client_secret() if secret else secret)
+    assert refused.returncode == 1 and "KEYCLOAK_CLIENT_SECRET" in refused.stderr and "started" not in refused.stdout
+
+
+def test_release_keycloak_starts_with_a_strong_secret_and_the_example_only_on_a_demo_stack():
+    assert "started" in run_keycloak_guard("test-secret-not-real-0123456789").stdout
+    assert "started" not in run_keycloak_guard(example_client_secret()).stdout
+    demo = run_keycloak_guard(example_client_secret(), DXOS_DEMO_REALM="1")
+    assert demo.returncode == 0 and "started" in demo.stdout
+
+
+def test_release_keycloak_guard_example_matches_the_env_example():
+    # The guard hard-codes the published example value; it must follow the file operators copy.
+    guard = "\n".join(load_compose(RELEASE)["keycloak"]["entrypoint"])
+    assert f'""|{example_client_secret()})' in guard
+
+
+def test_release_keycloak_does_not_trust_forwarded_headers_by_itself():
+    # Release alone publishes 8080 on every interface; only the public overlay (127.0.0.1 bind) sets it.
+    assert "KC_PROXY_HEADERS" not in load_compose(RELEASE)["keycloak"]["environment"]
+
+
 DEV_ZALO_TOKEN_KEY = "6465762d7a616c6f2d746f6b656e2d6b65792d6e6f742d666f722d70726f6421"
 
 

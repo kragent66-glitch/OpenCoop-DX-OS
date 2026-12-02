@@ -17,11 +17,11 @@ export class PrismaCareGroundingSource implements CareGroundingSource {
   async lots(htxCode: string, limit: number) {
     const rows = await prisma.lot.findMany({
       where: { htx_profile: { htx_code: htxCode }, status: { in: ['READY', 'QR_EXPORTED'] } },
-      select: { lot_code: true, commodity: true },
+      select: { lot_code: true, commodity: true, status: true },
       orderBy: { created_at: 'desc' },
       take: limit,
     })
-    return rows.map((r) => ({ code: r.lot_code, commodity: r.commodity }))
+    return rows.map((r) => ({ code: r.lot_code, commodity: r.commodity, status: r.status }))
   }
 
   async certificates(htxCode: string, today: string) {

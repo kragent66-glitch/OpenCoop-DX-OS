@@ -11,17 +11,27 @@ import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxPr
 import { PrismaMembershipRepository } from '@/infrastructure/db/auth/PrismaMembershipRepository'
 import { z } from 'zod'
 import { ValidationError } from '@/domain/errors'
+import { isWeakPin } from '@/domain/auth/weak-pin'
 
 const ALLOWED_ROLES = ['farmer', 'officer', 'accountant'] as const
 
 const inviteSchema = z.object({
   fullName: z.string().min(2, 'Tên phải có ít nhất 2 ký tự'),
   phone: z.string().min(10, 'Số điện thoại phải có ít nhất 10 số'),
-  pin: z.string().min(6, 'Mật khẩu phải có ít nhất 6 ký tự'),
+  pin: z.string(),
   role: z.enum(ALLOWED_ROLES).default('farmer'),
   // Several roles for one person; defaults to [role].
   roles: z.array(z.enum(ALLOWED_ROLES)).min(1, 'Chọn ít nhất một vai').optional(),
   address: z.string().optional(),
+}).superRefine((data, ctx) => {
+  // Farmer PINs follow the registration rule; staff keep the 6-character minimum.
+  const isFarmer = (data.roles ?? [data.role]).includes('farmer')
+  if (!isFarmer) {
+    if (data.pin.length < 6) ctx.addIssue({ code: 'custom', path: ['pin'], message: 'Mật khẩu phải có ít nhất 6 ký tự' })
+    return
+  }
+  if (!/^[0-9]{6}$/.test(data.pin)) ctx.addIssue({ code: 'custom', path: ['pin'], message: 'Mã PIN phải gồm 6 chữ số' })
+  else if (isWeakPin(data.pin)) ctx.addIssue({ code: 'custom', path: ['pin'], message: 'Mã PIN quá dễ đoán, hãy chọn 6 chữ số khác' })
 })
 
 const ROLE_LABELS: Record<string, string> = {

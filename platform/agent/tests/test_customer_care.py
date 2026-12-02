@@ -154,10 +154,10 @@ def test_an_available_external_provider_still_claims_while_the_local_model_is_bu
     class External(ReplayProvider):
         name = "anthropic"
         external = True
-        default_model = "m"
+        default_model = "claude-haiku-5-5"
 
     settings = AgentSettings.from_payload(
-        {"agents": {"customer_care": {"provider": "anthropic", "model": "m"}}, "budget": {"exhausted": False, "monthly_limit_usd": 10}}
+        {"agents": {"customer_care": {"provider": "anthropic", "model": "claude-haiku-5-5"}}, "budget": {"exhausted": False, "monthly_limit_usd": 10}}
     )
     gateway = Gateway([REQUEST])
     external = External(fixtures={"default": GOOD})
@@ -213,6 +213,9 @@ def test_the_model_sees_placeholders_where_the_grounding_has_facts():
     assert g["certificates"] == [{"kind": "VIETGAP", "issuer": "Sở NN", "ref": "{cert:VI-TC-2026-001}"}]
     assert g["contact"] == {"address": "{address}", "phone": "{phone}"}
     assert g["shop"] == "{shop}" and g["htx_page"] == "{htx_page}" and g["htx_name"] == "HTX Thử"
+    # A lot with no trace page (url null) is offered with no link placeholder, so the model cannot write one.
+    g2 = _model_payload({**REQUEST, "grounding": {**grounding, "lots": [{"code": "L2", "commodity": "Chè", "url": None}]}})["grounding"]
+    assert g2["lots"] == [{"code": "{lot:L2}", "commodity": "Chè", "link": None}]
     assert "120000" not in json.dumps(g) and "0900100000" not in json.dumps(g) and "a@b.vn" not in json.dumps(g)
 
 

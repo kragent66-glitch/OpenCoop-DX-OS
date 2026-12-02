@@ -269,6 +269,7 @@ jobs:
           bash scripts/validate-env.sh
           bash scripts/validate-structure.sh
           python3 scripts/check-schema-doc.py
+          python3 scripts/realm-production.py --check
 
   # ─── Licensing and secrets: REUSE 3.3 and gitleaks over the whole history ───
   licensing-secrets:
