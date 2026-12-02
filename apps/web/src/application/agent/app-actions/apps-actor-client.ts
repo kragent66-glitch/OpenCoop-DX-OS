@@ -14,6 +14,9 @@ const ACTOR_CLIENT_ID = 'dxos-apps-actor'
 const TOKEN_SAFETY_MS = 5_000
 const TIMEOUT_MS = 15_000
 const CHECK_TIMEOUT_MS = 3_000
+const EVENT_TIMEOUT_MS = 10_000
+const READ_TIMEOUT_MS = 5_000
+export const READ_MAX_BYTES = 64 * 1024
 const NOT_ENABLED = 'Quyền thực hiện đề xuất của ứng dụng chưa được bật. Vui lòng nhờ quản trị viên bật rồi thử lại.'
 const APP_REFUSED = 'Ứng dụng không thực hiện được đề xuất này.'
 
@@ -39,6 +42,24 @@ export interface AppCheckResult {
   ok: boolean
   reasonVi: string
 }
+
+export interface AppEventCall {
+  appId: string
+  path: string
+  /** The canonical outbox row. */
+  row: { id: string; occurred_at: string; htx_code: string; topic: string; subject: string | null; payload: Record<string, unknown> }
+}
+
+export interface AppReadCall {
+  appId: string
+  path: string
+  /** The consumer's query string without the leading `?`. */
+  query: string
+  htxCode: string
+}
+
+/** A provider read that could not be relayed: the transport failed, the answer was too late, too big or not JSON. */
+export class AppReadFailedError extends Error {}
 
 const actingHeaders = (actor: AppCheckCall['actor']) => ({
   'X-DXOS-Acting-Sub': actor.userId,
@@ -136,4 +157,63 @@ export class AppsActorClient {
       throw new AppCheckUnavailableError(undefined, { cause })
     }
   }
+
+  /** Delivers one outbox row to an app (C4) as the system. Returns the app's status; a transport failure or a timeout throws. */
+  async event(call: AppEventCall): Promise<number> {
+    const token = await this.accessToken()
+    const { htx_code: htx } = call.row
+    const res = await this.fetchImpl(`${this.env.CORE_GATEWAY_URL}/apps/${call.appId}${call.path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'X-Dxos-Event-Id': call.row.id,
+        'X-Dxos-Htx': htx,
+        'X-DXOS-Acting-Role': 'system',
+        'X-DXOS-Acting-Htx': htx,
+      },
+      body: JSON.stringify(call.row),
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(EVENT_TIMEOUT_MS),
+    })
+    await res.body?.cancel().catch(() => undefined)
+    return res.status
+  }
+
+  /** Reads from a provider app (C5): 5 s, at most 64 KB of JSON; the provider's status is returned with its parsed body. */
+  async read(call: AppReadCall): Promise<{ status: number; body: unknown }> {
+    try {
+      const token = await this.accessToken()
+      const res = await this.fetchImpl(`${this.env.CORE_GATEWAY_URL}/apps/${call.appId}${call.path}${call.query && `?${call.query}`}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}`, 'X-Dxos-Htx': call.htxCode, 'X-DXOS-Acting-Role': 'system', 'X-DXOS-Acting-Htx': call.htxCode },
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+      })
+      const text = await readCapped(res)
+      return { status: res.status, body: JSON.parse(text) }
+    } catch (cause) {
+      throw new AppReadFailedError('The provider read failed', { cause })
+    }
+  }
+}
+
+async function readCapped(res: Response): Promise<string> {
+  if (!res.body) return ''
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > READ_MAX_BYTES) {
+      await reader.cancel().catch(() => undefined)
+      throw new Error('The answer is over the cap')
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString('utf8')
 }
