@@ -211,6 +211,9 @@ maybe('staff tasks on a real Postgres', () => {
         VALUES (${C}, 'staff', 'staff.task.create', '{}'::jsonb, 'x', '{"rows":[],"sha256":"e"}'::jsonb, 'medium', ${status}, ${`k${Math.random()}`}, now() + interval '1 hour', ARRAY[${'session:' + sessionId}])
         RETURNING id::text AS id`)[0].id
     await proposal(proposed, 'proposed')
+    const expiredSession = await session(C, 'cs', 'handed_off', 3, 'needs_human')
+    await proposal(expiredSession, 'proposed')
+    await prisma.$executeRaw`UPDATE platform.agent_proposals SET expires_at = now() - interval '1 hour' WHERE subject_ids @> ARRAY[${'session:' + expiredSession}]`
     await proposal(approved, 'approved')
     await proposal(executed, 'executed')
     const taskProposal = await proposal(withTask, 'executed')
@@ -220,7 +223,7 @@ maybe('staff tasks on a real Postgres', () => {
     await prisma.$executeRaw`UPDATE platform.chat_messages SET created_at = now() WHERE session_id = ${older}::uuid`
 
     const found = await sessions.careTaskCandidates(C, 20)
-    expect(found.map((f) => f.sessionId)).toEqual([complaint, legacy, older, executed])
+    expect(found.map((f) => f.sessionId)).toEqual([complaint, legacy, older, executed, expiredSession])
     expect(found[0]).toMatchObject({ reason: 'complaint', channel: 'zalo', staffReplied: false, assignedTo: null, topicVi: '' })
     expect(found[1].reason).toBeNull()
     expect(found[1].topicVi).toBe(topic.slice(0, 80))

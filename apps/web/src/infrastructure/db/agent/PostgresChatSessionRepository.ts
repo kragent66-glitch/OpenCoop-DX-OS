@@ -230,7 +230,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
       WHERE s.htx_code = ${htxCode} AND s.status = 'handed_off' AND s.workflow_kind IN (${CARE_KINDS_SQL}) AND s.handed_off_at IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM platform.staff_tasks t WHERE t.htx_code = s.htx_code AND t.source_session_id = s.id AND t.status <> 'done')
         AND NOT EXISTS (SELECT 1 FROM platform.agent_proposals p
-                        WHERE p.htx_code = s.htx_code AND p.kind = 'staff.task.create' AND p.status IN ('proposed', 'approved')
+                        WHERE p.htx_code = s.htx_code AND p.kind = 'staff.task.create' AND p.status IN ('proposed', 'approved') AND p.expires_at > now()
                           AND p.subject_ids @> ARRAY['session:' || s.id::text])
       ORDER BY COALESCE(s.handoff_reason = 'complaint', false) DESC, s.handed_off_at ASC, s.id
       LIMIT ${Math.max(1, Math.min(limit, 100))}

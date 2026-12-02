@@ -6,7 +6,7 @@ import type { CareTaskCandidate } from '@/domain/agent/chat-session'
 import type { ChatSessionRepository } from '@/domain/agent/ports/ChatSessionRepository'
 import type { StaffTaskRepository } from '@/domain/agent/ports/StaffTaskRepository'
 import type { StaffAssigneeDirectory } from './StaffAssigneeDirectory'
-import { parseAssigneeRef } from '@/domain/agent/staff-assignee'
+import { formatAssigneeRef, parseAssigneeRef } from '@/domain/agent/staff-assignee'
 import type { StaffSyncRepository } from '@/domain/agent/ports/StaffSyncRepository'
 import type { Proposal } from '@/domain/agent/proposal'
 import { refsOf } from '../campaign/CampaignCandidatesUseCase'
@@ -44,7 +44,7 @@ export interface StaffInputs {
   }[]
   /** Officers, managers and roster staff with their unfinished task counts. */
   assignees: (
-    | { kind: 'user'; ref: string; name: string; role: 'officer' | 'manager' | undefined; open_tasks: number }
+    | { kind: 'user'; ref: string; name: string; role: 'officer' | 'manager'; open_tasks: number }
     | { kind: 'roster'; ref: string; name: string; department: string | null; open_tasks: number }
   )[]
 }
@@ -88,14 +88,14 @@ export class StaffInputsUseCase {
       roster: (await this.staff.activeRoster(htxCode)).map((s) => ({ staff_ref: s.staffRef, name: s.name, department: s.department, active: true })),
       attendance: present === null ? null : { day, present },
       care: care.map((c) => ({
-        session_id: c.sessionId, reason: c.reason, channel: c.channel, assigned_to: c.assignedTo,
+        session_id: c.sessionId, reason: c.reason, channel: c.channel, assigned_to: c.assignedTo ? formatAssigneeRef('user', c.assignedTo) : null,
         handed_off_at: c.handedOffAt.toISOString(), staff_replied: c.staffReplied, topic_vi: c.topicVi,
       })),
       assignees: people.map((a) => {
         // The count key is the column form: a user id bare, a staff_ref as is.
         const n = open.get(`${a.kind}:${parseAssigneeRef(a.ref).ref}`) ?? 0
         return a.kind === 'user'
-          ? { kind: 'user' as const, ref: a.ref, name: a.name, role: a.role, open_tasks: n }
+          ? { kind: 'user' as const, ref: a.ref, name: a.name, role: a.role ?? 'officer', open_tasks: n }
           : { kind: 'roster' as const, ref: a.ref, name: a.name, department: a.department ?? null, open_tasks: n }
       }),
     }

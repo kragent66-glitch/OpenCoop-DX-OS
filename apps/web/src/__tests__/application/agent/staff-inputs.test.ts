@@ -80,7 +80,7 @@ describe('StaffInputsUseCase (C4)', () => {
     const counts = new Map([['user:kc-1', 2], ['roster:E1', 1]])
     const uc = new StaffInputsUseCase({ list: async () => [] } as never, { activeRoster: async () => [], attendance: async () => null }, async () => [], { careTaskCandidates: async () => care } as never, { list: async () => people } as never, { openCountByAssignee: async () => counts })
     const r = await uc.execute('TC', now)
-    expect(r.care).toEqual([{ session_id: 's1', reason: 'complaint', channel: 'zalo', assigned_to: 'kc-1', handed_off_at: '2026-11-26T20:00:00.000Z', staff_replied: true, topic_vi: 'Giá chè' }])
+    expect(r.care).toEqual([{ session_id: 's1', reason: 'complaint', channel: 'zalo', assigned_to: 'user:kc-1', handed_off_at: '2026-11-26T20:00:00.000Z', staff_replied: true, topic_vi: 'Giá chè' }])
     expect(r.assignees).toEqual([
       { kind: 'user', ref: 'user:kc-1', name: 'An', role: 'officer', open_tasks: 2 },
       { kind: 'roster', ref: 'E1', name: 'Lan', department: 'Kỹ thuật', open_tasks: 1 },
