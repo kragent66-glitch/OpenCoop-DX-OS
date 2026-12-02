@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type {
+  CareTaskCandidate,
   ChatMessage,
   ChatMessageRole,
   ChatSession,
@@ -48,6 +49,8 @@ export interface ChatSessionRepository {
   markEntered(htxCode: string, sessionId: string): Promise<void>
   /** Closes this cooperative's handed_off care sessions whose last message is at or before the cutoff. Returns how many. */
   closeStaleHandedOff(htxCode: string, cutoff: Date): Promise<number>
+  /** Handed-off sales/cs chats of this cooperative that have no unfinished task and no open `staff.task.create` proposal; complaints first, then oldest hand-off, at most `limit`. */
+  careTaskCandidates(htxCode: string, limit: number): Promise<CareTaskCandidate[]>
   appendMessage(input: AppendChatMessageInput): Promise<ChatMessage>
   recentMessages(htxCode: string, sessionId: string, limit: number): Promise<ChatMessage[]>
   /** A flow ended (sent, cancelled, expired): the open session keeps its summary but no flow, step or slots. */

@@ -14,6 +14,18 @@ export interface SummaryParts {
   viec_can_lam: string
 }
 
+/** A handed-off chat that may need a staff task (spec 5.3). `reason` is null for a hand-off made before the reason was recorded. */
+export interface CareTaskCandidate {
+  sessionId: string
+  reason: HandoffReason | null
+  channel: ChatSessionChannel
+  assignedTo: string | null
+  handedOffAt: Date
+  staffReplied: boolean
+  /** The summary's main topic, at most 80 characters; never customer message text. */
+  topicVi: string
+}
+
 /** Why a care chat went to a person (`chat_sessions.handoff_reason`). */
 export const HANDOFF_REASONS = ['complaint', 'health', 'needs_human', 'timeout', 'guard_refused', 'send_failed', 'staff_takeover'] as const
 export type HandoffReason = (typeof HANDOFF_REASONS)[number]

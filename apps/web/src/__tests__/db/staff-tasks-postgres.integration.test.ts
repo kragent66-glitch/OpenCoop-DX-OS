@@ -180,4 +180,52 @@ maybe('staff tasks on a real Postgres', () => {
     expect((await taskOf(userTask)).assignee_name).toHaveLength(80)
     expect((await tasks.openCountByAssignee(HTX)).get('user:u9')).toBe(1)
   })
+
+  it('careTaskCandidates applies the four conditions, orders complaints first and keeps to its cooperative', async () => {
+    const C = `${HTX}C`
+    const clean = async () => {
+      await prisma.$executeRaw`DELETE FROM platform.staff_tasks WHERE htx_code IN (${C}, ${C + 'X'})`
+      await prisma.$executeRaw`DELETE FROM platform.agent_proposals WHERE htx_code = ${C}`
+      await prisma.$executeRaw`DELETE FROM platform.chat_sessions WHERE htx_code IN (${C}, ${C + 'X'})`
+    }
+    await clean()
+    const session = async (htx: string, kind: string, status: string, ageHours: number, reason: string | null, parts: object | null = null) =>
+      (await prisma.$queryRaw<{ id: string }[]>`
+        INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind, status, handed_off_at, handoff_reason, summary_parts, last_message_at)
+        VALUES (${htx}, 'zalo', ${`z-${Math.random()}`}, ${kind}, ${status}, now() - ${ageHours} * interval '1 hour', ${reason}, ${parts ? JSON.stringify(parts) : null}::jsonb, now())
+        RETURNING id::text AS id`)[0].id
+    const topic = 'Giá chè búp tươi tháng này '.repeat(5)
+    const older = await session(C, 'cs', 'handed_off', 5, 'needs_human')
+    const legacy = await session(C, 'sales', 'handed_off', 9, null, { chu_de: topic, yeu_cau: 'a', trang_thai: 'b', viec_can_lam: 'c' })
+    const complaint = await session(C, 'cs', 'handed_off', 1, 'complaint')
+    const withTask = await session(C, 'cs', 'handed_off', 2, 'complaint')
+    const proposed = await session(C, 'cs', 'handed_off', 3, 'needs_human')
+    const approved = await session(C, 'cs', 'handed_off', 3, 'needs_human')
+    const executed = await session(C, 'cs', 'handed_off', 3, 'needs_human')
+    await session(C, 'intake', 'handed_off', 4, 'needs_human')
+    await session(C, 'cs', 'closed', 4, 'needs_human')
+    await session(C + 'X', 'cs', 'handed_off', 4, 'complaint')
+    const proposal = async (sessionId: string, status: string) =>
+      (await prisma.$queryRaw<{ id: string }[]>`
+        INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, status, dedupe_key, expires_at, subject_ids)
+        VALUES (${C}, 'staff', 'staff.task.create', '{}'::jsonb, 'x', '{"rows":[],"sha256":"e"}'::jsonb, 'medium', ${status}, ${`k${Math.random()}`}, now() + interval '1 hour', ARRAY[${'session:' + sessionId}])
+        RETURNING id::text AS id`)[0].id
+    await proposal(proposed, 'proposed')
+    await proposal(approved, 'approved')
+    await proposal(executed, 'executed')
+    const taskProposal = await proposal(withTask, 'executed')
+    await tasks.createFromApproval(newTask(taskProposal, { htxCode: C, sourceSessionId: withTask, assigneeRef: 'E1' }))
+    await prisma.$executeRaw`UPDATE platform.chat_sessions SET assigned_to = 'kc-1' WHERE id = ${older}::uuid`
+    await prisma.$executeRaw`INSERT INTO platform.chat_messages (session_id, htx_code, turn_index, role, content) VALUES (${older}::uuid, ${C}, 1, 'staff', 'xin chào')`
+    await prisma.$executeRaw`UPDATE platform.chat_messages SET created_at = now() WHERE session_id = ${older}::uuid`
+
+    const found = await sessions.careTaskCandidates(C, 20)
+    expect(found.map((f) => f.sessionId)).toEqual([complaint, legacy, older, executed])
+    expect(found[0]).toMatchObject({ reason: 'complaint', channel: 'zalo', staffReplied: false, assignedTo: null, topicVi: '' })
+    expect(found[1].reason).toBeNull()
+    expect(found[1].topicVi).toBe(topic.slice(0, 80))
+    expect(found[2]).toMatchObject({ staffReplied: true, assignedTo: 'kc-1' })
+    expect(await sessions.careTaskCandidates(C, 2)).toHaveLength(2)
+    await clean()
+  })
 })

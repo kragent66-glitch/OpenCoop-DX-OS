@@ -5,6 +5,9 @@
 import { StaffInputsUseCase } from '@/application/agent/staff/StaffInputsUseCase'
 import type { Proposal } from '@/domain/agent/proposal'
 
+const noCare = { careTaskCandidates: async () => [] }
+const noPeople = { list: async () => [] }
+const noCounts = { openCountByAssignee: async () => new Map<string, number>() }
 const now = new Date('2026-11-26T23:00:00Z') // 27 Nov 06:00 in Vietnam
 
 function proposal(id: string, kind: string, payload: Record<string, unknown>, over: Partial<Proposal> = {}): Proposal {
@@ -36,7 +39,7 @@ describe('StaffInputsUseCase (C4)', () => {
       { id: 'parcel-4', code: 'P-TC-004' },
     ])
 
-    const result = await new StaffInputsUseCase({ list } as never, staff, parcelsOf).execute('TC', now)
+    const result = await new StaffInputsUseCase({ list } as never, staff, parcelsOf, noCare, noPeople, noCounts).execute('TC', now)
 
     expect(list).toHaveBeenCalledWith('TC', expect.objectContaining({ statuses: ['executed'] }))
     expect(parcelsOf).toHaveBeenCalledWith('TC', ['parcel-2'], ['P-TC-003', 'P-TC-009', 'P-TC-004'])
@@ -52,8 +55,36 @@ describe('StaffInputsUseCase (C4)', () => {
 
   it('answers null attendance, an empty roster and no parcel lookup when nothing was reported', async () => {
     const parcelsOf = jest.fn()
-    const result = await new StaffInputsUseCase({ list: jest.fn(async () => []) } as never, { activeRoster: async () => [], attendance: async () => null }, parcelsOf).execute('TC', now)
-    expect(result).toEqual({ proposals: [], roster: [], attendance: null })
+    const result = await new StaffInputsUseCase({ list: jest.fn(async () => []) } as never, { activeRoster: async () => [], attendance: async () => null }, parcelsOf, noCare, noPeople, noCounts).execute('TC', now)
+    expect(result).toEqual({ proposals: [], roster: [], attendance: null, care: [], assignees: [] })
     expect(parcelsOf).not.toHaveBeenCalled()
+  })
+
+  it('keeps the old keys byte-identical when care and assignees are added', async () => {
+    const staff = { activeRoster: async () => [{ staffRef: 'E1', name: 'Lan', department: 'Kỹ thuật', active: true }], attendance: async () => 5 }
+    const run = (c: unknown, p: unknown) => new StaffInputsUseCase({ list: async () => [proposal('h1', 'harvest.approve', { parcel_id: 'parcel-2' })] } as never, staff, async () => [{ id: 'parcel-2', code: 'P-TC-002' }], c as never, p as never, noCounts)
+    const plain = await run(noCare, noPeople).execute('TC', now)
+    const full = await run({ careTaskCandidates: async () => [{ sessionId: 's', reason: null, channel: 'zalo', assignedTo: null, handedOffAt: now, staffReplied: false, topicVi: 'x' }] }, { list: async () => [{ kind: 'roster', ref: 'E1', name: 'Lan', department: null }] }).execute('TC', now)
+    const old = ({ proposals, roster, attendance }: typeof plain) => JSON.stringify({ proposals, roster, attendance })
+    expect(old(full)).toBe(old(plain))
+    expect(old(plain)).toBe('{"proposals":[{"id":"h1","kind":"harvest.approve","template":null,"parcels":[{"id":"parcel-2","code":"P-TC-002"}]}],"roster":[{"staff_ref":"E1","name":"Lan","department":"Kỹ thuật","active":true}],"attendance":{"day":"2026-11-27","present":5}}')
+  })
+
+  it('maps care sessions without ids or text, and merges assignees with their open task counts', async () => {
+    const care = [{ sessionId: 's1', reason: 'complaint', channel: 'zalo', assignedTo: 'kc-1', handedOffAt: new Date('2026-11-26T20:00:00Z'), staffReplied: true, topicVi: 'Giá chè' }]
+    const people = [
+      { kind: 'user', ref: 'user:kc-1', name: 'An', role: 'officer' },
+      { kind: 'roster', ref: 'E1', name: 'Lan', department: 'Kỹ thuật' },
+      { kind: 'roster', ref: 'E2', name: 'Mai', department: null },
+    ]
+    const counts = new Map([['user:kc-1', 2], ['roster:E1', 1]])
+    const uc = new StaffInputsUseCase({ list: async () => [] } as never, { activeRoster: async () => [], attendance: async () => null }, async () => [], { careTaskCandidates: async () => care } as never, { list: async () => people } as never, { openCountByAssignee: async () => counts })
+    const r = await uc.execute('TC', now)
+    expect(r.care).toEqual([{ session_id: 's1', reason: 'complaint', channel: 'zalo', assigned_to: 'kc-1', handed_off_at: '2026-11-26T20:00:00.000Z', staff_replied: true, topic_vi: 'Giá chè' }])
+    expect(r.assignees).toEqual([
+      { kind: 'user', ref: 'user:kc-1', name: 'An', role: 'officer', open_tasks: 2 },
+      { kind: 'roster', ref: 'E1', name: 'Lan', department: 'Kỹ thuật', open_tasks: 1 },
+      { kind: 'roster', ref: 'E2', name: 'Mai', department: null, open_tasks: 0 },
+    ])
   })
 })

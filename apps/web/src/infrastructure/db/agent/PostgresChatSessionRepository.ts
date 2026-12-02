@@ -12,6 +12,7 @@ import type {
   SummaryParts,
   ChatWorkflowKind,
   CareSessionDetail,
+  CareTaskCandidate,
   CareSessionFilter,
   CareSessionListItem,
   UnsummarizedSessionSlice,
@@ -216,6 +217,28 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
       await closeTasksForSessions(tx, htxCode, rows.map((r) => r.id))
       return rows.length
     })
+  }
+
+  async careTaskCandidates(htxCode: string, limit: number): Promise<CareTaskCandidate[]> {
+    const rows = await prisma.$queryRaw<
+      { id: string; handoff_reason: HandoffReason | null; channel: ChatSessionChannel; assigned_to: string | null; handed_off_at: Date; staff_replied: boolean; topic: string }[]
+    >`
+      SELECT s.id::text AS id, s.handoff_reason, s.channel, s.assigned_to, s.handed_off_at,
+             EXISTS (SELECT 1 FROM platform.chat_messages m WHERE m.session_id = s.id AND m.role = 'staff' AND m.created_at > s.handed_off_at) AS staff_replied,
+             left(COALESCE(s.summary_parts->>'chu_de', ''), 80) AS topic
+      FROM platform.chat_sessions s
+      WHERE s.htx_code = ${htxCode} AND s.status = 'handed_off' AND s.workflow_kind IN (${CARE_KINDS_SQL}) AND s.handed_off_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM platform.staff_tasks t WHERE t.htx_code = s.htx_code AND t.source_session_id = s.id AND t.status <> 'done')
+        AND NOT EXISTS (SELECT 1 FROM platform.agent_proposals p
+                        WHERE p.htx_code = s.htx_code AND p.kind = 'staff.task.create' AND p.status IN ('proposed', 'approved')
+                          AND p.subject_ids @> ARRAY['session:' || s.id::text])
+      ORDER BY COALESCE(s.handoff_reason = 'complaint', false) DESC, s.handed_off_at ASC, s.id
+      LIMIT ${Math.max(1, Math.min(limit, 100))}
+    `
+    return rows.map((r) => ({
+      sessionId: r.id, reason: r.handoff_reason, channel: r.channel, assignedTo: r.assigned_to,
+      handedOffAt: r.handed_off_at, staffReplied: r.staff_replied, topicVi: r.topic,
+    }))
   }
 
   async appendMessage(input: AppendChatMessageInput): Promise<ChatMessage> {
