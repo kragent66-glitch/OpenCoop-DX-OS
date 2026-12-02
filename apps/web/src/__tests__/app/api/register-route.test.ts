@@ -87,6 +87,27 @@ describe('POST /api/register throttle key', () => {
   })
 })
 
+describe('POST /api/register weak PIN', () => {
+  test('a weak PIN is refused with the Vietnamese message before any Keycloak call', async () => {
+    keycloak(409)
+    const response = await post('203.0.113.10', { ...body, pin: '123456' })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error.message).toBe('Mã PIN quá dễ đoán, hãy chọn 6 chữ số khác')
+    expect(global.fetch).not.toHaveBeenCalled()
+  })
+  test('a PIN that is not weak keeps the success path', async () => {
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('/protocol/openid-connect/token')) return new Response(JSON.stringify({ access_token: 't', expires_in: 60 }))
+      if (url.endsWith('/users')) return new Response(null, { status: 201, headers: { location: 'http://kc/users/new-user' } })
+      return new Response(JSON.stringify({ id: 'role-1', name: 'farmer' }), { status: 200 })
+    }) as unknown as typeof fetch
+    ;(prisma.household.create as jest.Mock).mockResolvedValue({ id: 'household-1', name: 'Nguyễn Văn A', phone: '0901234567', address: null, parcels: [], keycloak_user_id: null })
+    const response = await post('203.0.113.11', { ...body, pin: '482915' })
+    expect(response.status).toBe(200)
+    expect((await response.json()).success).toBe(true)
+  })
+})
+
 describe('POST /api/register errors', () => {
   test('a failure that is not a ValidationError answers the generic message and never the raw text', async () => {
     global.fetch = jest.fn(async (url: string) => {

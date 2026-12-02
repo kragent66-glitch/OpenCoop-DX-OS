@@ -10,13 +10,14 @@ import { withErrorHandler } from '@/lib/api/withErrorHandler';
 import { logger } from '@/lib/logger';
 import { prisma } from '@/infrastructure/db/prisma.client';
 import { ValidationError } from '@/domain/errors';
+import { isWeakPin } from '@/domain/auth/weak-pin';
 import { clientIp, createIpLimiter } from '@/lib/ip-rate-limit';
 
 const registerSchema = z.object({
   fullName: z.string().min(2, 'Họ và tên quá ngắn'),
   phone: z.string().regex(/^[0-9]{10,11}$/, 'Số điện thoại không hợp lệ'),
   htxId: z.string().min(1, 'Vui lòng chọn HTX'),
-  pin: z.string().regex(/^[0-9]{6}$/, 'Mã PIN phải gồm 6 chữ số'),
+  pin: z.string().regex(/^[0-9]{6}$/, 'Mã PIN phải gồm 6 chữ số').refine((p) => !isWeakPin(p), 'Mã PIN quá dễ đoán, hãy chọn 6 chữ số khác'),
 });
 
 const RATE_LIMIT_MAX = 5;
