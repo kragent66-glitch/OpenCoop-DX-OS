@@ -17,7 +17,7 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
   let prisma: import('@prisma/client').PrismaClient
   const id = 'audit-redact-hh'
   const phone = '0900-redact-test-phone'
-  const bankAccount = '999888777666-test'
+  const bankAccount = '999888777666'
   const parcelId = 'audit-redact-parcel'
 
   type Row = { op: string; old_data: Record<string, unknown> | null; new_data: Record<string, unknown> | null }
@@ -32,8 +32,9 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
        VALUES ($1, 'Audit Redact', $2, '12 Test Street', '970436', $3, 'AUDIT REDACT', now())`, id, phone, bankAccount)
   })
   afterAll(async () => {
-    await prisma.$executeRawUnsafe(`DELETE FROM core.households WHERE id = $1`, id)
+    // The parcel first: parcels_household_id_fkey is ON DELETE RESTRICT.
     await prisma.$executeRawUnsafe(`DELETE FROM app_tea.parcels WHERE id = $1`, parcelId)
+    await prisma.$executeRawUnsafe(`DELETE FROM core.households WHERE id = $1`, id)
     await prisma.$disconnect()
   })
 
@@ -43,6 +44,14 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
     expect(insert.new_data).toMatchObject({ id, name: 'Audit Redact', phone: '<redacted>', address: '<redacted>', bank_bin: '<redacted>', bank_account: '<redacted>', bank_account_name: '<redacted>' })
     const text = JSON.stringify(insert)
     for (const raw of [phone, bankAccount, '12 Test Street', '970436', 'AUDIT REDACT']) expect(text).not.toContain(raw)
+  })
+
+  it('an update that changes only the phone lists exactly the phone', async () => {
+    await prisma.$executeRawUnsafe(`UPDATE core.households SET phone = '0900-redact-phone-only' WHERE id = $1`, id)
+    const update = (await events('households', id)).pop()!
+    expect(update.op).toBe('UPDATE')
+    expect(update.new_data?._redacted_changed).toEqual(['phone'])
+    expect(JSON.stringify(update)).not.toContain('0900-redact-phone-only')
   })
 
   it('null stays null and update lists only the redacted fields that changed', async () => {
@@ -69,7 +78,12 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
     expect(insert.new_data).toMatchObject({ id: parcelId, household_id: id })
     expect(JSON.stringify(insert.new_data)).not.toContain('<redacted>')
     expect(insert.new_data).not.toHaveProperty('_redacted_changed')
-    const [verdict] = await prisma.$queryRawUnsafe<{ first_bad_id: bigint | null }[]>(`SELECT * FROM audit.verify_chain()`)
-    expect(verdict.first_bad_id).toBeNull()
+    // Only this suite's own events (other suites tamper with the shared chain): each stored hash matches its row's columns.
+    const [{ bad }] = await prisma.$queryRawUnsafe<{ bad: bigint }[]>(
+      `SELECT count(*) AS bad FROM audit.events
+        WHERE ((table_name = 'households' AND row_id = $1) OR (table_name = 'parcels' AND row_id = $2))
+          AND hash IS DISTINCT FROM audit.event_hash(prev_hash, id, occurred_at, source, table_name, op, row_id, actor, old_data, new_data)`,
+      id, parcelId)
+    expect(Number(bad)).toBe(0)
   })
 })
