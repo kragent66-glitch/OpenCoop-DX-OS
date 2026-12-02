@@ -37,7 +37,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8) ON CONFLICT DO NOTHING`
 	sqlSeasonLock  = `SELECT pg_advisory_xact_lock(hashtext($1))`
 	sqlSeasonClash = `SELECT EXISTS (SELECT 1 FROM seasons WHERE htx_code = $1 AND starts_on <= $3::date AND ends_on >= $2::date)`
 	sqlAddSeason   = `INSERT INTO seasons (htx_code, code, name, starts_on, ends_on) VALUES ($1, $2, $3, $4::date, $5::date)`
-	sqlSeasonInUse = `SELECT EXISTS (SELECT 1 FROM postings WHERE htx_code = $1 AND season_code = $2) OR EXISTS (SELECT 1 FROM settlements WHERE htx_code = $1 AND season_code = $2)`
+	sqlSeasonInUse = `SELECT EXISTS (SELECT 1 FROM postings WHERE htx_code = $1 AND season_code = $2) OR EXISTS (SELECT 1 FROM settlements WHERE htx_code = $1 AND season_code = $2)
+ OR EXISTS (SELECT 1 FROM postings p JOIN seasons se ON se.htx_code = p.htx_code AND se.code = $2 WHERE p.htx_code = $1 AND p.season_code = '' AND p.source_app <> 'manual' AND p.posted_on BETWEEN se.starts_on AND se.ends_on)`
 	// sqlMemberLock serialises everything that writes the postings of one member: a posting and an issued settlement never
 	// interleave. Like sqlSeasonLock it reads no table, so it is not in allSQL.
 	sqlMemberLock     = `SELECT pg_advisory_xact_lock(hashtext($1::text || '|' || $2::text))`
@@ -186,15 +187,25 @@ func (s *PgStore) AddSeason(ctx context.Context, htx string, se Season) error {
 }
 
 func (s *PgStore) DeleteSeason(ctx context.Context, htx, code string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, sqlSeasonLock, htx); err != nil { // the lock of AddSeason
+		return err
+	}
 	var used bool
-	if err := s.pool.QueryRow(ctx, sqlSeasonInUse, htx, code).Scan(&used); err != nil {
+	if err := tx.QueryRow(ctx, sqlSeasonInUse, htx, code).Scan(&used); err != nil {
 		return err
 	}
 	if used {
 		return errInUse
 	}
-	_, err := s.pool.Exec(ctx, sqlDeleteSeason, htx, code)
-	return err
+	if _, err := tx.Exec(ctx, sqlDeleteSeason, htx, code); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *PgStore) ListUnassigned(ctx context.Context, htx string) ([]Unassigned, error) {

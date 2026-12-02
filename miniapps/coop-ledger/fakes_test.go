@@ -63,7 +63,20 @@ func (s *fakeStore) AddPosting(_ context.Context, htx string, p Posting) error {
 	}
 	p.ID = s.id()
 	s.postings[htx] = append(s.postings[htx], p)
+	s.markChanged(htx, p)
 	return nil
+}
+
+// markChanged: a posting after the settlement was issued marks it (the SQL of insertPosting and AddPosting).
+func (s *fakeStore) markChanged(htx string, p Posting) {
+	if p.HouseholdID == "" || p.SeasonCode == "" || p.SourceApp == "coop-ledger" {
+		return
+	}
+	for i, st := range s.settlements[htx] {
+		if st.HouseholdID == p.HouseholdID && st.SeasonCode == p.SeasonCode && (st.Status == "ISSUED" || st.Status == "PAID") {
+			s.settlements[htx][i].ChangedAfter = true
+		}
+	}
 }
 
 func (s *fakeStore) ListPostings(_ context.Context, htx string, year, limit int) ([]Posting, error) {
@@ -129,7 +142,7 @@ func (s *fakeStore) inSeason(htx string, p Posting, season string) bool {
 		return true
 	}
 	for _, se := range s.seasons[htx] {
-		if p.SeasonCode == "" && se.Code == season && !p.PostedOn.Before(se.StartsOn) && !p.PostedOn.After(se.EndsOn) {
+		if p.SeasonCode == "" && p.SourceApp != "manual" && se.Code == season && !p.PostedOn.Before(se.StartsOn) && !p.PostedOn.After(se.EndsOn) {
 			return true
 		}
 	}
@@ -302,7 +315,7 @@ func (s *fakeStore) AddSeason(_ context.Context, htx string, se Season) error {
 
 func (s *fakeStore) DeleteSeason(_ context.Context, htx, code string) error {
 	for _, p := range s.postings[htx] {
-		if p.SeasonCode == code {
+		if p.SeasonCode == code || (p.SeasonCode == "" && s.inSeason(htx, p, code)) {
 			return errInUse
 		}
 	}

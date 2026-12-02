@@ -504,3 +504,78 @@ func TestPGSeasonInUseCannotBeDeletedAndCandidatesIncludeLoanOnlyMembers(t *test
 		t.Errorf("an unused season: %v", err)
 	}
 }
+
+func TestPGAManualPostingWaitsForTheMemberLockAndMarksAnIssuedSettlement(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	a := uniqueHtx("EM")
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(store.AddSeason(ctx, a, Season{Code: "V1", Name: "Vụ 1", StartsOn: day(2026, 1, 1), EndsOn: day(2026, 6, 30)}))
+	check(store.AddPosting(ctx, a, Posting{PostedOn: day(2026, 3, 1), Scope: "INTERNAL", Kind: "SALE", HouseholdID: "hh1", SeasonCode: "V1", AmountVND: 1, SourceApp: "manual", CreatedByName: "t"}))
+	asOf := day(2026, 11, 30)
+	st := Settlement{HouseholdID: "hh1", HouseholdName: "Hộ", SeasonCode: "V1", SalesVND: 1, NetVND: 1, CreatedByName: "ai", BasisAsOf: &asOf}
+	now, _ := store.SeasonPostings(ctx, a, "hh1", "V1")
+	issued, created, err := store.CreateIssuedSettlement(ctx, a, st, asOf, []string{now[0].ID}, func(id string) IssueExtras {
+		return IssueExtras{Event: OutEvent{Topic: "settlement.issued", Subject: "settlement:" + id + ":issued", Payload: map[string]any{}}}
+	}, func(string) error { return nil })
+	if err != nil || !created {
+		t.Fatal(created, err)
+	}
+	hold, err := store.pool.Begin(ctx) // an issue in progress for the same member
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }()
+	if _, err := hold.Exec(ctx, sqlMemberLock, a, "hh1"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- store.AddPosting(ctx, a, Posting{PostedOn: day(2026, 4, 1), Scope: "INTERNAL", Kind: "SALE", HouseholdID: "hh1", SeasonCode: "V1", AmountVND: 5, SourceApp: "manual", CreatedByName: "t"})
+	}()
+	waitForLock(t, store, "%pg_advisory_xact_lock%")
+	select {
+	case <-done:
+		t.Fatal("a manual posting did not wait for the member's lock")
+	default:
+	}
+	check(hold.Commit(ctx))
+	check(<-done)
+	if got, _, _ := store.FindSettlementByID(ctx, a, issued.ID); !got.ChangedAfter {
+		t.Error("a manual posting after the issue did not mark the settlement")
+	}
+}
+
+func TestPGManualPostingsWithNoSeasonStayOutOfTheAIBasis(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	a := uniqueHtx("EN")
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// hh1 was settled by hand as "2026-V1" from manual postings with no season; the calendar then gets "V1-2026" over the same days.
+	check(store.AddPosting(ctx, a, Posting{PostedOn: day(2026, 3, 1), Scope: "INTERNAL", Kind: "SALE", HouseholdID: "hh1", AmountVND: 100, SourceApp: "manual", CreatedByName: "t"}))
+	_, err := store.CreateSettlement(ctx, a, Settlement{HouseholdID: "hh1", HouseholdName: "Hộ", SeasonCode: "2026-V1", SalesVND: 100, NetVND: 100, CreatedByName: "t"})
+	check(err)
+	check(store.AddSeason(ctx, a, Season{Code: "V1-2026", Name: "Vụ 1", StartsOn: day(2026, 1, 1), EndsOn: day(2026, 6, 30)}))
+	if pairs, _ := store.SeasonCandidates(ctx, a, day(2026, 9, 1), 10); len(pairs) != 0 {
+		t.Errorf("a member settled by hand is proposed again: %+v", pairs)
+	}
+	if sp, _ := store.SeasonPostings(ctx, a, "hh1", "V1-2026"); len(sp) != 0 {
+		t.Errorf("manual postings with no season are in the basis: %+v", sp)
+	}
+	// An event posting with no season (it came before the season existed) still counts by its day, and blocks deleting the season.
+	check(store.AddPosting(ctx, a, Posting{PostedOn: day(2026, 3, 2), Scope: "INTERNAL", Kind: "SALE", HouseholdID: "hh2", AmountVND: 7, SourceApp: "dragon-fruit", SourceRef: "ticket:N1:confirmed", CreatedByName: "t"}))
+	if sp, _ := store.SeasonPostings(ctx, a, "hh2", "V1-2026"); len(sp) != 1 {
+		t.Errorf("event posting by day = %+v", sp)
+	}
+	if err := store.DeleteSeason(ctx, a, "V1-2026"); !errors.Is(err, errInUse) {
+		t.Errorf("deleted a season whose days hold an event posting: %v", err)
+	}
+}

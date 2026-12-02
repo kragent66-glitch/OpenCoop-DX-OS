@@ -148,7 +148,7 @@ func TestSuggestsOnlyEndedSeasonsWithPostingsAndNoSettlement(t *testing.T) {
 	_, _ = store.CreateSettlement(context.Background(), "ST", Settlement{HouseholdID: "hh3", SeasonCode: "V1", CreatedByName: "n"})
 	core.reads[loanKey("hh3", "V1", "2026-11-30")] = loanAnswer(1, 1, 1)
 	got := suggestions(t, server, agentTokenFor("ST"))
-	if len(got.Suggestions) != 2 || got.Suggestions[0].Payload["household_id"] != "hh1" || got.Suggestions[1].Payload["household_id"] != "hh4" {
+	if len(got.Suggestions) != 1 || got.Suggestions[0].Payload["household_id"] != "hh1" { // hh4: a manual posting with no season stays out
 		t.Fatalf("suggestions = %+v", got)
 	}
 }

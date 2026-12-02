@@ -1,7 +1,8 @@
 {{/* SPDX-License-Identifier: MIT */}}
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
 {{define "content"}}<h1>Lịch vụ</h1>
-<p>Lịch vụ của HTX do kế toán giữ. Khoảng ngày của các vụ không chồng nhau. Bút toán từ phiếu cân và tạm ứng điện được gán vụ theo ngày chứng từ; ngày không thuộc vụ nào thì bút toán vẫn ghi, không có vụ. Quyết toán chỉ được đề xuất cho vụ đã kết thúc. Thêm vụ sau không đổi vụ của bút toán đã ghi (sổ cái chỉ ghi thêm); bút toán chưa có vụ mà ngày chứng từ nằm trong một vụ vẫn được tính vào quyết toán của vụ đó. Vụ đã có bút toán hoặc bảng quyết toán thì không xoá được.</p>
+<p>Lịch vụ của HTX do kế toán giữ. Khoảng ngày của các vụ không chồng nhau. Bút toán từ phiếu cân và tạm ứng điện được gán vụ theo ngày chứng từ; ngày không thuộc vụ nào thì bút toán vẫn ghi, không có vụ. Quyết toán chỉ được đề xuất cho vụ đã kết thúc. Thêm vụ sau không đổi vụ của bút toán đã ghi (sổ cái chỉ ghi thêm); bút toán tự ghi từ ứng dụng khác chưa có vụ mà ngày chứng từ nằm trong một vụ vẫn được tính vào quyết toán của vụ đó. Vụ đã có bút toán hoặc bảng quyết toán thì không xoá được.</p>
+<p>Bút toán ghi tay không có mã vụ không bao giờ vào quyết toán do AI đề xuất; chỉ bút toán tự ghi từ ứng dụng khác được tính theo ngày.</p>
 {{with .Data}}{{if .Seasons}}<table>
 <thead><tr><th>Mã vụ</th><th>Tên</th><th>Từ ngày</th><th>Đến ngày</th><th></th></tr></thead>
 <tbody>

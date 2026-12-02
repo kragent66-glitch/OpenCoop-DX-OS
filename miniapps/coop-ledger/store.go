@@ -241,13 +241,13 @@ GROUP BY household_id HAVING sum(service_usage_vnd) > 0 ORDER BY household_id`
 issued_on, due_on, paid_on, created_by_name, advances_vnd, changed_after_issue, basis_as_of`
 	sqlSeasonCandidates = `SELECT p.household_id, max(p.household_name), se.code FROM seasons se
 JOIN postings p ON p.htx_code = se.htx_code AND p.scope = 'INTERNAL' AND p.household_id IS NOT NULL
- AND (p.season_code = se.code OR (p.season_code = '' AND p.posted_on BETWEEN se.starts_on AND se.ends_on))
+ AND (p.season_code = se.code OR (p.season_code = '' AND p.source_app <> 'manual' AND p.posted_on BETWEEN se.starts_on AND se.ends_on))
 WHERE se.htx_code = $1 AND se.ends_on < $2::date
 AND NOT EXISTS (SELECT 1 FROM settlements s WHERE s.htx_code = se.htx_code AND s.household_id = p.household_id AND s.season_code = se.code)
 GROUP BY p.household_id, se.code ORDER BY md5(concat(p.household_id, se.code, ($2::date)::text)) LIMIT $3`
 	sqlSeasonPostings = `SELECT p.id::text, p.posted_on, p.kind, p.household_name, p.amount_vnd, p.source_ref, p.season_code FROM postings p
 WHERE p.htx_code = $1 AND p.scope = 'INTERNAL' AND p.household_id = $2 AND (p.season_code = $3 OR (p.season_code = ''
- AND EXISTS (SELECT 1 FROM seasons se WHERE se.htx_code = p.htx_code AND se.code = $3 AND p.posted_on BETWEEN se.starts_on AND se.ends_on))) ORDER BY p.id`
+ AND p.source_app <> 'manual' AND EXISTS (SELECT 1 FROM seasons se WHERE se.htx_code = p.htx_code AND se.code = $3 AND p.posted_on BETWEEN se.starts_on AND se.ends_on))) ORDER BY p.id`
 	sqlFindSettlement     = `SELECT ` + settlementColumns + ` FROM settlements WHERE htx_code = $1 AND household_id = $2 AND season_code = $3`
 	sqlFindSettlementByID = `SELECT ` + settlementColumns + ` FROM settlements WHERE htx_code = $1 AND id = $2::uuid`
 	sqlCreateSettlement   = `INSERT INTO settlements (htx_code, household_id, household_name, season_code, sales_vnd, principal_vnd, interest_vnd, service_fee_vnd, net_vnd, created_by_name)
@@ -315,12 +315,29 @@ func NewPgStore(ctx context.Context, url, schema string) (*PgStore, error) {
 func (s *PgStore) Close() { s.pool.Close() }
 
 func (s *PgStore) AddPosting(ctx context.Context, htx string, p Posting) error {
-	_, err := s.pool.Exec(ctx, sqlAddPosting, htx, p.PostedOn.Format(dateLayout), p.Scope, p.Kind, p.HouseholdID, p.HouseholdName, p.AmountVND,
-		p.ServiceUsageVND, p.SourceApp, p.SourceRef, p.Note, p.CreatedByName, p.SeasonCode)
-	if isUniqueViolation(err) {
-		return errDuplicate
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	return err
+	defer func() { _ = tx.Rollback(ctx) }()
+	if p.HouseholdID != "" { // the member's lock, as for an event posting and the issue of a settlement
+		if _, err := tx.Exec(ctx, sqlMemberLock, htx, p.HouseholdID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, sqlAddPosting, htx, p.PostedOn.Format(dateLayout), p.Scope, p.Kind, p.HouseholdID, p.HouseholdName, p.AmountVND,
+		p.ServiceUsageVND, p.SourceApp, p.SourceRef, p.Note, p.CreatedByName, p.SeasonCode); err != nil {
+		if isUniqueViolation(err) {
+			return errDuplicate
+		}
+		return err
+	}
+	if p.HouseholdID != "" && p.SeasonCode != "" { // a document after the settlement was issued: the accountant is told
+		if _, err := tx.Exec(ctx, sqlMarkChanged, htx, p.HouseholdID, p.SeasonCode); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *PgStore) ListPostings(ctx context.Context, htx string, year, limit int) ([]Posting, error) {
