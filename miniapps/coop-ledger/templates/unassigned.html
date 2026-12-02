@@ -1,0 +1,19 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Chứng từ chưa gán hộ</h1>
+<p>Phiếu cân hoặc vườn chưa gắn hộ thì chưa thành bút toán nội bộ. Gán thành viên để chứng từ vào sổ với đúng mã chứng từ của nó.</p>
+{{with .Data}}{{if .Documents}}<table>
+<thead><tr><th>Ngày</th><th>Chứng từ</th><th>Loại</th><th>Số tiền</th><th>Vụ</th><th>Gán cho thành viên</th></tr></thead>
+<tbody>
+{{range .Documents}}<tr>
+<td data-label="Ngày">{{day .PostedOn}}</td>
+<td data-label="Chứng từ">{{.SourceRef}}</td>
+<td data-label="Loại">{{kind .Kind}}</td>
+<td data-label="Số tiền">{{money .AmountVND}}</td>
+<td data-label="Vụ">{{.SeasonCode}}</td>
+<td data-label="Gán cho thành viên">{{if $.Data.Known}}<form method="post" action="{{$.Action (printf "/unassigned/%s/assign" .ID)}}"><select name="household_id" required>{{range $.Data.Households}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select> <button type="submit">Gán</button></form>{{else}}Chưa đọc được danh sách nông hộ.{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Không có chứng từ nào chờ gán hộ.</p>
+{{end}}{{end}}{{end}}

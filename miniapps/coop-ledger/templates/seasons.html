@@ -1,0 +1,26 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Lịch vụ</h1>
+<p>Lịch vụ của HTX do kế toán giữ. Khoảng ngày của các vụ không chồng nhau. Bút toán từ phiếu cân và tạm ứng điện được gán vụ theo ngày chứng từ; ngày không thuộc vụ nào thì bút toán vẫn ghi, không có vụ. Quyết toán chỉ được đề xuất cho vụ đã kết thúc.</p>
+{{with .Data}}{{if .Seasons}}<table>
+<thead><tr><th>Mã vụ</th><th>Tên</th><th>Từ ngày</th><th>Đến ngày</th><th></th></tr></thead>
+<tbody>
+{{range .Seasons}}<tr>
+<td data-label="Mã vụ">{{.Code}}</td>
+<td data-label="Tên">{{.Name}}</td>
+<td data-label="Từ ngày">{{day .StartsOn}}</td>
+<td data-label="Đến ngày">{{day .EndsOn}}</td>
+<td data-label=""><form method="post" action="{{$.Action (printf "/seasons/%s/delete" .Code)}}"><button type="submit" class="secondary">Xoá vụ</button></form></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Chưa có vụ nào. Thêm vụ để bút toán được gán vụ và AI đề xuất quyết toán.</p>
+{{end}}<h2>Thêm vụ</h2>
+<form method="post" action="{{$.Action "/seasons"}}">
+<label>Mã vụ <input name="code" maxlength="20" required placeholder="2027-V1"></label>
+<label>Tên vụ <input name="name" maxlength="80" required placeholder="Vụ thu hoạch 2027"></label>
+<label>Từ ngày <input name="starts_on" type="date" required></label>
+<label>Đến ngày <input name="ends_on" type="date" required></label>
+<button type="submit">Thêm vụ</button>
+</form>
+{{end}}{{end}}
