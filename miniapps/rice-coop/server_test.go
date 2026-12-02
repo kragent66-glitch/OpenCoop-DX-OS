@@ -453,8 +453,8 @@ func TestManifestFloorCoversTheFilesRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), `core: ">=1.38.0"`) || strings.Contains(string(data), `">=1.36.0"`) {
-		t.Error("app.yaml must require core >=1.38.0")
+	if !strings.Contains(string(data), `core: ">=1.45.0"`) || strings.Contains(string(data), `">=1.36.0"`) {
+		t.Error("app.yaml must require core >=1.45.0")
 	}
 }
 

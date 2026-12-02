@@ -94,8 +94,8 @@ func TestManifestActionsAreLowRiskWithoutFoodSafety(t *testing.T) {
 			t.Errorf("app.yaml lacks %q", want)
 		}
 	}
-	if !strings.Contains(text, `core: ">=1.38.0"`) {
-		t.Error("the core floor must stay >=1.38.0")
+	if !strings.Contains(text, `core: ">=1.45.0"`) {
+		t.Error("the core floor must stay >=1.45.0 (the strategy: block needs it)")
 	}
 	if !strings.Contains(text, "{planned_on_vi}") {
 		t.Error("preview_vi must use the dd/mm/yyyy label")
