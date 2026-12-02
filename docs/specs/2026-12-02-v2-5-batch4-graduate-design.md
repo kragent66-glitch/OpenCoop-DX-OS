@@ -383,3 +383,8 @@ Các plugin lên bản minor: shrimp-farm, dragon-fruit, lychee-orchard, rice-co
    - Các lý do khác bị bỏ qua khi phiên đã có `assigned_to`, khi `staff_replied=true`, hoặc khi lý do là `staff_takeover`.
    - Phiên đã chuyển người mà sau đó khách mới khiếu nại thì không gắn lại nhãn, vì phiên đó đã có người xử lý.
 7. **Đường đọc số liệu plugin.** `AppsActorClient.read` gọi thẳng `CORE_GATEWAY_URL/apps/<id><path>` bằng token `dxos-apps-actor` (`X-DXOS-Acting-Role: system`). Gateway không kiểm `reads.use`, nên không cần sửa gateway. Plugin bảo vệ đường đọc bằng kiểu route `readRoute` của Đợt 3 (azp `dxos-apps-actor`, có `X-Dxos-Htx`). `dragon-fruit` và `coop-ledger` đã có kiểu này. `shrimp-farm`, `lychee-orchard` và `rice-coop` thêm theo cùng khuôn với `coop-finance/server.go`.
+
+### Ghi chú sau phát hành (người điều phối, 2026-12-02)
+
+- **Khoảng của `demand`.** A11 chạy vào ngày đầu quý nên quý đang lập gần như chưa có phiên. `demand` của `GET /api/internal/agent/strategy/inputs` đọc quý đầy đủ gần nhất trước mùa đang lập (mùa `2027-Q1` đọc `2026-Q4`); phần thân §6.3 giữ nguyên. `care.demand_signals` và các nơi gọi khác không đổi.
+- **A11 bỏ qua vì chưa có chỉ tiêu** ghi một dòng `agent_runs` trạng thái `skipped` với lý do `chưa có chỉ tiêu` (§4), không gọi LLM.

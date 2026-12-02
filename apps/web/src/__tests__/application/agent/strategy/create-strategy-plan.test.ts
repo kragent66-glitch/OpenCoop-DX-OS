@@ -193,8 +193,8 @@ describe('StrategyInputsUseCase (contract C6)', () => {
       adopted: { id: PLAN_ID, season: '2026-Q4' },
       draft_exists: true,
     })
-    // The demand is read for the quarter being planned, Vietnam midnight to Vietnam midnight.
-    expect(demandFn).toHaveBeenCalledWith('TC', new Date('2026-01-01T00:00:00+07:00'), new Date('2026-04-01T00:00:00+07:00'))
+    // A11 runs on the first day of the quarter, so the demand is read for the last complete quarter (2025-Q4), Vietnam midnight to Vietnam midnight.
+    expect(demandFn).toHaveBeenCalledWith('TC', new Date('2025-10-01T00:00:00+07:00'), new Date('2026-01-01T00:00:00+07:00'))
   })
 
   it('answers adopted null when the season has no adopted plan', async () => {

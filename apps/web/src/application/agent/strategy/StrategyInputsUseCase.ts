@@ -29,7 +29,8 @@ export class StrategyInputsUseCase {
   constructor(private readonly deps: StrategyInputsDeps) {}
 
   async execute(htxCode: string, season: string): Promise<StrategyInputs> {
-    const { from, to } = quarterRange(season)
+    // A11 runs on the first day of the season, when its own quarter has no sessions yet: demand is the last complete quarter.
+    const { from, to } = quarterRange(previousSeason(season))
     const [goals, current, lastYear, previous, demand, adopted, draftExists] = await Promise.all([
       this.deps.goals(htxCode),
       this.deps.figures(htxCode, season),
