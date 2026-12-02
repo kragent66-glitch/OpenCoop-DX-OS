@@ -472,3 +472,13 @@ def test_unpriced_external_model_under_a_budget_limit_stays_on_ollama_and_warns_
 
     priced = AgentSettings(agents={AGENT_NAME: AgentChoice(provider="anthropic", model="gpt-4o-mini")}, budget_exhausted=False, budget_has_limit=True)
     assert choose_providers(priced, AGENT_NAME, providers) == (external, internal)
+
+
+def test_unpriced_default_model_under_a_budget_limit_stays_on_ollama_and_warns(caplog):
+    internal = _ollama_stand_in()
+    external = AnthropicProvider(api_key="sk", default_model="vendor/model-x", base_url="http://127.0.0.1:9")
+    providers = {OLLAMA: internal, "anthropic": external}
+    settings = AgentSettings(agents={AGENT_NAME: AgentChoice(provider="anthropic")}, budget_exhausted=False, budget_has_limit=True)
+    with caplog.at_level(logging.WARNING, logger="dxos_agent"):
+        assert choose_providers(settings, AGENT_NAME, providers) == (internal, None)
+    assert len([r for r in caplog.records if "vendor/model-x" in r.getMessage()]) == 1
