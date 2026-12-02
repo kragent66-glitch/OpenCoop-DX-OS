@@ -163,6 +163,24 @@ func TestSuggestionWithoutFinanceHasZeroDebtAndSaysSo(t *testing.T) {
 	}
 }
 
+// The web relay answers 403 READ_NOT_DECLARED when coop-finance is not installed and 403 APP_NOT_ENABLED when it is off for
+// the cooperative: both mean "no finance", the same as a 404.
+func TestSuggestionWhenFinanceIsNotInstalledOrOffHasZeroDebt(t *testing.T) {
+	for _, code := range []string{"READ_NOT_DECLARED", "APP_NOT_ENABLED"} {
+		server, _, core := issueFixture(t)
+		core.readErrs = map[string]error{loanKey("hh1", "V1", "2026-11-30"): &CoreError{Status: 403, Code: code}}
+		got := suggestions(t, server, agentTokenFor("ST")).Suggestions
+		if len(got) != 1 || got[0].Labels["principal_vnd"] != "0" || !strings.Contains(got[0].Labels["finance_note"], "Không có số liệu vay") {
+			t.Errorf("%s: suggestions = %+v", code, got)
+		}
+	}
+	server, _, core := issueFixture(t)
+	core.readErrs = map[string]error{loanKey("hh1", "V1", "2026-11-30"): &CoreError{Status: 403, Code: "USER_MODE_NOT_ALLOWED"}}
+	if got := suggestions(t, server, agentTokenFor("ST")); len(got.Suggestions) != 0 {
+		t.Errorf("another 403 must not read as no finance: %+v", got)
+	}
+}
+
 func TestSuggestionIsSkippedWhenTheLoanReadFails(t *testing.T) {
 	server, _, core := issueFixture(t)
 	core.readErrs = map[string]error{loanKey("hh1", "V1", "2026-11-30"): &CoreError{Status: 502}}

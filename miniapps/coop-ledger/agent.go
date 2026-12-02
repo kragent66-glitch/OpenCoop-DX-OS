@@ -72,12 +72,14 @@ func (b Basis) ids() []string {
 	return out
 }
 
-// loanBalance reads coop-finance's loan-balance at a day. A 404 means no loan (coop-finance missing, or no contract for the
-// member): zeros, finance false. Any other failure is returned.
+// loanBalance reads coop-finance's loan-balance at a day. "No loan" gives zeros and finance false: a 404 (no contract for the
+// member), or the relay's 403 READ_NOT_DECLARED / APP_NOT_ENABLED (coop-finance not installed, or off for the cooperative).
+// Any other failure is returned.
 func (s *Server) loanBalance(ctx context.Context, htx, household, season string, asOf time.Time) (LoanBalance, bool, error) {
 	read, err := s.core.Read(ctx, htx, "coop-finance", "loan-balance", url.Values{"household_id": {household}, "season_code": {season}, "as_of": {asOf.Format(dateLayout)}})
 	var failure *CoreError
-	if errors.As(err, &failure) && failure.Status == http.StatusNotFound {
+	if errors.As(err, &failure) && (failure.Status == http.StatusNotFound ||
+		failure.Status == http.StatusForbidden && (failure.Code == "READ_NOT_DECLARED" || failure.Code == "APP_NOT_ENABLED")) {
 		return LoanBalance{}, false, nil
 	}
 	if err != nil {

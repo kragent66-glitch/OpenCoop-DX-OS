@@ -32,7 +32,7 @@ var templateFiles embed.FS
 var (
 	htxPattern     = regexp.MustCompile(`^[A-Z0-9_-]{1,20}$`) // the core's rule for X-Dxos-Htx
 	knownRoles     = []string{"farmer", "officer", "accountant", "manager", "agent", "system"}
-	eventIDPattern = regexp.MustCompile(`^[0-9]{1,18}$`)
+	eventIDPattern = regexp.MustCompile(`^[0-9]{1,19}$`)
 	pageNames      = []string{"postings", "seasons", "unassigned", "settlements", "supervisors", "distributions", "distribution", "mine"}
 )
 

@@ -16,11 +16,29 @@ import (
 // outbox: 2xx delivered, 5xx and 429 retried, any other 4xx permanent.
 
 type incomingEvent struct {
-	ID      int64          `json:"id"`
+	RawID   eventID        `json:"id"`
+	ID      int64          `json:"-"`
 	Htx     string         `json:"htx_code"`
 	Topic   string         `json:"topic"`
 	Subject string         `json:"subject"`
 	Payload map[string]any `json:"payload"`
+}
+
+// eventID is the outbox row id as it arrives: the web relay sends it as a decimal string (core.outbox.id is bigint), and a
+// JSON number is accepted too.
+type eventID int64
+
+func (e *eventID) UnmarshalJSON(b []byte) error {
+	s := string(b)
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = s[1 : len(s)-1]
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return err
+	}
+	*e = eventID(n)
+	return nil
 }
 
 func (s *Server) receiveEvent(w http.ResponseWriter, r *http.Request, c Claims) {
@@ -30,7 +48,9 @@ func (s *Server) receiveEvent(w http.ResponseWriter, r *http.Request, c Claims) 
 		return
 	}
 	var ev incomingEvent
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, maxFormBody)).Decode(&ev) != nil || ev.ID <= 0 ||
+	decodeErr := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxFormBody)).Decode(&ev)
+	ev.ID = int64(ev.RawID)
+	if decodeErr != nil || ev.ID <= 0 ||
 		r.Header.Get("X-Dxos-Event-Id") != strconv.FormatInt(ev.ID, 10) || ev.Htx != c.Htx {
 		messageVI(w, http.StatusBadRequest, "Sự kiện không hợp lệ hoặc không thuộc HTX này.")
 		return

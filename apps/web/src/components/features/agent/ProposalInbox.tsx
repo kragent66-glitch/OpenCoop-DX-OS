@@ -26,7 +26,7 @@ import { ScheduledRunsContext } from './AutoLane'
 import { EvidencePhoto } from './EvidencePhoto'
 import { PolicyChips } from './PolicyChips'
 import { ProposalLanes, RISK_LABEL } from './ProposalLanes'
-import { AsOfLine, EvidenceRefs, labelsOf, LOAN_KINDS, LoanFigures, SETTLEMENT_KIND, SettlementFigures } from './MoneyFigures'
+import { AsOfLine, EvidenceRefs, labelsOf, LOAN_KINDS, LoanFigures, SETTLEMENT_KIND, SettlementFigures, netAfterFee } from './MoneyFigures'
 import styles from './ProposalInbox.module.css'
 
 export interface ProposalInboxItem {
@@ -1049,6 +1049,12 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
                 aria-describedby={editError ? 'proposal-edit-error' : undefined}
                 onChange={(e) => setEditValues((prev) => ({ ...prev, [field]: e.target.value }))}
               />
+              {field === 'service_fee_vnd' && netAfterFee(editTarget.payload._labels as Record<string, string> | undefined, editValues[field] ?? '') !== null && (
+                <p className={styles.modalLabel} aria-live="polite">
+                  <span>Thực lĩnh sau khi sửa phí</span>{' '}
+                  <strong>{netAfterFee(editTarget.payload._labels as Record<string, string> | undefined, editValues[field] ?? '')}</strong>
+                </p>
+              )}
             </div>
           ))}
           {editError && (

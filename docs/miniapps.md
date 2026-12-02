@@ -289,7 +289,7 @@ reads:
 ```
 
 - **Gọi.** App dùng gọi `GET /core/reads/<app cung cấp>/<tên>?<query>` trên route `app-core` sẵn có (xác thực bằng `X-Dxos-App-Gateway` của chính nó, HTX lấy từ `X-Dxos-Htx`). Web kiểm app dùng đã khai `use`, app cung cấp đã khai `provide`, cả hai đang bật cho HTX, rồi gọi app cung cấp qua route cổng loại `read` (GET, `:9081`, token `dxos-apps-actor`, `X-Dxos-Htx`).
-- **Giới hạn.** Chờ tối đa 5 giây, thân tối đa 64 KB, 600 lần mỗi phút cho mỗi cặp (app dùng, app cung cấp, HTX). Mã trạng thái của app cung cấp được chuyển nguyên; quá giờ hoặc thân quá lớn trả 502.
+- **Giới hạn.** Chờ tối đa 5 giây, thân tối đa 64 KB, 600 lần mỗi phút cho mỗi cặp (app dùng, app cung cấp, HTX). Route `app-core` của cổng còn giới hạn chung 300 lần mỗi phút cho mỗi app gọi, nên trên thực tế một app đọc tối đa 300 lần mỗi phút. Mã trạng thái của app cung cấp được chuyển nguyên; quá giờ hoặc thân quá lớn trả 502.
 - **App cung cấp** chỉ trả dữ liệu của HTX trong `X-Dxos-Htx`, chỉ các trường đã nêu trong README của nó, không có thông tin cá nhân.
 - **Cấm.** App `generated: true` không được khai `reads`.
 
@@ -436,6 +436,8 @@ Trên route cần đăng nhập, app nhận `Authorization: Bearer <access token
 **tea-shop 0.4.0:** sản phẩm có thêm `lot_id` (lô `QR_EXPORTED` của HTX, chọn từ `sellable-lots`) và `pack_net_g` (gam tịnh mỗi gói), cùng có hoặc cùng rỗng (`migrations/003_core_lots.sql`, kèm `orders.core_order_no`). Khi trưởng HTX xác nhận đơn, app ghi đơn lẻ vào sổ bán hàng của lõi trước rồi mới chuyển `CONFIRMED`; lô không đủ (409 `LOT_STOCK_SHORT`) hoặc lõi không trả lời thì đơn giữ nguyên trạng thái và trang báo lỗi. Huỷ đơn đã ghi gọi huỷ ở lõi trước để trả lại tồn lô. Đơn không có dòng gắn lô không gọi lõi. Cấu hình: biến `DXOS_CORE_INTERNAL_URL`. Chi tiết ở README của app.
 
 ### Nhận sự kiện liên-plugin và phục vụ đọc nội bộ (từ v1.44.0)
+
+- **Mã sự kiện.** `id` trong thân và `X-Dxos-Event-Id` là chuỗi số thập phân (cột `core.outbox.id` là `bigint`); app đọc được cả chuỗi lẫn số.
 
 App khai `events.receive` hoặc `reads.provide` nhận request từ **web**, không từ người dùng: token là của client `dxos-apps-actor`, kèm `X-Dxos-Htx` (HTX lấy từ header này, không từ token), và với sự kiện còn có `X-Dxos-Event-Id`. Cả hai route là loại riêng, không dùng chung với route người dùng, agent hay actor duyệt đề xuất.
 

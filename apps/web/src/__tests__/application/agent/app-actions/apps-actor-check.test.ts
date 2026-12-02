@@ -153,7 +153,7 @@ describe('AppsActorClient.event and read', () => {
     expect([h['X-Dxos-Htx'], h['X-DXOS-Acting-Role']]).toEqual(['TC', 'system'])
   })
 
-  it.each([['event', 10_000], ['read', 5_000]])('%s aborts after %i ms', async (kind, ms) => {
+  it.each([['event', 8_000], ['read', 5_000]])('%s aborts after %i ms', async (kind, ms) => {
     const spy = jest.spyOn(AbortSignal, 'timeout')
     const { client } = makeClient(stream('{}'))
     if (kind === 'event') await client.event({ appId: 'a', path: '/p', row })

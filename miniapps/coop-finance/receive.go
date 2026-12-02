@@ -35,17 +35,37 @@ var refPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`) // a lighting log i
 
 // outboxRow is the canonical row the relay sends: {id, occurred_at, htx_code, topic, subject, payload}.
 type outboxRow struct {
-	ID      int64          `json:"id"`
+	RawID   eventID        `json:"id"`
+	ID      int64          `json:"-"`
 	Htx     string         `json:"htx_code"`
 	Topic   string         `json:"topic"`
 	Subject string         `json:"subject"`
 	Payload map[string]any `json:"payload"`
 }
 
+// eventID is the outbox row id as it arrives: the web relay sends it as a decimal string (core.outbox.id is bigint), and a
+// JSON number is accepted too.
+type eventID int64
+
+func (e *eventID) UnmarshalJSON(b []byte) error {
+	s := string(b)
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = s[1 : len(s)-1]
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return err
+	}
+	*e = eventID(n)
+	return nil
+}
+
 // readEvent decodes the body and checks it against the headers of the relay and the token's cooperative.
 func (s *Server) readEvent(w http.ResponseWriter, r *http.Request, c Claims, topic string) (outboxRow, bool) {
 	var row outboxRow
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, maxEventBody)).Decode(&row) != nil || row.ID <= 0 {
+	decodeErr := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxEventBody)).Decode(&row)
+	row.ID = int64(row.RawID)
+	if decodeErr != nil || row.ID <= 0 {
 		http.Error(w, "Sự kiện không hợp lệ", http.StatusBadRequest)
 		return row, false
 	}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -28,7 +29,8 @@ func callEvent(server *Server, receiver string, id int64, htx, body string) *htt
 }
 
 func eventBody(id int64, htx, topic, subject string, payload map[string]any) string {
-	raw, _ := json.Marshal(map[string]any{"id": id, "occurred_at": "2026-11-30T03:00:00Z", "htx_code": htx, "topic": topic, "subject": subject, "payload": payload})
+	// The web relay sends the outbox id as a decimal string (core.outbox.id is bigint), as in production.
+	raw, _ := json.Marshal(map[string]any{"id": strconv.FormatInt(id, 10), "occurred_at": "2026-11-30T03:00:00Z", "htx_code": htx, "topic": topic, "subject": subject, "payload": payload})
 	return string(raw)
 }
 

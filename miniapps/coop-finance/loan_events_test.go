@@ -30,7 +30,8 @@ func relay(server *Server, method, path, htx, eventID, body string) *httptest.Re
 }
 
 func eventBody(id int, htx, topic string, payload map[string]any) string {
-	raw, _ := json.Marshal(map[string]any{"id": id, "occurred_at": "2026-11-30T03:00:00Z", "htx_code": htx, "topic": topic, "subject": "s", "payload": payload})
+	// The web relay sends the outbox id as a decimal string (core.outbox.id is bigint), as in production.
+	raw, _ := json.Marshal(map[string]any{"id": strconv.Itoa(id), "occurred_at": "2026-11-30T03:00:00Z", "htx_code": htx, "topic": topic, "subject": "s", "payload": payload})
 	return string(raw)
 }
 

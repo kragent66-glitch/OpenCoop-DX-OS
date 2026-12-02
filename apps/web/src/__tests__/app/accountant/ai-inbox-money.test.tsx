@@ -103,6 +103,11 @@ describe('accountant inbox money cards', () => {
     render(await AccountantAiInboxPage({}))
     fireEvent.click(await screen.findByRole('button', { name: 'Sửa rồi duyệt' }))
     fireEvent.change(screen.getByLabelText('Phí dịch vụ (VND)'), { target: { value: '250000' } })
+    // sales 20.000.000 − principal 5.000.000 − interest 300.000 − fee 250.000
+    expect(screen.getByText('Thực lĩnh sau khi sửa phí').parentElement).toHaveTextContent('14.450.000 đ')
+    fireEvent.change(screen.getByLabelText('Phí dịch vụ (VND)'), { target: { value: '15000000' } })
+    expect(screen.getByText('Thực lĩnh sau khi sửa phí').parentElement).toHaveTextContent('-300.000 đ')
+    fireEvent.change(screen.getByLabelText('Phí dịch vụ (VND)'), { target: { value: '250000' } })
     fireEvent.click(screen.getByRole('button', { name: 'Duyệt bản đã sửa' }))
     await waitFor(() => expect(body).toEqual({ decision: 'approve', edited_payload: { service_fee_vnd: '250000' } }))
     expect(screen.queryByLabelText('Số tiền gốc (VND)')).not.toBeInTheDocument()

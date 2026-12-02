@@ -20,6 +20,20 @@ function vnd(raw: string | undefined): string {
   return `${n.toLocaleString("de-DE")} đ`;
 }
 
+/** The settlement net after the accountant edits the fee: sales − principal − interest − fee, from the proposal's labels. Null when a figure is missing. */
+export function netAfterFee(labels: Record<string, string> | undefined, fee: string): string | null {
+  const num = (raw: string | undefined) => {
+    const plain = (raw ?? "").replace(/\./g, "").trim();
+    return /^-?\d+$/.test(plain) ? Number(plain) : null;
+  };
+  const sales = num(labels?.sales_vnd);
+  const principal = num(labels?.principal_vnd);
+  const interest = num(labels?.interest_vnd);
+  const f = num(fee);
+  if (sales === null || principal === null || interest === null || f === null) return null;
+  return vnd(String(sales - principal - interest - f));
+}
+
 function Row({
   term,
   children,
