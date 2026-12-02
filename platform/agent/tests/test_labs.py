@@ -11,15 +11,6 @@ from tests.test_main import cooperative  # noqa: F401  (fixture)
 NOW = datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc)
 
 
-@pytest.mark.parametrize("value, expected", [(None, False), ("", False), ("0", False), ("false", False), ("1", True), ("true", True)])
-def test_labs_enabled_rule(monkeypatch, value, expected):
-    if value is None:
-        monkeypatch.delenv("DXOS_LABS", raising=False)
-    else:
-        monkeypatch.setenv("DXOS_LABS", value)
-    assert agent_main.labs_enabled() is expected
-
-
 @pytest.fixture
 def frozen_calls(monkeypatch):
     calls: list[str] = []
@@ -35,11 +26,3 @@ def test_a8_and_a12_run_without_labs_and_the_autopilot_tick_is_unchanged(monkeyp
     agent_main.run_once(cfg, {}, now=NOW)
     assert "staff" in frozen_calls and "app-builder" in frozen_calls
     assert gateway.ticks == 1  # the agent posts the tick as before; the web route does the gating
-
-
-def test_the_autopilot_tick_runs_with_labs(monkeypatch, cooperative, frozen_calls):  # noqa: F811
-    monkeypatch.setenv("DXOS_LABS", "1")
-    cfg, gateway = cooperative
-    agent_main.run_once(cfg, {}, now=NOW)
-    assert "staff" in frozen_calls and "app-builder" in frozen_calls
-    assert gateway.ticks == 1

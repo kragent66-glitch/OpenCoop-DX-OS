@@ -300,11 +300,6 @@ def _digest_and_heartbeat(runtime: _CooperativeRuntime, now: datetime, settings:
             log.warning("Agent heartbeat failed for htx=%s", runtime.creds.htx_code)
 
 
-def labs_enabled() -> bool:
-    """Frozen features (ADR 0005) run only when DXOS_LABS is "1" or "true"; the same rule as the web. Read at call time."""
-    return os.environ.get("DXOS_LABS", "").strip().lower() in ("1", "true")
-
-
 def _guarded(label: str, htx_code: str, run) -> None:
     """Run one M4 agent; its failure is logged and the other agents and A1 go on."""
     try:
