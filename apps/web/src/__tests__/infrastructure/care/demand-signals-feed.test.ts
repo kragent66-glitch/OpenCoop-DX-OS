@@ -56,3 +56,39 @@ describe('A13 writer output feeds care.demand_signals', () => {
     }
   })
 })
+
+describe('care.demand_signals output (pinned before the query was shared with A11)', () => {
+  it('returns only products and intents, in the shape the weekly op reads, from exactly two queries', async () => {
+    queryRaw.mockReset()
+    queryRaw
+      .mockResolvedValueOnce([{ name: 'Chè Shan 100g', count: 4 }])
+      .mockResolvedValueOnce([{ name: 'price', count: 3 }])
+    const out = await new PostgresWorkflowCoreStore().demandSignals('TC', new Date('2026-12-01T00:00:00Z'))
+    expect(out).toEqual({ products: [{ name: 'Chè Shan 100g', count: 4 }], intents: [{ name: 'price', count: 3 }] })
+    expect(queryRaw).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('demandSignals for a quarter (A11, contract C6)', () => {
+  it('adds the session totals and masked requests to the shared counts', async () => {
+    const { demandSignals, maskCustomerText } = await import('@/infrastructure/db/workflow-core/demand-signals')
+    queryRaw.mockReset()
+    queryRaw
+      .mockResolvedValueOnce([{ name: 'Chè Shan 100g', count: 4 }])
+      .mockResolvedValueOnce([{ name: 'price', count: 3 }])
+      .mockResolvedValueOnce([{ sessions: 37, complaints: 3 }])
+      .mockResolvedValueOnce([{ request: 'gọi 0912345678 hoặc a@b.vn' }, { request: '  ' }, { request: 'x'.repeat(200) }])
+    const out = await demandSignals('TC', new Date('2026-10-01T00:00:00Z'), new Date('2027-01-01T00:00:00Z'))
+    expect(out).toEqual({
+      sessions: 37,
+      complaints: 3,
+      top_products: [{ name: 'Chè Shan 100g', count: 4 }],
+      top_intents: [{ intent: 'price', count: 3 }],
+      requests_vi: ['gọi *** hoặc ***', 'x'.repeat(120)],
+    })
+    expect(maskCustomerText('gọi 0912 345 678, mã 12345 ok')).toBe('gọi ***, mã 12345 ok')
+    const sql = queryRaw.mock.calls.map(sqlOf).map((s) => s.text).join(' ')
+    expect(sql).toContain("handoff_reason = 'complaint'")
+    expect(sql).not.toContain('external_user_id')
+  })
+})
