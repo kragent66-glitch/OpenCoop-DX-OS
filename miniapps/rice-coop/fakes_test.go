@@ -9,6 +9,7 @@ import (
 	"sort"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeStore keeps everything in memory, keyed by cooperative like the real tables, and applies the same rules as PgStore (windows,
@@ -718,4 +719,19 @@ func (f *fakeStore) Seed(_ context.Context, htx, today string) (SeedCounts, erro
 	closed.Status = "CLOSED"
 	f.seasons[htx]["HT26"] = closed
 	return counts, nil
+}
+
+func (f *fakeStore) HarvestWeight(_ context.Context, htx string, from, to time.Time) (*float64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var kg *float64
+	for _, l := range f.lots[htx] {
+		if l.HarvestedOn >= from.Format(dateFormat) && l.HarvestedOn < to.Format(dateFormat) {
+			if kg == nil {
+				kg = new(float64)
+			}
+			*kg += float64(l.WeightKg)
+		}
+	}
+	return kg, nil
 }

@@ -108,6 +108,10 @@ Sau các cảnh báo oxy, `pond-watch` thêm gợi ý `notify_pond_reminder` (t�
 
 Hành động chạy sau khi người duyệt: kiểm lại lý do (lịch đã lùi, dòng thuốc đã đính chính thì 409), báo trưởng HTX và cán bộ, rồi báo hộ nuôi của ao nếu ao có tài khoản hộ (nếu lỗi thì chỉ ghi log, vì văn phòng đã được báo). Lỗi khi đọc bảng để nhắc việc không làm mất cảnh báo oxy.
 
+## Số liệu quý cho trợ lý chiến lược (lõi ≥ 1.45.0)
+
+App khai chỉ tiêu `harvest_kg` (kg, tăng là tốt, cộng dồn) trong `strategy:`. Lõi đọc `GET /internal/reads/quarter-figures?season=YYYY-Qn` qua relay đọc (chỉ token `dxos-apps-actor`, HTX trong `X-Dxos-Htx`, người đăng nhập nhận `403`) và nhận `{"figures": {"harvest_kg": số hoặc null}}`: tổng `weight_kg` của các lô thu hoạch có `harvested_on` trong quý. Quý là nửa mở `[ngày đầu 00:00 +07:00, ngày đầu quý sau)`; `null` khi quý không có dòng nào; `400` khi `season` thiếu hoặc sai khuôn. Không bao giờ đếm dòng của HTX khác.
+
 ## Cấu hình
 
 | Biến | Ý nghĩa |

@@ -17,18 +17,19 @@ export interface SeasonFigureSource {
 
 const round1 = (value: number) => Math.round(value * 10) / 10
 
-/** The figures of a quarter (`YYYY-Qn`); a figure with no rows is null (contract C2). */
+/** The figures of a quarter (`YYYY-Qn`); a figure with no rows is null (contract C2). Without the tea pack its three queries are not run. */
 export async function seasonFigures(
   htxCode: string,
   season: string,
-  source: SeasonFigureSource = new PrismaSeasonFigureSource()
+  source: SeasonFigureSource = new PrismaSeasonFigureSource(),
+  tea = true
 ): Promise<Figures> {
   const { from, to } = quarterRange(season)
   const [yieldKg, journals, parcels, shop] = await Promise.all([
-    source.yieldKg(htxCode, from, to),
+    tea ? source.yieldKg(htxCode, from, to) : null,
     source.journalCounts(htxCode, from, to),
-    source.parcelCounts(htxCode, from, to),
-    source.shopRevenue(htxCode, from, to),
+    tea ? source.parcelCounts(htxCode, from, to) : { parcels: 0, diseased: 0 },
+    tea ? source.shopRevenue(htxCode, from, to) : null,
   ])
   return {
     yield_kg: yieldKg === null ? null : round1(yieldKg),

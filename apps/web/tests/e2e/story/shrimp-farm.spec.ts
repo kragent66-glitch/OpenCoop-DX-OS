@@ -26,7 +26,7 @@ const SIDEBAR_LINKS = 'nav[aria-label="Điều hướng chính"] a'
 const TEA_MANAGER_MENU = [
   'Tổng quan', 'Lịch thu hái', 'Duyệt nhật ký', 'Vùng trồng', 'Danh mục thuốc', 'Giá thu mua', 'Phiếu cân', 'Vật tư', 'Quyết toán',
   'Bán hàng', 'Báo cáo vụ/năm', 'Xưởng sao sấy', 'Chứng nhận', 'Lô hàng', 'Quản lý thành viên', 'Nông hộ', 'Bản đồ đối tác', 'Hồ sơ HTX', 'Bản tin',
-  'Thông báo', 'Thông báo Zalo', 'Chatbot', 'Hội thoại khách', 'Đề xuất AI', 'Kho ứng dụng',
+  'Thông báo', 'Thông báo Zalo', 'Chatbot', 'Hội thoại khách', 'Việc của tôi', 'Đề xuất AI', 'Kho ứng dụng',
 ]
 
 const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })

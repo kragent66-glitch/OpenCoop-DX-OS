@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type {
+  CareTaskCandidate,
   ChatMessage,
   ChatMessageRole,
   ChatSession,
@@ -12,6 +13,7 @@ import type {
   CareSessionFilter,
   CareSessionListItem,
   ChatSessionStatus,
+  HandoffReason,
   SummaryParts,
 } from '@/domain/agent/chat-session'
 
@@ -47,6 +49,8 @@ export interface ChatSessionRepository {
   markEntered(htxCode: string, sessionId: string): Promise<void>
   /** Closes this cooperative's handed_off care sessions whose last message is at or before the cutoff. Returns how many. */
   closeStaleHandedOff(htxCode: string, cutoff: Date): Promise<number>
+  /** Handed-off sales/cs chats of this cooperative that have no unfinished task and no open `staff.task.create` proposal; complaints first, then oldest hand-off, at most `limit`. */
+  careTaskCandidates(htxCode: string, limit: number): Promise<CareTaskCandidate[]>
   appendMessage(input: AppendChatMessageInput): Promise<ChatMessage>
   recentMessages(htxCode: string, sessionId: string, limit: number): Promise<ChatMessage[]>
   /** A flow ended (sent, cancelled, expired): the open session keeps its summary but no flow, step or slots. */
@@ -67,10 +71,10 @@ export interface ChatSessionRepository {
   getCareSession(htxCode: string, sessionId: string): Promise<CareSessionDetail | null>
   /**
    * A person takes the session over (`assignedTo` = their id), or the system hands it off (null). Allowed from `open`, and from an
-   * unassigned `handed_off` by a person. Emits `chat.session.handed_off` in the same transaction. Null when the transition is refused.
+   * unassigned `handed_off` by a person. Stores `reason` (a person taking over an already handed-off session keeps the old one). Emits `chat.session.handed_off` in the same transaction. Null when the transition is refused.
    */
-  handOff(htxCode: string, sessionId: string, assignedTo: string | null): Promise<ChatSession | null>
-  /** `handed_off` -> `open` (no assignee); refused while another open session of the same customer exists. Null when refused. */
+  handOff(htxCode: string, sessionId: string, assignedTo: string | null, reason: HandoffReason): Promise<ChatSession | null>
+  /** `handed_off` -> `open` (no assignee, no reason); refused while another open session of the same customer exists. Null when refused. */
   release(htxCode: string, sessionId: string): Promise<ChatSession | null>
   /** `open`/`handed_off` -> `closed`. Null when refused. */
   closeCareSession(htxCode: string, sessionId: string): Promise<ChatSession | null>

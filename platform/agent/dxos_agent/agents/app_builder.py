@@ -21,7 +21,7 @@ from .common import RULES_MODEL, RULES_PROVIDER
 log = logging.getLogger("dxos_agent")
 
 AGENT_NAME = "app-builder"
-PROMPT_VERSION = "m13-a12-v1"
+PROMPT_VERSION = "b4-a12-v1"
 MAX_QUESTIONS = 5
 QUESTION_MAX = 160
 REASON_MAX = 300
@@ -41,7 +41,7 @@ NEEDS_KEY_REASON_VI = (
     "Viết app mới cần khoá Claude hoặc Codex mà HTX chưa bật. Trước mắt có thể dùng Sổ tự tạo mẫu trống để ghi dữ liệu."
 )
 PROMPT_HEAD = (
-    "Bạn là trợ lý của hợp tác xã chè, nhận yêu cầu một phần mềm từ quản lý. Chọn cách rẻ nhất làm được việc: "
+    "Bạn là trợ lý của hợp tác xã, nhận yêu cầu một phần mềm từ quản lý. Chọn cách rẻ nhất làm được việc: "
     "(1) bật một app có sẵn trong kho; (2) dùng một mẫu Sổ tự tạo; "
 )
 PROMPT_SHAPES = (
@@ -211,6 +211,9 @@ def _messages(req: Mapping[str, Any], can_code: bool) -> list[LLMMessage]:
         ],
         "book_templates": req.get("book_templates") or [],
     }
+    enabled = [str(app["name_vi"]) for app in req.get("store_apps") or [] if app.get("enabled") and app.get("name_vi")]
+    if enabled:  # the apps already on tell the model which sector(s) the cooperative works in
+        payload["enabled_apps_vi"] = enabled
     return [
         LLMMessage(role="system", content=system),
         LLMMessage(role="user", content=json.dumps(payload, ensure_ascii=False, sort_keys=True)),

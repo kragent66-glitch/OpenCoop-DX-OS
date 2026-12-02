@@ -70,6 +70,7 @@ const actingHeaders = (actor: AppCheckCall['actor']) => ({
 /** Runs an app action as the approver: the `dxos-apps-actor` token plus the three acting headers (C3). */
 export class AppsActorClient {
   private token: { value: string; expiresAt: number } | null = null
+  private inflight: Promise<string> | null = null
 
   constructor(
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
@@ -89,6 +90,14 @@ export class AppsActorClient {
 
   private async accessToken(): Promise<string> {
     if (this.token && this.token.expiresAt > this.now() + TOKEN_SAFETY_MS) return this.token.value
+    // Concurrent callers on a cold cache share one token request; a failure is not kept.
+    this.inflight ??= this.fetchToken().finally(() => {
+      this.inflight = null
+    })
+    return this.inflight
+  }
+
+  private async fetchToken(): Promise<string> {
     const secret = await this.secret()
     if (!secret) throw new DomainError(NOT_ENABLED)
     const realm = this.env.KEYCLOAK_INTERNAL_URL || 'http://keycloak:8080/realms/agrimarket'

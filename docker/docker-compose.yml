@@ -193,7 +193,7 @@ services:
       HOSTNAME: "0.0.0.0"
       # Default provider shown when a cooperative has not picked one per agent (only used when reported by dxos-agent).
       DXOS_AGENT_PROVIDER: ${DXOS_AGENT_PROVIDER:-ollama}
-      # Frozen features (ADR 0005): app factory, autopilot, strategy agent, MCP, staff sync. Off unless "1" or "true".
+      # Frozen features (ADR 0005): MCP and creating a lot from parcels. Off unless "1" or "true".
       DXOS_LABS: ${DXOS_LABS:-}
       # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.
       DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}
@@ -539,7 +539,7 @@ services:
       OPENAI_API_BASE: ${OPENAI_API_BASE:-https://api.openai.com}
       DXOS_ANTHROPIC_MODEL: ${DXOS_ANTHROPIC_MODEL:-}
       DXOS_OPENAI_MODEL: ${DXOS_OPENAI_MODEL:-}
-      # Frozen jobs (staff, app-builder, strategy, autopilot tick) are skipped unless "1" or "true" (ADR 0005).
+      # Not read by the agent since 1.45.0 (A8, A11 and A12 left the gate); kept so an old .env still loads.
       DXOS_LABS: ${DXOS_LABS:-}
     volumes:
       - dxos-agent-env:/run/dxos-agent:ro

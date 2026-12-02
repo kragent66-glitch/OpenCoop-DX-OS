@@ -4,10 +4,10 @@ apiVersion: dxos/v1
 id: lychee-orchard
 name: Vải thiều xuất khẩu
 description: Quản lý vườn vải thiều xuất khẩu của HTX, gồm khối vườn, danh mục thuốc, nhật ký phun, khoá thời gian cách ly khi ghi lô thu hoạch và lô xuất khẩu có hồ sơ chiếu xạ.
-version: 0.1.0
+version: 0.2.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.36.0", services: [audit, notify, events] }
+requires: { core: ">=1.45.0", services: [audit, notify, events] }
 runtime:
   build: .
   port: 8080
@@ -15,6 +15,13 @@ runtime:
   healthcheck: ["CMD", "/lychee-orchard", "healthcheck"]
 database:
   migrations: migrations
+reads:
+  provide:
+    - { name: quarter-figures, path: /internal/reads/quarter-figures }
+strategy:
+  figures_read: quarter-figures
+  goals:
+    - { key: harvest_kg, label_vi: Sản lượng vải thu hoạch, unit_vi: kg, direction: up, cumulative: true }
 routes:
   protected:
     /blocks: [farmer, officer, manager]

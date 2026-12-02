@@ -4,10 +4,10 @@ apiVersion: dxos/v1
 id: dragon-fruit
 name: HTX Thanh long
 description: Quản lý vườn thanh long xuất khẩu của HTX, gồm số trụ, các đợt hoa chồng nhau, chong đèn, mã vùng trồng và cơ sở đóng gói.
-version: 0.2.0
+version: 0.3.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.44.0", services: [audit, files, notify, events] }
+requires: { core: ">=1.45.0", services: [audit, files, notify, events] }
 runtime:
   build: .
   port: 8080
@@ -23,11 +23,16 @@ telemetry:
       sensors:
         - { name: temperature, unit: "°C", min: -30, max: 50 }
         - { name: humidity, unit: "%", min: 0, max: 100 }
-# reads.provide needs core 1.44.0
+# reads.provide needs core 1.44.0, strategy needs core 1.45.0
 reads:
   provide:
     - { name: ticket-amount, path: /internal/reads/ticket-amount }
     - { name: lighting-cost, path: /internal/reads/lighting-cost }
+    - { name: quarter-figures, path: /internal/reads/quarter-figures }
+strategy:
+  figures_read: quarter-figures
+  goals:
+    - { key: intake_kg, label_vi: Sản lượng thu mua thanh long, unit_vi: kg, direction: up, cumulative: true }
 routes:
   public: [/public/]
   protected:

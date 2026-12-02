@@ -49,3 +49,4 @@ Biến Xưởng AI Agentic thành hệ thống hỗ trợ tự nhiên hai chiề
 - `staff-tasks` (A8): mở rộng đa ngành và tạo việc cho cán bộ từ phiên `handed_off` / khiếu nại khách hàng.
 - `strategy` (A11): chuẩn hóa đa ngành và đọc tín hiệu nhu cầu từ các bản tóm tắt phiên chat.
 - `app-builder` (A12): sinh khung mini-app chuẩn `dxos-sdk` (`v1.40.0`) và chạy qua `dxos validate` + `dxos reuse` trước khi trình Giám đốc duyệt.
+- **Ghi chú sau triển khai (1.45.0):** Đợt 4 mở băng A8, A11 và A12 khỏi `DXOS_LABS`, chạy cho mọi HTX: "Việc của tôi" cho cán bộ (bảng `platform.staff_tasks`, `handoff_reason`), chỉ tiêu động do plugin khai (`strategy:`) kèm tín hiệu nhu cầu từ chat, và xưởng app dựng từ khung `dxos init` qua cổng `reuse`. MCP và tự chạy cho tiền vẫn đóng băng. Chi tiết: `docs/specs/2026-12-02-v2-5-batch4-graduate-design.md`.

@@ -288,9 +288,7 @@ export class DecideProposalUseCase {
       const executor = this.runExecute ?? ((def, payload, approver, ctx) => def.execute(payload, approver, ctx))
       // A user draft tells the app who asked for it; an agent proposal has no requester to name.
       const requestedBy = this.requesterOf(proposal)
-      result = await (requestedBy
-        ? executor(definition, parsedPayload.data, input.tenant, { requestedBy })
-        : executor(definition, parsedPayload.data, input.tenant))
+      result = await executor(definition, parsedPayload.data, input.tenant, { requestedBy, proposalId: proposal.id })
     } catch (err) {
       // Domain errors are meant for the user; anything else is logged and shown as a generic message.
       const message = err instanceof DomainError ? err.message : GENERIC_EXECUTION_FAILURE

@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.45.0] - 2026-12-02
+
+### Added
+
+- **Staff tasks, dynamic strategy goals and a standard app builder (v2.5 Batch 4).** Spec `docs/specs/2026-12-02-v2-5-batch4-graduate-design.md`, plan `docs/plans/2026-12-02-v2-5-batch4-graduate.md`.
+  - **"Việc của tôi" for officers and managers (A8).**
+    - Pages `/officer/tasks` and `/manager/tasks`, a menu entry after "Hội thoại khách" with a badge counting the viewer's own `open` tasks.
+    - `GET /api/staff-tasks?scope=mine|all&status=...` (`all` is manager only, 200 rows at most), `POST /api/staff-tasks/{id}/start`, `/done` and `/reassign` (manager only; the new assignee must be a valid one, and a roster row is refused with 422).
+    - An officer acts only on their own tasks (403 otherwise). "Bắt đầu" is for the assignee only. A task given to a roster row is marked done by a manager. Every move writes `staff.task.started|done|reassigned` to the audit chain in the same transaction.
+  - **`platform.staff_tasks` and its lifecycle.**
+    - One row per approved `staff.task.create` (`proposal_id` is unique), with an assignee (`user` or `roster`), a source (chat session or proposal) and `status` `open → in_progress → done`.
+    - A SQL guard allows only `open → in_progress` and `open|in_progress → done`; a done task keeps its assignee, and anything else answers 409 (`DX409`). `closed_reason` is `done`, `source_closed` or `handed_to_staff_app`; the audit trigger covers the table.
+    - A task closes itself (`source_closed`) when its source chat closes, and its pending proposal goes stale.
+    - The staff-app sync contract (`GET /api/internal/staff/tasks`, `.../ack`, `roster`, `attendance`) is unchanged byte for byte and now reads and writes `staff_tasks`. Staff-app proposals already sent are backfilled by the migration.
+  - **`chat_sessions.handoff_reason`.**
+    - Written with the move to `handed_off` and cleared on release: `complaint`, `health`, `needs_human`, `timeout`, `guard_refused`, `send_failed` or `staff_takeover`.
+    - A complaint hand-off now carries `intent: 'complaint'`, so the demand signals count complaints. `chat.session.handed_off` carries the `reason` and nothing personal.
+  - **A8 tasks from handed-off chats and complaints.**
+    - The inputs add `care` (20 sessions at most, complaints first) and `assignees` (active officers and managers from Keycloak plus active roster rows, with their open counts). The `roster` key stays.
+    - A care cycle every 15 minutes, without an LLM: a complaint becomes a proposal at once; another reason with no staff reply after 30 minutes becomes "Trả lời khách đang chờ". At most 10 proposals per cycle and HTX, deduplicated by `session:<id>`.
+    - Assignee order: the session's `assigned_to`, then the officer with the fewest open tasks, then the manager, then the roster row.
+    - The 05:50 daily cycle keeps its three tea sources, which appear only for HTXs with the `tea-core` pack. `staff.task.create` keeps `risk: medium` and manager approval; `source` gains `care.complaint` and `care.handoff`.
+  - **A11 dynamic goals (any industry).**
+    - `GoalKey` is a string. Goals come from three sources: core (`journal_on_time_rate`), the tea pack (`yield_kg`, `diseased_parcel_rate`, `shop_revenue_vnd`, unchanged, only when `tea-core` is on) and plugins as `<app_id>.<key>`. A saved plan carries each goal's label, unit and direction, so it still reads after a plugin is switched off.
+    - **Plugin `strategy:` (core 1.45.0 or later).** Up to 4 goals (`key`, `label_vi`, `unit_vi`, `direction`, `cumulative`) and a `figures_read` naming one of the app's own `reads.provide` entries, validated in `manifest.schema.json` and `dxos validate`. `generated: true` apps cannot declare it. The core reads `?season=YYYY-Qn` with the `dxos-apps-actor` token, one 5 s deadline, 64 KB at most; a failing plugin yields null figures and a warning, and the plan goes on.
+    - **Demand signals.** A new `demand` block (sessions, complaints, top products, top intents, up to 12 customer requests) from the HTX's sales and care chats. It reuses the `care.demand_signals` query; digit runs of 6 or more and email addresses are masked, and the A11 prompt tells the model that this text is untrusted.
+    - **`dropped` and `NO_USABLE_GOALS`.** A plugin goal with no readable baseline is left out of the plan and listed in `dropped`. If every goal sent is dropped the plan is refused with 422 `NO_USABLE_GOALS` and nothing is saved (an empty `goals` list is still accepted).
+    - The prompt no longer says "tea"; `PROMPT_VERSION` is `b4-a11-v1`. A9 and A10 keep working on dynamic figures.
+  - **A12 app builder on the SDK scaffold.**
+    - The first round builds the app with the same code as `dxos init` (Python) instead of copying `hello`, then copies the kit into `_kit/`. The builder stays Python only.
+    - A new `reuse` gate runs after `manifest` (order: manifest, reuse, markup, kit, tests, deps, files, run) and names the files with no SPDX header. The builder report and `/manager/ai/apps/[id]` show the `validate` and `reuse` results. `PROMPT_VERSION` is `b4-a12-v1`.
+  - **Un-gating.**
+    - A8, A11 and A12 no longer sit behind `DXOS_LABS`: the staff, strategy and app-builder internal routes, `/api/agent/app-requests*`, the `/manager/ai/apps*` pages, the "Xưởng mini-app" tab and the buttons for `generated` apps. The agent no longer asks `labs_enabled()` before A8, A11 and A12 (the unused helper is removed). They run for every HTX; A12 still needs a code-writing provider key and falls back to "sổ tự tạo" without one.
+    - `DXOS_LABS` still gates MCP (`/api/mcp/tools*`, 404 when empty) and creating a lot from parcels. Autopilot never approves a `money: true` action, and the two staff apps stay frozen.
+    - The ADR 0005 and 0006 notes, the roadmap, `docs/rules-and-limits.md`, DEV-016 and `docs/api-contract.md` follow. CI drops `DXOS_LABS` from `builder-smoke`; `smoke-nolabs.sh`, `smoke-staff.sh` and the new `smoke-strategy.sh` cover the new behaviour.
+  - **Plugins:**
+    - dragon-fruit 0.3.0 (`intake_kg`), shrimp-farm 0.8.0 (`harvest_kg`), lychee-orchard 0.2.0 (`harvest_kg`), rice-coop 0.2.0 (`harvest_kg`) and coop-ledger 0.3.0 (`member_purchases_vnd`). Each declares `strategy:` with a `quarter-figures` read and now requires core `>=1.45.0`.
+
+### Upgrade notes
+
+- Run `make platform-up` before `make web-up`: the init (`08-agent.sql`) and the guarded migration `20261202150000_staff_tasks` add `platform.staff_tasks` and `platform.chat_sessions.handoff_reason`. Back up the database first; the migration does not reverse.
+- Run `./dxos upgrade` on the five plugins you have installed (`dragon-fruit`, `shrimp-farm`, `lychee-orchard`, `rice-coop`, `coop-ledger`) so that their goals appear in the strategy plan.
+- `DXOS_LABS` is no longer needed for A8, A11 or A12. Drop it if you set it only for them. MCP and "create a lot from parcels" still need it.
+- Existing agents keep their settings. New proposals of kind `staff.task.create` from care appear in the manager's inbox, and the assignee finds the task under "Việc của tôi".
+- A complaint task marked "Xong" while its chat stays `handed_off` is proposed again after 24 hours (up to 7 days); close the chat to stop it.
+- A proposal sent to the staff app by the old web between `migrate` and the new web start has no task row (only if the old web ran with `DXOS_LABS=1`): decide such proposals again after the upgrade, or re-run it.
+- Before rolling back to 1.44.x, decide or reject every open `staff.task.create` proposal: the 1.44 schema refuses the 1.45 payload.
+- Rollback: the core can go back to 1.44.x without SQL. The new table and column stay and 1.44.x ignores them. The five apps require core `>=1.45.0`, so remove them first (`./dxos remove <app>` from the 1.45.0 checkout) or stay on 1.45.0.
+
 ## [1.44.0] - 2026-12-02
 
 ### Added

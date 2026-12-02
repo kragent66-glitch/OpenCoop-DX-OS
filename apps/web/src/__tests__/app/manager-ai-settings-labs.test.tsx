@@ -19,7 +19,7 @@ afterEach(() => {
   else process.env.DXOS_LABS = previous
 })
 
-// Phase 3: the autopilot section is out of labs, so it shows whether DXOS_LABS is on or off.
+// The autopilot section is out of labs, so it shows whether DXOS_LABS is on or off.
 describe('AI settings pages', () => {
   test.each([
     ['without', undefined],

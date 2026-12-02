@@ -71,13 +71,13 @@ describe('CareService.enqueueForCustomerMessage', () => {
     expect(await service.enqueueForCustomerMessage('TC', 's1', 'Bà bầu uống chè này có sao không?')).toBeNull()
     expect(requests.enqueue).not.toHaveBeenCalled()
     expect(replies.send).toHaveBeenCalledWith({ htxCode: 'TC', sessionId: 's1', parts: [{ text: CARE_HANDOFF_NOTE, intent: 'other' }] })
-    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1', 'health')
   })
   it('hands a health question to a person even when the note cannot be written', async () => {
     const { service, requests, sessions, replies } = setup()
     replies.send.mockRejectedValueOnce(new Error('db down'))
     expect(await service.enqueueForCustomerMessage('TC', 's1', 'Bà bầu uống được không?')).toBeNull()
-    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1', 'health')
     expect(requests.enqueue).not.toHaveBeenCalled()
   })
   it('still queues an ordinary question', async () => {
@@ -129,7 +129,7 @@ describe('CareService.applyResult', () => {
       const { service, sessions, replies } = setup()
       await service.applyResult('TC', 'r1', { ...good, reply_parts: [text] }, NOW)
       expect(sentTexts(replies)).toEqual([[CARE_HANDOFF_NOTE]]) // once, and never the refused text
-      expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+      expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1', 'guard_refused')
       expect(replies.send.mock.invocationCallOrder[0]).toBeLessThan(sessions.handOffAutomatically.mock.invocationCallOrder[0])
     }
   })
@@ -137,7 +137,7 @@ describe('CareService.applyResult', () => {
     const { service, sessions, replies } = setup()
     await service.applyResult('TC', 'r1', { nonsense: true }, NOW)
     expect(sentTexts(replies)).toEqual([[CARE_HANDOFF_NOTE]])
-    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1', 'guard_refused')
   })
   it('sends no second note when the write failed (nothing was sent) or the session was already with a person', async () => {
     const gone = setup()
@@ -145,20 +145,26 @@ describe('CareService.applyResult', () => {
     await gone.service.applyResult('TC', 'r1', { nonsense: true }, NOW)
     expect(gone.replies.send).toHaveBeenCalledTimes(1)
   })
-  it('hands off on needs_human and on a complaint, with a fixed note and none of the model text', async () => {
-    for (const result of [{ ...good, needs_human: true }, { ...good, intent: 'complaint' }]) {
+  it('hands off on needs_human and on a complaint, with a fixed note and none of the model text, and the right reason and intent', async () => {
+    const cases: [Record<string, unknown>, string, string][] = [
+      [{ ...good, needs_human: true }, 'needs_human', 'other'],
+      [{ ...good, intent: 'complaint' }, 'complaint', 'complaint'],
+      [{ ...good, intent: 'complaint', needs_human: true }, 'complaint', 'complaint'],
+    ]
+    for (const [result, reason, intent] of cases) {
       const { service, sessions, replies } = setup()
       await service.applyResult('TC', 'r1', result, NOW)
-      expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
-      const parts = (replies.send.mock.calls[0] as unknown as [{ parts: { text: string }[] }])[0].parts
+      expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1', reason)
+      const parts = (replies.send.mock.calls[0] as unknown as [{ parts: { text: string; intent: string }[] }])[0].parts
       expect(parts).toHaveLength(1)
+      expect(parts[0].intent).toBe(intent)
       expect(parts[0].text).not.toContain('120.000')
     }
   })
   it('hands off on an unreadable result and caps an unknown intent to other', async () => {
     const bad = setup()
     await bad.service.applyResult('TC', 'r1', { nonsense: true }, NOW)
-    expect(bad.sessions.handOffAutomatically).toHaveBeenCalled()
+    expect(bad.sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1', 'guard_refused')
     const odd = setup()
     await odd.service.applyResult('TC', 'r1', { ...good, intent: 'hack' }, NOW)
     const parts = (odd.replies.send.mock.calls[0] as unknown as [{ parts: { intent: string; text: string; product?: string; productName?: string }[] }])[0].parts
@@ -175,7 +181,7 @@ describe('CareService.applyResult', () => {
     const { service, replies, requests, sessions } = setup()
     replies.send.mockRejectedValueOnce(new Error('db down'))
     expect(await service.applyResult('TC', 'r1', good, NOW)).toBe('ok')
-    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1', 'send_failed')
     expect(requests.finish).toHaveBeenCalledWith('r1', 'TC', 'failed')
   })
   it('treats a handoff of an already handed-off session as success', async () => {
@@ -195,7 +201,7 @@ describe('CareService.expire', () => {
     expect(await service.expire(NOW)).toBe(1)
     expect(requests.expireOlderThan).toHaveBeenCalledWith(new Date(NOW.getTime() - CARE_REQUEST_TIMEOUT_MS), undefined)
     expect(CARE_REQUEST_TIMEOUT_MS).toBe(60_000)
-    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1', 'timeout')
   })
   it('tells the customer with the fixed note when a request expires, once, before the handoff', async () => {
     const { service, replies, sessions } = setup()
@@ -208,7 +214,7 @@ describe('CareService.expire', () => {
     const failing = setup()
     failing.replies.send.mockRejectedValueOnce(new Error('db down'))
     await failing.service.expire(NOW)
-    expect(failing.sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+    expect(failing.sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1', 'timeout')
     const held = setup()
     held.replies.send.mockResolvedValueOnce('not_open')
     await held.service.expire(NOW)

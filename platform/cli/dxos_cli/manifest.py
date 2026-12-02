@@ -31,6 +31,9 @@ WORKFLOW_CORE = (1, 43, 0)
 INTAKE_CORE = (1, 36, 0)
 # The core that relays events to plugin receivers (events.receive) and reads between plugins (reads).
 RECEIVE_CORE = (1, 44, 0)
+# The core whose strategy agent (A11) reads `strategy:` goals and the plugin's quarterly figures.
+STRATEGY_CORE = (1, 45, 0)
+_GOAL_KEY_RE = re.compile(r"[a-z][a-z0-9_]{1,39}")
 # The schema patterns end in `$`, which also matches before a trailing newline; these are checked again with fullmatch.
 _PLUGIN_NAME_RE = re.compile(r"[a-z][a-z0-9-]{1,30}")
 _PLUGIN_PATH_RE = re.compile(r"/([a-z0-9_-]+(/[a-z0-9_-]+)*/?)?")
@@ -437,6 +440,29 @@ def _dashboard_errors(data: dict, routes: dict) -> list[str]:
     return out
 
 
+def _strategy_errors(data: dict) -> list[str]:
+    """strategy: what the schema cannot say (figures_read is one of this app's reads.provide, goal keys unique and fully matched)."""
+    strategy, reads = data.get("strategy"), data.get("reads")
+    if not isinstance(strategy, dict):
+        return []
+    provided = {r.get("name") for r in reads.get("provide", []) if isinstance(r, dict)} if isinstance(reads, dict) and isinstance(reads.get("provide"), list) else set()
+    out = []
+    name = strategy.get("figures_read")
+    if isinstance(name, str) and name not in provided:
+        out.append(f"'strategy.figures_read': '{name}' không có trong 'reads.provide' của chính app")
+    seen = set()
+    for n, goal in enumerate(strategy.get("goals") if isinstance(strategy.get("goals"), list) else []):
+        key = goal.get("key") if isinstance(goal, dict) else None
+        if not isinstance(key, str):
+            continue
+        if not _GOAL_KEY_RE.fullmatch(key):
+            out.append(f"'strategy.goals.{n}.key': giá trị {key!r} sai khuôn (chữ thường, số, '_', không có xuống dòng)")
+        if key in seen:
+            out.append(f"'strategy.goals': chỉ tiêu '{key}' bị khai hai lần")
+        seen.add(key)
+    return out
+
+
 def _new_key_errors(data: dict) -> list[str]:
     """Rules for the keys added in 1.27.0 (requires.services, ...), 1.29.0 (pack) and 1.32.0 (the events service): each needs its core, and no generated app may use them."""
     requires = data.get("requires") if isinstance(data.get("requires"), dict) else {}
@@ -454,6 +480,7 @@ def _new_key_errors(data: dict) -> list[str]:
         ("agent.checks_path", "checks_path" in agent, GUARD_CORE), ("agent.workers.on", any("on" in w for w in workers), EVENT_KEYS_CORE),
         ("telemetry.asset_types.sensors.alert", any("alert" in s for s in sensors), EVENT_KEYS_CORE)) if present]
     v2_keys += [(key, RECEIVE_CORE) for key in ("events", "reads") if key in data]
+    v2_keys += [("strategy", STRATEGY_CORE)] if "strategy" in data else []
     used = [(key, floor) for key, present, floor in (
         ("requires.services", "services" in requires, NEW_KEYS_CORE), ("telemetry", "telemetry" in data, NEW_KEYS_CORE),
         ("workflows", "workflows" in data, NEW_KEYS_CORE), ("agent.workers", "workers" in agent, NEW_KEYS_CORE),
@@ -511,7 +538,7 @@ def validate_manifest(data: dict, core_version: str, installed_ids: set[str]) ->
         errors.append("'generated': app do AI xây phải có id dạng gen-<tên> (gen-, rồi 3 đến 30 ký tự a-z, 0-9, -)")
     elif is_gen_id and data.get("generated") is not True:
         errors.append("'id': id bắt đầu bằng gen- chỉ dành cho app do AI xây, cần 'generated: true'")
-    errors += _asset_type_errors(data) + _workflow_errors(data) + _new_key_errors(data)
+    errors += _asset_type_errors(data) + _workflow_errors(data) + _strategy_errors(data) + _new_key_errors(data)
     requires = data.get("requires")
     core = requires.get("core") if isinstance(requires, dict) else None
     match = _CORE_RE.match(core) if isinstance(core, str) else None

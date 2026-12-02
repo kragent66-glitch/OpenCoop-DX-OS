@@ -33,7 +33,7 @@ const sessionRow = {
   id: 's-1', htx_code: 'TC', channel: 'telegram', external_user_id: '42', linked_user_id: null, workflow_kind: 'sales',
   status: 'handed_off', active_flow: null, active_step: null, collected_slots: {}, summary: '', summarized_turn: 0, turn_count: 3,
   last_message_at: new Date('2026-12-02T10:00:00Z'), created_at: new Date('2026-12-02T09:00:00Z'), updated_at: new Date('2026-12-02T10:00:00Z'),
-  assigned_to: 'u-9', handed_off_at: new Date('2026-12-02T10:00:00Z'), summary_parts: null, last_customer_at: null, idle_notified_at: null,
+  assigned_to: 'u-9', handed_off_at: new Date('2026-12-02T10:00:00Z'), handoff_reason: 'staff_takeover', summary_parts: null, last_customer_at: null, idle_notified_at: null,
 }
 const repo = new PostgresChatSessionRepository()
 
@@ -79,25 +79,27 @@ describe('customer care: listing and reading', () => {
 describe('customer care: transitions are guarded in SQL', () => {
   it('hand-off by a person works from open or an unassigned handed_off, and emits an event with ids only', async () => {
     queryRaw.mockResolvedValueOnce([sessionRow]).mockResolvedValueOnce([{ id: BigInt(1) }])
-    const out = await repo.handOff('TC', 's-1', 'u-9')
+    const out = await repo.handOff('TC', 's-1', 'u-9', 'staff_takeover')
     expect(out?.assignedTo).toBe('u-9')
     const update = sqlOf(queryRaw.mock.calls[0])
     expect(update.text).toContain("status = 'handed_off'")
     expect(update.text).toContain("workflow_kind IN ('sales', 'cs')")
     expect(update.text).toMatch(/status = 'open' OR \(status = 'handed_off' AND assigned_to IS NULL AND \?::text IS NOT NULL\)/)
-    expect(update.values).toEqual(expect.arrayContaining(['s-1', 'TC', 'u-9']))
+    expect(update.text).toContain("handoff_reason = CASE WHEN status = 'open' THEN ? ELSE handoff_reason END")
+    expect(update.values).toEqual(expect.arrayContaining(['s-1', 'TC', 'u-9', 'staff_takeover']))
     const emit = sqlOf(queryRaw.mock.calls[1])
     expect(emit.text).toContain('core.emit_event')
     expect(emit.values[0]).toBe('chat.session.handed_off')
     const payloads = flat(emit.values)
     expect(payloads).toContain('"session_id":"s-1"')
     expect(payloads).toContain('assigned_to')
+    expect(payloads).toContain('"reason":"staff_takeover"')
     expect(payloads).not.toMatch(/content|text|name|summary/)
   })
 
   it('a refused hand-off writes no event', async () => {
     queryRaw.mockResolvedValueOnce([])
-    expect(await repo.handOff('TC', 's-1', 'u-9')).toBeNull()
+    expect(await repo.handOff('TC', 's-1', 'u-9', 'staff_takeover')).toBeNull()
     expect(queryRaw).toHaveBeenCalledTimes(1)
   })
 
@@ -106,6 +108,7 @@ describe('customer care: transitions are guarded in SQL', () => {
     expect((await repo.release('TC', 's-1'))?.status).toBe('open')
     const { text } = sqlOf(queryRaw.mock.calls[0])
     expect(text).toContain("s.status = 'handed_off'")
+    expect(text).toContain('handoff_reason = NULL')
     expect(text).toContain('NOT EXISTS')
     expect(text).toContain("o.status = 'open'")
   })
@@ -248,9 +251,11 @@ describe('customer entry: one live care session per customer and cooperative', (
 
 describe('customer care: opt-out', () => {
   it('flags every care session of that customer in that cooperative and closes the live ones', async () => {
-    executeRaw.mockResolvedValueOnce(2)
+    transaction.mockImplementationOnce((fn: (tx: unknown) => unknown) => fn({ $queryRaw: queryRaw, $executeRaw: executeRaw }))
+    queryRaw.mockResolvedValueOnce([{ id: 's-1' }, { id: 's-2' }])
     expect(await repo.optOutCustomer('TC', 'telegram', '42')).toBe(2)
-    const { text, values } = sqlOf(executeRaw.mock.calls[0])
+    const { text, values } = sqlOf(queryRaw.mock.calls[0])
+    expect(sqlOf(executeRaw.mock.calls[0]).text).toContain("closed_reason = 'source_closed'")
     expect(text).toContain('care_opt_out = true')
     expect(text).toContain("status = CASE WHEN status IN ('open', 'handed_off') THEN 'closed' ELSE status END")
     expect(text).toContain("workflow_kind IN ('sales', 'cs')")
@@ -283,7 +288,7 @@ describe('customer care: every query is scoped by the cooperative', () => {
   it.each([
     ['listCareSessions', () => repo.listCareSessions('TC', {}, { limit: 5, offset: 0 })],
     ['getCareSession', () => repo.getCareSession('TC', 's-1')],
-    ['handOff', () => repo.handOff('TC', 's-1', 'u1')],
+    ['handOff', () => repo.handOff('TC', 's-1', 'u1', 'staff_takeover')],
     ['release', () => repo.release('TC', 's-1')],
     ['closeCareSession', () => repo.closeCareSession('TC', 's-1')],
     ['closeStaleHandedOff', () => repo.closeStaleHandedOff('TC', new Date())],

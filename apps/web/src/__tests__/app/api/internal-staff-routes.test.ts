@@ -41,16 +41,6 @@ beforeEach(() => {
   jest.useRealTimers()
 })
 
-// The frozen feature under test runs only with the labs switch on (ADR 0005).
-const previousLabs = process.env.DXOS_LABS
-beforeEach(() => {
-  process.env.DXOS_LABS = '1'
-})
-afterEach(() => {
-  if (previousLabs === undefined) delete process.env.DXOS_LABS
-  else process.env.DXOS_LABS = previousLabs
-})
-
 describe('staff routes guard', () => {
   it('refuses every route when the staff token is refused', async () => {
     ;(requireStaffCaller as jest.Mock).mockRejectedValue(new ForbiddenError('Staff sync role required'))
@@ -164,6 +154,12 @@ describe('PUT /api/internal/staff/roster', () => {
       { staffRef: 'E1', name: 'Lan', department: 'Kỹ thuật', active: true },
       { staffRef: 'E2', name: 'Minh', department: null, active: false },
     ])
+  })
+
+  it('answers 422 for a staff_ref that looks like a web user, and stores nothing', async () => {
+    const res = await putRoster(request(url, 'PUT', { staff: [{ staff_ref: 'user:abc', name: 'Lan', active: true }] }), {} as never)
+    expect(res.status).toBe(422)
+    expect(repo.replaceRoster).not.toHaveBeenCalled()
   })
 
   it('accepts an empty roster, which deactivates everybody', async () => {

@@ -22,7 +22,37 @@
         "shop_revenue_vnd": null
       },
       "adopted": null,
-      "draft_exists": false
+      "draft_exists": false,
+      "goals": [
+        {
+          "key": "yield_kg",
+          "label_vi": "Sản lượng",
+          "unit_vi": "kg",
+          "direction": "up",
+          "cumulative": true
+        },
+        {
+          "key": "journal_on_time_rate",
+          "label_vi": "Nhật ký đúng hạn",
+          "unit_vi": "%",
+          "direction": "up",
+          "cumulative": false
+        },
+        {
+          "key": "diseased_parcel_rate",
+          "label_vi": "Thửa có bệnh",
+          "unit_vi": "%",
+          "direction": "down",
+          "cumulative": false
+        },
+        {
+          "key": "shop_revenue_vnd",
+          "label_vi": "Doanh thu cửa hàng",
+          "unit_vi": "đồng",
+          "direction": "up",
+          "cumulative": true
+        }
+      ]
     },
     "replay": {
       "priorities": [
@@ -111,7 +141,37 @@
         "shop_revenue_vnd": null
       },
       "adopted": null,
-      "draft_exists": false
+      "draft_exists": false,
+      "goals": [
+        {
+          "key": "yield_kg",
+          "label_vi": "Sản lượng",
+          "unit_vi": "kg",
+          "direction": "up",
+          "cumulative": true
+        },
+        {
+          "key": "journal_on_time_rate",
+          "label_vi": "Nhật ký đúng hạn",
+          "unit_vi": "%",
+          "direction": "up",
+          "cumulative": false
+        },
+        {
+          "key": "diseased_parcel_rate",
+          "label_vi": "Thửa có bệnh",
+          "unit_vi": "%",
+          "direction": "down",
+          "cumulative": false
+        },
+        {
+          "key": "shop_revenue_vnd",
+          "label_vi": "Doanh thu cửa hàng",
+          "unit_vi": "đồng",
+          "direction": "up",
+          "cumulative": true
+        }
+      ]
     },
     "replay": {
       "priorities": [
@@ -160,7 +220,7 @@
     }
   },
   {
-    "name": "a new cooperative has no goals but priorities and initiatives still come",
+    "name": "a cooperative with no plannable goal is skipped with no run and no LLM call",
     "inputs": {
       "season": "2026-Q4",
       "current": {
@@ -182,7 +242,37 @@
         "shop_revenue_vnd": null
       },
       "adopted": null,
-      "draft_exists": false
+      "draft_exists": false,
+      "goals": [
+        {
+          "key": "yield_kg",
+          "label_vi": "Sản lượng",
+          "unit_vi": "kg",
+          "direction": "up",
+          "cumulative": true
+        },
+        {
+          "key": "journal_on_time_rate",
+          "label_vi": "Nhật ký đúng hạn",
+          "unit_vi": "%",
+          "direction": "up",
+          "cumulative": false
+        },
+        {
+          "key": "diseased_parcel_rate",
+          "label_vi": "Thửa có bệnh",
+          "unit_vi": "%",
+          "direction": "down",
+          "cumulative": false
+        },
+        {
+          "key": "shop_revenue_vnd",
+          "label_vi": "Doanh thu cửa hàng",
+          "unit_vi": "đồng",
+          "direction": "up",
+          "cumulative": true
+        }
+      ]
     },
     "replay": {
       "priorities": [
@@ -205,22 +295,7 @@
       ]
     },
     "expect": {
-      "status": "posted",
-      "goals": [],
-      "priorities": [
-        "Tập trung thu hái đúng lứa",
-        "Giữ nhật ký đúng hạn"
-      ],
-      "initiatives": [
-        {
-          "kind": "training",
-          "title_vi": "Tập huấn ghi nhật ký"
-        },
-        {
-          "kind": "outside",
-          "title_vi": "Vay vốn mở rộng"
-        }
-      ]
+      "status": "skipped"
     }
   },
   {
@@ -246,7 +321,37 @@
         "shop_revenue_vnd": null
       },
       "adopted": null,
-      "draft_exists": false
+      "draft_exists": false,
+      "goals": [
+        {
+          "key": "yield_kg",
+          "label_vi": "Sản lượng",
+          "unit_vi": "kg",
+          "direction": "up",
+          "cumulative": true
+        },
+        {
+          "key": "journal_on_time_rate",
+          "label_vi": "Nhật ký đúng hạn",
+          "unit_vi": "%",
+          "direction": "up",
+          "cumulative": false
+        },
+        {
+          "key": "diseased_parcel_rate",
+          "label_vi": "Thửa có bệnh",
+          "unit_vi": "%",
+          "direction": "down",
+          "cumulative": false
+        },
+        {
+          "key": "shop_revenue_vnd",
+          "label_vi": "Doanh thu cửa hàng",
+          "unit_vi": "đồng",
+          "direction": "up",
+          "cumulative": true
+        }
+      ]
     },
     "primary_error": true,
     "expect": {
@@ -295,7 +400,37 @@
         "shop_revenue_vnd": null
       },
       "adopted": null,
-      "draft_exists": false
+      "draft_exists": false,
+      "goals": [
+        {
+          "key": "yield_kg",
+          "label_vi": "Sản lượng",
+          "unit_vi": "kg",
+          "direction": "up",
+          "cumulative": true
+        },
+        {
+          "key": "journal_on_time_rate",
+          "label_vi": "Nhật ký đúng hạn",
+          "unit_vi": "%",
+          "direction": "up",
+          "cumulative": false
+        },
+        {
+          "key": "diseased_parcel_rate",
+          "label_vi": "Thửa có bệnh",
+          "unit_vi": "%",
+          "direction": "down",
+          "cumulative": false
+        },
+        {
+          "key": "shop_revenue_vnd",
+          "label_vi": "Doanh thu cửa hàng",
+          "unit_vi": "đồng",
+          "direction": "up",
+          "cumulative": true
+        }
+      ]
     },
     "replay": {
       "unexpected": 1
@@ -339,7 +474,37 @@
         "shop_revenue_vnd": null
       },
       "adopted": null,
-      "draft_exists": false
+      "draft_exists": false,
+      "goals": [
+        {
+          "key": "yield_kg",
+          "label_vi": "Sản lượng",
+          "unit_vi": "kg",
+          "direction": "up",
+          "cumulative": true
+        },
+        {
+          "key": "journal_on_time_rate",
+          "label_vi": "Nhật ký đúng hạn",
+          "unit_vi": "%",
+          "direction": "up",
+          "cumulative": false
+        },
+        {
+          "key": "diseased_parcel_rate",
+          "label_vi": "Thửa có bệnh",
+          "unit_vi": "%",
+          "direction": "down",
+          "cumulative": false
+        },
+        {
+          "key": "shop_revenue_vnd",
+          "label_vi": "Doanh thu cửa hàng",
+          "unit_vi": "đồng",
+          "direction": "up",
+          "cumulative": true
+        }
+      ]
     },
     "replay": {
       "priorities": [
@@ -448,7 +613,37 @@
         "id": "pl-1",
         "season": "2026-Q4"
       },
-      "draft_exists": false
+      "draft_exists": false,
+      "goals": [
+        {
+          "key": "yield_kg",
+          "label_vi": "Sản lượng",
+          "unit_vi": "kg",
+          "direction": "up",
+          "cumulative": true
+        },
+        {
+          "key": "journal_on_time_rate",
+          "label_vi": "Nhật ký đúng hạn",
+          "unit_vi": "%",
+          "direction": "up",
+          "cumulative": false
+        },
+        {
+          "key": "diseased_parcel_rate",
+          "label_vi": "Thửa có bệnh",
+          "unit_vi": "%",
+          "direction": "down",
+          "cumulative": false
+        },
+        {
+          "key": "shop_revenue_vnd",
+          "label_vi": "Doanh thu cửa hàng",
+          "unit_vi": "đồng",
+          "direction": "up",
+          "cumulative": true
+        }
+      ]
     },
     "replay": {
       "priorities": [
@@ -500,7 +695,37 @@
         "id": "pl-0",
         "season": "2026-Q3"
       },
-      "draft_exists": false
+      "draft_exists": false,
+      "goals": [
+        {
+          "key": "yield_kg",
+          "label_vi": "Sản lượng",
+          "unit_vi": "kg",
+          "direction": "up",
+          "cumulative": true
+        },
+        {
+          "key": "journal_on_time_rate",
+          "label_vi": "Nhật ký đúng hạn",
+          "unit_vi": "%",
+          "direction": "up",
+          "cumulative": false
+        },
+        {
+          "key": "diseased_parcel_rate",
+          "label_vi": "Thửa có bệnh",
+          "unit_vi": "%",
+          "direction": "down",
+          "cumulative": false
+        },
+        {
+          "key": "shop_revenue_vnd",
+          "label_vi": "Doanh thu cửa hàng",
+          "unit_vi": "đồng",
+          "direction": "up",
+          "cumulative": true
+        }
+      ]
     },
     "replay": {
       "priorities": [
@@ -571,7 +796,37 @@
         "shop_revenue_vnd": null
       },
       "adopted": null,
-      "draft_exists": true
+      "draft_exists": true,
+      "goals": [
+        {
+          "key": "yield_kg",
+          "label_vi": "Sản lượng",
+          "unit_vi": "kg",
+          "direction": "up",
+          "cumulative": true
+        },
+        {
+          "key": "journal_on_time_rate",
+          "label_vi": "Nhật ký đúng hạn",
+          "unit_vi": "%",
+          "direction": "up",
+          "cumulative": false
+        },
+        {
+          "key": "diseased_parcel_rate",
+          "label_vi": "Thửa có bệnh",
+          "unit_vi": "%",
+          "direction": "down",
+          "cumulative": false
+        },
+        {
+          "key": "shop_revenue_vnd",
+          "label_vi": "Doanh thu cửa hàng",
+          "unit_vi": "đồng",
+          "direction": "up",
+          "cumulative": true
+        }
+      ]
     },
     "replay": {
       "priorities": [
@@ -598,7 +853,7 @@
     }
   },
   {
-    "name": "no goals and no provider means no plan",
+    "name": "no plannable goal and no provider means nothing is done",
     "inputs": {
       "season": "2026-Q4",
       "current": {
@@ -620,10 +875,40 @@
         "shop_revenue_vnd": null
       },
       "adopted": null,
-      "draft_exists": false
+      "draft_exists": false,
+      "goals": [
+        {
+          "key": "yield_kg",
+          "label_vi": "Sản lượng",
+          "unit_vi": "kg",
+          "direction": "up",
+          "cumulative": true
+        },
+        {
+          "key": "journal_on_time_rate",
+          "label_vi": "Nhật ký đúng hạn",
+          "unit_vi": "%",
+          "direction": "up",
+          "cumulative": false
+        },
+        {
+          "key": "diseased_parcel_rate",
+          "label_vi": "Thửa có bệnh",
+          "unit_vi": "%",
+          "direction": "down",
+          "cumulative": false
+        },
+        {
+          "key": "shop_revenue_vnd",
+          "label_vi": "Doanh thu cửa hàng",
+          "unit_vi": "đồng",
+          "direction": "up",
+          "cumulative": true
+        }
+      ]
     },
     "expect": {
-      "status": "empty"
+      "status": "skipped"
     }
   }
 ]

@@ -42,3 +42,10 @@ Qua rà soát thực tế hệ thống tại mốc `v1.17.0` dưới lăng kính
 
 - **Tích cực:** Xóa bỏ hoàn toàn đứt gãy giữa đồi chè – bàn cân – xưởng sao – sổ nợ – tem QR; đạt chuẩn kiến trúc HPDI & Open-Core của DX-OS; giảm RAM vận hành bản lõi nhờ đóng băng các thành phần ngoài luồng chính (`staff-desktop`, `staff-mobile`, `hub-mobile`, `app_builder`, `Reels` mẫu).
 - **Đánh đổi:** Cần một đợt migration dữ liệu ở Giai đoạn 1–2 để chuyển bảng của `leaf-purchase`, `farm-supply`, `tea-shop` về mô hình lõi thống nhất và bổ sung `cycle_id`, `ProcessingBatch`, `MemberLedger`. Các bước thực thi được chia theo lộ trình 5 giai đoạn tại [product-roadmap.md](../product-roadmap.md).
+
+## Ghi chú sau 1.45.0
+
+Ba phần từng đóng băng ở quyết định này đã mở lại, không còn sau `DXOS_LABS`: A8 (việc của cán bộ), A11 (kế hoạch mùa vụ theo chỉ tiêu) và A12 (xưởng mini-app).
+- **Vì sao:** lõi không còn gắn với một ngành. A8 giao việc từ phiên khách chuyển người và từ đề xuất nguồn, A11 lập kế hoạch từ chỉ tiêu mà plugin của ngành khai trong `strategy:`, A12 dựng mini-app Python qua `dxos init`. Cả ba chạy được cho mọi ngành, không cần app nhân viên.
+- **Phạm vi:** mở tuyến web, trang và nhịp chạy của agent. Việc tiền vẫn không tự vận hành. MCP (`/api/mcp/tools*`), `POST /api/lots`, app nhân viên, `hub-mobile` và nhịp tự vận hành vẫn đóng băng sau `DXOS_LABS`.
+- **Lệch so với thân quyết định:** thân tài liệu giữ nguyên làm lịch sử. Chi tiết nằm ở `docs/specs/2026-12-02-v2-5-batch4-graduate-design.md`.

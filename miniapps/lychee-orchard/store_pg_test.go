@@ -429,3 +429,24 @@ func TestPGSeedOverviewAndDueTomorrow(t *testing.T) {
 		}
 	}
 }
+
+func TestPGHarvestWeightIsHalfOpenAndPerCooperative(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	pgFixture(t, store, "PGA", 4)
+	pgFixture(t, store, "PGB", 4)
+	from, to := time.Date(2026, 10, 1, 0, 0, 0, 0, time.FixedZone("+07", 7*3600)), time.Date(2027, 1, 1, 0, 0, 0, 0, time.FixedZone("+07", 7*3600))
+	if kg, err := store.HarvestWeight(ctx, "PGA", from, to); err != nil || kg != nil {
+		t.Fatalf("no rows = %v, %v", kg, err)
+	}
+	// The window of RecordLot is a few days, so the rows are written straight into the table.
+	for _, row := range []struct{ htx, on string }{{"PGA", "2026-09-30"}, {"PGA", "2026-10-01"}, {"PGA", "2026-12-31"}, {"PGA", "2027-01-01"}, {"PGB", "2026-11-01"}} {
+		weight := map[string]int{"2026-09-30": 1000, "2026-10-01": 100, "2026-12-31": 20, "2027-01-01": 1000, "2026-11-01": 7000}[row.on]
+		if _, err := store.pool.Exec(ctx, `INSERT INTO harvest_lots (htx_code, lot_code, block_code, harvested_on, quantity_kg, puc_code, globalgap_cert_no, source, recorded_by_sub, recorded_by_name)
+VALUES ($1, 'B1-'||$2::text, 'B1', $2::date, $3, 'P', 'G', 'form', 'u1', 'An')`, row.htx, row.on, weight); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kg, err := store.HarvestWeight(ctx, "PGA", from, to); err != nil || kg == nil || *kg != 120 {
+		t.Errorf("Q4 = %v, %v", kg, err)
+	}
+}

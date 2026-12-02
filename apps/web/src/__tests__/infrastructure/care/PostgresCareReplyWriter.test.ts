@@ -116,9 +116,19 @@ describe('transitions: one transaction with the audit row, as the staff user', (
     expect(JSON.stringify(all.map((s) => s.values))).toContain('chat.session.handed_off')
     // The payload names who clicked, so the handoff notice does not go to that person.
     expect(JSON.stringify(all.map((s) => s.values))).toMatch(/assigned_to\\":\\"u2\\",\\"actor\\":\\"u2/)
+    expect(JSON.stringify(all.map((s) => s.values))).toContain('staff_takeover')
+    expect(all.some((s) => s.text.includes('handoff_reason = ?'))).toBe(true)
     const audit = all.find((s) => s.text.includes('audit.record_event'))!
     expect(audit.values[0]).toBe('care.session.takeover')
     expect(JSON.parse(audit.values[2] as string)).toEqual({ actor: 'u2', session_id: 's-1' })
+  })
+
+  it('takeover of an automatic handoff keeps its reason, in the row and in the event', async () => {
+    queryRaw.mockResolvedValue([lockRow({ status: 'handed_off', assigned_to: null, handoff_reason: 'complaint' })])
+    expect(await writer.takeOver('TC', 's-1', officer)).toBe('ok')
+    const text = JSON.stringify(statements().map((s) => s.values))
+    expect(text).toContain('complaint')
+    expect(text).not.toContain('staff_takeover')
   })
 
   it('takeover of a session held by another: manager reassigns, officer is refused with no audit', async () => {
@@ -134,6 +144,7 @@ describe('transitions: one transaction with the audit row, as the staff user', (
     expect(await writer.close('TC', 's-1', officer)).toBe('not_yours')
     expect(statements().some((s) => s.text.includes('record_event'))).toBe(false)
     expect(await writer.release('TC', 's-1', manager)).toBe('ok')
+    expect(statements().some((s) => s.text.includes('handoff_reason = NULL'))).toBe(true)
     expect(await writer.close('TC', 's-1', { id: 'u1', role: 'officer' })).toBe('ok')
     const actions = statements().filter((s) => s.text.includes('record_event')).map((s) => s.values[0])
     expect(actions).toEqual(['care.session.release', 'care.session.close'])

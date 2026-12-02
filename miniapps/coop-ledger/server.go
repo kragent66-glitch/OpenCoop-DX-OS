@@ -94,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /events/{receiver}", s.protected(eventRoute, system, s.receiveEvent))
 	mux.HandleFunc("GET /internal/reads/settlement-offset", s.protected(readRoute, system, s.settlementOffset))
 	mux.HandleFunc("GET /internal/reads/seasons", s.protected(readRoute, system, s.seasonsRead))
+	mux.HandleFunc("GET /internal/reads/quarter-figures", s.protected(readRoute, system, s.readQuarterFigures))
 	mux.HandleFunc("GET /seasons", s.protected(userRoute, money, s.listSeasons))
 	mux.HandleFunc("POST /seasons", s.protected(userRoute, money, s.addSeason))
 	mux.HandleFunc("POST /seasons/{code}/delete", s.protected(userRoute, money, s.deleteSeason))

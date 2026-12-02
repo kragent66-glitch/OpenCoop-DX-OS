@@ -11,7 +11,6 @@ import { TelegramHealthBanner } from '@/components/features/telegram/TelegramHea
 import { cooperativeBudgetLevel } from '@/application/agent/agent-budget'
 import { cooperativeHealth } from '@/application/telegram/telegram-services'
 import { requireTenant } from '@/lib/api/tenant'
-import { isLabsEnabled } from '@/lib/labs'
 
 export default async function ManagerAiInboxPage({ searchParams }: { searchParams?: { proposal?: string } }) {
   const session = await auth()
@@ -29,7 +28,6 @@ export default async function ManagerAiInboxPage({ searchParams }: { searchParam
       <CampaignPanel />
       <ProposalInbox
         role="manager"
-        labs={isLabsEnabled()}
         focusId={typeof searchParams?.proposal === 'string' ? searchParams.proposal : undefined}
         autoLane={<AutoLane role="manager" />}
       />

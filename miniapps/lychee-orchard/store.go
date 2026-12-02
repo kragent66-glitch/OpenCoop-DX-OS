@@ -224,6 +224,8 @@ type Store interface {
 	VoidSpray(ctx context.Context, htx, id, reason, bySub string, hook TxHook) (VoidResult, error)
 
 	Lots(ctx context.Context, htx string, limit int) ([]HarvestLot, error)
+	// HarvestWeight is the weight of the lots harvested in [from, to), nil when there are none.
+	HarvestWeight(ctx context.Context, htx string, from, to time.Time) (*float64, error)
 	RecordLot(ctx context.Context, htx string, in LotInput, today string, hook TxHook) (HarvestLot, error)
 	PhiClear(ctx context.Context, htx, blockCode, day string) (PhiVerdict, error) // read only, takes no lock
 
@@ -281,11 +283,12 @@ VALUES ($1, $2, $3::date, $4::uuid, $5::float8, $6, $7, $8, $9, $10) RETURNING i
 	lotColumns = `l.lot_code, l.block_code, to_char(l.harvested_on, 'YYYY-MM-DD'), l.quantity_kg, l.puc_code, l.globalgap_cert_no,
 COALESCE(to_char(l.phi_clear_from, 'YYYY-MM-DD'), ''), l.phi_breach, COALESCE(l.export_batch_code, ''), l.source, l.recorded_by_sub, l.recorded_by_name,
 COALESCE(l.approved_by_sub, '')`
-	sqlListLots     = `SELECT ` + lotColumns + ` FROM harvest_lots l WHERE l.htx_code = $1 ORDER BY l.harvested_on DESC, l.lot_code DESC LIMIT $2`
-	sqlBlockLots    = `SELECT ` + lotColumns + ` FROM harvest_lots l WHERE l.htx_code = $1 AND l.block_code = $2 ORDER BY l.lot_code`
-	sqlLockLots     = `SELECT lot_code FROM harvest_lots WHERE htx_code = $1 AND block_code = $2 AND lot_code = ANY($3::text[]) ORDER BY lot_code FOR UPDATE`
-	sqlSetBreach    = `UPDATE harvest_lots SET phi_breach = $4 WHERE htx_code = $1 AND block_code = $2 AND lot_code = ANY($3::text[])`
-	sqlMaxLotNumber = `SELECT COALESCE(max(substring(lot_code from char_length($2::text) + 1)::int), 0) FROM harvest_lots
+	sqlListLots      = `SELECT ` + lotColumns + ` FROM harvest_lots l WHERE l.htx_code = $1 ORDER BY l.harvested_on DESC, l.lot_code DESC LIMIT $2`
+	sqlHarvestWeight = `SELECT sum(quantity_kg)::float8 FROM harvest_lots WHERE htx_code = $1 AND harvested_on >= $2::date AND harvested_on < $3::date`
+	sqlBlockLots     = `SELECT ` + lotColumns + ` FROM harvest_lots l WHERE l.htx_code = $1 AND l.block_code = $2 ORDER BY l.lot_code`
+	sqlLockLots      = `SELECT lot_code FROM harvest_lots WHERE htx_code = $1 AND block_code = $2 AND lot_code = ANY($3::text[]) ORDER BY lot_code FOR UPDATE`
+	sqlSetBreach     = `UPDATE harvest_lots SET phi_breach = $4 WHERE htx_code = $1 AND block_code = $2 AND lot_code = ANY($3::text[])`
+	sqlMaxLotNumber  = `SELECT COALESCE(max(substring(lot_code from char_length($2::text) + 1)::int), 0) FROM harvest_lots
 WHERE htx_code = $1 AND starts_with(lot_code, $2::text) AND substring(lot_code from char_length($2::text) + 1) ~ '^[0-9]{1,6}$'`
 	sqlInsertLot = `INSERT INTO harvest_lots (htx_code, lot_code, block_code, harvested_on, quantity_kg, puc_code, globalgap_cert_no, phi_clear_from, source, recorded_by_sub, recorded_by_name, approved_by_sub)
 VALUES ($1, $2, $3, $4::date, $5, $6, $7, NULLIF($8, '')::date, $9, $10, $11, NULLIF($12, ''))`
@@ -328,7 +331,7 @@ var allSQL = []string{
 	sqlListBlocks, sqlGetBlock, sqlSaveBlock, sqlDeactivateBlock, sqlLockBlock, sqlLockBlockOfSpray,
 	sqlListProducts, sqlGetProduct, sqlSaveProduct, sqlLockProductByName, sqlLockProductByID, sqlSetApproval,
 	sqlListSprays, sqlLiveSprays, sqlInsertSpray, sqlVoidSpray,
-	sqlListLots, sqlBlockLots, sqlLockLots, sqlSetBreach, sqlMaxLotNumber, sqlInsertLot,
+	sqlListLots, sqlHarvestWeight, sqlBlockLots, sqlLockLots, sqlSetBreach, sqlMaxLotNumber, sqlInsertLot,
 	sqlListBatches, sqlGetBatch, sqlBatchStatus, sqlLockBatch, sqlMaxBatchNo, sqlInsertBatch, sqlBatchLots, sqlBatchLotsLock, sqlCountBatchLots,
 	sqlLotState, sqlAttachLot, sqlDetachLot, sqlSetIrradiation, sqlCloseBatch, sqlOverview, sqlDueTomorrow, sqlCountBlocks,
 }
@@ -1009,4 +1012,10 @@ func (s *PgStore) Seed(ctx context.Context, htx, today string) (SeedCounts, erro
 		return SeedCounts{}, err
 	}
 	return counts, nil
+}
+
+func (s *PgStore) HarvestWeight(ctx context.Context, htx string, from, to time.Time) (*float64, error) {
+	var kg *float64
+	err := s.pool.QueryRow(ctx, sqlHarvestWeight, htx, from.Format(dateFormat), to.Format(dateFormat)).Scan(&kg)
+	return kg, err
 }

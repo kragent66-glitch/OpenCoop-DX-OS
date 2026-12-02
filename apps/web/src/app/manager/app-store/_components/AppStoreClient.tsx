@@ -33,7 +33,7 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
 const CONFIRM_REMOVE = 'Gỡ ứng dụng này khỏi HTX? Dữ liệu được giữ lại.'
 const REQUEST_FAILED = 'Không gửi được yêu cầu. Vui lòng thử lại.'
 
-export function AppStoreClient({ initial, labs = false }: { initial: AppStoreData; labs?: boolean }) {
+export function AppStoreClient({ initial }: { initial: AppStoreData }) {
   const [data, setData] = useState(initial)
   const [pendingId, setPendingId] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -189,7 +189,7 @@ export function AppStoreClient({ initial, labs = false }: { initial: AppStoreDat
                         {app.roles.length > 0 && <> · Dành cho {app.roles.map(role => ROLE_LABELS[role] ?? role).join(', ')}</>}
                         {app.hasPublic && <> · Có trang công khai</>}
                       </p>
-                      {labs && app.generated && (
+                      {app.generated && (
                         <p className={styles.meta}>
                           {GENERATED_LABEL}
                           {app.buildRequestId && <> · <Link href={`/manager/ai/apps/${app.buildRequestId}`}>{GENERATED_REPORT_LABEL}</Link></>}

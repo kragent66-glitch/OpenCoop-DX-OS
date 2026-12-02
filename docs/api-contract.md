@@ -187,14 +187,11 @@ node -e "const c=require('crypto'),b=JSON.parse(require('fs').readFileSync(proce
 
 Các route sau trả 404 `NOT_FOUND` ("Tính năng này chưa mở.") khi `DXOS_LABS` không phải `1` hoặc `true` (mặc định), kiểm tra lúc gọi, không cần dựng lại web:
 
-- `/api/agent/app-requests*` (4 route) và `/api/internal/agent/app-builder/requests*` (5 route): xưởng mini-app.
 - `/api/agent/autopilot`, `/api/agent/autopilot/enable`, `/api/agent/autopilot/stop`, `/api/agent/proposals/{id}/block` và `/api/internal/agent/autopilot/tick`: tự vận hành (chỉ việc low; không còn sau `DXOS_LABS`).
-- `/api/internal/agent/strategy/inputs` và `/api/internal/agent/strategy/plans`: agent chiến lược.
 - `/api/mcp/tools` và `/api/mcp/tools/[name]`: MCP.
-- `/api/internal/staff/{attendance,tasks,tasks/[proposal_id]/ack,roster}`: nhân sự.
 - `POST /api/lots` (tạo lô từ thửa) và thao tác chat `lot-create` (GĐ2): từ nay lô đóng từ mẻ sao qua `POST /api/lots/from-batches`. Route này trả 404 `NOT_FOUND` như các route trên khi `DXOS_LABS` tắt. Các route lô khác (`GET /api/lots`, `GET /api/lots/[id]`, `POST /api/lots/[id]/export-qr`) vẫn chạy.
 
-Các trang `/manager/ai/apps*`, mục "Tự vận hành" trong cài đặt AI, nhãn "App do AI xây" của Kho ứng dụng cũng ẩn theo công tắc. Các mục dưới đây của hợp đồng mô tả hành vi khi `DXOS_LABS=1`.
+Từ 1.45.0, A8 (việc của cán bộ), A11 (kế hoạch mùa vụ) và A12 (xưởng mini-app) không còn sau `DXOS_LABS`: `/api/staff-tasks*`, `/api/internal/staff/*`, `/api/internal/agent/strategy/*`, `/api/agent/app-requests*`, `/api/internal/agent/app-builder/requests*`, các trang `/manager/ai/apps*` và nhãn "App do AI xây" của Kho ứng dụng luôn mở. Chỉ MCP và `POST /api/lots` còn sau công tắc; các mục MCP dưới đây mô tả hành vi khi `DXOS_LABS=1`.
 
 ---
 
@@ -843,6 +840,16 @@ All routes need a signed-in `manager` or `officer` (**401**, **403** for every o
 - **`GET /api/agent/settings/care`** → `200 { data: { enabled: boolean, can_edit: boolean } }` (manager and officer; `can_edit` is true for the manager). **`PUT /api/agent/settings/care`** body `{ "enabled": boolean }` → `200 { data: { enabled, can_edit: true } }`; only the manager (**403** for the officer), **400** for a non-boolean. It writes `agent_settings` row `agent = 'customer_care'` (off until a row says `enabled = true`); the row change is audited by the table's trigger. `PUT /api/agent/settings` stays locked to the platform admin.
 - **Deep link** for notifications: `/manager/conversations/<id>` and `/officer/conversations/<id>` (`conversationPath(role, id)` in `application/care/conversation-link.ts`).
 
+### Staff tasks API ("Việc của tôi", v2.5 Batch 4)
+All routes need a signed-in `manager` or `officer` (**401**, **403** for every other role). The cooperative is always the caller's own: a task id of another cooperative is **404**, an id that is not a UUID is **400**. Errors use `{ error: { code, message } }`.
+
+- **`GET /api/staff-tasks?scope=mine|all&status=open,in_progress|done`** (defaults `mine`, `open,in_progress`): `200 { tasks: [{ id, title_vi, note_vi, due_date, status: "open"|"in_progress"|"done", assignee_ref ("user:<id>" or a roster staff_ref), assignee_name, source_kind, source_session_id, conversation_href: "/<role>/conversations/<id>" | null, created_at }] }`, at most 200, by `due_date` then `created_at`. `mine` is the caller's own web tasks (never roster ones); `all` is the whole cooperative including roster tasks and is for the manager (officer **403**). An unknown `scope` or `status` is **400**.
+- **`POST /api/staff-tasks/[id]/start`** and **`/done`** (no body): `200 { task }`. **start** is for the assignee alone, managers included: a task that is not the caller's own `user:` ref is **403** (a started roster task would fall out of the staff app's list). **done**: an officer only on their own task (**403** otherwise, nothing changes); a manager on any task of the cooperative, so a roster task is marked done by the manager. The owner check is part of the UPDATE, so a task that changed hands after it was read gives **403** (or **409**), never success. A forbidden move (done to anything, `in_progress` back to `open`, start of a started task) is **409** `STAFF_TASK_TRANSITION`.
+- **`POST /api/staff-tasks/[id]/reassign`** body `{ "assignee_ref": "user:<id>" }`: manager only (**403**). The new assignee must be an active officer or manager of the cooperative with a web account; anything else, including a roster `staff_ref`, is **422** `INVALID_ASSIGNEE`, and **503** `POLICY_CHECK_UNAVAILABLE` ("Chưa kiểm tra được danh sách cán bộ...") while Keycloak cannot be asked. A task already done is **409** `STAFF_TASK_TRANSITION`. A roster task given to a web user leaves the staff app's list (its ack only moves roster tasks). The staff app is not told: when it already pulled or acked the task, the roster worker may still hold it.
+- **`GET /api/staff-tasks/assignees`**: manager only. `200 { assignees: [{ ref: "user:<id>", name, role: "officer"|"manager" }] }`, the valid reassign targets; **503** while Keycloak cannot be asked.
+- **Audit (`audit.events`, source `web`):** `staff.task.started`, `staff.task.done`, `staff.task.reassigned`, written in the same transaction as the change, the actor column `user:<id>`, `details` `{ actor, task_id }`.
+- **Menu:** "Việc của tôi" (`/manager/tasks`, `/officer/tasks`) right after "Hội thoại khách", with the caller's own `open` task count as the badge (a failed count only hides the badge).
+
 #### Evidence canonical JSON format
 For cross-language SHA-256 verification between TypeScript and Python (`dxos-agent` in M1c):
 - Object keys sorted lexicographically recursively, no whitespace, arrays preserve order, `undefined` object properties dropped. Only integers, booleans, strings and null are allowed: any non-integer number is rejected.
@@ -873,15 +880,17 @@ Mỗi sáng agent A9 (`daily-campaign`, 06:00 giờ Việt Nam) gom các đề x
 
 ### Kế hoạch mùa vụ (M11, nội bộ, token agent)
 
-- **`GET /api/internal/agent/strategy/inputs?season=YYYY-Qn`**: `{ data: { season, current, last_year, previous, adopted, draft_exists } }`.
-  - `current`, `last_year` (cùng quý năm trước), `previous` (quý trước): `{ yield_kg, journal_on_time_rate, diseased_parcel_rate, shop_revenue_vnd }`, mỗi số liệu là số hoặc `null` khi không có dòng nào. `shop_revenue_vnd` là `null` khi `tea-shop` chưa cài hoặc chưa bật cho HTX.
+- **`GET /api/internal/agent/strategy/inputs?season=YYYY-Qn`**: `{ data: { season, goals, current, last_year, previous, demand, warnings, adopted, draft_exists } }`.
+  - `goals`: `[{ key, label_vi, unit_vi, direction, cumulative }]`, các chỉ tiêu HTX đang có: `journal_on_time_rate` của lõi; `yield_kg`, `diseased_parcel_rate`, `shop_revenue_vnd` khi HTX bật gói `tea-core` (`yield_kg` và `shop_revenue_vnd` cộng dồn); và `<app_id>.<key>` của mỗi plugin được bật cho HTX và khai `strategy:` trong manifest.
+  - `current`, `last_year` (cùng quý năm trước), `previous` (quý trước): `{ "<key>": số | null }` theo đúng `goals`. Số liệu của plugin lấy bằng `GET <đường dẫn của reads.provide[strategy.figures_read]>?season=` (chờ tối đa 5 giây cho cả lần lấy token và lần đọc, đọc tối đa 64 KB); chỉ nhận số hữu hạn hoặc `null` cho mỗi khoá đã khai, khoá lạ bị bỏ. Plugin lỗi, quá giờ hoặc trả sai khuôn thì mọi chỉ tiêu của plugin đó là `null`, và `warnings` thêm `"<app_id>: không đọc được số liệu"`. `shop_revenue_vnd` là `null` khi `tea-shop` chưa cài hoặc chưa bật cho HTX.
+  - `demand`: `{ sessions, complaints, top_products: [{ name, count }] ≤5, top_intents: [{ intent, count }] ≤5, requests_vi: [string] ≤12 }` của quý đầy đủ gần nhất trước mùa đang lập (A11 chạy ngày đầu quý nên quý đang lập còn trống; ví dụ mùa `2027-Q1` đọc `2026-Q4`), chỉ từ phiên `sales` và `cs` của HTX. `complaints` đếm phiên có `handoff_reason='complaint'`. Mỗi `requests_vi` dài tối đa 120 ký tự; dãy từ 6 chữ số trở lên và địa chỉ email thành `***`.
   - `adopted`: `{ id, season }` của kế hoạch đã áp dụng cho quý đó, hoặc `null`. `draft_exists`: quý đã có bản nháp.
   - `400` khi `season` không phải `YYYY-Qn`.
 - **`POST /api/internal/agent/strategy/plans`**: `{ season, goals: [{ key, target }], priorities, initiatives: [{ kind, title_vi }], run_id? }`.
   - Tối đa 5 `priorities` (mỗi mục tối đa 160 ký tự) và 5 `initiatives` (`kind` ∈ `miniapp|training|partner|expand|outside`); `goals` không lặp `key`.
-  - Web đặt nhãn, đơn vị, hướng và `baseline` của mục tiêu từ số liệu cùng quý năm trước; mục tiêu không có số liệu năm trước bị từ chối (`400 INVALID_GOAL`).
+  - `key` phải nằm trong `goals` hiện tại của HTX, nếu không thì `422 UNKNOWN_GOAL` và không lưu gì. Web đặt nhãn, đơn vị, hướng, `cumulative` và `baseline` của mục tiêu từ định nghĩa hiện tại và số liệu cùng quý năm trước (các trường khác agent gửi bị bỏ); mục tiêu của lõi hoặc gói chè không có số liệu năm trước bị từ chối (`400 INVALID_GOAL`); mục tiêu của plugin không đọc được số liệu năm trước thì bị bỏ khỏi kế hoạch và nêu trong `dropped`, không làm hỏng cả kế hoạch; nếu mọi mục tiêu gửi lên đều bị bỏ thì `422 NO_USABLE_GOALS` kèm `error.dropped` (danh sách `key`) và không lưu gì (gửi `goals: []` thẳng vẫn được nhận). Kế hoạch cũ không có `cumulative` thì lấy theo định nghĩa của chè khi chia đều mục tiêu theo ngày.
   - `warnings` do web tính lại: mỗi mục tiêu tệ hơn cùng kỳ (thấp hơn với `up`, cao hơn với `down`) thêm `Mục tiêu <nhãn> thấp hơn cùng kỳ năm trước`.
-  - `201 { data: { id, proposal_id } }` và tạo đề xuất `strategy.adopt` (agent `strategy`, payload `{ plan_id }`). `200 { data: { existing: true } }` khi quý đã có bản nháp.
+  - `201 { data: { id, proposal_id, dropped } }` (`dropped`: các `key` plugin bị bỏ, thường rỗng) và tạo đề xuất `strategy.adopt` (agent `strategy`, payload `{ plan_id }`). `200 { data: { existing: true } }` khi quý đã có bản nháp.
 - **`strategy.adopt`** (danh mục): rủi ro `medium`, người duyệt `manager`, không bao giờ tự chạy (từ 1.34.0 chỉ việc `low` đủ điều kiện, không có cửa sổ chặn dài). Áp dụng kế hoạch (`adopted`) và chuyển kế hoạch đã áp dụng trước của cùng quý sang `superseded` trong một giao dịch; ghi sự kiện kiểm toán `strategy.adopted`. Kế hoạch có `warnings` không bao giờ đủ điều kiện tự chạy (lý do `rule_warning`).
 - Báo cáo tuần thứ Hai thêm tối đa 3 dòng `<nhãn>: <hiện tại> (cùng kỳ năm trước: <baseline>)` từ kế hoạch đã áp dụng, không nhắc tới mục tiêu.
 

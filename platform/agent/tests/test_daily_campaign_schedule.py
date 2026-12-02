@@ -155,7 +155,6 @@ def test_m7_daily_times_are_a4_530_a3_540_a8_550_and_a9_600():
 
 
 def test_a9_runs_after_a2_a4_and_a3_and_before_the_bulletin(monkeypatch):
-    monkeypatch.setenv("DXOS_LABS", "1")  # frozen feature (ADR 0005): runs only with the labs switch on
     calls: list[str] = []
     _patch_m4(monkeypatch, calls)
     runtime = _runtime()
@@ -167,7 +166,6 @@ def test_a9_runs_after_a2_a4_and_a3_and_before_the_bulletin(monkeypatch):
 
 
 def test_a9_failure_does_not_stop_the_bulletin(monkeypatch):
-    monkeypatch.setenv("DXOS_LABS", "1")  # frozen feature (ADR 0005): runs only with the labs switch on
     calls: list[str] = []
     _patch_m4(monkeypatch, calls, campaign_error=RuntimeError("web refused the campaign"))
     runtime = _runtime()
@@ -180,7 +178,6 @@ def test_a9_failure_does_not_stop_the_bulletin(monkeypatch):
 
 
 def test_a8_failure_does_not_stop_a9_and_is_retried(monkeypatch):
-    monkeypatch.setenv("DXOS_LABS", "1")  # frozen feature (ADR 0005): runs only with the labs switch on
     calls: list[str] = []
     _patch_m4(monkeypatch, calls)
 
@@ -200,7 +197,6 @@ def test_a8_failure_does_not_stop_a9_and_is_retried(monkeypatch):
 
 
 def test_a8_runs_once_per_vietnam_day(monkeypatch):
-    monkeypatch.setenv("DXOS_LABS", "1")  # frozen feature (ADR 0005): runs only with the labs switch on
     calls: list[str] = []
     _patch_m4(monkeypatch, calls)
     runtime = _runtime()
@@ -210,3 +206,22 @@ def test_a8_runs_once_per_vietnam_day(monkeypatch):
     _join_bulletin(runtime)
 
     assert calls.count("A8") == 1
+
+
+def test_a_failing_daily_a8_run_does_not_skip_the_care_beat(monkeypatch):
+    calls: list[str] = []
+    _patch_m4(monkeypatch, calls)
+
+    def failing(*args, **kwargs):
+        del args, kwargs
+        raise RuntimeError("daily A8 down")
+
+    monkeypatch.setattr(agent_main.staff_tasks, "run_staff_tasks", failing)
+    monkeypatch.setattr(agent_main.staff_tasks, "run_staff_care", lambda *a, **k: calls.append("care"))
+    runtime = _runtime()
+
+    agent_main._run_m4_agents(runtime, NOW, AgentSettings())
+    _join_bulletin(runtime)
+
+    assert "care" in calls and "A9" in calls
+    assert runtime.staff_tasks.last_day is None and runtime.staff_tasks_care.last_run_at is not None

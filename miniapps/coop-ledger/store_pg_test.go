@@ -579,3 +579,38 @@ func TestPGManualPostingsWithNoSeasonStayOutOfTheAIBasis(t *testing.T) {
 		t.Errorf("deleted a season whose days hold an event posting: %v", err)
 	}
 }
+
+func TestPGPurchaseTotalIsHalfOpenNetOfReversalsAndPerCooperative(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	suffix := time.Now().Format("150405.000")
+	a, b := "QA"+suffix[:6]+suffix[7:], "QB"+suffix[:6]+suffix[7:]
+	from, to := time.Date(2026, 10, 1, 0, 0, 0, 0, time.FixedZone("+07", 7*3600)), time.Date(2027, 1, 1, 0, 0, 0, 0, time.FixedZone("+07", 7*3600))
+	if vnd, err := store.PurchaseTotal(ctx, a, from, to); err != nil || vnd != nil {
+		t.Fatalf("no rows = %v, %v", vnd, err)
+	}
+	add := func(htx string, on time.Time, scope, kind string, vnd int64, ref string) {
+		t.Helper()
+		if err := store.AddPosting(ctx, htx, Posting{PostedOn: on, Scope: scope, Kind: kind, HouseholdID: "hh1", HouseholdName: "Hộ", AmountVND: vnd, SourceApp: "manual", SourceRef: ref, CreatedByName: "n"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(a, day(2026, 9, 30), "INTERNAL", "SALE", 1000, "r1")
+	add(a, day(2026, 10, 1), "INTERNAL", "SALE", 100, "r2")
+	add(a, day(2026, 11, 15), "INTERNAL", "SALE", 50, "r3")
+	add(a, day(2026, 12, 31), "INTERNAL", "SALE", 20, "r4")
+	add(a, day(2027, 1, 1), "INTERNAL", "SALE", 1000, "r5")
+	add(a, day(2026, 11, 1), "EXTERNAL", "SALE", 5000, "r6")
+	add(a, day(2026, 11, 1), "INTERNAL", "SERVICE_FEE", 700, "r7")
+	add(b, day(2026, 11, 1), "INTERNAL", "SALE", 9000, "r8")
+	// The reversal of r3 is a row of the same kind, the opposite sign and reverses_posting_id; the store method does not write one.
+	if _, err := store.pool.Exec(ctx, `INSERT INTO postings (htx_code, posted_on, scope, kind, household_id, household_name, amount_vnd, source_app, source_ref, created_by_name, reverses_posting_id)
+SELECT htx_code, '2026-11-16', scope, kind, household_id, household_name, -amount_vnd, source_app, 'r3-void', created_by_name, id FROM postings WHERE htx_code = $1 AND source_ref = 'r3'`, a); err != nil {
+		t.Fatal(err)
+	}
+	if vnd, err := store.PurchaseTotal(ctx, a, from, to); err != nil || vnd == nil || *vnd != 120 {
+		t.Errorf("Q4 = %v, %v", vnd, err)
+	}
+	if vnd, err := store.PurchaseTotal(ctx, b, from, to); err != nil || vnd == nil || *vnd != 9000 {
+		t.Errorf("other cooperative = %v, %v", vnd, err)
+	}
+}

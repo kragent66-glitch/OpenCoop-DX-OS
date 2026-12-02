@@ -187,6 +187,12 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/agent/conversations/[id]/messages',
     'GET /api/agent/settings/care',
     'PUT /api/agent/settings/care',
+    // Staff tasks (Việc của tôi): the web screen; the staff app and the agent's own proposals are the other ways in.
+    'GET /api/staff-tasks',
+    'GET /api/staff-tasks/assignees',
+    'POST /api/staff-tasks/[id]/start',
+    'POST /api/staff-tasks/[id]/done',
+    'POST /api/staff-tasks/[id]/reassign',
   ],
   none: [
     // Web-only officer and manager screen: the journal's open A1 verdicts, not a chat read.

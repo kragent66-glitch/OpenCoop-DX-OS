@@ -65,8 +65,6 @@ export interface ProposalInboxItem {
 interface ProposalInboxProps {
   /** The accountant sees only per-item decisions on money proposals: no batch, campaign, autopilot or settings. */
   role: 'manager' | 'officer' | 'accountant'
-  /** The server's DXOS_LABS switch: shows the mini-app workshop tab. */
-  labs?: boolean
   /** The proposal named by `?proposal=` (the deep link); it is shown in the approval lane. */
   focusId?: string
   /** The auto lane, shown under the approval lane in the open view. */
@@ -409,7 +407,7 @@ function evidenceView(row: Evidence['rows'][number], subject?: JournalSubject, p
   }
 }
 
-export function ProposalInbox({ role, labs = false, focusId, autoLane }: ProposalInboxProps) {
+export function ProposalInbox({ role, focusId, autoLane }: ProposalInboxProps) {
   const isAccountant = role === 'accountant'
   const [view, setView] = useState<'open' | 'history'>('open')
   const [items, setItems] = useState<ProposalInboxItem[]>([])
@@ -922,7 +920,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
               Cài đặt
             </Link>
           )}
-          {role === 'manager' && labs && (
+          {role === 'manager' && (
             <Link href="/manager/ai/apps" className={styles.tab}>
               Xưởng mini-app
             </Link>

@@ -14,6 +14,22 @@ export interface SummaryParts {
   viec_can_lam: string
 }
 
+/** A handed-off chat that may need a staff task (spec 5.3). `reason` is null for a hand-off made before the reason was recorded. */
+export interface CareTaskCandidate {
+  sessionId: string
+  reason: HandoffReason | null
+  channel: ChatSessionChannel
+  assignedTo: string | null
+  handedOffAt: Date
+  staffReplied: boolean
+  /** The summary's main topic, at most 80 characters; never customer message text. */
+  topicVi: string
+}
+
+/** Why a care chat went to a person (`chat_sessions.handoff_reason`). */
+export const HANDOFF_REASONS = ['complaint', 'health', 'needs_human', 'timeout', 'guard_refused', 'send_failed', 'staff_takeover'] as const
+export type HandoffReason = (typeof HANDOFF_REASONS)[number]
+
 export interface ChatSession {
   id: string
   htxCode: string
@@ -34,6 +50,8 @@ export interface ChatSession {
   /** Customer care: the staff member who took the session over (null while the AI answers, or after an automatic handoff). */
   assignedTo: string | null
   handedOffAt: Date | null
+  /** Why the session is with a person; null while the AI answers. */
+  handoffReason: HandoffReason | null
   /** The four-part summary of a customer session, written by the summarizer. */
   summaryParts: Record<string, unknown> | null
   lastCustomerAt: Date | null

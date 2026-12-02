@@ -73,6 +73,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /internal/reads/ticket-amount", s.protected(readRoute, system, s.readTicketAmount))
 	mux.HandleFunc("GET /internal/reads/lighting-cost", s.protected(readRoute, system, s.readLightingCost))
+	mux.HandleFunc("GET /internal/reads/quarter-figures", s.protected(readRoute, system, s.readQuarterFigures))
 
 	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
 }

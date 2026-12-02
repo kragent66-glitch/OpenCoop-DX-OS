@@ -168,7 +168,7 @@ func TestFeedingActionMatchesTheManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"version: 0.7.0", `core: ">=1.38.0"`, "checks_path: /agent/checks", "name: record_feeding",
+	for _, want := range []string{"version: 0.8.0", `core: ">=1.45.0"`, "checks_path: /agent/checks", "name: record_feeding",
 		"path: /agent/actions/record-feeding", "origins: [user]", "starters: [farmer, officer, manager]", "editable: [amount_kg]",
 		"photo: optional", "max: 200", "feed_type: { type: string, minLength: 1, maxLength: 60 }", "pond_code: { type: string, minLength: 1, maxLength: 40 }", "checks: [pond_active]", "ao A1 cho ăn 12 kg thức ăn số 2",
 		"Một lần cho ăn trên 200 kg là bất thường với một ao của HTX; kiểm lại số kg.", "Ghi nhật ký cho ăn"} {

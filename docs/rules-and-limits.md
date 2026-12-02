@@ -417,7 +417,7 @@ Trợ lý chỉ hoạt động trong chat riêng giữa bot và một tài kho�
 
 ### 3.15 Giao việc nhân sự (A8, M10)
 
-> Đóng băng (ADR 0005): chỉ chạy khi `DXOS_LABS=1`.
+> Đã mở từ 1.45.0 (ADR 0005): A8 chạy cho mọi HTX, không cần `DXOS_LABS`.
 
 - **Lịch:** A8 chạy lúc 05:50 (giờ Việt Nam), sau A4 (05:30) và A3 (05:40), trước A9 (06:00). Không dùng LLM.
 - **Luật:** từ các đề xuất của HTX được duyệt trong 24 giờ qua: `harvest.approve` thành "Hái chè thửa <mã>", `disease.inspection` thành "Kiểm tra bệnh quanh thửa <mã>", `notification.households` mẫu `dry_soil` thành "Tưới thửa <mã>". Hạn là hôm nay. Mỗi nguồn một việc, tối đa 10 việc mỗi lần chạy, ưu tiên thu hoạch, rồi kiểm tra, rồi tưới. Mẫu `rain_after_spray` không tạo việc.
@@ -434,7 +434,7 @@ Trợ lý chỉ hoạt động trong chat riêng giữa bot và một tài kho�
 
 ### 3.17 Chế độ tự vận hành (M12)
 
-> Chỉ low, ngoài labs (Giai đoạn 3 của v2): chế độ chạy khi `DXOS_LABS` tắt. Chỉ việc rủi ro thấp tự chạy; tiền, an toàn thực phẩm và rủi ro vừa/cao luôn chờ người. A8, A11, A12, MCP và tab xưởng app vẫn đóng băng sau `DXOS_LABS=1`.
+> Chỉ low, ngoài labs (Giai đoạn 3 của v2): chế độ chạy khi `DXOS_LABS` tắt. Chỉ việc rủi ro thấp tự chạy; tiền, an toàn thực phẩm và rủi ro vừa/cao luôn chờ người. Từ 1.45.0 A8, A11 và A12 cùng tab xưởng app đã mở; chỉ MCP còn đóng băng sau `DXOS_LABS=1`.
 
 Chế độ tắt mặc định cho mỗi HTX. Khi trưởng HTX bật, đề xuất của agent thuộc các loại low được phép tự chạy ở lần tick kế tiếp, dưới tên người đã bật, qua đúng `DecideProposalUseCase` như khi người duyệt. Đặc tả: §11 của [docs/specs/2026-11-23-agentic-layer-design.md](./specs/2026-11-23-agentic-layer-design.md), thu hẹp bởi §4.3 của [docs/specs/2026-12-01-v2-phase3-agentic-workshop-design.md](./specs/2026-12-01-v2-phase3-agentic-workshop-design.md).
 
@@ -577,7 +577,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 
 ### 3.20 Kế hoạch mùa vụ (A11, M11)
 
-> Đóng băng (ADR 0005): chỉ chạy khi `DXOS_LABS=1`.
+> Đã mở từ 1.45.0 (ADR 0005): A11 chạy cho mọi HTX, không cần `DXOS_LABS`. HTX không có chỉ tiêu nào thì không có kế hoạch.
 
 - **Lịch:** A11 soạn kế hoạch quý vào ngày đầu quý lúc 06:15 (giờ Việt Nam), và ở lần chạy đầu tiên khi quý hiện tại chưa có kế hoạch đang áp dụng hay bản nháp. Một quý đã soạn, đã có kế hoạch hoặc bị web từ chối thì không chạy lại; lỗi mạng được thử lại ở chu kỳ sau.
 - **Luật đặt mục tiêu, LLM chỉ viết lời:** web tính số liệu (sản lượng, nhật ký đúng hạn, thửa có bệnh, doanh thu cửa hàng khi đã cài `tea-shop`) cho quý này, cùng kỳ năm trước và quý trước. Mục tiêu là số cùng kỳ năm trước cộng bước cố định:
@@ -591,7 +591,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 
 ### 3.21 Xưởng mini-app (A12, M13)
 
-> Đóng băng (ADR 0005): chỉ chạy khi `DXOS_LABS=1`.
+> Đã mở từ 1.45.0 (ADR 0005): A12 chạy cho mọi HTX, không cần `DXOS_LABS`. Không có khoá nhà cung cấp viết code thì vẫn rơi về "sổ tự tạo".
 
 - **Một yêu cầu đang xây cho mỗi HTX** (trạng thái `new`, `asking`, `spec_proposed`, `spec_approved`, `building`). Tối đa 5 câu hỏi (mỗi câu tối đa 160 ký tự); mô tả yêu cầu 5 đến 500 ký tự.
 - **Chọn cách rẻ nhất:** bật app có sẵn trong kho, rồi mẫu Sổ tự tạo, rồi mới viết mã. Chỉ cấu hình Ollama thì chỉ có hai cách đầu.

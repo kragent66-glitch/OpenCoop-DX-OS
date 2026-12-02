@@ -34,12 +34,20 @@ M11_BASE_SQL="(select sum(coalesce(actual_weight_kg, estimated_weight_kg)) from 
   and harvest_date >= $M11_LY_START_SQL and harvest_date < $M11_LY_START_SQL + interval '3 months')"
 M11_PLAN_ROWS="select proposal_id from platform.strategy_plans where htx_code='TC' and proposal_id is not null and (season = $M11_SEASON_SQL or created_at >= '$M11_T0')"
 M11_HARVEST=""
+M11_ST_LOT="SMOKE-M11-ST-1"
 M11_NOTICE=""
 
 # Restores what this smoke changed: the plans of the run and their proposals and messages, the harvest and the notice, the
 # campaigns and runs of the run, the lot and the parcel. The agent itself is left to llm_cleanup. The EXIT trap of
 # smoke-autopilot is replaced, so this one chains it after its own cleanup.
 strategy_cleanup() {
+  local st_rows="select proposal_id from platform.strategy_plans where htx_code='ST' and proposal_id is not null and created_at >= '$M11_T0'"
+  psql_app "delete from platform.telegram_outbox where proposal_id in ($st_rows)" >/dev/null 2>&1 || true
+  psql_app "delete from platform.telegram_conversations where proposal_id in ($st_rows)" >/dev/null 2>&1 || true
+  psql_app "delete from platform.agent_proposals where id in ($st_rows)" >/dev/null 2>&1 || true
+  psql_app "delete from platform.strategy_plans where htx_code='ST' and created_at >= '$M11_T0'" >/dev/null 2>&1 || true
+  psql_app "delete from platform.agent_runs where htx_code='ST' and agent='strategy' and started_at >= '$M11_T0'" >/dev/null 2>&1 || true
+  psql_app "delete from app_shrimp_farm.harvests where htx_code='ST' and lot_code='$M11_ST_LOT'" >/dev/null 2>&1 || true
   local rows="select id from platform.agent_proposals where id in ('${M11_HARVEST:-$M11_NONE}','${M11_NOTICE:-$M11_NONE}') or id in ($M11_PLAN_ROWS) or subject_ids && array['$M11_PARCEL']"
   psql_app "delete from platform.telegram_outbox where proposal_id in ($rows) or (chat_id=$TG_OWNER and created_at >= '$M11_T0')" >/dev/null 2>&1 || true
   psql_app "delete from platform.telegram_conversations where proposal_id in ($rows)" >/dev/null 2>&1 || true
@@ -142,3 +150,58 @@ wait_psql "select count(*) from platform.campaign_items i join platform.campaign
   || fail "no TC campaign for today with both proposals within 180 s"
 assert_eq "$(psql_app "select i.proposal_id from platform.campaign_items i join platform.campaigns c on c.id = i.campaign_id where c.htx_code='TC' and c.day = $M11_DAY_SQL and i.position = 1")" "$M11_HARVEST" \
   "the campaign after the adoption puts the harvest item first"
+
+# A cooperative without tea (v2.5 Batch 4): ST grows shrimp. The core knows no shrimp: the goal comes from the shrimp-farm
+# manifest (`strategy:` in 0.8.0), so ST is offered `shrimp-farm.harvest_kg` and no tea key. shrimp-farm stays installed for ST
+# by smoke-app-actions.sh until the EXIT trap, so this block only reads and posts; it skips when that block was skipped.
+if [ "$(./dxos list 2>/dev/null | cut -f1 | grep -cx 'shrimp-farm' || true)" = "0" ]; then
+  echo "SKIP: shrimp-farm is not installed for ST (the app actions smoke did not run)"
+else
+  M11_ST_AT=$(client_token ST)
+  [ -n "$M11_ST_AT" ] || fail "agent token for ST is empty (strategy smoke); ./dxos agent enable ST first"
+  # Prints "<status> <body>" of a call to an internal route as the ST agent.
+  m11_st_call() {  # <method> <path> [body json]
+    $COMPOSE exec -T web node -e '
+const [token, method, path, body] = process.argv.slice(1);
+fetch("http://apisix:9081" + path, {
+  method,
+  headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+  body: body || undefined,
+}).then(async (res) => { console.log(res.status + " " + (await res.text())); })
+  .catch((err) => { console.error(err); process.exit(1); });' "$M11_ST_AT" "$@"
+  }
+  M11_ST_SEASON=$(psql_app "select $M11_SEASON_SQL")
+  # One harvest lot of ST in the same quarter last year (Vietnam date, ten days in), so shrimp-farm reports a last-year figure
+  # (figures.go sums weight_kg of harvested_on in [quarter start, next quarter start)). strategy_cleanup deletes it.
+  M11_ST_POND=$(psql_app "select code from app_shrimp_farm.ponds where htx_code='ST' order by code limit 1")
+  [ -n "$M11_ST_POND" ] || fail "ST has no shrimp-farm pond (strategy smoke); smoke-app-actions seeds them"
+  psql_app "delete from app_shrimp_farm.harvests where htx_code='ST' and lot_code='$M11_ST_LOT'" >/dev/null
+  psql_app "insert into app_shrimp_farm.harvests (htx_code, lot_code, pond_code, harvested_on, weight_kg, size_per_kg)
+    values ('ST', '$M11_ST_LOT', '$M11_ST_POND', ($M11_LY_START_SQL + interval '10 days')::date, 1000, 60)" >/dev/null
+  # A11 may have drafted ST's plan already (it runs on start): drop only drafts of this season and their open adopt proposals,
+  # never an adopted plan, so the POST below answers 201 with the shrimp goal.
+  M11_ST_DRAFT_ROWS="select proposal_id from platform.strategy_plans where htx_code='ST' and season='$M11_ST_SEASON' and status='draft' and proposal_id is not null"
+  psql_app "delete from platform.telegram_outbox where proposal_id in ($M11_ST_DRAFT_ROWS)" >/dev/null
+  psql_app "delete from platform.telegram_conversations where proposal_id in ($M11_ST_DRAFT_ROWS)" >/dev/null
+  psql_app "delete from platform.agent_proposals where id in ($M11_ST_DRAFT_ROWS)" >/dev/null
+  psql_app "delete from platform.strategy_plans where htx_code='ST' and season='$M11_ST_SEASON' and status='draft'" >/dev/null
+  M11_ST_IN="$(m11_st_call GET "/api/internal/agent/strategy/inputs?season=$M11_ST_SEASON")"
+  assert_eq "${M11_ST_IN%% *}" "200" "ST reads its strategy inputs"
+  M11_ST_IN="${M11_ST_IN#* }"
+  assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '[.data.goals[].key] | index("shrimp-farm.harvest_kg") != null')" "true" \
+    "ST (no tea) is offered the plugin goal shrimp-farm.harvest_kg"
+  assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '[.data.goals[].key | select(. == "yield_kg" or . == "diseased_parcel_rate" or . == "shop_revenue_vnd")] | length')" "0" \
+    "ST is offered no tea goal (the tea pack is off)"
+  assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '[.data.goals[].key] | index("journal_on_time_rate") != null')" "true" \
+    "ST is still offered the core goal journal_on_time_rate"
+  assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '(.data.last_year["shrimp-farm.harvest_kg"] // 0) >= 1000')" "true" \
+    "last year's shrimp harvest figure includes the seeded lot"
+  M11_ST_PLAN="$(m11_st_call POST /api/internal/agent/strategy/plans \
+    "$(jq -nc --arg season "$M11_ST_SEASON" '{season: $season, goals: [{key: "shrimp-farm.harvest_kg", target: 1200}], priorities: ["Kiểm thử HTX không chè"], initiatives: [], run_id: null}')")"
+  case "${M11_ST_PLAN%% *}" in
+    201) pass "ST's plan with shrimp-farm.harvest_kg is accepted" ;;
+    *) fail "ST's plan with shrimp-farm.harvest_kg was refused: ${M11_ST_PLAN:0:200}" ;;
+  esac
+  assert_eq "$(psql_app "select count(*) >= 1 from platform.strategy_plans p, jsonb_array_elements(p.goals) g where p.htx_code='ST' and p.season='$M11_ST_SEASON' and g->>'key'='shrimp-farm.harvest_kg'")" "t" \
+    "the plan of ST holds the goal shrimp-farm.harvest_kg"
+fi

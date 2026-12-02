@@ -143,3 +143,22 @@ func TestPGStoppedOrchardTakesNoTicketOrLog(t *testing.T) {
 		t.Errorf("TC ticket: %v", err)
 	}
 }
+
+func TestPGIntakeWeightIsHalfOpenAndPerCooperative(t *testing.T) {
+	store, orchard, _ := pgIntakeFixture(t)
+	ctx := context.Background()
+	if kg, err := store.IntakeWeight(ctx, "BT", day("2026-10-01"), day("2027-01-01")); err != nil || kg != nil {
+		t.Fatalf("no rows = %v, %v", kg, err)
+	}
+	for on, kg := range map[string]float64{"2026-09-30": 1000, "2026-10-01": 100, "2026-12-31": 20, "2027-01-01": 1000} {
+		_, err := store.CreateTicket(ctx, "BT", Ticket{OrchardID: orchard.ID, Market: "VN", Grade: "G1", HarvestedOn: day(on), WeightKg: kg, RecordedBySub: "o1"},
+			func(IntakeFacts) error { return nil })
+		check(t, err)
+	}
+	if kg, err := store.IntakeWeight(ctx, "BT", day("2026-10-01"), day("2027-01-01")); err != nil || kg == nil || *kg != 120 {
+		t.Errorf("Q4 = %v, %v", kg, err)
+	}
+	if kg, _ := store.IntakeWeight(ctx, "TC", day("2026-10-01"), day("2027-01-01")); kg != nil {
+		t.Errorf("another cooperative = %v", *kg)
+	}
+}
