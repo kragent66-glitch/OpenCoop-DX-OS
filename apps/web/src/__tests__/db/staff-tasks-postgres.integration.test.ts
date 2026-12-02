@@ -268,17 +268,73 @@ maybe('staff tasks on a real Postgres', () => {
     await proposal(executed, 'executed')
     const taskProposal = await proposal(withTask, 'executed')
     await tasks.createFromApproval(newTask(taskProposal, { htxCode: C, sourceSessionId: withTask, assigneeRef: 'E1' }))
+    // A live roster task waits for the staff app with its proposal in sent_to_staff_app.
+    await prisma.$executeRaw`UPDATE platform.agent_proposals SET status = 'sent_to_staff_app' WHERE id = ${taskProposal}::uuid`
     await prisma.$executeRaw`UPDATE platform.chat_sessions SET assigned_to = 'kc-1' WHERE id = ${older}::uuid`
     await prisma.$executeRaw`INSERT INTO platform.chat_messages (session_id, htx_code, turn_index, role, content) VALUES (${older}::uuid, ${C}, 1, 'staff', 'xin chào')`
     await prisma.$executeRaw`UPDATE platform.chat_messages SET created_at = now() WHERE session_id = ${older}::uuid`
 
+    // A complaint keeps its own rule: an assigned complaint the staff already answered is still a candidate.
+    const answeredComplaint = await session(C, 'cs', 'handed_off', 6, 'complaint')
+    await prisma.$executeRaw`UPDATE platform.chat_sessions SET assigned_to = 'kc-2' WHERE id = ${answeredComplaint}::uuid`
+
     const found = await sessions.careTaskCandidates(C, 20)
-    expect(found.map((f) => f.sessionId)).toEqual([complaint, legacy, older, executed, expiredSession])
-    expect(found[0]).toMatchObject({ reason: 'complaint', channel: 'zalo', staffReplied: false, assignedTo: null, topicVi: '' })
-    expect(found[1].reason).toBeNull()
-    expect(found[1].topicVi).toBe(topic.slice(0, 80))
-    expect(found[2]).toMatchObject({ staffReplied: true, assignedTo: 'kc-1' })
+    // `older` is assigned and answered by the staff: the SQL leaves it out, as the agent would skip it anyway.
+    expect(found.map((f) => f.sessionId)).toEqual([answeredComplaint, complaint, legacy, executed, expiredSession])
+    expect(found[0]).toMatchObject({ reason: 'complaint', assignedTo: 'kc-2' })
+    expect(found[1]).toMatchObject({ reason: 'complaint', channel: 'zalo', staffReplied: false, assignedTo: null, topicVi: '' })
+    expect(found[2].reason).toBeNull()
+    expect(found[2].topicVi).toBe(topic.slice(0, 80))
     expect(await sessions.careTaskCandidates(C, 2)).toHaveLength(2)
     await clean()
+  })
+
+  it('careTaskCandidates is not starved by chats the agent always skips, and a dead roster task does not block its chat', async () => {
+    const C = `${HTX}D`
+    const clean = async () => {
+      await prisma.$executeRaw`DELETE FROM platform.staff_tasks WHERE htx_code = ${C}`
+      await prisma.$executeRaw`DELETE FROM platform.agent_proposals WHERE htx_code = ${C}`
+      await prisma.$executeRaw`DELETE FROM platform.chat_sessions WHERE htx_code = ${C}`
+    }
+    await clean()
+    const session = async (reason: string, ageHours: number, assigned: string | null = null) =>
+      (await prisma.$queryRaw<{ id: string }[]>`
+        INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind, status, handed_off_at, handoff_reason, assigned_to, last_message_at)
+        VALUES (${C}, 'zalo', ${`z-${Math.random()}`}, 'cs', 'handed_off', now() - ${ageHours} * interval '1 hour', ${reason}, ${assigned}, now()) RETURNING id::text AS id`)[0].id
+    // 25 older chats the agent skips (assigned, taken over, answered), then the one real candidate.
+    for (let i = 0; i < 9; i++) await session('needs_human', 50 + i, 'kc-1')
+    for (let i = 0; i < 8; i++) await session('staff_takeover', 40 + i)
+    for (let i = 0; i < 8; i++) {
+      const id = await session('timeout', 30 + i)
+      await prisma.$executeRaw`INSERT INTO platform.chat_messages (session_id, htx_code, turn_index, role, content, created_at) VALUES (${id}::uuid, ${C}, 1, 'staff', 'đã trả lời', now())`
+    }
+    const real = await session('needs_human', 1)
+    expect((await sessions.careTaskCandidates(C, 20)).map((f) => f.sessionId)).toEqual([real])
+
+    // A roster task whose proposal expired and was never acknowledged is dead: it must not block the chat forever.
+    const deadProposal = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, status, dedupe_key, expires_at)
+      VALUES (${C}, 'staff', 'staff.task.create', '{}'::jsonb, 'x', '{"rows":[],"sha256":"e"}'::jsonb, 'medium', 'sent_to_staff_app', ${`k${Math.random()}`}, now() - interval '1 hour')
+      RETURNING id::text AS id`
+    await tasks.createFromApproval(newTask(deadProposal[0].id, { htxCode: C, sourceSessionId: real }))
+    expect((await sessions.careTaskCandidates(C, 20)).map((f) => f.sessionId)).toEqual([real])
+    await prisma.$executeRaw`UPDATE platform.agent_proposals SET expires_at = now() + interval '1 hour' WHERE id = ${deadProposal[0].id}::uuid`
+    expect(await sessions.careTaskCandidates(C, 20)).toEqual([])
+    await clean()
+  })
+
+  it('lists done tasks by finished time, newest first', async () => {
+    const C = `${HTX}E`
+    await prisma.$executeRaw`DELETE FROM platform.staff_tasks WHERE htx_code = ${C}`
+    const row = async (title: string, due: string, doneAgo: string) =>
+      prisma.$executeRaw`
+        INSERT INTO platform.staff_tasks (htx_code, title_vi, due_date, assignee_kind, assignee_ref, assignee_name, source_kind, status, closed_reason, done_at, updated_at, proposal_id)
+        VALUES (${C}, ${title}, ${due}::date, 'user', 'u1', 'U', 'care.handoff', 'done', 'done', now() - ${doneAgo}::interval, now() - ${doneAgo}::interval, gen_random_uuid())`
+    await row('xa', '2026-01-01', '5 days')
+    await row('moi', '2026-12-30', '1 hour') // later due date but finished long ago would sort wrong by due date
+    await row('giua', '2026-06-01', '2 days')
+    const list = await tasks.list(C, { statuses: ['done'] })
+    expect(list.map((t) => t.titleVi)).toEqual(['moi', 'giua', 'xa'])
+    await prisma.$executeRaw`DELETE FROM platform.staff_tasks WHERE htx_code = ${C}`
   })
 })

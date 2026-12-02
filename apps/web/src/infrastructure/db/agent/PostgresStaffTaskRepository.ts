@@ -110,11 +110,14 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
 
   async list(htxCode: string, filter: StaffTaskFilter): Promise<StaffTask[]> {
     const limit = Math.min(filter.limit ?? LIST_LIMIT, LIST_LIMIT)
+    // A done-only list shows the latest finished work first, so it is still visible inside the limit.
+    const doneOnly = filter.statuses.length > 0 && filter.statuses.every((s) => s === 'done')
+    const order = doneOnly ? Prisma.sql`done_at DESC NULLS LAST, id ASC` : Prisma.sql`due_date ASC, created_at ASC, id ASC`
     const rows = await prisma.$queryRaw<TaskRow[]>`
       SELECT ${COLUMNS} FROM platform.staff_tasks
       WHERE htx_code = ${htxCode} AND status = ANY(${[...filter.statuses]}::text[])
         AND (${filter.assigneeUserId ?? null}::text IS NULL OR (assignee_kind = 'user' AND assignee_ref = ${filter.assigneeUserId ?? null}))
-      ORDER BY due_date ASC, created_at ASC, id ASC
+      ORDER BY ${order}
       LIMIT ${limit}
     `
     return rows.map(toTask)
