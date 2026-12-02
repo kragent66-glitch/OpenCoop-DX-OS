@@ -11,29 +11,30 @@ import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository
 import type { StrategyPlanRepository } from '@/domain/agent/ports/StrategyPlanRepository'
 import type { EvidenceRow } from '@/domain/agent/proposal'
 import {
-  GOAL_DEFS,
-  GOAL_KEYS,
+  GOAL_KEY_PATTERN,
   INITIATIVE_KINDS,
   SEASON_PATTERN,
   goalWarnings,
   sameQuarterLastYear,
   type Figures,
+  type GoalDef,
   type PlanGoal,
 } from '@/domain/agent/strategy'
-import { ValidationError } from '@/domain/errors'
+import { UnprocessableError, ValidationError } from '@/domain/errors'
 
 const MAX_ITEMS = 5
+const MAX_GOALS = 24
 const MAX_TEXT = 160
 
 /**
- * Body of `POST /api/internal/agent/strategy/plans` (contract C3). A goal's label, unit, direction and baseline are
- * the web's own, so only the key and the target are read from the agent.
+ * Body of `POST /api/internal/agent/strategy/plans` (contract C6). A goal's label, unit, direction, cumulative flag and baseline
+ * are the web's own, so only the key and the target are read from the agent; any other field it sends is dropped.
  */
 export const createStrategyPlanSchema = z.object({
   season: z.string().regex(SEASON_PATTERN),
   goals: z
-    .array(z.object({ key: z.enum(GOAL_KEYS), target: z.number().finite().min(0) }))
-    .max(GOAL_KEYS.length)
+    .array(z.object({ key: z.string().regex(GOAL_KEY_PATTERN), target: z.number().finite().min(0) }))
+    .max(MAX_GOALS)
     .refine((goals) => new Set(goals.map((g) => g.key)).size === goals.length, { message: 'Mục tiêu bị lặp' }),
   priorities: z.array(z.string().trim().min(1).max(MAX_TEXT)).max(MAX_ITEMS),
   initiatives: z.array(z.object({ kind: z.enum(INITIATIVE_KINDS), title_vi: z.string().trim().min(1).max(MAX_TEXT) })).max(MAX_ITEMS),
@@ -47,6 +48,8 @@ export type CreateStrategyPlanResult = { existing: true } | { existing: false; i
 export interface CreateStrategyPlanDeps {
   plans: Pick<StrategyPlanRepository, 'insertDraftIfNone' | 'remove' | 'linkProposal' | 'findById'>
   proposals: Pick<ProposalRepository, 'create' | 'createdSince'>
+  /** The goals the cooperative has now; a plan may name only these. */
+  goals(htxCode: string): Promise<GoalDef[]>
   /** The season's figures; the baseline of every goal is last year's same quarter. */
   figures(htxCode: string, season: string): Promise<Figures>
   runOwned(htxCode: string, runId: string): Promise<boolean>
@@ -65,11 +68,13 @@ export class CreateStrategyPlanUseCase {
     if (body.run_id && !(await this.deps.runOwned(htxCode, body.run_id))) throw new ValidationError('INVALID_RUN_ID')
 
     const lastYear = await this.deps.figures(htxCode, sameQuarterLastYear(body.season))
+    const defs = new Map((await this.deps.goals(htxCode)).map((def) => [def.key, def]))
     const goals: PlanGoal[] = body.goals.map((goal) => {
-      const baseline = lastYear[goal.key]
+      const def = defs.get(goal.key)
+      if (!def) throw new UnprocessableError('UNKNOWN_GOAL', `Chỉ tiêu ${goal.key} không có ở hợp tác xã này`)
+      const baseline = lastYear[goal.key] ?? null
       if (baseline === null) throw new ValidationError('INVALID_GOAL')
-      const def = GOAL_DEFS[goal.key]
-      return { key: goal.key, label_vi: def.labelVi, unit_vi: def.unitVi, baseline, target: goal.target, direction: def.direction }
+      return { key: goal.key, label_vi: def.labelVi, unit_vi: def.unitVi, baseline, target: goal.target, direction: def.direction, cumulative: def.cumulative }
     })
 
     const stored = await this.deps.plans.insertDraftIfNone({

@@ -1,20 +1,35 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-export const GOAL_KEYS = ['yield_kg', 'journal_on_time_rate', 'diseased_parcel_rate', 'shop_revenue_vnd'] as const
-export type GoalKey = (typeof GOAL_KEYS)[number]
+/** `journal_on_time_rate`, or a plugin's `<app_id>.<key>`. */
+export const GOAL_KEY_PATTERN = /^[a-z_]{2,40}$|^[a-z0-9-]{2,40}\.[a-z0-9_]{2,40}$/
+export type GoalKey = string
 export type GoalDirection = 'up' | 'down'
 
-/** What a goal is called and which way is better; the figures themselves come from `seasonFigures`. */
-export const GOAL_DEFS: Readonly<Record<GoalKey, { labelVi: string; unitVi: string; direction: GoalDirection }>> = {
-  yield_kg: { labelVi: 'Sản lượng', unitVi: 'kg', direction: 'up' },
-  journal_on_time_rate: { labelVi: 'Nhật ký đúng hạn', unitVi: '%', direction: 'up' },
-  diseased_parcel_rate: { labelVi: 'Thửa có bệnh', unitVi: '%', direction: 'down' },
-  shop_revenue_vnd: { labelVi: 'Doanh thu cửa hàng', unitVi: 'đồng', direction: 'up' },
+/** What a goal is called and which way is better; the figures themselves come from the goal sources. */
+export interface GoalDef {
+  key: GoalKey
+  labelVi: string
+  unitVi: string
+  direction: GoalDirection
+  /** True when the figure adds up over the quarter, so a target is pro-rated; a rate is compared as it stands. */
+  cumulative: boolean
 }
 
-/** The campaign goal an item serves when the plan raises this goal (contract C6); the shop has none. */
-export const CAMPAIGN_GOAL_OF_SEASON_GOAL: Readonly<Partial<Record<GoalKey, string>>> = {
+/** The one goal every cooperative has; null when it has no journals. */
+export const CORE_GOAL_DEFS: readonly GoalDef[] = [
+  { key: 'journal_on_time_rate', labelVi: 'Nhật ký đúng hạn', unitVi: '%', direction: 'up', cumulative: false },
+]
+
+/** The built-in `tea-core` pack's goals: keys and definitions unchanged, so approved plans and A9/A10 keep working. */
+export const TEA_GOAL_DEFS: readonly GoalDef[] = [
+  { key: 'yield_kg', labelVi: 'Sản lượng', unitVi: 'kg', direction: 'up', cumulative: true },
+  { key: 'diseased_parcel_rate', labelVi: 'Thửa có bệnh', unitVi: '%', direction: 'down', cumulative: false },
+  { key: 'shop_revenue_vnd', labelVi: 'Doanh thu cửa hàng', unitVi: 'đồng', direction: 'up', cumulative: true },
+]
+
+/** The campaign goal an item serves when the plan raises this goal (contract C6); the shop and plugins have none. */
+export const CAMPAIGN_GOAL_OF_SEASON_GOAL: Readonly<Record<string, string | undefined>> = {
   yield_kg: 'harvest',
   diseased_parcel_rate: 'inspection',
   journal_on_time_rate: 'journal_backlog',
@@ -32,6 +47,8 @@ export interface PlanGoal {
   baseline: number
   target: number
   direction: GoalDirection
+  /** Absent on plans stored before plugin goals; then the tea definition decides. */
+  cumulative?: boolean
 }
 
 export interface PlanInitiative {

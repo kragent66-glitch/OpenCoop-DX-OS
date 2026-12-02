@@ -8,7 +8,7 @@ import { PrismaAgentSettingsRepository } from '@/infrastructure/db/agent/PrismaA
 import { PrismaImprovementRepository } from '@/infrastructure/db/agent/PrismaImprovementRepository'
 import { PrismaImprovementStatsReader } from '@/infrastructure/db/agent/PrismaImprovementStatsReader'
 import { PrismaStrategyPlanRepository } from '@/infrastructure/db/agent/PrismaStrategyPlanRepository'
-import { seasonFigures } from '@/application/agent/strategy/season-figures'
+import { seasonFigures } from '@/application/agent/strategy/goal-sources'
 import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
@@ -20,7 +20,7 @@ async function getInternalImprovementInputs(request: Request) {
     improvements: new PrismaImprovementRepository(),
     stats: new PrismaImprovementStatsReader(),
     settings: new PrismaAgentSettingsRepository(),
-    strategy: { plans: new PrismaStrategyPlanRepository(), figures: (htxCode, season) => seasonFigures(htxCode, season) },
+    strategy: { plans: new PrismaStrategyPlanRepository(), figures: async (htxCode, season) => (await seasonFigures(htxCode, season)).figures },
   }).execute(caller.htxCode, week)
   return NextResponse.json({ data: inputs })
 }

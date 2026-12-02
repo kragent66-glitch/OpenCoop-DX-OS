@@ -3,22 +3,25 @@
 
 import { NextResponse } from 'next/server'
 import { StrategyInputsUseCase } from '@/application/agent/strategy/StrategyInputsUseCase'
-import { seasonFigures } from '@/application/agent/strategy/season-figures'
+import { goalDefs, seasonFigures } from '@/application/agent/strategy/goal-sources'
 import { SEASON_PATTERN } from '@/domain/agent/strategy'
 import { ValidationError } from '@/domain/errors'
 import { PrismaStrategyPlanRepository } from '@/infrastructure/db/agent/PrismaStrategyPlanRepository'
+import { demandSignals } from '@/infrastructure/db/workflow-core/demand-signals'
 import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { labsOnly } from '@/lib/labs'
 
-/** The figures A11 reads before it drafts a season (contract C3). */
+/** The figures A11 reads before it drafts a season (contract C6). */
 async function getInternalStrategyInputs(request: Request) {
   const caller = await requireAgentCaller(request)
   const season = new URL(request.url).searchParams.get('season') ?? ''
   if (!SEASON_PATTERN.test(season)) throw new ValidationError('INVALID_SEASON')
   const inputs = await new StrategyInputsUseCase({
     plans: new PrismaStrategyPlanRepository(),
+    goals: (htxCode) => goalDefs(htxCode),
     figures: (htxCode, forSeason) => seasonFigures(htxCode, forSeason),
+    demand: demandSignals,
   }).execute(caller.htxCode, season)
   return NextResponse.json({ data: inputs })
 }
