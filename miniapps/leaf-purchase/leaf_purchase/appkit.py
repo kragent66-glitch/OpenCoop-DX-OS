@@ -5,6 +5,7 @@
 import base64
 import csv
 import hmac
+import inspect
 import io
 import json
 import logging
@@ -18,7 +19,9 @@ from typing import Iterable, Sequence
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
-from starlette.responses import PlainTextResponse, Response
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import get_route_path
 
 PAGE_SIZE = 25
@@ -269,3 +272,48 @@ def read_claims(authorization: str | None, headers=None, check: bool = False) ->
         # An odd claim means no roles, never a crash.
         roles=tuple(r for r in ROLES if r in roles) if isinstance(roles, list) else (),
     )
+
+
+def _internal_call(request: Request, needs_event_id: bool):
+    """(htx_code, event_id) of a call from the web's actor client, or the 401/403 response that refuses it."""
+    authorization = request.headers.get("authorization", "")
+    try:
+        payload = authorization.removeprefix("Bearer ").split(".")[1]
+        data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (IndexError, ValueError):
+        data = None
+    if not authorization.startswith("Bearer ") or not isinstance(data, dict) or not data.get("sub"):
+        return PlainTextResponse("Unauthorized", status_code=401)
+    if data.get("azp") != ACTOR_CLIENT:
+        return PlainTextResponse("Forbidden", status_code=403)
+    htx, event_id = request.headers.get("x-dxos-htx", ""), request.headers.get("x-dxos-event-id", "")
+    if not _ACTING_HTX.fullmatch(htx) or (needs_event_id and not (event_id and len(event_id) <= 128)):
+        return PlainTextResponse("Unauthorized", status_code=401)
+    return htx, event_id
+
+
+def _internal_endpoint(handler, needs_event_id: bool):
+    async def endpoint(request: Request):
+        checked = _internal_call(request, needs_event_id)
+        if isinstance(checked, Response):
+            return checked
+        args = checked if needs_event_id else checked[:1]
+        result = await handler(request, *args) if inspect.iscoroutinefunction(handler) else await run_in_threadpool(handler, request, *args)
+        return result if isinstance(result, Response) else JSONResponse(result)
+
+    return endpoint
+
+
+def receive_event(handler):
+    """A route endpoint for an outbox event the web relays (`events.receive`): POST only, the actor client's token,
+    a valid X-Dxos-Htx and a non-empty X-Dxos-Event-Id. Calls `handler(request, htx_code, event_id)` (sync or async);
+    a dict or list it returns becomes JSON. Write `received_events(event_id)` in the same transaction as the effect.
+    """
+    return _internal_endpoint(handler, True)
+
+
+def serve_read(handler):
+    """A route endpoint for an app read (`reads.provide`): the actor client's token and a valid X-Dxos-Htx.
+    Calls `handler(request, htx_code)` (sync or async); answer only for that HTX.
+    """
+    return _internal_endpoint(handler, False)

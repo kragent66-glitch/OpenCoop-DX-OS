@@ -405,6 +405,44 @@ Trên route cần đăng nhập, app nhận `Authorization: Bearer <access token
 
 **tea-shop 0.4.0:** sản phẩm có thêm `lot_id` (lô `QR_EXPORTED` của HTX, chọn từ `sellable-lots`) và `pack_net_g` (gam tịnh mỗi gói), cùng có hoặc cùng rỗng (`migrations/003_core_lots.sql`, kèm `orders.core_order_no`). Khi trưởng HTX xác nhận đơn, app ghi đơn lẻ vào sổ bán hàng của lõi trước rồi mới chuyển `CONFIRMED`; lô không đủ (409 `LOT_STOCK_SHORT`) hoặc lõi không trả lời thì đơn giữ nguyên trạng thái và trang báo lỗi. Huỷ đơn đã ghi gọi huỷ ở lõi trước để trả lại tồn lô. Đơn không có dòng gắn lô không gọi lõi. Cấu hình: biến `DXOS_CORE_INTERNAL_URL`. Chi tiết ở README của app.
 
+### Nhận sự kiện liên-plugin và phục vụ đọc nội bộ (từ v1.44.0)
+
+App khai `events.receive` hoặc `reads.provide` nhận request từ **web**, không từ người dùng: token là của client `dxos-apps-actor`, kèm `X-Dxos-Htx` (HTX lấy từ header này, không từ token), và với sự kiện còn có `X-Dxos-Event-Id`. Cả hai route là loại riêng, không dùng chung với route người dùng, agent hay actor duyệt đề xuất.
+
+**Python (appkit):** `app.post("/events/x")(appkit.receive_event(handler))` gọi `handler(request, htx_code, event_id)`; `app.get("/internal/reads/y")(appkit.serve_read(handler))` gọi `handler(request, htx_code)`. Handler đồng bộ hay `async` đều được, trả `dict`/`list` thì thành JSON. Token không phải của `dxos-apps-actor` trả 403; thiếu token, `X-Dxos-Htx` hợp lệ hay (với sự kiện) `X-Dxos-Event-Id` trả 401.
+
+**Go (theo `miniapps/rice-coop/server.go`):** thêm hai loại route vào `routeKind` và nhánh actor của `readClaims`:
+
+```go
+const (
+	eventRoute routeKind = iota + 10 // the web relaying an outbox event: actor token, X-Dxos-Htx, X-Dxos-Event-Id
+	readRoute                        // the web relaying an app read: actor token, X-Dxos-Htx
+)
+
+// inside readClaims, where payload.Azp == actorClient:
+if kind == eventRoute || kind == readRoute {
+	htx := header.Get("X-Dxos-Htx")
+	if !htxPattern.MatchString(htx) || (kind == eventRoute && (header.Get("X-Dxos-Event-Id") == "" || len(header.Get("X-Dxos-Event-Id")) > 128)) {
+		return Claims{}, false
+	}
+	return Claims{Sub: payload.Sub, Htx: htx, Actor: true}, true
+}
+```
+
+Trong `protected`, hai loại này giống `actorRoute`: token không phải của actor thì 403. `knownRoles` có thêm `accountant`. Mọi truy vấn lọc theo `claims.Htx` lấy từ header.
+
+**Chống trùng sự kiện (giao ít nhất một lần):** mỗi app nhận sự kiện có bảng
+
+```sql
+CREATE TABLE received_events (
+  event_id    text PRIMARY KEY,
+  topic       text NOT NULL,
+  received_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+Trong **cùng giao dịch** với tác động nghiệp vụ: `INSERT INTO received_events ... ON CONFLICT (event_id) DO NOTHING`; không chèn được dòng nào (đã có) thì dừng và trả 2xx, không làm gì thêm. Lỗi giữa chừng thì giao dịch hoàn tác cả hai, nên lần gửi lại vẫn chạy đủ. Sự kiện hợp lệ nhưng app không cần xử lý cũng trả 2xx; chỉ lỗi vĩnh viễn thật mới trả 4xx (web đổi thành 422 và cảnh báo trưởng HTX).
+
 ## 4. Giao diện: HTML không script
 
 - Trang render phía server, chỉ HTML và form, không JavaScript.
