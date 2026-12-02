@@ -45,6 +45,36 @@ const FORMAT_CHARS = re('\\p{Cf}', 'g')
 const fmtPrice = (vnd: number) => `${String(vnd).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}đ`
 const fmtDay = (iso: string) => iso.split('-').reverse().join('/')
 
+const LETTER = re('\\p{L}')
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * A product's own name and pack from the catalogue ("Hộp 500g", "Chè loại 1") are words of the grounding, not amounts the model made up:
+ * they are taken out before the allowlist runs. Only an exact match counts, and a value with no letter or under three characters never does.
+ */
+function withoutCatalogueWords(text: string, g: CareGrounding): string {
+  const words = g.products
+    .flatMap((p) => [p.name, p.pack])
+    .map((w) => (w ?? '').trim())
+    .filter((w) => w.length >= 3 && LETTER.test(w))
+    .sort((a, b) => b.length - a.length)
+  // The rest of the text is left exactly as written, so the allowlist still sees its raw form (a Roman numeral is not folded to letters).
+  // A match becomes a plain word, not a space: "oolong.vn" must still read as a domain ("sp.vn"), and "oolong:x" as a scheme.
+  return words.reduce((out, w) => out.replace(re(escapeRe(w), 'gi'), 'sp'), text)
+}
+
+// Health, pregnancy, children and food-safety questions go to a person (spec 2.2: the AI never advises on them). Words whose unaccented
+// form is also an everyday word ("thuốc"/"thuộc", "dạ dày"/"đã đầy", "dư lượng"/"đủ lượng", "có hại"/"có hai") are matched with their accents only.
+const HEALTH_ACCENTED = re('(?<!\\p{L})(?:thuốc|dạ dày|thai kỳ|thai phụ|trẻ em|trẻ nhỏ|em bé|an toàn thực phẩm|dư lượng|chữa|có hại|độc hại|tim mạch|mất ngủ|sức khỏe|sức khoẻ)(?!\\p{L})')
+const HEALTH_PLAIN = re('(?<!\\p{L})(?:ba bau|mang thai|co thai|thai ky|thai phu|benh|tieu duong|huyet ap|tim mach|mat ngu|di ung|ngo doc|suc khoe|tac dung phu|bac si|cho con bu|tre em|tre nho|an toan thuc pham)(?!\\p{L})')
+const stripAccents = (text: string) => text.normalize('NFD').replace(re('\\p{M}', 'g'), '').replace(/đ/g, 'd')
+
+/** True when the customer asks about health, pregnancy, children or food safety, with or without accents. */
+export function isHealthQuestion(text: string): boolean {
+  const folded = text.replace(FORMAT_CHARS, '').normalize('NFKC').toLowerCase()
+  return HEALTH_ACCENTED.test(folded) || HEALTH_PLAIN.test(stripAccents(folded))
+}
+
 /** Plain words only: no digit, currency, amount word, handle, domain or scheme once format characters are gone and the text is NFKC. */
 function plainWords(outside: string): boolean {
   const clean = outside.replace(FORMAT_CHARS, '')
@@ -61,7 +91,7 @@ export function isPlainText(text: string): boolean {
 
 function renderOne(part: string, g: CareGrounding, sessionId: string, products: string[]): string | { reason: Exclude<RenderResult, { ok: true }>['reason'] } {
   if (!part.trim()) return { reason: 'empty' }
-  const outside = part.replace(PLACEHOLDER, ' ')
+  const outside = withoutCatalogueWords(part.replace(PLACEHOLDER, ' '), g)
   if (BRACES.test(outside.replace(FORMAT_CHARS, '').normalize('NFKC'))) return { reason: 'malformed' }
   if (outside.replace(FORMAT_CHARS, '').normalize('NFKC').toLowerCase().indexOf(REDACTION_MARK.normalize('NFKC')) >= 0) return { reason: 'redacted' }
   if (!plainWords(outside)) return { reason: 'forbidden_text' }

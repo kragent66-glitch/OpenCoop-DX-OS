@@ -21,6 +21,7 @@ CA_REPLY_STAFF="Dạ, HTX xin chào anh chị ($CA_MARK)."
 CA_SID=""
 # Empty when TC has no customer_care row; otherwise its enabled flag ('t' or 'f'), put back at cleanup.
 CA_PRIOR=$(psql_app "select enabled from platform.agent_settings where htx_code='TC' and agent='customer_care'")
+CA_PRIOR_CHOICE=$(psql_app "select provider || '|' || coalesce(model, '') from platform.agent_settings where htx_code='TC' and agent='customer_care'")
 CA_T0=$(psql_app "select now()")
 
 # Restores what this smoke changed. The customer's session goes first: its messages and care requests follow it
@@ -33,7 +34,7 @@ care_rows_cleanup() {
 care_cleanup() {
   care_rows_cleanup
   if [ -n "$CA_PRIOR" ]; then
-    psql_app "update platform.agent_settings set enabled='$CA_PRIOR' where htx_code='TC' and agent='customer_care'" >/dev/null 2>&1 || true
+    psql_app "update platform.agent_settings set enabled='$CA_PRIOR', provider='${CA_PRIOR_CHOICE%%|*}', model=nullif('${CA_PRIOR_CHOICE#*|}', '') where htx_code='TC' and agent='customer_care'" >/dev/null 2>&1 || true
   else
     psql_app "delete from platform.agent_settings where htx_code='TC' and agent='customer_care'" >/dev/null 2>&1 || true
   fi
@@ -100,8 +101,7 @@ else:
     page = grounding.get("htx_url")
     print("page" if page and page in text else "bad")'
 
-# The agent needs its credentials, the LLM stub as its Anthropic endpoint and the stub as its default provider: A13 has no row of
-# its own in the settings the agent reads, so DXOS_AGENT_PROVIDER decides (the same step as smoke-llm.sh, plus that variable).
+# The agent needs its credentials and the LLM stub as its Anthropic endpoint (the same step as smoke-llm.sh).
 for helper in tg_text tg_count tg_expect wait_psql llm_stub telegram_relay_up stub_calls; do
   declare -F "$helper" >/dev/null || fail "care smoke needs $helper from an earlier smoke (run it through smoke-agentic.sh)"
 done
@@ -115,6 +115,9 @@ care_rows_cleanup
 CA_R="$(care_web smoke_manager_tc manager PUT /api/agent/settings/care '{"enabled":true}')"
 assert_eq "$(care_status "$CA_R")" "200" "(a) the manager turns customer care on (PUT /api/agent/settings/care)"
 assert_eq "$(psql_app "select enabled from platform.agent_settings where htx_code='TC' and agent='customer_care'")" "t" "(a) the customer_care row of TC is enabled"
+# A13 is a configurable agent: the switch's row starts on Ollama, so the smoke points it at Anthropic as the platform admin would
+# (care_cleanup restores the row).
+psql_app "update platform.agent_settings set provider='anthropic', model=null where htx_code='TC' and agent='customer_care'" >/dev/null
 
 ./dxos agent enable TC >/dev/null
 llm_stub up

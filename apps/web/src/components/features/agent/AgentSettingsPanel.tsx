@@ -55,6 +55,7 @@ const AGENT_LABEL: Record<ConfigurableAgent, string> = {
   improvement: 'Cải tiến hằng tuần (A10)',
   'app-builder': 'Xưởng mini-app (A12)',
   strategy: 'Kế hoạch mùa vụ (A11)',
+  customer_care: 'Tư vấn khách hàng (A13)',
 }
 
 /** What leaves the server when the agent uses an external provider. */
@@ -75,6 +76,8 @@ const AGENT_SHARES: Record<ConfigurableAgent, string> = {
     'Số liệu tổng hợp của agent và chiến dịch (tỉ lệ duyệt, thời gian chờ, số ngày trượt mục tiêu). Không có tên hay số điện thoại của nông hộ.',
   strategy:
     'Số liệu tổng hợp của HTX theo quý (sản lượng, tỉ lệ nhật ký đúng hạn, tỉ lệ thửa có bệnh, doanh thu cửa hàng). Không có tên hay số điện thoại của nông hộ.',
+  customer_care:
+    'Câu khách nhắn và tối đa sáu lượt gần nhất (đã che số điện thoại, e-mail và số giấy tờ), tên HTX, tên sản phẩm, quy cách, còn hàng hay không, loại và nơi cấp chứng nhận. Giá, đường dẫn, mã lô và liên hệ chỉ gửi dưới dạng chỗ giữ chỗ; web điền giá trị sau.',
 }
 
 const PROVIDER_LABEL: Record<AgentProvider, string> = {

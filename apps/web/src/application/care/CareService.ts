@@ -6,7 +6,7 @@ import type { CareRequestRepository } from '@/domain/agent/ports/CareRequestRepo
 import type { CareGrounding } from '@/domain/care/grounding'
 import { ConflictError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
-import { renderCareReply, renderQuickReplies } from './guard'
+import { isHealthQuestion, renderCareReply, renderQuickReplies } from './guard'
 import { parseCareResult } from './result'
 
 /** A care request not answered within this time expires (the same 60 s as the assistant requests). */
@@ -57,6 +57,12 @@ export class CareService {
   async enqueueForCustomerMessage(htxCode: string, sessionId: string, text: string): Promise<string | null> {
     try {
       if (!(await this.deps.requests.isCareEnabled(htxCode))) return null
+      if (isHealthQuestion(text)) {
+        // Never to the LLM: the note goes while the session is still open, then a person takes it; a failed note never blocks the handoff.
+        await this.deps.replies.send({ htxCode, sessionId, parts: [HANDOFF_PART] }).catch((err) => logger.error('Care: could not send the handoff note', { err }))
+        await this.handOff(htxCode, sessionId)
+        return null
+      }
       const grounding = await this.deps.grounding.build(htxCode)
       return await this.deps.requests.enqueue({ htxCode, sessionId, text: text.slice(0, CARE_TEXT_MAX), grounding: grounding as unknown as Record<string, unknown> })
     } catch (err) {

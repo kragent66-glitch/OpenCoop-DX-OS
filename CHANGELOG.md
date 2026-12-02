@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.43.1] - 2026-12-02
+
+### Changed
+
+- **Customer care (A13) usable with a hosted model.** Tried on the dev stack with an OpenAI-compatible host (gpt-6-luna), A13 wrote prices, links and dates itself, so the guard refused almost every answer (2 of 12 sent; nothing wrong ever reached a customer). Three changes:
+  - The model now sees every fact as its placeholder (prompt `b2-a13-v3`): products carry `name_ref`, `price` and `link` tokens instead of the price and URL, lots `code` and `link` tokens, certificates their kind, issuer and a `ref` token (the number appears only inside the token; no expiry date), and the contact, shop and cooperative page are `{phone}`, `{address}`, `{shop}`, `{htx_page}` or null. Real phone numbers no longer reach the redactor as `[đã ẩn]`, so `{phone}` can be cited.
+  - The guard lets a product's exact catalogue name and pack ("Hộp 500g", "Chè loại 1") through; any other digit, amount or link outside a placeholder is still refused. Only exact matches of at least three characters with a letter count.
+  - A health, pregnancy, children or food-safety question (with or without accents) skips the LLM: the customer gets the handoff note and the session goes to a person. The prompt also asks the model to set `needs_human` for these.
+- **The platform admin picks A13's provider.** `customer_care` is a configurable agent: the AI page of each cooperative (`/platform/htx/[code]/ai`) has a row "Tư vấn khách hàng (A13)" with what leaves the server, and `PUT /api/platform/htx/[code]/agent-settings` takes `agents.customer_care`. Saving never changes the care switch (`enabled`).
+
+### Upgrade notes
+
+- No database change. Rebuild or pull the web and `dxos-agent` images (a source install: `make platform-up && make web-up`).
+- The body of `PUT /api/platform/htx/[code]/agent-settings` now needs `agents.customer_care` (the platform AI page sends it); a script that saves these settings without it gets 400.
+- A13 now follows its own provider row like the other agents: the row the care switch created starts on Ollama, so an install that relied on `DXOS_AGENT_PROVIDER` for A13 sets "Tư vấn khách hàng (A13)" on the platform AI page of each cooperative that has care on.
+
 ## [1.43.0] - 2026-12-02
 
 ### Added

@@ -30,7 +30,7 @@ const choice = { provider: 'ollama', model: null }
 const validSave = {
   agents: {
     'journal-review': { provider: 'anthropic', model: null }, digest: choice, bulletin: choice, assistant: choice,
-    'daily-campaign': choice, improvement: choice, 'app-builder': choice, strategy: choice,
+    'daily-campaign': choice, improvement: choice, 'app-builder': choice, strategy: choice, customer_care: choice,
   },
   report_time: '07:30',
   monthly_limit_usd: 10,

@@ -66,6 +66,26 @@ describe('CareService.enqueueForCustomerMessage', () => {
     broken.builder.build.mockRejectedValueOnce(new Error('db'))
     expect(await broken.service.enqueueForCustomerMessage('TC', 's1', 'x')).toBeNull()
   })
+  it('gives a health question to a person at once: the handoff note, no request, no LLM', async () => {
+    const { service, requests, sessions, replies } = setup()
+    expect(await service.enqueueForCustomerMessage('TC', 's1', 'Bà bầu uống chè này có sao không?')).toBeNull()
+    expect(requests.enqueue).not.toHaveBeenCalled()
+    expect(replies.send).toHaveBeenCalledWith({ htxCode: 'TC', sessionId: 's1', parts: [{ text: CARE_HANDOFF_NOTE, intent: 'other' }] })
+    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+  })
+  it('hands a health question to a person even when the note cannot be written', async () => {
+    const { service, requests, sessions, replies } = setup()
+    replies.send.mockRejectedValueOnce(new Error('db down'))
+    expect(await service.enqueueForCustomerMessage('TC', 's1', 'Bà bầu uống được không?')).toBeNull()
+    expect(sessions.handOffAutomatically).toHaveBeenCalledWith('TC', 's1')
+    expect(requests.enqueue).not.toHaveBeenCalled()
+  })
+  it('still queues an ordinary question', async () => {
+    const { service, requests, sessions } = setup()
+    await service.enqueueForCustomerMessage('TC', 's1', 'Lô này thuộc HTX nào, chè Thái Nguyên giá bao nhiêu?')
+    expect(requests.enqueue).toHaveBeenCalled()
+    expect(sessions.handOffAutomatically).not.toHaveBeenCalled()
+  })
 })
 
 describe('CareService.claim', () => {

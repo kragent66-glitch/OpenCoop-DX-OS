@@ -25,6 +25,7 @@ export const saveSettingsSchema = z.object({
     'daily-campaign': agentChoiceSchema,
     'app-builder': agentChoiceSchema,
     strategy: agentChoiceSchema,
+    customer_care: agentChoiceSchema,
   }),
   report_time: z.string().regex(REPORT_TIME_PATTERN),
   monthly_limit_usd: z.number().positive().max(1_000_000).nullable(),
