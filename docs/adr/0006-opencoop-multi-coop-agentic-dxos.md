@@ -48,3 +48,7 @@ Theo chiến lược *"Nhả khớp"* và *"Nghĩ lớn, Bắt đầu nhỏ, M�
 
 - **Tích cực:** Lõi OS hoàn toàn tách khỏi một cây trồng đơn lẻ; dễ dàng nhân rộng sang bất kỳ HTX ngành nào tại Việt Nam; giảm mạnh thao tác nhập liệu thủ công cho xã viên trong khi vẫn giữ chặt kỷ luật kiểm toán và an toàn thực phẩm.
 - **Đánh đổi:** Quá trình bóc tách schema `app_tea` và chuyển `prisma.*` qua Gateway ở Phase 2 đòi hỏi kỷ luật test tích hợp chặt chẽ để không làm gián đoạn chuỗi giá trị chè đã ổn định ở `v1.25.0`. Toàn bộ các chặng triển khai được quản lý theo [product-roadmap-v2.md](../product-roadmap-v2.md).
+
+## Ghi chú sau 1.45.0
+
+A8, A11 và A12 đã rời `DXOS_LABS` và chạy cho mọi HTX. Cách chia lõi và plugin của quyết định này không đổi: lõi không học thêm ngành nào, kiến thức chè nằm sau gói `tea-core`, chỉ tiêu của ngành khác đến từ `strategy:` trong manifest plugin. A11 không có chỉ tiêu thì không lập kế hoạch; A12 không có khoá nhà cung cấp thì rơi về "sổ tự tạo". MCP và app nhân viên vẫn đóng băng. Xem ADR 0005, mục cùng tên.

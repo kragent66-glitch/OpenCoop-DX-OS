@@ -187,14 +187,11 @@ node -e "const c=require('crypto'),b=JSON.parse(require('fs').readFileSync(proce
 
 Các route sau trả 404 `NOT_FOUND` ("Tính năng này chưa mở.") khi `DXOS_LABS` không phải `1` hoặc `true` (mặc định), kiểm tra lúc gọi, không cần dựng lại web:
 
-- `/api/agent/app-requests*` (4 route) và `/api/internal/agent/app-builder/requests*` (5 route): xưởng mini-app.
 - `/api/agent/autopilot`, `/api/agent/autopilot/enable`, `/api/agent/autopilot/stop`, `/api/agent/proposals/{id}/block` và `/api/internal/agent/autopilot/tick`: tự vận hành (chỉ việc low; không còn sau `DXOS_LABS`).
-- `/api/internal/agent/strategy/inputs` và `/api/internal/agent/strategy/plans`: agent chiến lược.
 - `/api/mcp/tools` và `/api/mcp/tools/[name]`: MCP.
-- `/api/internal/staff/{attendance,tasks,tasks/[proposal_id]/ack,roster}`: nhân sự.
 - `POST /api/lots` (tạo lô từ thửa) và thao tác chat `lot-create` (GĐ2): từ nay lô đóng từ mẻ sao qua `POST /api/lots/from-batches`. Route này trả 404 `NOT_FOUND` như các route trên khi `DXOS_LABS` tắt. Các route lô khác (`GET /api/lots`, `GET /api/lots/[id]`, `POST /api/lots/[id]/export-qr`) vẫn chạy.
 
-Các trang `/manager/ai/apps*`, mục "Tự vận hành" trong cài đặt AI, nhãn "App do AI xây" của Kho ứng dụng cũng ẩn theo công tắc. Các mục dưới đây của hợp đồng mô tả hành vi khi `DXOS_LABS=1`.
+Từ 1.45.0, A8 (việc của cán bộ), A11 (kế hoạch mùa vụ) và A12 (xưởng mini-app) không còn sau `DXOS_LABS`: `/api/staff-tasks*`, `/api/internal/staff/*`, `/api/internal/agent/strategy/*`, `/api/agent/app-requests*`, `/api/internal/agent/app-builder/requests*`, các trang `/manager/ai/apps*` và nhãn "App do AI xây" của Kho ứng dụng luôn mở. Chỉ MCP và `POST /api/lots` còn sau công tắc; các mục MCP dưới đây mô tả hành vi khi `DXOS_LABS=1`.
 
 ---
 
