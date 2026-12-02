@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Agent A8 (staff-tasks): rules in, `staff.task.create` proposals out, with a suggested assignee (contract C4)."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
 from dxos_agent.agents import staff_tasks
@@ -183,3 +183,73 @@ def test_the_client_reads_the_staff_inputs_from_the_agent_route():
     gateway = CoreGatewayClient("http://gateway", lambda: "token", urlopen_fn=urlopen)
     assert gateway.get_staff_inputs() == {"proposals": [], "roster": [], "attendance": None}
     assert calls == [("GET", "http://gateway/api/internal/agent/staff/inputs")]
+
+
+# --- care pass (every 15 minutes) and assignees ---
+def _care(session_id, reason="complaint", channel="zalo", assigned_to=None, waited_min=45, replied=False, topic="Giao hàng trễ"):
+    handed = datetime(2026, 11, 27, 22, 50, tzinfo=timezone.utc) - timedelta(minutes=waited_min)
+    return {"session_id": session_id, "reason": reason, "channel": channel, "assigned_to": assigned_to,
+            "handed_off_at": handed.isoformat().replace("+00:00", "Z"), "staff_replied": replied, "topic_vi": topic}
+
+
+def _user(uid, role, open_tasks=0):
+    return {"kind": "user", "ref": f"user:{uid}", "name": f"U{uid}", "role": role, "open_tasks": open_tasks}
+
+
+def _roster(ref, department=None, open_tasks=0):
+    return {"kind": "roster", "ref": ref, "name": ref.upper(), "department": department, "open_tasks": open_tasks}
+
+
+def _care_payloads(care, assignees):
+    return [p.payload for p in staff_tasks.care_task_proposals({"care": care, "assignees": assignees}, NOW)]
+
+
+def test_a_complaint_is_proposed_at_once_and_a_waiting_chat_after_thirty_minutes():
+    out = _care_payloads([_care("11111111-1111-4111-8111-111111111111", waited_min=1),
+                          _care("22222222-2222-4222-8222-222222222222", "needs_human", "telegram", waited_min=30)],
+                         [_user("a", "officer")])
+    assert [(p["title_vi"], p["source"]["kind"], p["due_date"]) for p in out] == [
+        ("Xử lý khiếu nại của khách (Zalo)", "care.complaint", TODAY),
+        ("Trả lời khách đang chờ (Telegram)", "care.handoff", TODAY)]
+    assert out[0]["source"]["session_id"] == "11111111-1111-4111-8111-111111111111"
+    assert out[0]["note_vi"] == "Giao hàng trễ" and out[0]["assignee_name"] == "Ua"
+
+
+def test_non_complaints_are_skipped_when_young_assigned_replied_or_taken_over_and_legacy_null_reason_is_not_a_complaint():
+    cases = [_care("s1", "timeout", waited_min=29), _care("s2", "timeout", assigned_to="user:a"),
+             _care("s3", "timeout", replied=True), _care("s4", "staff_takeover"), _care("s5", None, waited_min=5)]
+    assert _care_payloads(cases, [_user("a", "officer")]) == []
+
+
+def test_channel_labels_and_missing_topic():
+    out = _care_payloads([_care("s1", channel="web", topic=""), _care("s2", channel="telegram")], [_user("a", "officer")])
+    assert "(Web)" in out[0]["title_vi"] and "note_vi" not in out[0]
+    assert "(Telegram)" in out[1]["title_vi"]
+
+
+def test_care_assignee_order_session_assignee_then_officer_then_manager_then_roster():
+    people = [_user("m", "manager"), _user("o1", "officer", 3), _user("o2", "officer", 1), _roster("r1")]
+    assert _care_payloads([_care("s1", assigned_to="user:m")], people)[0]["assignee_ref"] == "user:m"
+    assert _care_payloads([_care("s1", assigned_to="user:gone")], people)[0]["assignee_ref"] == "user:o2"
+    assert _care_payloads([_care("s1")], [_user("m", "manager"), _roster("r1")])[0]["assignee_ref"] == "user:m"
+    assert _care_payloads([_care("s1")], [_roster("r2", open_tasks=2), _roster("r1", open_tasks=1)])[0]["assignee_ref"] == "r1"
+
+
+def test_a_chat_with_nobody_to_assign_is_skipped_and_at_most_ten_are_proposed(caplog):
+    assert _care_payloads([_care("s1")], []) == []
+    assert "no one to assign" in caplog.text
+    assert len(_care_payloads([_care(f"s{i}") for i in range(15)], [_user("a", "officer")])) == 10
+
+
+def test_run_staff_care_posts_one_run():
+    gateway = FakeGateway({"care": [_care("33333333-3333-4333-8333-333333333333")], "assignees": [_user("a", "officer")]})
+    assert staff_tasks.run_staff_care(gateway, NOW).submitted == 1
+    assert gateway.proposals[0]["kind"] == "staff.task.create"
+
+
+def test_the_daily_tea_sources_pick_from_assignees_technical_department_then_roster_then_users():
+    src = [_source("p1", staff_tasks.INSPECTION, ["P1"])]
+    pick = lambda assignees: staff_tasks.staff_task_proposals({"proposals": src, "assignees": assignees}, NOW)[0].payload["assignee_ref"]  # noqa: E731
+    assert pick([_roster("r1"), _roster("r2", "Kỹ thuật", 5), _user("a", "officer")]) == "r2"
+    assert pick([_roster("r1", open_tasks=2), _roster("r0", open_tasks=3), _user("a", "officer")]) == "r1"
+    assert pick([_user("a", "officer")]) == "user:a"

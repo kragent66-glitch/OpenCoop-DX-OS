@@ -122,6 +122,7 @@ class _CooperativeRuntime:
     cross_check: DailySchedule = field(default_factory=lambda: DailySchedule(CROSS_CHECK_AT))
     disease_fingerprint: str | None = None
     staff_tasks: DailySchedule = field(default_factory=lambda: DailySchedule(STAFF_TASKS_AT))
+    staff_tasks_care: IntervalSchedule = field(default_factory=lambda: IntervalSchedule(CARE_IDLE_SCAN_INTERVAL))
     app_suggestions: IntervalSchedule = field(default_factory=lambda: IntervalSchedule(APP_SUGGESTIONS_INTERVAL))
     app_workers: dict[tuple[str, str], IntervalSchedule] = field(default_factory=dict)  # (app id, worker name) -> its clock
     daily_campaign: DailySchedule = field(default_factory=lambda: DailySchedule(CAMPAIGN_AT))
@@ -367,6 +368,9 @@ def _run_m4_agents(
         if runtime.staff_tasks.is_due(now):
             staff_tasks.run_staff_tasks(gateway, now)
             runtime.staff_tasks.record(now)  # only after a run that did not fail, so a failed run is retried
+        if runtime.staff_tasks_care.is_due(now):
+            staff_tasks.run_staff_care(gateway, now)
+            runtime.staff_tasks_care.record(now)
 
     def app_suggestions_cycle() -> None:
         if runtime.app_suggestions.is_due(now):
@@ -438,17 +442,14 @@ def _run_m4_agents(
         _guarded("A3 disease-watch", htx, disease_cycle)
     if tea:
         _guarded("A13 cross-check", htx, cross_check_cycle)
-    labs = labs_enabled()  # frozen agents are not scheduled at all, so no call reaches a 404 route
-    if labs:
-        _guarded("A8 staff-tasks", htx, staff_tasks_cycle)
+    _guarded("A8 staff-tasks", htx, staff_tasks_cycle)
     _guarded("app suggestions", htx, app_suggestions_cycle)  # before A9, so the campaign sees them
     _guarded("A9 daily-campaign", htx, campaign_cycle)
     if tea:
         _guarded("A5 bulletin", htx, bulletin_cycle)
     _guarded("A10 improvement", htx, improvement_cycle)
-    if labs:
-        _guarded("A12 app-builder", htx, app_builder_cycle)
-        _guarded("A11 strategy", htx, strategy_cycle)
+    _guarded("A12 app-builder", htx, app_builder_cycle)
+    _guarded("A11 strategy", htx, strategy_cycle)
 
 
 def _run_cross_check(gateway: CoreGatewayClient, now: datetime, settings: AgentSettings, **kwargs) -> None:

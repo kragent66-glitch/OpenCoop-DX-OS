@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
-"""DXOS_LABS freezes the staff, app-builder and strategy agents (ADR 0005); the autopilot tick left labs in Phase 3."""
+"""DXOS_LABS no longer gates A8, A11 and A12 (v2.5 Batch 4); the autopilot tick is posted as before (the web route gates it)."""
 from datetime import datetime, timezone
 
 import pytest
@@ -29,15 +29,15 @@ def frozen_calls(monkeypatch):
     return calls
 
 
-def test_frozen_cycles_do_not_run_without_labs_but_the_autopilot_tick_does(monkeypatch, cooperative, frozen_calls):  # noqa: F811
+def test_a8_and_a12_run_without_labs_and_the_autopilot_tick_is_unchanged(monkeypatch, cooperative, frozen_calls):  # noqa: F811
     monkeypatch.delenv("DXOS_LABS", raising=False)
     cfg, gateway = cooperative
     agent_main.run_once(cfg, {}, now=NOW)
-    assert frozen_calls == []
-    assert gateway.ticks == 1
+    assert "staff" in frozen_calls and "app-builder" in frozen_calls
+    assert gateway.ticks == 1  # the agent posts the tick as before; the web route does the gating
 
 
-def test_frozen_cycles_run_with_labs(monkeypatch, cooperative, frozen_calls):  # noqa: F811
+def test_the_autopilot_tick_runs_with_labs(monkeypatch, cooperative, frozen_calls):  # noqa: F811
     monkeypatch.setenv("DXOS_LABS", "1")
     cfg, gateway = cooperative
     agent_main.run_once(cfg, {}, now=NOW)
