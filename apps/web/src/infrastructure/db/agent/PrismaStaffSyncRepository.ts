@@ -52,7 +52,7 @@ export class PrismaStaffSyncRepository implements StaffSyncRepository {
       await tx.$executeRaw`
         UPDATE platform.staff_tasks
         SET status = 'in_progress', external_ref = ${taskId}, started_at = now(), updated_at = now()
-        WHERE proposal_id = ${proposalId}::uuid AND htx_code = ${htxCode} AND status = 'open'
+        WHERE proposal_id = ${proposalId}::uuid AND htx_code = ${htxCode} AND assignee_kind = 'roster' AND status = 'open'
       `
       const details = { actor: ACTOR, agent: rows[0].agent, kind: 'staff.task.create', task_id: taskId }
       await tx.$executeRaw`

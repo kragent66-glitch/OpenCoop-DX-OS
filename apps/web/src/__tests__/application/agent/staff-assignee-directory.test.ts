@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { StaffAssigneeDirectory } from '@/application/agent/staff/StaffAssigneeDirectory'
+import { PolicyCheckUnavailableError } from '@/domain/errors'
 import { formatAssigneeRef, parseAssigneeRef } from '@/domain/agent/staff-assignee'
 
 const member = (id: string, name: string, is_active = true) => ({ id, full_name: name, is_active })
@@ -44,5 +45,11 @@ describe('StaffAssigneeDirectory', () => {
     const dir = new StaffAssigneeDirectory(auth as never, roster as never, () => 0, new Map())
     expect(await dir.list('TC')).toEqual([{ kind: 'roster', ref: 'E1', name: 'Minh', department: 'Kỹ thuật' }])
     expect((await dir.list('TC')).map((a) => a.ref)).toContain('user:o1')
+  })
+
+  it('usersStrict throws PolicyCheckUnavailableError instead of answering an empty list', async () => {
+    const auth = { listUsersByRole: jest.fn().mockRejectedValue(new Error('down')) }
+    const dir = new StaffAssigneeDirectory(auth as never, roster as never, () => 0, new Map())
+    await expect(dir.usersStrict('TC')).rejects.toBeInstanceOf(PolicyCheckUnavailableError)
   })
 })

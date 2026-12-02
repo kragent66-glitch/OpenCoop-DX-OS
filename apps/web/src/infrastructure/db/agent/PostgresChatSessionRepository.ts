@@ -311,11 +311,13 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
           WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
         )
       `
-      await tx.$executeRaw`
+      const closed = await tx.$queryRaw<{ id: string }[]>`
         UPDATE platform.chat_sessions
         SET status = 'closed', active_flow = NULL, active_step = NULL, collected_slots = '{}'::jsonb, updated_at = now()
         WHERE channel = ${channel} AND status = 'open' AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
+        RETURNING id::text AS id
       `
+      await closeTasksForSessions(tx, null, closed.map((r) => r.id))
       return deleted
     })
   }
@@ -328,18 +330,22 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
 
   async closeIdleSession(htxCode: string, sessionId: string, idleBefore: Date): Promise<boolean> {
     // By id and still idle: a concurrent message that already closed this one and opened a new session is left alone.
-    const closed = await prisma.$executeRaw`
-      UPDATE platform.chat_sessions
-      SET status = 'closed',
-          active_flow = NULL,
-          active_step = NULL,
-          updated_at = now()
-      WHERE id = ${sessionId}::uuid
-        AND htx_code = ${htxCode}
-        AND status = 'open'
-        AND last_message_at < ${idleBefore}
-    `
-    return closed > 0
+    return prisma.$transaction(async (tx) => {
+      const closed = await tx.$queryRaw<{ id: string }[]>`
+        UPDATE platform.chat_sessions
+        SET status = 'closed',
+            active_flow = NULL,
+            active_step = NULL,
+            updated_at = now()
+        WHERE id = ${sessionId}::uuid
+          AND htx_code = ${htxCode}
+          AND status = 'open'
+          AND last_message_at < ${idleBefore}
+        RETURNING id::text AS id
+      `
+      await closeTasksForSessions(tx, htxCode, closed.map((r) => r.id))
+      return closed.length > 0
+    })
   }
 
   async listUnsummarized(htxCode: string, minDelta: number, limit: number, maxTurns: number): Promise<UnsummarizedSessionSlice[]> {
@@ -502,15 +508,21 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
   }
 
   async optOutCustomer(htxCode: string, channel: ChatSessionChannel, externalUserId: string): Promise<number> {
-    return prisma.$executeRaw`
-      UPDATE platform.chat_sessions
-      SET care_opt_out = true, updated_at = now(),
-          status = CASE WHEN status IN ('open', 'handed_off') THEN 'closed' ELSE status END,
-          active_flow = CASE WHEN status IN ('open', 'handed_off') THEN NULL ELSE active_flow END,
-          active_step = CASE WHEN status IN ('open', 'handed_off') THEN NULL ELSE active_step END
-      WHERE htx_code = ${htxCode} AND channel = ${channel} AND external_user_id = ${externalUserId}
-        AND workflow_kind IN (${CARE_KINDS_SQL})
-    `
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        UPDATE platform.chat_sessions
+        SET care_opt_out = true, updated_at = now(),
+            status = CASE WHEN status IN ('open', 'handed_off') THEN 'closed' ELSE status END,
+            active_flow = CASE WHEN status IN ('open', 'handed_off') THEN NULL ELSE active_flow END,
+            active_step = CASE WHEN status IN ('open', 'handed_off') THEN NULL ELSE active_step END
+        WHERE htx_code = ${htxCode} AND channel = ${channel} AND external_user_id = ${externalUserId}
+          AND workflow_kind IN (${CARE_KINDS_SQL})
+        RETURNING id::text AS id
+      `
+      // Sessions that were already closed have no unfinished task, so closing for every matched id is safe.
+      await closeTasksForSessions(tx, htxCode, rows.map((r) => r.id))
+      return rows.length
+    })
   }
 
   async notifyIdleSessions(htxCode: string, idleBefore: Date): Promise<number> {

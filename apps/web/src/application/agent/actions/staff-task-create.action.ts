@@ -73,6 +73,10 @@ export const staffTaskCreateAction: ActionDefinition<StaffTaskCreatePayload> = {
   },
   async isStale(payload, evidence, ctx) {
     const sessionId = payload.source.session_id
+    // Keycloak down must leave the proposal open (check_unavailable), not fail it later as "assignee gone".
+    if (parseAssigneeRef(payload.assignee_ref).kind === 'user') {
+      await new StaffAssigneeDirectory(new KeycloakAdminAdapter(), new PrismaStaffSyncRepository()).usersStrict(ctx.htxCode)
+    }
     if (sessionId && !(await new PostgresStaffTaskRepository().isSourceSessionHandedOff(ctx.htxCode, sessionId))) return SOURCE_CLOSED_MESSAGE
     return isEvidenceStale(evidence, ctx.htxCode, ctx.loaders)
   },
@@ -84,7 +88,7 @@ export const staffTaskCreateAction: ActionDefinition<StaffTaskCreatePayload> = {
       if (!(await new PrismaStaffSyncRepository().isActive(approver.htxCode, assignee.ref))) throw new DomainError(GONE_ROSTER_MESSAGE)
     } else {
       const staff = new PrismaStaffSyncRepository()
-      const found = (await new StaffAssigneeDirectory(new KeycloakAdminAdapter(), staff).list(approver.htxCode)).find((a) => a.ref === payload.assignee_ref)
+      const found = (await new StaffAssigneeDirectory(new KeycloakAdminAdapter(), staff).usersStrict(approver.htxCode)).find((a) => a.ref === payload.assignee_ref)
       if (!found) throw new DomainError(GONE_USER_MESSAGE)
       name = found.name
     }

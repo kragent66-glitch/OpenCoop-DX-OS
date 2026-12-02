@@ -251,9 +251,11 @@ describe('customer entry: one live care session per customer and cooperative', (
 
 describe('customer care: opt-out', () => {
   it('flags every care session of that customer in that cooperative and closes the live ones', async () => {
-    executeRaw.mockResolvedValueOnce(2)
+    transaction.mockImplementationOnce((fn: (tx: unknown) => unknown) => fn({ $queryRaw: queryRaw, $executeRaw: executeRaw }))
+    queryRaw.mockResolvedValueOnce([{ id: 's-1' }, { id: 's-2' }])
     expect(await repo.optOutCustomer('TC', 'telegram', '42')).toBe(2)
-    const { text, values } = sqlOf(executeRaw.mock.calls[0])
+    const { text, values } = sqlOf(queryRaw.mock.calls[0])
+    expect(sqlOf(executeRaw.mock.calls[0]).text).toContain("closed_reason = 'source_closed'")
     expect(text).toContain('care_opt_out = true')
     expect(text).toContain("status = CASE WHEN status IN ('open', 'handed_off') THEN 'closed' ELSE status END")
     expect(text).toContain("workflow_kind IN ('sales', 'cs')")

@@ -4,6 +4,7 @@
 import type { AuthManagementPort, MemberData } from '@/domain/auth/ports/auth-management.port'
 import type { StaffSyncRepository } from '@/domain/agent/ports/StaffSyncRepository'
 import { formatAssigneeRef, type AssigneeKind } from '@/domain/agent/staff-assignee'
+import { PolicyCheckUnavailableError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
 
 const CACHE_MS = 5 * 60_000
@@ -40,7 +41,8 @@ export class StaffAssigneeDirectory {
     ]
   }
 
-  private async users(htxCode: string): Promise<Assignee[]> {
+  /** The active officers and managers, or PolicyCheckUnavailableError when Keycloak cannot be asked (a caller must not treat that as "not found"). */
+  async usersStrict(htxCode: string): Promise<Assignee[]> {
     const seen = new Set<string>()
     const out: Assignee[] = []
     try {
@@ -52,10 +54,19 @@ export class StaffAssigneeDirectory {
         }
       }
     } catch (error) {
-      logger.info('warning: staff assignee directory: Keycloak unavailable, roster only', { error: error instanceof Error ? error.message : String(error), htxCode })
-      return []
+      logger.info('warning: staff assignee directory: Keycloak unavailable', { error: error instanceof Error ? error.message : String(error), htxCode })
+      throw new PolicyCheckUnavailableError()
     }
     return out
+  }
+
+  private async users(htxCode: string): Promise<Assignee[]> {
+    try {
+      return await this.usersStrict(htxCode)
+    } catch (error) {
+      if (error instanceof PolicyCheckUnavailableError) return []
+      throw error
+    }
   }
 
   private async members(htxCode: string, role: (typeof ROLES)[number]): Promise<MemberData[]> {

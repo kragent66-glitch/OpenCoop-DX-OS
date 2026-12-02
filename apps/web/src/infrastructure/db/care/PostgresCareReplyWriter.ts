@@ -4,6 +4,7 @@
 import type { CareReplyPart, CareReplyWriter } from '@/application/care/CareService'
 import type { StaffActor, StaffOutcome, StaffReplyWriter, StaffSessionActions } from '@/application/care/ConversationService'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
+import { closeTasksForSessions } from '@/infrastructure/db/agent/PostgresStaffTaskRepository'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 /**
@@ -99,6 +100,7 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
         UPDATE platform.chat_sessions SET status = 'closed', active_flow = NULL, active_step = NULL, updated_at = now()
         WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode}
       `
+      await closeTasksForSessions(tx, htxCode, [sessionId])
       return 'ok'
     })
   }

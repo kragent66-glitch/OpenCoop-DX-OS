@@ -4,7 +4,7 @@
 
 import { ACTION_CATALOG } from '@/application/agent/action-catalog'
 import { staffTaskCreateAction, WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
-import { DomainError } from '@/domain/errors'
+import { DomainError, PolicyCheckUnavailableError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 
 const mockIsActive = jest.fn()
@@ -124,6 +124,18 @@ describe('staff.task.create (C2)', () => {
     await expect(staffTaskCreateAction.isStale(payload as never, {} as never, { htxCode: 'TC' })).resolves.toBe('Phiên khách đã đóng, không cần giao việc nữa.')
     mockHandedOff.mockResolvedValue(true)
     await expect(staffTaskCreateAction.isStale(payload as never, {} as never, { htxCode: 'TC' })).resolves.toBe(false)
+  })
+
+  it('leaves a user task open (check unavailable) when Keycloak cannot be asked, instead of failing it later', async () => {
+    mockList.mockRejectedValue(new Error('keycloak down'))
+    const payload = { ...base, assignee_ref: 'user:u1' }
+    // a cooperative the other tests never asked about, so the 5-minute cache is empty
+    const fresh: Tenant = { ...manager, htxCode: 'FRESH' }
+    await expect(staffTaskCreateAction.isStale(payload as never, {} as never, { htxCode: 'FRESH' })).rejects.toBeInstanceOf(PolicyCheckUnavailableError)
+    await expect(staffTaskCreateAction.execute(payload as never, fresh, ctx)).rejects.toBeInstanceOf(PolicyCheckUnavailableError)
+    expect(mockCreate).not.toHaveBeenCalled()
+    // a roster assignee never asks Keycloak
+    await expect(staffTaskCreateAction.isStale(base as never, {} as never, { htxCode: 'TC' })).resolves.toBe(false)
   })
 
   it('rejects a source with both a proposal id and a session id, and takes an optional assignee name', () => {

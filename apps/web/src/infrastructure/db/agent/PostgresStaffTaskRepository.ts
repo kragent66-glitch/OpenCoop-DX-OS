@@ -39,13 +39,13 @@ const toTask = (r: TaskRow): StaffTask => ({
   assigneeName: r.assignee_name, status: r.status, sourceKind: r.source_kind, sourceSessionId: r.source_session_id, createdAt: r.created_at,
 })
 
-/** Closes the unfinished tasks of care sessions that just closed, in the transaction that closed them (spec 5.7). */
-export async function closeTasksForSessions(tx: Prisma.TransactionClient, htxCode: string, sessionIds: string[]): Promise<void> {
+/** Closes the unfinished tasks of sessions that just closed, in the transaction that closed them (spec 5.7); a null cooperative covers erasure across cooperatives. */
+export async function closeTasksForSessions(tx: Prisma.TransactionClient, htxCode: string | null, sessionIds: string[]): Promise<void> {
   if (!sessionIds.length) return
   await tx.$executeRaw`
     UPDATE platform.staff_tasks
     SET status = 'done', closed_reason = 'source_closed', done_at = now(), updated_at = now()
-    WHERE htx_code = ${htxCode} AND source_session_id = ANY(${sessionIds}::uuid[]) AND status <> 'done'
+    WHERE (${htxCode}::text IS NULL OR htx_code = ${htxCode}) AND source_session_id = ANY(${sessionIds}::uuid[]) AND status <> 'done'
   `
 }
 
@@ -70,7 +70,7 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
         VALUES (${task.htxCode}, ${task.titleVi}, ${task.noteVi}, ${task.dueDate}::date, ${task.assigneeKind}, ${task.assigneeRef},
                 COALESCE((SELECT left(name, 80) FROM platform.staff_roster
                           WHERE htx_code = ${task.htxCode} AND staff_ref = ${task.assigneeRef} AND ${task.assigneeKind} = 'roster'),
-                         ${task.assigneeName}),
+                         left(${task.assigneeName}, 80)),
                 ${task.sourceKind}, ${task.sourceSessionId}::uuid, ${task.sourceProposalId}::uuid, ${task.proposalId}::uuid)
         ON CONFLICT (proposal_id) DO NOTHING
       `
@@ -89,9 +89,13 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
 
   async openCountByAssignee(htxCode: string): Promise<Map<string, number>> {
     const rows = await prisma.$queryRaw<{ kind: string; ref: string; n: number }[]>`
-      SELECT assignee_kind AS kind, assignee_ref AS ref, count(*)::int AS n
-      FROM platform.staff_tasks WHERE htx_code = ${htxCode} AND status <> 'done'
-      GROUP BY assignee_kind, assignee_ref
+      SELECT t.assignee_kind AS kind, t.assignee_ref AS ref, count(*)::int AS n
+      FROM platform.staff_tasks t
+      LEFT JOIN platform.agent_proposals p ON p.id = t.proposal_id
+      WHERE t.htx_code = ${htxCode} AND t.status <> 'done'
+        -- a roster task whose proposal expired or was dropped while waiting is dead for the staff app
+        AND (t.assignee_kind = 'user' OR t.external_ref IS NOT NULL OR (p.status = 'sent_to_staff_app' AND p.expires_at > now()))
+      GROUP BY t.assignee_kind, t.assignee_ref
     `
     return new Map(rows.map((r) => [`${r.kind}:${r.ref}`, r.n]))
   }

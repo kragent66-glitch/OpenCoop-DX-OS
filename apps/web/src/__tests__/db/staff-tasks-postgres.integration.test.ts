@@ -144,4 +144,40 @@ maybe('staff tasks on a real Postgres', () => {
     const sql = fs.readFileSync(path.join(process.cwd(), 'prisma/migrations/20261202150000_staff_tasks/migration.sql'), 'utf8')
     await prisma.$executeRawUnsafe(sql)
   }
+
+  it('closes the tasks of a chat the staff closes, the customer opts out of, or that goes idle', async () => {
+    const { PostgresCareReplyWriter } = require('@/infrastructure/db/care/PostgresCareReplyWriter')
+    const make = async (extra: object = {}) => {
+      const session = await sessionRow()
+      const id = await insertProposal({ title_vi: 'Đóng', due_date: '2026-12-05', assignee_ref: 'E1', source: { kind: 'care.handoff', session_id: session } })
+      await tasks.createFromApproval(newTask(id, { sourceSessionId: session, ...extra }))
+      return { session, id }
+    }
+    const staffClosed = await make()
+    expect(await new PostgresCareReplyWriter().close(HTX, staffClosed.session, { id: 'u1', role: 'manager', name: 'Q' })).toBe('ok')
+    expect(await taskOf(staffClosed.id)).toMatchObject({ status: 'done', closed_reason: 'source_closed' })
+
+    const opted = await make()
+    const [{ external_user_id }] = await prisma.$queryRaw<{ external_user_id: string }[]>`SELECT external_user_id FROM platform.chat_sessions WHERE id = ${opted.session}::uuid`
+    expect(await sessions.optOutCustomer(HTX, 'zalo', external_user_id)).toBe(1)
+    expect(await taskOf(opted.id)).toMatchObject({ status: 'done', closed_reason: 'source_closed' })
+
+    const idle = await make()
+    await prisma.$executeRaw`UPDATE platform.chat_sessions SET status = 'open', handed_off_at = NULL WHERE id = ${idle.session}::uuid`
+    expect(await sessions.closeIdleSession(HTX, idle.session, new Date())).toBe(true)
+    expect(await taskOf(idle.id)).toMatchObject({ status: 'done', closed_reason: 'source_closed' })
+  })
+
+  it('does not count roster tasks whose proposal expired, and cuts a long user name to 80 characters', async () => {
+    const live = await insertProposal({ title_vi: 'Sống', due_date: '2026-12-05', assignee_ref: 'E1', source: { kind: 'x' } })
+    const dead = await insertProposal({ title_vi: 'Chết', due_date: '2026-12-05', assignee_ref: 'E1', source: { kind: 'x' } }, 'sent_to_staff_app', -1)
+    const before = (await tasks.openCountByAssignee(HTX)).get('roster:E1') ?? 0
+    await tasks.createFromApproval(newTask(live))
+    await tasks.createFromApproval(newTask(dead))
+    expect((await tasks.openCountByAssignee(HTX)).get('roster:E1')).toBe(before + 1)
+    const userTask = await insertProposal({ title_vi: 'Tên dài', due_date: '2026-12-05', assignee_ref: 'u9', source: { kind: 'x' } }, 'executed')
+    await tasks.createFromApproval(newTask(userTask, { assigneeKind: 'user', assigneeRef: 'u9', assigneeName: 'N'.repeat(120) }))
+    expect((await taskOf(userTask)).assignee_name).toHaveLength(80)
+    expect((await tasks.openCountByAssignee(HTX)).get('user:u9')).toBe(1)
+  })
 })
