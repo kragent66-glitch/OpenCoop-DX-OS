@@ -249,3 +249,16 @@ func (s *fakeStore) IntakeTotals(_ context.Context, htx string, day time.Time) (
 	}
 	return count, kg, nil
 }
+
+func (s *fakeStore) IntakeWeight(_ context.Context, htx string, from, to time.Time) (*float64, error) {
+	var kg *float64
+	for _, t := range s.intake().tickets[htx] {
+		if d := t.HarvestedOn.Format(dateLayout); !t.Voided && d >= from.Format(dateLayout) && d < to.Format(dateLayout) {
+			if kg == nil {
+				kg = new(float64)
+			}
+			*kg += t.WeightKg
+		}
+	}
+	return kg, nil
+}
