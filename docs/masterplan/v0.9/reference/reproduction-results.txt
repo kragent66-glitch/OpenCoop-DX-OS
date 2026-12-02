@@ -1,0 +1,7 @@
+T01 no records => {"ready":false,"overall":null,"shares":null}
+T02 only P evidence => {"ready":true,"overall":100,"spaces":[null,100,null,null],"shares":[100,0,0,0]}
+T03 missing IoT denominator => [70,30,0,0]
+T04 approved proposals but no autonomy => [70,0,0,30]
+T05 no operations records; five apps; hasData=true => 95
+T06 reference DTI max, P supp=.33, D and I supp=0 => [90.1,9.9,0,0]
+6/6 reproduction assertions passed; NOT full application tests.

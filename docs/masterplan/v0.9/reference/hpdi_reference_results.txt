@@ -1,0 +1,13 @@
+PASS HP01 author reference [Decimal('90.1'), Decimal('9.9'), Decimal('0.0'), Decimal('0.0')]
+PASS HP02 all max [Decimal('10.0'), Decimal('30.0'), Decimal('30.0'), Decimal('30.0')]
+PASS HP03 missing/error None
+PASS HP03 unapproved method None
+PASS HP04 zero denominator rejected
+PASS HP04 achieved > max rejected
+PASS HP05 invalid P supp rejected
+PASS HP06 rounding [Decimal('90.2'), Decimal('6.6'), Decimal('2.1'), Decimal('1.1')]
+PASS HP07 mini (60, 2)
+PASS HP07 invalid option rejected
+PASS HP07 all max (10, 5)
+PASS HP07 all zero (100, 1)
+12 assertions passed. Reference oracle only; HP08-HP10 and all app/QA/UAT cases remain unexecuted.
