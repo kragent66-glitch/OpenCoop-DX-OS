@@ -792,7 +792,7 @@ Only reachable through the APISIX internal listener (`apisix:9081`, unreachable 
 | 404 | NOT_FOUND | Run `id` does not exist for the caller's HTX |
 
 ### `GET /api/agent/proposals`
-List agent proposals for the caller's HTX (`manager` or `officer` only; `farmer` returns 403).
+List agent proposals for the caller's HTX (`manager`, `officer` or `accountant`; `farmer` returns 403). From 1.44.0 an `accountant` gets only the proposals whose action lists `accountant` in `approverRoles` (money actions of plugins), in the same response shape.
 
 - **Query:** `?view=open|history&kind=<optional>` (default `open`, limit 100).
 - **open** lists only `proposed` rows that have not passed `expires_at`. Each request first fails `approved` rows with no `executed_at` that were decided more than 10 minutes ago, with error `interrupted` and an audit event.
@@ -800,14 +800,14 @@ List agent proposals for the caller's HTX (`manager` or `officer` only; `farmer`
 - **Policy fields (1.34.0):** each item also carries `policy` (`{ verdicts: [{ rule, outcome, reason_vi }], evaluated_at, digest } | null`: the verdicts stored at creation, never re-evaluated here; `null` for a proposal made before 1.34.0), `batchEligible` (the `isBatchEligible` answer, the same rule as `POST /batch-decision` and "Duyệt cả chiến dịch"), `foodSafety`, `money`, `requestedByName`, `requestedByRole` (`farmer|officer|manager|accountant|null`), `replyChannel` (`telegram|zalo|null`) and `runAt` (ISO or `null`).
 
 ### `GET /api/agent/proposals/[id]` (1.34.0)
-One proposal in the same item shape: `{ "data": ProposalInboxItem }` (`manager` or `officer`). `400 VALIDATION_ERROR` for an id that is not a UUID; `404 NOT_FOUND` for an id of another cooperative (the read is scoped by `htx_code`); `403` for other roles.
+One proposal in the same item shape: `{ "data": ProposalInboxItem }` (`manager`, `officer` or `accountant`; an accountant gets `404` for a kind that does not list `accountant`). `400 VALIDATION_ERROR` for an id that is not a UUID; `404 NOT_FOUND` for an id of another cooperative (the read is scoped by `htx_code`); `403` for other roles.
 
 ### `GET /api/agent/proposals/[id]/evidence-file?key=<khoá>` (1.36.0)
 
-Ảnh của một bản nháp `origin = user` (dòng bằng chứng bảng `file`). Chỉ trưởng HTX và cán bộ (vai khác `403`, chưa đăng nhập `401`); thiếu `key` hoặc id không phải uuid `400`. `404 NOT_FOUND` khi đề xuất không thuộc HTX của người gọi, khi `key` không phải một dòng `file` của chính đề xuất đó, hoặc khi `key` không mang `intake/<mã HTX của người gọi>/`. Theo kết quả quét của `dxos-scanner` (cùng luật với `scanStatus` của kho tệp app): sạch thì `302` tới đường dẫn ký có hiệu lực 60 giây; chưa quét xong thì `409 FILE_PENDING_SCAN`; đã bị cách ly thì `410 FILE_QUARANTINED`.
+Ảnh của một bản nháp `origin = user` (dòng bằng chứng bảng `file`). Chỉ trưởng HTX, cán bộ và kế toán (kế toán chỉ với đề xuất của hành động có `accountant`, nếu không `404`; vai khác `403`, chưa đăng nhập `401`); thiếu `key` hoặc id không phải uuid `400`. `404 NOT_FOUND` khi đề xuất không thuộc HTX của người gọi, khi `key` không phải một dòng `file` của chính đề xuất đó, hoặc khi `key` không mang `intake/<mã HTX của người gọi>/`. Theo kết quả quét của `dxos-scanner` (cùng luật với `scanStatus` của kho tệp app): sạch thì `302` tới đường dẫn ký có hiệu lực 60 giây; chưa quét xong thì `409 FILE_PENDING_SCAN`; đã bị cách ly thì `410 FILE_QUARANTINED`.
 
 ### `POST /api/agent/proposals/batch-decision` (1.34.0)
-Decide several proposals of one kind in a row (`manager` or `officer`; channel `web`).
+Decide several proposals of one kind in a row (`manager`, `officer` or `accountant`; channel `web`; `money` kinds stay `not_eligible`; an accountant gets `not_found` for a kind that does not list `accountant`).
 
 - **Request:** `{ "ids": uuid[] (1–50, unique), "decision": "approve" | "reject", "note"?: string (1–500, required for reject, one note for the whole batch) }`.
 - **200** `{ "data": { "results": [{ "id": string, "outcome": BatchOutcome, "message_vi"?: string }] } }`, one result per id in request order. `BatchOutcome` is one of `executed`, `failed`, `rejected`, `stale`, `expired`, `already_decided`, `not_found` (an id of another cooperative or none), `not_eligible` (`high`, `money`, `food_safety` or a stored `require_human` verdict, or an approver role the action does not allow), `policy_blocked`, `self_approval`, `check_unavailable`, `not_processed` (the 25 s budget was spent; send those ids again). `message_vi` carries the Vietnamese reason of `failed`, `stale`, `policy_blocked` and `not_eligible`.
@@ -815,7 +815,7 @@ Decide several proposals of one kind in a row (`manager` or `officer`; channel `
 - **400** `VALIDATION_ERROR` (empty, over 50, duplicate or non-UUID ids, reject without a note) | `BATCH_MIXED_KINDS` (the found rows differ in kind; nothing is decided) · **401** · **403**.
 
 ### `POST /api/agent/proposals/[id]/decision`
-Approve or reject an open proposal (`manager` or `officer` with matching `approverRoles`).
+Approve or reject an open proposal (`manager`, `officer` or `accountant` with matching `approverRoles`; an accountant gets `404` on any kind that does not list `accountant`, other roles keep `403`; a decision on a money action records the full verdicts, the edited fields before and after and the approver role in the audit).
 
 - **Request:** `{ "decision": "approve" | "reject", "note"?: string (1–500 required for reject), "edited_payload"?: Record<string, unknown> }` (approve only; edits restricted to `editableFields`).
 - **200** `{ "data": { "outcome": "executed" | "rejected" | "failed" | "stale" | "expired" | "already_decided", ... } }`. `failed` carries `error`: the domain message when the action raised one, otherwise a generic Vietnamese message (the detail is logged). `executed` is answered even when recording the execution fails afterwards (logged).
@@ -1801,6 +1801,22 @@ Không có route mới cho Telegram: bot nhận `/start shop_<HTX>` từ ngườ
 ### `GET /api/internal/app-core/[appId]/care-link` (v2.5 Đợt 2)
 
 Cần dịch vụ `events` đã khai (cùng cách xác thực như `POST /events`: chế độ app với `X-Dxos-Htx`, hoặc token người dùng). Trả `200 { url }` với `url` là `https://t.me/<bot>?start=shop_<HTX>` khi HTX bật tư vấn và đã đặt `TELEGRAM_BOT_USERNAME`, ngược lại `null`. Chỉ tên bot công khai, không bao giờ có token. Trang công khai của plugin dùng để hiện nút "Hỏi HTX qua Telegram"; trang `/htx/[htx_code]` và `/q/[lot_code]` của web đọc cùng giá trị ở phía máy chủ.
+
+### `POST /api/internal/app-events/[appId]/[name]` (v2.5 Đợt 3)
+
+Cửa nhận sự kiện liên-plugin: chỉ `dxos-outbox` gọi, trực tiếp tới `web:3000` (không qua cổng). Header `X-Dxos-Outbox-Secret` phải bằng `DXOS_OUTBOX_SECRET` (so sánh hằng thời gian; biến rỗng thì từ chối mọi yêu cầu), sai thì `401`. Body `{ "id": <số> }` (các trường khác bị bỏ qua); web **đọc lại** dòng `core.outbox` theo `id`, nên yêu cầu giả không làm web gọi app nào. Dòng không có, không có `htx_code`, app chưa cài hay chưa khai bên nhận `<name>` (`events.receive`), chủ đề không khớp `on`, hoặc app chưa bật cho HTX của dòng: `200 { skipped: true, reason }` (outbox coi là đã giao). Ngược lại web gọi `POST {CORE_GATEWAY_URL}/apps/<id><path>` (8 giây (dưới 10 giây của outbox)) bằng token `dxos-apps-actor`, với `X-Dxos-Event-Id`, `X-Dxos-Htx`, `X-DXOS-Acting-Role: system`, `X-DXOS-Acting-Htx`, thân là dòng chuẩn `{ id, occurred_at, htx_code, topic, subject, payload }`.
+
+| Web trả | Khi nào |
+|---|---|
+| `200 { delivered: true }` | app trả 2xx |
+| `200 { skipped, reason }` | sự kiện không dành cho app hay HTX này |
+| `503` | app trả 5xx, 408, 429 hoặc mất kết nối (outbox thử lại) |
+| `422` | app trả 4xx khác (lỗi vĩnh viễn); thân hay `name` sai, thân quá 16 KB, `id` quá giới hạn bigint cũng `422` |
+| `401` | bí mật sai |
+
+### `GET /api/internal/app-core/[appId]/reads/[provider]/[name]` (v2.5 Đợt 3)
+
+App này đọc số của app khác qua lõi, bằng route `app-core` như các dịch vụ khác (cổng gắn `X-Dxos-Gateway`; HTX lấy từ `X-Dxos-Htx` ở chế độ app, không bao giờ từ query). Cần `reads.use` có đúng cặp `{ app: <provider>, name }` ở app gọi, `reads.provide` có `name` ở app cung cấp, và cả hai app bật cho HTX đó; không thì `403 READ_NOT_DECLARED` hoặc `APP_NOT_ENABLED`. Web gọi `GET {CORE_GATEWAY_URL}/apps/<provider><path>?<query>` (5 giây) bằng token `dxos-apps-actor`, `X-Dxos-Htx` và `X-DXOS-Acting-Role: system`, rồi trả nguyên mã và JSON của app cung cấp. Chỉ chế độ app (token người dùng bị `403`); `htx_code` và `htx` trong query bị bỏ. Thời gian chờ, thân quá 64 KB, không phải JSON, hoặc app cung cấp tự trả `401`/`403`: `502 PROVIDER_FAILED`. Quá 600 lần mỗi phút cho mỗi bộ (app gọi, app cung cấp, HTX): `429 RATE_LIMITED`.
 
 ### `POST /api/internal/agent/care/claim` (v2.5 Đợt 2, A13)
 

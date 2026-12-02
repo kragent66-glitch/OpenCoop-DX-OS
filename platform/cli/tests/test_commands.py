@@ -925,3 +925,90 @@ def test_a_subscription_that_fails_leaves_the_app_unregistered(root, care_app, p
     assert "n8n" in capsys.readouterr().err
     with psycopg.connect(pg_url) as c:
         assert c.execute("SELECT count(*) FROM platform.installed_apps").fetchone()[0] == 0
+
+
+# --- events.receive subscribes the app to the web relay (v2.5 batch 3, spec 4.2) ----------------------------------------------
+
+@pytest.fixture
+def recv_app(root, workflow_app, event_box):
+    """The workflow fixture, with one receiver (two topics, one subscription) and core 1.44.0."""
+    package = root / "apps" / "web" / "package.json"
+    package.write_text(re.sub(r'"version": "[^"]+"', '"version": "1.44.0"', package.read_text(encoding="utf-8"), count=1), encoding="utf-8")
+    app_yaml = Path(workflow_app) / "app.yaml"
+    app_yaml.write_text(app_yaml.read_text(encoding="utf-8").replace('requires: { core: ">=1.27.0" }', 'requires: { core: ">=1.44.0", services: [events] }')
+                        + "events:\n  receive:\n    - name: intake\n      on: [app.dragon-fruit.intake.confirmed, app.dragon-fruit.intake.voided]\n"
+                          "      path: /events/intake\n", encoding="utf-8")
+    return workflow_app
+
+
+RECEIVER = ("app-workflow-app-recv-intake", "app.dragon-fruit.intake.*", "http://web:3000/api/internal/app-events/workflow-app/intake")
+
+
+def test_install_subscribes_each_receiver_to_the_web(root, recv_app, pg_url):
+    assert main(["prepare", recv_app]) == 0
+    assert subscriptions(pg_url) == []
+    assert main(["commit", "workflow-app"]) == 0
+    assert subscriptions(pg_url) == [RECEIVER]
+
+
+def test_a_receiver_and_a_workflow_subscription_live_together(root, recv_app, pg_url):
+    app_yaml = Path(recv_app) / "app.yaml"
+    app_yaml.write_text(app_yaml.read_text(encoding="utf-8").replace("file: workflows/ping.json }", "file: workflows/ping.json, on: chat.session.idle }"), encoding="utf-8")
+    assert main(["prepare", recv_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    assert [row[0] for row in subscriptions(pg_url)] == ["app-workflow-app-ping", "app-workflow-app-recv-intake"]
+
+
+def test_upgrade_moves_and_drops_receiver_subscriptions(root, recv_app, pg_url):
+    assert main(["prepare", recv_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    app = Path(recv_app)
+    text = (app / "app.yaml").read_text(encoding="utf-8").replace("version: 0.1.0", "version: 0.2.0").replace(
+        "on: [app.dragon-fruit.intake.confirmed, app.dragon-fruit.intake.voided]", "on: [app.dragon-fruit.intake.confirmed]")
+    (app / "app.yaml").write_text(text, encoding="utf-8")
+    assert main(["upgrade-prepare", recv_app]) == 0 and main(["upgrade-commit", "workflow-app"]) == 0
+    assert subscriptions(pg_url) == [(RECEIVER[0], "app.dragon-fruit.intake.confirmed", RECEIVER[2])]
+    text = text.replace("version: 0.2.0", "version: 0.3.0").split("events:\n")[0].replace(', services: [events]', "").replace(">=1.44.0", ">=1.27.0")
+    (app / "app.yaml").write_text(text, encoding="utf-8")
+    assert main(["upgrade-prepare", recv_app]) == 0 and main(["upgrade-commit", "workflow-app"]) == 0
+    assert subscriptions(pg_url) == []
+
+
+def test_remove_unsubscribes_the_receivers_and_may_run_twice(root, recv_app, pg_url):
+    assert main(["prepare", recv_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    assert main(["remove", "workflow-app"]) == 0
+    assert subscriptions(pg_url) == []
+    assert main(["remove", "workflow-app"]) == 0
+
+
+def test_a_receiver_does_not_widen_the_allow_list(root, recv_app, pg_url, monkeypatch, capsys):
+    monkeypatch.setenv("DXOS_OUTBOX_ALLOWED_HOSTS", "n8n")  # web is no allowed target: the receiver cannot be subscribed
+    assert main(["prepare", recv_app]) == 0
+    assert main(["commit", "workflow-app"]) == 1
+    assert "web" in capsys.readouterr().err
+    assert subscriptions(pg_url) == []
+
+
+def test_a_failing_subscribe_during_an_upgrade_leaves_the_old_rows(root, recv_app, pg_url, monkeypatch, capsys):
+    assert main(["prepare", recv_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    app = Path(recv_app)
+    text = (app / "app.yaml").read_text(encoding="utf-8").replace("version: 0.1.0", "version: 0.2.0").replace(
+        "- name: intake", "- name: other")
+    (app / "app.yaml").write_text(text, encoding="utf-8")
+    assert main(["upgrade-prepare", recv_app]) == 0
+    monkeypatch.setenv("DXOS_OUTBOX_ALLOWED_HOSTS", "n8n")  # the new receiver cannot be subscribed
+    assert main(["upgrade-commit", "workflow-app"]) == 1
+    assert subscriptions(pg_url) == [RECEIVER]  # the old subscription and its cursor are intact
+    with psycopg.connect(pg_url) as c:
+        assert c.execute("SELECT count(*) FROM core.outbox_cursors WHERE consumer = %s", (RECEIVER[0],)).fetchone()[0] == 1
+
+
+def test_an_upgrade_that_removes_one_of_two_receivers_and_keeps_the_workflow(root, recv_app, pg_url):
+    app = Path(recv_app)
+    text = (app / "app.yaml").read_text(encoding="utf-8").replace("file: workflows/ping.json }", "file: workflows/ping.json, on: chat.session.idle }")
+    text += "    - name: second\n      on: [app.dragon-fruit.lighting.advanced]\n      path: /events/second\n"
+    (app / "app.yaml").write_text(text, encoding="utf-8")
+    assert main(["prepare", recv_app]) == 0 and main(["commit", "workflow-app"]) == 0
+    assert len(subscriptions(pg_url)) == 3
+    text = text.replace("version: 0.1.0", "version: 0.2.0").split("    - name: second")[0]
+    (app / "app.yaml").write_text(text, encoding="utf-8")
+    assert main(["upgrade-prepare", recv_app]) == 0 and main(["upgrade-commit", "workflow-app"]) == 0
+    assert [r[0] for r in subscriptions(pg_url)] == ["app-workflow-app-ping", RECEIVER[0]]

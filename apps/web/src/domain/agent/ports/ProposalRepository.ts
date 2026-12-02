@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { StoredPolicy, PolicyRule } from '@/domain/agent/policy'
+import type { StoredPolicy, PolicyRule, PolicyVerdict } from '@/domain/agent/policy'
 import type { DecisionChannel, Evidence, Origin, Proposal, ProposalStatus, Risk } from '../proposal'
 
 export interface CreateProposalRecord {
@@ -33,9 +33,18 @@ export interface CreateProposalRecord {
 export interface ProposalFilter {
   statuses?: ProposalStatus[]
   kind?: string
+  /** Only these kinds (`kind = ANY`); an empty list matches nothing. */
+  kinds?: string[]
   /** One agent's proposals, e.g. the A1 journal review. */
   agent?: string
   limit: number
+}
+
+/** `verdicts` (with reasons) are carried only for a money action, whose audit keeps the whole judgement. */
+export interface PolicyAudit {
+  rules: PolicyRule[]
+  digest: string
+  verdicts?: PolicyVerdict[]
 }
 
 export interface ProposalDecisionRecord {
@@ -48,7 +57,7 @@ export interface ProposalDecisionRecord {
   /** M12: an auto-run acts as `autopilot:<agent>`; `enabledBy` names the manager who turned the mode on. */
   autopilot?: { actor: string; enabledBy: string }
   /** The rules and digest of the evaluation made at decision time, recorded in the audit details of the claim. */
-  policy?: { rules: PolicyRule[]; digest: string }
+  policy?: PolicyAudit
 }
 
 /** Who acted and on what, recorded in the audit details of an execution outcome. */
@@ -59,7 +68,7 @@ export interface ExecutionAuditMeta {
   agent?: string
   kind?: string
   subjectIds?: string[]
-  policy?: { rules: PolicyRule[]; digest: string }
+  policy?: PolicyAudit
 }
 
 export interface ProposalRepository {

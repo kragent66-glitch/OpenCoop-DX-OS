@@ -3,6 +3,7 @@
 
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import type { Proposal, ProposalStatus } from '@/domain/agent/proposal'
+import { accountantKinds, ensureAppActions } from './action-catalog'
 
 export type ProposalListView = 'open' | 'history'
 
@@ -14,13 +15,15 @@ export class ListProposalsUseCase {
 
   async execute(
     htxCode: string,
-    options: { view: ProposalListView; kind?: string; limit?: number }
+    options: { view: ProposalListView; kind?: string; limit?: number; role?: string }
   ): Promise<Proposal[]> {
     const statuses = options.view === 'open' ? OPEN_STATUSES : HISTORY_STATUSES
-    return this.repo.list(htxCode, {
-      statuses,
-      kind: options.kind?.trim() || undefined,
-      limit: options.limit ?? 100,
-    })
+    const limit = options.limit ?? 100
+    const filter = { statuses, kind: options.kind?.trim() || undefined }
+    if (options.role !== 'accountant') return this.repo.list(htxCode, { ...filter, limit })
+    // The kind filter runs in SQL, so newer rows of other kinds never hide an older pending money item.
+    await ensureAppActions()
+    const kinds = accountantKinds(htxCode)
+    return kinds.length === 0 ? [] : this.repo.list(htxCode, { ...filter, kinds, limit })
   }
 }

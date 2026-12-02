@@ -63,7 +63,7 @@ Chuẩn là JSON Schema tại [`platform/apps/manifest.schema.json`](../platform
 | `version` | có | SemVer, ví dụ `0.1.0` |
 | `license` | có | thuộc danh sách OSI của CLI: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` |
 | `publisher` | có | 1–80 ký tự |
-| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (hiện là `1.43.1`; dịch vụ `events` cần `>=1.32.0`) |
+| `requires.core` | có | `>=X.Y.Z`. Lõi hiện tại là `version` trong `apps/web/package.json` (hiện là `1.44.0`; dịch vụ `events` cần `>=1.32.0`) |
 | `requires.services` | không | (từ v1.27.0) tập con không trùng của `audit`, `events`, `files`, `notify`: dịch vụ lõi app được gọi (xem "Dịch vụ lõi cho app" dưới đây). App khai khoá này phải khai `requires.core: ">=1.27.0"` (riêng `events` cần `">=1.32.0"`); app do AI sinh ra (`generated: true`) không được khai |
 | `runtime.build` / `runtime.image` | đúng một trong hai | `build`: thư mục tương đối trong thư mục app (thường là `.`). `image`: phải ghim digest, dạng `<ref>@sha256:<64 ký tự hex>` |
 | `runtime.port` | có | 1–65535, cổng app nghe trong container |
@@ -114,7 +114,7 @@ agent:
     - name: promotion.create               # ^[a-z][a-z0-9_.]{2,40}$, duy nhất trong app
       title_vi: Tạo khuyến mãi              # 1-80 ký tự
       risk: medium                         # low | medium | high
-      approver_roles: [manager]            # tập con của officer, manager
+      approver_roles: [manager]            # tập con của officer, manager, accountant; accountant chỉ khi money: true
       money: true                          # true: động tới tiền, không bao giờ tự chạy, không vào lô hay "Duyệt cả chiến dịch"
       path: /agent/actions/promotion-create   # POST, dưới routes.protected
       payload:                             # tập con của JSON Schema (bên dưới)
@@ -177,7 +177,7 @@ agent:
 | `intake` | `{examples_vi: [≤ 5 câu ≤ 120 ký tự], fields: {<trường>: {description_vi ≤ 120}}}` | gợi ý cho bộ trích ý định | 1.36.0 |
 | `photo` | `none` (mặc định), `optional`, `required` | bản nháp nhận ảnh làm bằng chứng không | 1.36.0 |
 
-Khoá cấp `agent`: `checks_path` (route, bắt buộc khi có `guardrails.checks`, sàn 1.34.0). `agent.workers[]` nhận thêm `on` (1–5 chủ đề; `every_minutes` thành tuỳ chọn khi có `on`, nhưng phải có một trong hai; sàn 1.35.0). `telemetry.asset_types[].sensors[]` nhận thêm `alert: {below?, above?}` (ít nhất một giá trị, nằm trong `[min, max]` của cảm biến; sàn 1.35.0). `money` và `approver_roles` không đổi.
+Khoá cấp `agent`: `checks_path` (route, bắt buộc khi có `guardrails.checks`, sàn 1.34.0). `agent.workers[]` nhận thêm `on` (1–5 chủ đề; `every_minutes` thành tuỳ chọn khi có `on`, nhưng phải có một trong hai; sàn 1.35.0). `telemetry.asset_types[].sensors[]` nhận thêm `alert: {below?, above?}` (ít nhất một giá trị, nằm trong `[min, max]` của cảm biến; sàn 1.35.0). `money` và `approver_roles` không đổi. Từ 1.44.0 `approver_roles` nhận thêm `accountant`, nhưng chỉ cho hành động có `money: true`: `./dxos validate` từ chối manifest khai `accountant` cho hành động không có tiền, và danh mục của lõi bỏ qua hành động đó. Kế toán chỉ thấy và quyết đề xuất của hành động có tên mình; hành động `money` vẫn duyệt từng việc một.
 
 `./dxos validate` còn từ chối: tên trong `editable`, `intake.fields`, `guardrails.bounds` không có trong `payload.properties`; trường của `bounds` không phải số; `starters` thiếu khi `origins` có `user` (hoặc có mà `origins` không có `user`); `food_safety: true` với `risk: low`; `checks_path` không nằm dưới `routes.protected`, nằm dưới tiền tố công khai hoặc trùng đường dẫn agent khác (gợi ý, worker, hành động); một mục của `on` không phải `telemetry.reading.threshold_crossed`, `app.<id của chính app>.*` hay `app.<id>.<một hoặc hai đoạn>`; `alert` ngoài `[min, max]`.
 
@@ -257,11 +257,41 @@ Content-Type: application/json
 - `subject` (tuỳ chọn, 1-200 ký tự): mã đối tượng của sự kiện, ví dụ `pond:T1`. `payload` (tuỳ chọn, một đối tượng JSON): tối đa 4096 byte, tính trên văn bản JSON mà Postgres lưu (dài hơn thân gửi một chút vì có dấu cách sau `:` và `,`). Chỉ để mã định danh và trường phân loại; không tên người, số điện thoại, địa chỉ hay số tiền, vì mọi nơi đăng ký nhận chủ đề đó đều thấy.
 - `htx_code` không bao giờ lấy từ thân: HTX là của ngữ cảnh (token người dùng, hoặc `X-Dxos-Htx` đã được bật cho plugin). Agent của một HTX chỉ đọc sự kiện của chính HTX đó (con trỏ và bộ lọc theo `htx_code` nằm ở máy chủ).
 - Tối đa 300 sự kiện trong 60 phút gần nhất cho mỗi cặp (plugin, HTX), đếm ngay trên `core.outbox` dưới khoá advisory; vượt: 429 `RATE_LIMITED`. HTX khác và plugin khác không bị ảnh hưởng. Lỗi khác: 400 `VALIDATION_ERROR` (nêu trường: `topic`, `subject`, `payload`), 403 `SERVICE_NOT_DECLARED`, `APP_NOT_ENABLED`, `HTX_MISMATCH`.
-- **Plugin phát được, nhưng không tự đăng ký nhận được.** `dxos-outbox` chỉ giao tới các đích do người vận hành đăng ký bằng `./dxos events subscribe <tên> <mẫu chủ đề> <url>`: n8n và web, trong một danh sách cho phép; plugin không có API để đăng ký nhận chủ đề nào. Một đích webhook nhận sự kiện của **mọi** HTX mà mẫu chủ đề của nó khớp, mỗi sự kiện mang `htx_code` của nó (đích tự lọc nếu cần); riêng agent của một HTX chỉ đọc sự kiện của HTX mình.
+- **Plugin phát được và, từ v1.44.0, tự khai bên nhận.** Ngoài các đích do người vận hành đăng ký bằng `./dxos events subscribe <tên> <mẫu chủ đề> <url>` (n8n và web, trong một danh sách cho phép), plugin khai `events.receive` trong manifest để nhận sự kiện của plugin khác (xem mục "Nhận sự kiện của plugin khác" dưới đây). Một đích webhook do người vận hành đăng ký nhận sự kiện của **mọi** HTX mà mẫu chủ đề của nó khớp, mỗi sự kiện mang `htx_code` của nó (đích tự lọc nếu cần); riêng agent của một HTX chỉ đọc sự kiện của HTX mình.
 - **Đăng ký nhận (người vận hành, không phải plugin):** `./dxos events subscribe pond-alerts "app.shrimp-ponds.*" http://n8n:5678/webhook/pond-alerts` (tên `[a-z][a-z0-9-]{1,40}`, mẫu là một chủ đề đủ hoặc tiền tố kết thúc bằng `.*`, đích nằm trong danh sách cho phép; chạy lại là cập nhật, giữ con trỏ), `./dxos events list` xem vị trí con trỏ và số lần thử, `./dxos events unsubscribe pond-alerts` gỡ cả con trỏ. Hướng dẫn cài đặt: [dev-setup.md](./dev-setup.md), mục "Hộp sự kiện".
 - **Cách giao.** Mỗi đăng ký có con trỏ riêng và nhận sự kiện theo thứ tự `(txid, id)` (thứ tự giao dịch bắt đầu, rồi thứ tự dòng trong giao dịch; không phải thứ tự `id` thuần, để không bỏ sót sự kiện của giao dịch commit muộn), **ít nhất một lần**: nhận được 2xx thì con trỏ mới đi tiếp, nên một sự kiện có thể tới hai lần (sau khi dịch vụ khởi động lại giữa lúc gửi và lúc ghi con trỏ); đích dùng tiêu đề `X-Dxos-Event-Id` để bỏ trùng. Thân yêu cầu là `{id, occurred_at, htx_code, topic, subject, payload}`, `Content-Type: application/json`, thời hạn 10 giây, không theo chuyển hướng (3xx tính là lỗi vĩnh viễn). Lỗi tạm thời (lỗi mạng, hết giờ, mọi `5xx`, `408`, `429`): thử lại sau 5 giây rồi gấp đôi đến tối đa 5 phút, tối đa 12 lần. Lỗi vĩnh viễn (mọi `4xx` khác, ví dụ `400`, `401`, `403`, `404`, `410`, `422`): thử lại hai lần cách nhau 2 giây. Hết lượt thì trong một giao dịch: ghi `core.outbox_failures` (mã trạng thái và loại lỗi), ghi một dòng `platform.system_alerts` (nguồn `outbox`, báo cho quản lý) và đẩy con trỏ qua sự kiện đó. Một sự kiện hỏng vĩnh viễn của HTX này chỉ giữ sự kiện của HTX khác tối đa bốn giây; một đích tạm thời không nhận được (ví dụ đang tắt) giữ đăng ký đó tới khoảng 30 phút cho mỗi sự kiện. Đăng ký mới bắt đầu sau sự kiện mới nhất, không phát lại lịch sử.
 - **Giới hạn đã biết.** `core.outbox` chưa có đường xoá hay giữ hạn: bảng chỉ lớn lên (chỉ ghi thêm, trigger từ chối `DELETE`). Một giao dịch nghiệp vụ còn mở làm chậm việc giao mọi sự kiện sau nó cho tới khi nó kết thúc (không sự kiện nào bị mất).
 - Giao ít nhất một lần và đúng thứ tự trong từng nơi nhận; nơi nhận phải chịu được sự kiện lặp (dùng `id`). Hộp chỉ ghi thêm: không sửa hay xoá được sự kiện đã ghi.
+
+**Nhận sự kiện của plugin khác (từ v1.44.0, cần `requires.core: ">=1.44.0"` và `events` trong `requires.services`).**
+
+```yaml
+events:
+  receive:                        # 1-5 bên nhận
+    - name: dragon-fruit-intake   # ^[a-z][a-z0-9-]{1,30}$, duy nhất trong app
+      on: [app.dragon-fruit.intake.confirmed, app.dragon-fruit.intake.voided]   # 1-5 chủ đề đủ hoặc tiền tố ".*"
+      path: /events/dragon-fruit-intake   # POST, không công khai, không trùng đường dẫn agent, kiểm tra, worker hay hành động
+```
+
+- **Đăng ký.** `./dxos install`, `upgrade` và `remove` ghi, cập nhật và xoá mỗi bên nhận thành một đăng ký `app-<id>-recv-<tên>` (tối đa 41 ký tự) trỏ tới `http://web:3000/api/internal/app-events/<id>/<tên>`. Một đăng ký chỉ có một mẫu chủ đề, nên mẫu là chủ đề đó (khi `on` chỉ có một chủ đề) hoặc tiền tố chung dài nhất của các chủ đề (`a.b.c` và `a.b.d` cho `a.b.*`); các chủ đề của một bên nhận phải có chung đoạn đầu, nếu không thì tách thành hai bên nhận. Web vẫn kiểm từng sự kiện với đúng danh sách `on`. Danh sách cho phép của outbox không đổi.
+- **Cách giao.** `dxos-outbox` gửi tới web kèm `X-Dxos-Outbox-Secret`; web đọc lại sự kiện theo `id`, kiểm chủ đề, `htx_code` và việc app đang bật cho HTX đó, rồi gọi app qua cổng `:9081` bằng token `dxos-apps-actor` với `X-Dxos-Event-Id` và `X-Dxos-Htx`; thân là dòng outbox chuẩn. Route cổng loại `event` chỉ nhận POST từ token đó và xoá các header `X-DXOS-Acting-*` từ ngoài.
+- **Việc của app.** Giao ít nhất một lần: ghi `received_events(event_id PRIMARY KEY, ...)` cùng giao dịch với tác động, gặp lại thì trả 2xx và không làm gì. Trả 5xx, 408 hoặc 429 là lỗi tạm (outbox thử lại), 4xx khác là lỗi vĩnh viễn. Sự kiện chỉ mang mã và đại lượng vật lý, không bao giờ mang số tiền hay thông tin cá nhân: muốn số tiền thì đọc qua `reads`.
+- **Cấm.** App `generated: true` không được khai `events.receive`.
+
+**Đọc số liệu của plugin khác (từ v1.44.0, `requires.core: ">=1.44.0"`).**
+
+```yaml
+reads:
+  provide:                        # app cung cấp (1-10)
+    - { name: ticket-amount, path: /internal/reads/ticket-amount }   # GET, tham số qua query, không công khai
+  use:                            # app dùng (1-10)
+    - { app: dragon-fruit, name: ticket-amount }
+```
+
+- **Gọi.** App dùng gọi `GET /core/reads/<app cung cấp>/<tên>?<query>` trên route `app-core` sẵn có (xác thực bằng `X-Dxos-App-Gateway` của chính nó, HTX lấy từ `X-Dxos-Htx`). Web kiểm app dùng đã khai `use`, app cung cấp đã khai `provide`, cả hai đang bật cho HTX, rồi gọi app cung cấp qua route cổng loại `read` (GET, `:9081`, token `dxos-apps-actor`, `X-Dxos-Htx`).
+- **Giới hạn.** Chờ tối đa 5 giây, thân tối đa 64 KB, 600 lần mỗi phút cho mỗi cặp (app dùng, app cung cấp, HTX). Route `app-core` của cổng còn giới hạn chung 300 lần mỗi phút cho mỗi app gọi, nên trên thực tế một app đọc tối đa 300 lần mỗi phút. Mã trạng thái của app cung cấp được chuyển nguyên; quá giờ hoặc thân quá lớn trả 502.
+- **App cung cấp** chỉ trả dữ liệu của HTX trong `X-Dxos-Htx`, chỉ các trường đã nêu trong README của nó, không có thông tin cá nhân.
+- **Cấm.** App `generated: true` không được khai `reads`.
 
 **Chủ đề của lõi và gói chè (từ v1.32.0, tên cố định; do web phát, đích nhận do người vận hành đăng ký như trên):**
 
@@ -404,6 +434,46 @@ Trên route cần đăng nhập, app nhận `Authorization: Bearer <access token
 **Ghi vào lõi (Core Action API, từ lõi 1.21.0):** app muốn ghi một việc vào dữ liệu của lõi (không giữ bảng cô lập) gọi `POST` hoặc `GET` tới `${DXOS_CORE_INTERNAL_URL}/api/internal/apps/...` (mặc định `http://apisix:9081`, chỉ cổng nội bộ) và chuyển nguyên header `Authorization` của người dùng. Lõi kiểm lại token (client đăng nhập của web, không nhận token dịch vụ), đòi vai `manager` và lấy HTX từ claim `htx_code`, nên app không thể ghi cho HTX khác; chi tiết ở [rules-and-limits.md](./rules-and-limits.md) mục 3.29 và [api-contract.md](./api-contract.md). Hành động hiện có là bán hàng: `GET /api/internal/apps/sales/sellable-lots`, `POST /api/internal/apps/sales/retail-orders` và `POST /api/internal/apps/sales/retail-orders/<external_ref>/cancel`. App gửi `external_ref` ổn định (mã đơn của app) để gửi lại không tạo bản thứ hai, chờ tối đa 5 giây, và coi 4xx là bị lõi từ chối còn 5xx hay hết thời gian là lõi chưa trả lời. App dùng API này khai `requires.core: ">=1.21.0"` (như `tea-shop` 0.4.0).
 
 **tea-shop 0.4.0:** sản phẩm có thêm `lot_id` (lô `QR_EXPORTED` của HTX, chọn từ `sellable-lots`) và `pack_net_g` (gam tịnh mỗi gói), cùng có hoặc cùng rỗng (`migrations/003_core_lots.sql`, kèm `orders.core_order_no`). Khi trưởng HTX xác nhận đơn, app ghi đơn lẻ vào sổ bán hàng của lõi trước rồi mới chuyển `CONFIRMED`; lô không đủ (409 `LOT_STOCK_SHORT`) hoặc lõi không trả lời thì đơn giữ nguyên trạng thái và trang báo lỗi. Huỷ đơn đã ghi gọi huỷ ở lõi trước để trả lại tồn lô. Đơn không có dòng gắn lô không gọi lõi. Cấu hình: biến `DXOS_CORE_INTERNAL_URL`. Chi tiết ở README của app.
+
+### Nhận sự kiện liên-plugin và phục vụ đọc nội bộ (từ v1.44.0)
+
+- **Mã sự kiện.** `id` trong thân và `X-Dxos-Event-Id` là chuỗi số thập phân (cột `core.outbox.id` là `bigint`); app đọc được cả chuỗi lẫn số.
+
+App khai `events.receive` hoặc `reads.provide` nhận request từ **web**, không từ người dùng: token là của client `dxos-apps-actor`, kèm `X-Dxos-Htx` (HTX lấy từ header này, không từ token), và với sự kiện còn có `X-Dxos-Event-Id`. Cả hai route là loại riêng, không dùng chung với route người dùng, agent hay actor duyệt đề xuất.
+
+**Python (appkit):** `app.post("/events/x")(appkit.receive_event(handler))` gọi `handler(request, htx_code, event_id)`; `app.get("/internal/reads/y")(appkit.serve_read(handler))` gọi `handler(request, htx_code)`. Handler đồng bộ hay `async` đều được, trả `dict`/`list` thì thành JSON. Token không phải của `dxos-apps-actor` trả 403; thiếu token, `X-Dxos-Htx` hợp lệ hay (với sự kiện) `X-Dxos-Event-Id` trả 401.
+
+**Go (theo `miniapps/rice-coop/server.go`):** thêm hai loại route vào `routeKind` và nhánh actor của `readClaims`:
+
+```go
+const (
+	eventRoute routeKind = iota + 10 // the web relaying an outbox event: actor token, X-Dxos-Htx, X-Dxos-Event-Id
+	readRoute                        // the web relaying an app read: actor token, X-Dxos-Htx
+)
+
+// inside readClaims, where payload.Azp == actorClient:
+if kind == eventRoute || kind == readRoute {
+	htx := header.Get("X-Dxos-Htx")
+	if !htxPattern.MatchString(htx) || (kind == eventRoute && (header.Get("X-Dxos-Event-Id") == "" || len(header.Get("X-Dxos-Event-Id")) > 128)) {
+		return Claims{}, false
+	}
+	return Claims{Sub: payload.Sub, Htx: htx, Actor: true}, true
+}
+```
+
+Trong `protected`, hai loại này giống `actorRoute`: token không phải của actor thì 403. `knownRoles` có thêm `accountant`. Mọi truy vấn lọc theo `claims.Htx` lấy từ header.
+
+**Chống trùng sự kiện (giao ít nhất một lần):** mỗi app nhận sự kiện có bảng
+
+```sql
+CREATE TABLE received_events (
+  event_id    text PRIMARY KEY,
+  topic       text NOT NULL,
+  received_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+Trong **cùng giao dịch** với tác động nghiệp vụ: `INSERT INTO received_events ... ON CONFLICT (event_id) DO NOTHING`; không chèn được dòng nào (đã có) thì dừng và trả 2xx, không làm gì thêm. Lỗi giữa chừng thì giao dịch hoàn tác cả hai, nên lần gửi lại vẫn chạy đủ. Sự kiện hợp lệ nhưng app không cần xử lý cũng trả 2xx; chỉ lỗi vĩnh viễn thật mới trả 4xx (web đổi thành 422 và cảnh báo trưởng HTX).
 
 ## 4. Giao diện: HTML không script
 

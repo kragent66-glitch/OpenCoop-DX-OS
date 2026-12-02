@@ -2,8 +2,16 @@
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
 {{define "content"}}<h1>Hợp đồng vay nội bộ</h1>
 <p>Mỗi hộ một hợp đồng mỗi vụ. Dư nợ là số đã giải ngân (phiếu giao xã viên đã xác nhận) trừ số đã trả. Lãi và quyết toán vụ thuộc sổ cái HTX (coop-ledger).</p>
-{{with .Data}}{{if .Rows}}<table>
-<thead><tr><th>Hộ</th><th>Vụ</th><th>Hạn mức</th><th>Lãi / năm</th><th>Hạn trả</th><th>Đã giải ngân</th><th>Chờ nhận</th><th>Đã trả</th><th>Dư nợ</th></tr></thead>
+{{with .Data}}{{if .Shortfalls}}<div class="notice"><strong>Bù trừ vượt dư nợ, cần hoàn cho thành viên</strong>
+<table>
+<thead><tr><th>Hộ</th><th>Vụ</th><th>Quyết toán trừ</th><th>Nợ thực tế</th><th>Cần hoàn</th><th></th></tr></thead>
+<tbody>
+{{range .Shortfalls}}<tr><td data-label="Hộ">{{if .HouseholdName}}{{.HouseholdName}}{{else}}{{.HouseholdID}}{{end}}</td><td data-label="Vụ">{{.SeasonCode}}</td><td data-label="Quyết toán trừ">{{money .AskedVND}}</td><td data-label="Nợ thực tế">{{money .AppliedVND}}</td><td data-label="Cần hoàn">{{money (sub .AskedVND .AppliedVND)}}</td>
+<td>{{if $.Data.CanEdit}}<form method="post" action="{{$.Action (printf "/shortfalls/%s/resolve" .ID)}}"><button type="submit">Đã hoàn</button></form>{{end}}</td></tr>
+{{end}}</tbody>
+</table></div>
+{{end}}{{if .Rows}}<table>
+<thead><tr><th>Hộ</th><th>Vụ</th><th>Hạn mức</th><th>Lãi / năm</th><th>Hạn trả</th><th>Đã giải ngân</th><th>Chờ nhận</th><th>Đã trả</th><th>Dư nợ</th><th>Giao vật tư</th></tr></thead>
 <tbody>
 {{range .Rows}}<tr>
 <td data-label="Hộ">{{.Contract.HouseholdName}}</td>
@@ -15,6 +23,8 @@
 <td data-label="Chờ nhận">{{money .Contract.PendingVND}}</td>
 <td data-label="Đã trả">{{money .Contract.RepaidVND}}</td>
 <td data-label="Dư nợ">{{money .Outstanding}}</td>
+<td data-label="Giao vật tư">{{if .Contract.HeldAt}}<span class="pill">Đang tạm dừng</span> từ {{day .Contract.HeldAt}}{{if $.Data.CanEdit}}
+<form method="post" action="{{$.Action (printf "/contracts/%s/release" .Contract.ID)}}"><button type="submit">Bỏ tạm dừng</button></form>{{end}}{{else}}Bình thường{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table>
@@ -22,25 +32,29 @@
 {{end}}{{if .CanEdit}}<h2>Lập hợp đồng</h2>
 {{if .Known}}<form method="post" action="{{$.Action "/contracts"}}">
 <label>Hộ vay <select name="household_id" required>{{range .Households}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
-<label>Mã vụ <input name="season_code" maxlength="20" required placeholder="2027-V1"></label>
+{{if .Seasons}}<label>Vụ <select name="season_code" required>{{range .Seasons}}<option value="{{.Code}}">{{.Code}}{{if .Name}}, {{.Name}}{{end}}</option>{{end}}</select></label>
+{{else}}<label>Mã vụ <input name="season_code" maxlength="20" required placeholder="2027-V1"></label>
+{{end}}
 <label>Hạn mức (đồng) <input name="limit_vnd" inputmode="numeric" required></label>
 <label>Lãi suất (% mỗi năm) <input name="interest_pct" inputmode="decimal" required value="0"></label>
 <label>Hạn trả <input name="due_on" type="date" min="{{day2 .Today}}" required></label>
+<label>Tài khoản xã viên (để nhắc nợ, nếu có) <select name="member_user_id"><option value="">Không gắn</option>{{range .Households}}{{if .KeycloakUserID}}<option value="{{.KeycloakUserID}}">{{.Name}}</option>{{end}}{{end}}</select></label>
 <button type="submit">Lập hợp đồng</button>
 </form>
 {{else}}<p class="notice">Chưa đọc được danh sách nông hộ từ lõi.</p>
 {{end}}{{if .Rows}}<h2>Ghi khoản trả</h2>
 <form method="post" action="{{$.Action "/repayments"}}">
-<label>Hợp đồng <select name="contract_id" required>{{range .Rows}}{{if gt .Outstanding 0}}<option value="{{.Contract.ID}}">{{.Contract.HouseholdName}}, vụ {{.Contract.SeasonCode}}, dư nợ {{money .Outstanding}}</option>{{end}}{{end}}</select></label>
+<label>Hợp đồng <select name="contract_id" required>{{range .Rows}}<option value="{{.Contract.ID}}">{{.Contract.HouseholdName}}, vụ {{.Contract.SeasonCode}}, dư nợ {{money .Outstanding}}</option>{{end}}</select></label>
+<label>Loại khoản trả <select name="kind"><option value="PRINCIPAL">Nợ gốc</option><option value="ADVANCE">Hoàn tạm ứng điện</option></select></label>
 <label>Số trả (đồng) <input name="amount_vnd" inputmode="numeric" required></label>
 <label>Ngày trả <input name="paid_on" type="date" max="{{day2 .Today}}" value="{{day2 .Today}}" required></label>
 <button type="submit">Ghi khoản trả</button>
 </form>
 {{end}}{{end}}{{if .Repayments}}<h2>Các khoản đã trả</h2>
 <table>
-<thead><tr><th>Ngày</th><th>Hộ</th><th>Số tiền</th><th>Người ghi</th></tr></thead>
+<thead><tr><th>Ngày</th><th>Hộ</th><th>Loại</th><th>Số tiền</th><th>Người ghi</th></tr></thead>
 <tbody>
-{{range .Repayments}}<tr><td data-label="Ngày">{{day .PaidOn}}</td><td data-label="Hộ">{{.HouseholdName}}</td><td data-label="Số tiền">{{money .AmountVND}}</td><td data-label="Người ghi">{{.RecordedByName}}</td></tr>
+{{range .Repayments}}<tr><td data-label="Ngày">{{day .PaidOn}}</td><td data-label="Hộ">{{if .HouseholdName}}{{.HouseholdName}}{{else}}{{.HouseholdID}}{{end}}</td><td data-label="Loại">{{index $.Data.Kinds .Kind}}</td><td data-label="Số tiền">{{money .AmountVND}}</td><td data-label="Người ghi">{{.RecordedByName}}</td></tr>
 {{end}}</tbody>
 </table>
 {{end}}{{end}}{{end}}

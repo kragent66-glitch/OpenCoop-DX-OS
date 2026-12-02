@@ -129,3 +129,50 @@ describe('AppsActorClient.call with a requester (actor v2)', () => {
     expect(Object.keys(headers).filter((h) => h.includes('Requested'))).toEqual([])
   })
 })
+
+describe('AppsActorClient.event and read', () => {
+  const stream = (text: string, status = 200) => new Response(text, { status })
+  const row = { id: '7', occurred_at: '2026-12-02T01:00:00.000Z', htx_code: 'TC', topic: 'intake.confirmed', subject: null, payload: {} }
+
+  it('event posts the canonical row with the event headers and acting role system, and returns the status', async () => {
+    const { client, calls } = makeClient(stream('{}', 202))
+    await expect(client.event({ appId: 'coop-ledger', path: '/internal/events/ledger', row })).resolves.toBe(202)
+    const { url, init } = calls[1]
+    expect(url).toBe('http://gw:9081/apps/coop-ledger/internal/events/ledger')
+    expect(init.method).toBe('POST')
+    const h = init.headers as Record<string, string>
+    expect([h.Authorization, h['X-Dxos-Event-Id'], h['X-Dxos-Htx'], h['X-DXOS-Acting-Role'], h['X-DXOS-Acting-Htx']]).toEqual(['Bearer tok', '7', 'TC', 'system', 'TC'])
+    expect(JSON.parse(init.body as string)).toEqual(row)
+  })
+
+  it('read sends a GET with the htx and role system and returns status and parsed body', async () => {
+    const { client, calls } = makeClient(stream('{"amount_vnd":5}'))
+    await expect(client.read({ appId: 'dragon-fruit', path: '/internal/reads/x', query: 'a=1', htxCode: 'TC' })).resolves.toEqual({ status: 200, body: { amount_vnd: 5 } })
+    expect(calls[1].url).toBe('http://gw:9081/apps/dragon-fruit/internal/reads/x?a=1')
+    const h = calls[1].init.headers as Record<string, string>
+    expect([h['X-Dxos-Htx'], h['X-DXOS-Acting-Role']]).toEqual(['TC', 'system'])
+  })
+
+  it.each([['event', 8_000], ['read', 5_000]])('%s aborts after %i ms', async (kind, ms) => {
+    const spy = jest.spyOn(AbortSignal, 'timeout')
+    const { client } = makeClient(stream('{}'))
+    if (kind === 'event') await client.event({ appId: 'a', path: '/p', row })
+    else await client.read({ appId: 'a', path: '/p', query: '', htxCode: 'TC' })
+    expect(spy).toHaveBeenCalledWith(ms)
+    spy.mockRestore()
+  })
+
+  it('a fetch aborted by its timeout makes read throw and event reject', async () => {
+    const hang = (_url: string, init: RequestInit) => new Promise((_resolve, reject) => (init.signal?.aborted ? reject(new Error('aborted')) : init.signal?.addEventListener('abort', () => reject(new Error('aborted')))))
+    const spy = jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => AbortSignal.abort())
+    const client = new AppsActorClient((async (url: string, init: RequestInit) => (String(url).includes('openid') ? token : hang(url, init))) as unknown as typeof fetch, async () => '', { CORE_GATEWAY_URL: 'http://gw:9081', DXOS_APPS_ACTOR_SECRET: 's3' }, () => 1_000_000)
+    await expect(client.read({ appId: 'a', path: '/p', query: '', htxCode: 'TC' })).rejects.toThrow()
+    await expect(client.event({ appId: 'a', path: '/p', row })).rejects.toThrow()
+    spy.mockRestore()
+  })
+
+  it('read rejects a body over 64 KB and a body that is not JSON', async () => {
+    await expect(makeClient(stream(`"${'x'.repeat(70_000)}"`)).client.read({ appId: 'a', path: '/p', query: '', htxCode: 'TC' })).rejects.toThrow()
+    await expect(makeClient(stream('<html>')).client.read({ appId: 'a', path: '/p', query: '', htxCode: 'TC' })).rejects.toThrow()
+  })
+})

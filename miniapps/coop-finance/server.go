@@ -20,8 +20,10 @@ import (
 )
 
 const (
-	appPrefix   = "/apps/coop-finance" // every link and form goes back through the web proxy and the gateway
-	maxFormBody = 16 << 10
+	agentClientPrefix = "dxos-agent-"        // the azp of a cooperative's agent token is dxos-agent-<htx>
+	actorClient       = "dxos-apps-actor"    // the web's executor of an approved proposal
+	appPrefix         = "/apps/coop-finance" // every link and form goes back through the web proxy and the gateway
+	maxFormBody       = 16 << 10
 )
 
 //go:embed templates/*.html
@@ -29,8 +31,8 @@ var templateFiles embed.FS
 
 var (
 	htxPattern = regexp.MustCompile(`^[A-Z0-9_-]{1,20}$`) // the core's rule for X-Dxos-Htx
-	knownRoles = []string{"farmer", "officer", "accountant", "manager"}
-	pageNames  = []string{"pool", "contracts", "purchases", "purchase", "deliveries", "mine"}
+	knownRoles = []string{"farmer", "officer", "accountant", "manager", "agent", "system"}
+	pageNames  = []string{"pool", "contracts", "purchases", "purchase", "deliveries", "mine", "advances"}
 )
 
 // Config is what the server needs from the environment.
@@ -72,7 +74,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /pool", s.protected([]string{"manager"}, s.savePool))
 	mux.HandleFunc("GET /contracts", s.protected(office, s.listContracts))
 	mux.HandleFunc("POST /contracts", s.protected(money, s.addContract))
+	mux.HandleFunc("POST /contracts/{id}/release", s.protected(money, s.releaseContract))
 	mux.HandleFunc("POST /repayments", s.protected(money, s.addRepayment))
+	mux.HandleFunc("POST /shortfalls/{id}/resolve", s.protected(money, s.resolveShortfall))
 	mux.HandleFunc("GET /purchases", s.protected(office, s.listPurchases))
 	mux.HandleFunc("POST /purchases", s.protected(office, s.addPurchase))
 	mux.HandleFunc("GET /purchases/{id}", s.protected(office, s.showPurchase))
@@ -83,6 +87,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /deliveries/{id}/void", s.protected(office, s.voidDelivery))
 	mux.HandleFunc("GET /mine", s.protected([]string{"farmer"}, s.mine))
 	mux.HandleFunc("POST /deliveries/{id}/confirm", s.protected([]string{"farmer"}, s.confirmDelivery))
+	mux.HandleFunc("GET /agent/suggestions", s.protectedAs(agentRoute, []string{"agent"}, s.suggestions))
+	mux.HandleFunc("POST /agent/actions/loan-hold", s.protectedAs(actorRoute, money, s.holdContract))
+	mux.HandleFunc("POST /agent/actions/loan-remind", s.protectedAs(actorRoute, money, s.remindContract))
+	mux.HandleFunc("POST /events/df-lighting", s.protectedAs(eventRoute, []string{"system"}, s.receiveLighting))
+	mux.HandleFunc("POST /events/ledger-settlement", s.protectedAs(eventRoute, []string{"system"}, s.receiveSettlement))
+	mux.HandleFunc("GET /internal/reads/loan-balance", s.protectedAs(readRoute, []string{"system"}, s.readLoanBalance))
+	mux.HandleFunc("GET /internal/reads/disbursement", s.protectedAs(readRoute, []string{"system"}, s.readDisbursement))
+	mux.HandleFunc("GET /internal/reads/repayment", s.protectedAs(readRoute, []string{"system"}, s.readRepayment))
+	mux.HandleFunc("GET /advances", s.protected(office, s.advancesPage))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
@@ -115,10 +128,16 @@ func (s *Server) fromGateway(r *http.Request) bool {
 
 // Claims are who is calling: a signed-in user, the agent of a cooperative, or the approver an actor token stands for.
 type Claims struct {
-	Sub   string
-	Name  string
-	Htx   string
-	Roles []string
+	Sub     string
+	Name    string
+	Htx     string
+	Roles   []string
+	Actor   bool   // the call is the web's executor running an approved proposal
+	System  bool   // the core's relay of an event or of a read of another app: azp "dxos-apps-actor" and X-Dxos-Htx, no person
+	EventID string // X-Dxos-Event-Id of a relayed event
+	Agent   bool   // the cooperative's agent: realm role "agent" and azp "dxos-agent-<htx>", as the gateway checks
+	// agentClient is true for any token of an agent client, role or not: such a token is never a person's.
+	agentClient bool
 }
 
 // Has reports whether the caller has the role.
@@ -131,9 +150,10 @@ func (c Claims) Has(role string) bool {
 	return false
 }
 
-// readClaims decodes the bearer token (APISIX already verified it). Only a signed-in person's token is taken: the agent's
-// and the web's executor's tokens (azp dxos-agent-* or dxos-apps-actor, or role agent) have no business here.
-func readClaims(authorization string) (Claims, bool) {
+// readClaims decodes the bearer token (APISIX already verified it). A token of the actor client carries no person: the approver
+// comes from the three X-Dxos-Acting-* headers (role manager or accountant, the roles that approve money), which are ignored
+// next to every other token. A token with odd claims, or a cooperative that is not a cooperative code, gives no claims.
+func readClaims(authorization string, header http.Header) (Claims, bool) {
 	token, found := strings.CutPrefix(authorization, "Bearer ")
 	parts := strings.Split(token, ".")
 	if !found || len(parts) < 2 {
@@ -153,33 +173,82 @@ func readClaims(authorization string) (Claims, bool) {
 			Roles []string `json:"roles"`
 		} `json:"realm_access"`
 	}
-	if json.Unmarshal(raw, &payload) != nil || payload.Sub == "" || !htxPattern.MatchString(payload.HtxCode) ||
-		payload.Azp == "dxos-apps-actor" || strings.HasPrefix(payload.Azp, "dxos-agent-") {
+	if json.Unmarshal(raw, &payload) != nil || payload.Sub == "" {
 		return Claims{}, false
 	}
-	claims := Claims{Sub: payload.Sub, Name: payload.Name, Htx: payload.HtxCode}
+	if payload.Azp == actorClient && wantsSystem(header) {
+		// The core's relay (events and reads of other apps): no approver, the cooperative is in X-Dxos-Htx.
+		htx := header.Get("X-Dxos-Htx")
+		if !htxPattern.MatchString(htx) {
+			return Claims{}, false
+		}
+		return Claims{Sub: "system", Htx: htx, Roles: []string{"system"}, System: true, EventID: header.Get("X-Dxos-Event-Id")}, true
+	}
+	if payload.Azp == actorClient {
+		sub, role, htx := header.Get("X-Dxos-Acting-Sub"), header.Get("X-Dxos-Acting-Role"), header.Get("X-Dxos-Acting-Htx")
+		if sub == "" || len(sub) > 128 || !htxPattern.MatchString(htx) || !(role == "manager" || role == "accountant") {
+			return Claims{}, false
+		}
+		return Claims{Sub: sub, Htx: htx, Roles: []string{role}, Actor: true}, true
+	}
+	if !htxPattern.MatchString(payload.HtxCode) {
+		return Claims{}, false
+	}
+	claims := Claims{Sub: payload.Sub, Name: payload.Name, Htx: payload.HtxCode, agentClient: strings.HasPrefix(payload.Azp, agentClientPrefix)}
 	if claims.Name == "" {
 		claims.Name = payload.PreferredUsername
 	}
 	for _, role := range payload.RealmAccess.Roles {
-		if role == "agent" {
-			return Claims{}, false
-		}
 		for _, known := range knownRoles {
 			if role == known {
 				claims.Roles = append(claims.Roles, role)
 			}
 		}
 	}
+	claims.Agent = claims.Has("agent") && claims.agentClient
 	return claims, true
 }
 
-// protected checks the token and the role before the handler runs; the gateway checked them too, this is the second lock.
+// wantsSystem tells the relay of the core from an approver running an action: the approver sends the Acting-Sub header, the relay
+// sends X-Dxos-Htx and never an approver.
+func wantsSystem(header http.Header) bool {
+	return header.Get("X-Dxos-Acting-Sub") == "" && header.Get("X-Dxos-Htx") != ""
+}
+
+// routeKind says whose token a route accepts. A user token, the agent's token and the actor's token are never interchangeable.
+type routeKind int
+
+const (
+	userRoute  routeKind = iota // a signed-in person: neither the agent's nor the actor's token
+	agentRoute                  // the cooperative's agent (suggestions)
+	actorRoute                  // the web's executor of an approved proposal
+	eventRoute                  // the core's relay of an event another app sent: azp dxos-apps-actor, X-Dxos-Htx, X-Dxos-Event-Id
+	readRoute                   // the core's relay of a read of another app's amounts: azp dxos-apps-actor, X-Dxos-Htx
+)
+
+// protected is protectedAs for a signed-in person.
 func (s *Server) protected(roles []string, handler func(http.ResponseWriter, *http.Request, Claims)) http.HandlerFunc {
+	return s.protectedAs(userRoute, roles, handler)
+}
+
+// protectedAs checks the token and the role before the handler runs; the gateway checked them too, this is the second lock.
+func (s *Server) protectedAs(kind routeKind, roles []string, handler func(http.ResponseWriter, *http.Request, Claims)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		claims, ok := readClaims(r.Header.Get("Authorization"))
-		if !ok {
+		claims, ok := readClaims(r.Header.Get("Authorization"), r.Header)
+		if !ok || (kind == userRoute && (claims.Actor || claims.System || claims.agentClient || claims.Has("agent"))) {
 			http.Error(w, "Cần đăng nhập", http.StatusUnauthorized)
+			return
+		}
+		if (kind == eventRoute || kind == readRoute) && !claims.System || (kind == eventRoute && claims.EventID == "") {
+			s.forbidden(w)
+			return
+		}
+		if (kind == agentRoute && (claims.Actor || claims.System || !claims.Agent)) || (kind == actorRoute && !claims.Actor) {
+			if kind == actorRoute {
+				messageVI(w, http.StatusForbidden, "Hành động này chỉ chạy sau khi có người duyệt đề xuất.") // the web shows this text on the proposal
+				return
+			}
+			s.forbidden(w)
 			return
 		}
 		for _, role := range roles {
@@ -199,6 +268,17 @@ func (s *Server) forbidden(w http.ResponseWriter) {
 // userCaller calls the core as the signed-in user: the token goes through unchanged and the core takes the cooperative from it.
 func userCaller(r *http.Request) Caller {
 	return Caller{Authorization: r.Header.Get("Authorization")}
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// messageVI answers an action route with the Vietnamese text the web shows on the proposal.
+func messageVI(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"message_vi": message})
 }
 
 func (s *Server) logf(format string, args ...any) { log.Printf(format, args...) }
@@ -240,6 +320,7 @@ var templateFuncs = template.FuncMap{
 	"money": moneyText,
 	"bp":    bpText,
 	"num":   func(n int64) string { return grouped(n) },
+	"sub":   func(a, b int64) int64 { return a - b },
 	"bpnum": func(bp int) string { return strings.TrimSuffix(bpText(bp), " %") }, // the value of a percentage input
 }
 

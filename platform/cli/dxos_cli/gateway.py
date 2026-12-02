@@ -118,6 +118,15 @@ def app_routes(manifest: dict, secret: str) -> list[dict]:
                         "priority": 100, **common,
                         "plugins": {"openid-connect": actor,
                                     "proxy-rewrite": {"regex_uri": regex_uri, "headers": {"set": gateway}}}})
+    # Receivers (POST) and provided reads (GET) are exact internal routes for the actor only, like an action; the web sends the
+    # event or the read, and X-Dxos-Htx and the event id travel in their own headers, so the acting headers are removed.
+    actor = {"<<": "*oidc", "claim_schema": {
+        "required": ["aud", "azp"], "properties": {"aud": AUD, "azp": {"enum": [ACTOR_CLIENT]}}}}
+    for kind, method, paths in (("event", "POST", [r["path"] for r in (manifest.get("events") or {}).get("receive", [])]),
+                                ("read", "GET", [r["path"] for r in (manifest.get("reads") or {}).get("provide", [])])):
+        for n, path in enumerate(paths, 1):
+            out.append({"id": f"app-{app_id}-{kind}-{n}", "uri": f"/apps/{app_id}{path}", "methods": [method], "priority": 100, **common,
+                        "plugins": {"openid-connect": actor, **rewrite}})
     if uses_core(manifest):
         out.append(_core_route(app_id, secret))
     out += [_workflow_route(app_id, op, n) for n, op in enumerate(workflow_ops(manifest), 1)]
@@ -199,10 +208,10 @@ def sync_gateway(repo_root: Path) -> None:
                 _check_workflow_route(path, route, app_id)
                 continue
             if not (isinstance(route, dict)
-                    and re.fullmatch(rf"app-{re.escape(app_id)}-(public|protected|agent|actor|check)-\d+", str(route.get("id", "")))
+                    and re.fullmatch(rf"app-{re.escape(app_id)}-(public|protected|agent|actor|check|event|read)-\d+", str(route.get("id", "")))
                     and str(route.get("uri", "")).startswith(f"/apps/{app_id}/")):
                 raise GatewayError(f"{path}: route {route.get('id') if isinstance(route, dict) else route!r} "
-                                   f"phải có id 'app-{app_id}-<public|protected|agent|actor|check>-<n>' và uri dưới '/apps/{app_id}/'")
+                                   f"phải có id 'app-{app_id}-<public|protected|agent|actor|check|event|read>-<n>' và uri dưới '/apps/{app_id}/'")
             if route.get("vars") != INTERNAL_ONLY:
                 raise GatewayError(f"{path}: route {route['id']} phải có đúng vars {INTERNAL_ONLY}, "
                                    "để app chỉ nhận request qua cổng nội bộ 9081 của gateway")

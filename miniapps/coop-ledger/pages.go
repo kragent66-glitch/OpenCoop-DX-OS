@@ -33,6 +33,8 @@ var (
 	uuidPattern   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	kindLabels    = map[string]string{"SALE": "Bán sản phẩm", "PURCHASE": "Mua vật tư", "SERVICE_FEE": "Phí dịch vụ", "INTEREST": "Lãi cho vay",
 		"OTHER_INCOME": "Thu khác", "OTHER_COST": "Chi khác"}
+	// Internal debt, written by documents of other plugins and never by hand: shown apart, kept out of the results.
+	debtKindLabels  = map[string]string{"ADVANCE": "Tạm ứng điện", "LOAN_DISBURSEMENT": "Giải ngân vật tư", "LOAN_REPAYMENT": "Trả nợ", "SETTLEMENT_OFFSET": "Bù trừ khi quyết toán"}
 	kindOrder       = []string{"SALE", "PURCHASE", "SERVICE_FEE", "INTEREST", "OTHER_INCOME", "OTHER_COST"}
 	settlementState = map[string]string{"DRAFT": "Nháp", "ISSUED": "Đã phát hành", "PAID": "Đã trả", "VOID": "Đã huỷ"}
 	distState       = map[string]string{"DRAFT": "Nháp", "CHECKED": "Ban kiểm soát đã kiểm tra", "APPROVED": "Đại hội đã duyệt"}
@@ -84,6 +86,9 @@ func (s *Server) isSupervisor(r *http.Request, c Claims) (bool, error) {
 type PostingsPage struct {
 	Year       int
 	Postings   []Posting
+	Debts      []Posting // the group "Công nợ nội bộ"
+	NoSeason   bool      // a posting of a document has no season: the calendar lacks one
+	Unassigned int       // documents waiting for a member
 	Internal   int64
 	External   int64
 	Households []Household
@@ -114,7 +119,21 @@ func (s *Server) postingsPage(w http.ResponseWriter, r *http.Request, c Claims, 
 		s.serverError(w, "year results", err)
 		return
 	}
-	page := PostingsPage{Year: year, Postings: list, Internal: internal, External: external, Today: vietnamDay(s.cfg.Now())}
+	page := PostingsPage{Year: year, Internal: internal, External: external, Today: vietnamDay(s.cfg.Now())}
+	for _, p := range list {
+		if debtKindLabels[p.Kind] != "" {
+			page.Debts = append(page.Debts, p)
+			continue
+		}
+		page.Postings = append(page.Postings, p)
+		page.NoSeason = page.NoSeason || (p.SourceApp != "manual" && p.SeasonCode == "")
+	}
+	waiting, err := s.store.ListUnassigned(r.Context(), c.Htx)
+	if err != nil {
+		s.serverError(w, "list unassigned", err)
+		return
+	}
+	page.Unassigned = len(waiting)
 	for _, k := range kindOrder {
 		page.Kinds = append(page.Kinds, Option{k, kindLabels[k]})
 	}
@@ -130,7 +149,7 @@ func (s *Server) listPostings(w http.ResponseWriter, r *http.Request, c Claims) 
 func (s *Server) addPosting(w http.ResponseWriter, r *http.Request, c Claims) {
 	bad := func(status int, msg string) { s.postingsPage(w, r, c, status, msg) }
 	p := Posting{Scope: r.Form.Get("scope"), Kind: r.Form.Get("kind"), HouseholdID: r.Form.Get("household_id"),
-		Note: strings.TrimSpace(r.Form.Get("note")), SourceApp: "manual", SourceRef: strings.TrimSpace(r.Form.Get("source_ref")), CreatedByName: c.Name}
+		Note: strings.TrimSpace(r.Form.Get("note")), SeasonCode: strings.TrimSpace(r.Form.Get("season_code")), SourceApp: "manual", SourceRef: strings.TrimSpace(r.Form.Get("source_ref")), CreatedByName: c.Name}
 	on, okOn := parseDay(r.Form.Get("posted_on"))
 	amount, okAmount := parseMoney(r.Form.Get("amount_vnd"))
 	usage, okUsage := int64(0), true
@@ -156,6 +175,9 @@ func (s *Server) addPosting(w http.ResponseWriter, r *http.Request, c Claims) {
 		return
 	case utf8.RuneCountInString(p.Note) > maxNoteChars || utf8.RuneCountInString(p.SourceRef) > maxRefChars:
 		bad(http.StatusUnprocessableEntity, "Ghi chú tối đa 200 ký tự, số chứng từ tối đa 80 ký tự.")
+		return
+	case p.SeasonCode != "" && !seasonPattern.MatchString(p.SeasonCode):
+		bad(http.StatusUnprocessableEntity, `Mã vụ gồm chữ, số, "-" hoặc "_", tối đa 20 ký tự.`)
 		return
 	case p.Scope == "INTERNAL" && p.HouseholdID == "":
 		bad(http.StatusUnprocessableEntity, "Giao dịch nội bộ phải gắn với một thành viên.")

@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
+import { isApproverRole } from '@/application/agent/action-catalog'
 import { BatchDecideProposalsUseCase, MAX_BATCH_IDS } from '@/application/agent/BatchDecideProposalsUseCase'
 import { touchManagerActivity } from '@/application/agent/autopilot/manager-activity'
 import { decisionUseCase, notifyProposalDecided } from '@/application/telegram/telegram-services'
@@ -27,7 +28,7 @@ async function postBatchDecision(request: Request) {
     return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } }, { status: 401 })
   }
   const tenant = await requireTenant()
-  if (tenant.role !== 'manager' && tenant.role !== 'officer') {
+  if (!isApproverRole(tenant.role)) {
     return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 })
   }
   await touchManagerActivity(tenant.htxCode, tenant.role)

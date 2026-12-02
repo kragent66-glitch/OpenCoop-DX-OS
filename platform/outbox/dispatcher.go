@@ -35,6 +35,7 @@ type Dispatcher struct {
 	Client  *http.Client
 	Clock   Clock
 	Allowed map[string]bool
+	Secret  string // DXOS_OUTBOX_SECRET: proves to the web that a delivery came from the outbox; never sent elsewhere
 	Poll    time.Duration
 
 	mu      sync.Mutex
@@ -166,6 +167,9 @@ func (d *Dispatcher) send(ctx context.Context, sub Subscription, ev Event) (int,
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Dxos-Event-Id", strconv.FormatInt(ev.ID, 10))
+	if d.Secret != "" && req.URL.Hostname() == "web" {
+		req.Header.Set("X-Dxos-Outbox-Secret", d.Secret)
+	}
 	resp, err := d.Client.Do(req)
 	if err != nil {
 		return 0, err

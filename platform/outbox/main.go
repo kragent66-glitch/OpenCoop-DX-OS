@@ -56,7 +56,9 @@ func main() {
 			}
 		}
 	}
-	NewDispatcher(store, realClock{}, allowed).Run(ctx, wake, tick)
+	d := NewDispatcher(store, realClock{}, allowed)
+	d.Secret = os.Getenv("DXOS_OUTBOX_SECRET")
+	d.Run(ctx, wake, tick)
 }
 
 // listener is one LISTEN connection; the tests replace it.

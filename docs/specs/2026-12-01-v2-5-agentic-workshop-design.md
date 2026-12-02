@@ -43,6 +43,7 @@ Biến Xưởng AI Agentic thành hệ thống hỗ trợ tự nhiên hai chiề
 ### Đợt 3 — Đề xuất AI cho `coop-finance` & `coop-ledger` (`money: true` + `accountant`)
 - Mở rộng Policy Layer cho phép vai `accountant` cùng `manager` trong quy trình duyệt hành động `money: true`, giữ bất biến: mọi hành động tiền luôn duyệt đơn chiếc (`HITL`), không tự chạy, không gộp lô, không tự tạo–tự duyệt.
 - Nối sự kiện phiếu cân / lô thu / tạm ứng điện từ `core.outbox` vào `coop-finance` (`notify_loan_risk`) và `coop-ledger` (`draft_season_settlement`).
+- **Ghi chú sau triển khai (1.44.0):** nối `intake.confirmed`, `intake.voided`, `lighting.advanced` của `dragon-fruit` và sự kiện giải ngân, trả nợ của `coop-finance` vào `coop-ledger` qua một khuôn nhận sự kiện tổng quát (`events.receive`, `reads`); `export_lots` không mang tiền (tránh tính trùng doanh thu của hộ). Chi tiết: `docs/specs/2026-12-02-v2-5-batch3-money-design.md`.
 
 ### Đợt 4 — Mở khóa Chính thức 3 Tác tử Nâng cao (`DXOS_LABS` → Core)
 - `staff-tasks` (A8): mở rộng đa ngành và tạo việc cho cán bộ từ phiên `handed_off` / khiếu nại khách hàng.

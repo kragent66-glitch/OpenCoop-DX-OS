@@ -1,7 +1,10 @@
 {{/* SPDX-License-Identifier: MIT */}}
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
 {{define "content"}}{{with .Data}}<h1>Sổ cái HTX năm {{.Year}}</h1>
-<p>Mọi khoản thu chi tách <strong>nội bộ</strong> (giao dịch với thành viên) và <strong>bên ngoài</strong>. Giá trị sử dụng dịch vụ của thành viên là cơ sở chia thu nhập cuối năm. Hiện ghi tay; khi lõi có hàng đợi sự kiện (core.outbox), lô bán của app tôm và khoản giải ngân của app tài chính sẽ tự vào sổ. Bút toán không sửa: ghi nhầm thì ghi bút toán đảo.</p>
+<p>Mọi khoản thu chi tách <strong>nội bộ</strong> (giao dịch với thành viên) và <strong>bên ngoài</strong>. Giá trị sử dụng dịch vụ của thành viên là cơ sở chia thu nhập cuối năm. Phiếu cân, tạm ứng điện, giải ngân và trả nợ từ các ứng dụng khác tự vào sổ; ghi tay các khoản còn lại. Bút toán không sửa: ghi nhầm thì ghi bút toán đảo, huỷ phiếu cân thì sổ tự ghi bút toán đảo.</p>
+{{if .NoSeason}}<p class="notice">Có bút toán chưa thuộc vụ nào. <a href="{{$.Href "/seasons"}}">Thêm vụ vào lịch vụ</a> để các bút toán sau được gán vụ theo ngày chứng từ.</p>
+{{end}}{{if .Unassigned}}<p class="notice">Có {{.Unassigned}} chứng từ chưa gán hộ. <a href="{{$.Href "/unassigned"}}">Gán thành viên</a> để chứng từ vào sổ.</p>
+{{end}}
 <table>
 <tbody>
 <tr><th scope="row">Kết quả nội bộ</th><td>{{money .Internal}}</td></tr>
@@ -16,7 +19,7 @@
 <td data-label="Ngày">{{day .PostedOn}}</td>
 <td data-label="Phạm vi">{{if eq .Scope "INTERNAL"}}Nội bộ{{else}}Bên ngoài{{end}}</td>
 <td data-label="Loại">{{kind .Kind}}</td>
-<td data-label="Thành viên">{{.HouseholdName}}</td>
+<td data-label="Thành viên">{{if .HouseholdName}}{{.HouseholdName}}{{else}}{{.HouseholdID}}{{end}}</td>
 <td data-label="Số tiền">{{money .AmountVND}}</td>
 <td data-label="Sử dụng dịch vụ">{{if .ServiceUsageVND}}{{money .ServiceUsageVND}}{{end}}</td>
 <td data-label="Chứng từ">{{.SourceRef}}</td>
@@ -25,6 +28,21 @@
 {{end}}</tbody>
 </table>
 {{else}}<p class="notice">Năm {{.Year}} chưa có bút toán nào.</p>
+{{end}}{{if .Debts}}<h2>Công nợ nội bộ</h2>
+<p>Tạm ứng, giải ngân, trả nợ và bù trừ khi quyết toán là công nợ giữa HTX và thành viên: không tính vào kết quả nội bộ, phân phối thu nhập hay giá trị sử dụng dịch vụ.</p>
+<table>
+<thead><tr><th>Ngày</th><th>Loại</th><th>Thành viên</th><th>Vụ</th><th>Số tiền</th><th>Chứng từ</th></tr></thead>
+<tbody>
+{{range .Debts}}<tr>
+<td data-label="Ngày">{{day .PostedOn}}</td>
+<td data-label="Loại">{{kind .Kind}}</td>
+<td data-label="Thành viên">{{if .HouseholdName}}{{.HouseholdName}}{{else}}{{.HouseholdID}}{{end}}</td>
+<td data-label="Vụ">{{.SeasonCode}}</td>
+<td data-label="Số tiền">{{money .AmountVND}}</td>
+<td data-label="Chứng từ">{{.SourceRef}}</td>
+</tr>
+{{end}}</tbody>
+</table>
 {{end}}<h2>Ghi bút toán</h2>
 <form method="post" action="{{$.Action "/postings"}}">
 <label>Ngày <input name="posted_on" type="date" max="{{day2 .Today}}" value="{{day2 .Today}}" required></label>
@@ -34,6 +52,7 @@
 {{else}}<p class="notice">Chưa đọc được danh sách nông hộ từ lõi.</p>
 {{end}}<label>Số tiền (đồng; khoản chi cũng nhập số dương) <input name="amount_vnd" inputmode="numeric" required></label>
 <label>Giá trị sử dụng dịch vụ của thành viên (đồng) <input name="service_usage_vnd" inputmode="numeric" value="0"></label>
+<label>Mã vụ (tuỳ chọn; có mã vụ thì trợ lý AI gợi ý soạn quyết toán) <input name="season_code" maxlength="20"></label>
 <label>Số chứng từ (không trùng) <input name="source_ref" maxlength="80"></label>
 <label>Ghi chú <input name="note" maxlength="200"></label>
 <button type="submit">Ghi sổ</button>

@@ -42,6 +42,13 @@ describe('GET /api/agent/proposals/{id}/evidence-file', () => {
     expect(generateDownloadUrl).toHaveBeenCalledWith(KEY, false, 60)
   })
 
+  it('answers 404 to an accountant for a proposal whose kind does not list accountant', async () => {
+    ;(requireTenant as jest.Mock).mockResolvedValueOnce({ userId: 'a1', role: 'accountant', htxCode: 'ST', htxProfileId: 'p-st' })
+    findById.mockResolvedValueOnce({ ...proposal([{ table: 'file', id: KEY }]), kind: 'journal.approve' })
+    expect((await call()).status).toBe(404)
+    expect(generateDownloadUrl).not.toHaveBeenCalled()
+  })
+
   it('lets an officer in and keeps a farmer out', async () => {
     ;(requireTenant as jest.Mock).mockResolvedValueOnce({ userId: 'o1', role: 'officer', htxCode: 'ST', htxProfileId: 'p-st' })
     expect((await call()).status).toBe(302)

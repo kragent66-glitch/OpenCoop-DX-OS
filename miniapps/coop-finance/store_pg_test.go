@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Runs against a throwaway PostgreSQL with schema app_coop_finance and migrations/001_init.sql applied, only when
+// Runs against a throwaway PostgreSQL with schema app_coop_finance and migrations/001_init.sql, 002_hold.sql and 003_events_advances.sql applied, only when
 // FINANCE_TEST_DB_URL is set:
 //
 //	FINANCE_TEST_DB_URL=postgresql://user:password@127.0.0.1:5432/db go test -run PG ./...
@@ -153,5 +153,41 @@ func TestPGLendingAndItsGates(t *testing.T) {
 	if err := store.AddRepayment(ctx, b, Repayment{ContractID: c1, AmountVND: 1, PaidOn: today, RecordedByName: "n"},
 		func([]Contract) error { return nil }, func(Repayment) error { return nil }); err == nil {
 		t.Error("a repayment of another cooperative's contract was saved")
+	}
+}
+
+func TestPGHoldAndReleaseAContract(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	htx := "FH" + time.Now().Format("150405")
+	if err := store.SavePool(ctx, htx, Pool{EquityVND: 1_000_000_000, MaxMemberBP: 500, MaxOverdueBP: 500, UpdatedByName: "n"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.CreateContract(ctx, htx, Contract{HouseholdID: "hh1", HouseholdName: "Hộ Ba", SeasonCode: "V1", LimitVND: 1_000_000, DueOn: day(2027, 3, 31), CreatedByName: "n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allow, saved := func(Contract) error { return nil }, 0
+	record := func(Contract) error { saved++; return nil }
+	at := time.Now()
+	if err := store.HoldContract(ctx, htx, id, "approver", at, allow, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.HoldContract(ctx, htx, id, "other", at, allow, record); err != nil || saved != 1 {
+		t.Fatalf("second hold: %v, recorded %d times", err, saved)
+	}
+	if cs, _ := store.ListContracts(ctx, htx); cs[0].HeldAt == nil || cs[0].HeldBy != "approver" {
+		t.Fatalf("contract = %+v", cs[0])
+	}
+	if err := store.HoldContract(ctx, "FHX"+htx, id, "x", at, allow, record); !errors.Is(err, errNoPool) {
+		t.Errorf("another cooperative: %v", err)
+	}
+	if err := store.ReleaseContract(ctx, htx, id, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReleaseContract(ctx, htx, id, record); !errors.Is(err, errNotHeld) {
+		t.Errorf("release twice: %v", err)
+	}
+	if cs, _ := store.ListContracts(ctx, htx); cs[0].HeldAt != nil || cs[0].HeldBy != "" {
+		t.Fatalf("contract = %+v", cs[0])
 	}
 }

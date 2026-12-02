@@ -12,7 +12,7 @@ import type { CampaignRepository } from '@/domain/agent/ports/CampaignRepository
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import type { DecisionChannel, Proposal } from '@/domain/agent/proposal'
 import { DomainError } from '@/domain/errors'
-import { verifyCallbackData, verifyCallbackDataV2 } from '@/domain/telegram/callback-data'
+import { signConfirmCallback, verifyCallbackData, verifyCallbackDataV2, verifyConfirmCallback } from '@/domain/telegram/callback-data'
 import { hashLinkCode, LINK_CODE_TTL_MS } from '@/domain/telegram/link-code'
 import type { LiveRoleReader, LiveUserState } from '@/domain/telegram/ports/LiveRoleReader'
 import type { AssistantRequestRepository } from '@/domain/telegram/ports/AssistantRequestRepository'
@@ -28,7 +28,7 @@ import { commandOf } from './chat/router'
 import type { BulletinSpeech } from './chat/speech'
 import type { ChatAction, ChatTool, ChatUser, PhotoStore } from './chat/types'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
-import { autopilotStatusText, proposalResultText, TELEGRAM_TEXT, type AutopilotStatusFigures } from './messages'
+import { autopilotStatusText, proposalResultText, TELEGRAM_BUTTON, TELEGRAM_TEXT, type AutopilotStatusFigures } from './messages'
 
 export interface TelegramMessageInput {
   message_id?: number
@@ -152,6 +152,7 @@ const TRANSITIONS = new Set(['executed', 'failed', 'rejected', 'stale', 'expired
 const RATE_LIMIT_PER_HOUR = 60
 const HOUR_MS = 60 * 60 * 1000
 
+const isHighMoney = (definition: { money?: boolean } | undefined, proposal: Proposal): boolean => definition?.money === true && proposal.risk === 'high'
 const reply = (chatId: number, text: string): OutboxReply => ({ op: 'send', chat_id: chatId, text })
 const answer = (text: string, showAlert = false): UpdateResponse => ({
   replies: [],
@@ -410,7 +411,9 @@ export class TelegramUpdateHandler {
     const key = this.deps.callbackKey
     const v1 = verifyCallbackData(key, callback.data)
     const v2 = v1 ? null : verifyCallbackDataV2(key, callback.data)
-    if (!v1 && !v2) return answer(TELEGRAM_TEXT.invalidButton, true)
+    const confirm = v1 || v2 ? null : verifyConfirmCallback(key, callback.data, String(callback.from.id), this.now())
+    if (!v1 && !v2 && !confirm) return answer(TELEGRAM_TEXT.invalidButton, true)
+    if (confirm === 'expired') return answer(TELEGRAM_TEXT.moneyConfirmExpired, true)
     // Buttons only act in a private chat: a button in a group could be pressed by anyone there.
     if (callback.message.chat.type !== 'private') return answer(TELEGRAM_TEXT.groupCallback, true)
 
@@ -421,6 +424,8 @@ export class TelegramUpdateHandler {
     const limit = await this.rateLimitState(telegramUserId)
     if (limit === 'notice') return answer(TELEGRAM_TEXT.rateLimited, true)
     if (limit === 'silent') return EMPTY
+
+    if (confirm) return this.moneyConfirm(link, confirm.proposalId, callback.message)
 
     if (v2) {
       const user = await this.users.resolve(link)
@@ -460,6 +465,16 @@ export class TelegramUpdateHandler {
       return {
         replies: [reply(callback.message.chat.id, TELEGRAM_TEXT.rejectPrompt)],
         answer_callback: { text: TELEGRAM_TEXT.rejectPrompt, show_alert: false },
+      }
+    }
+
+    if (parsed.op === 'a') {
+      // A high-risk money proposal is approved in two presses: the first only asks, `c` decides.
+      const access = await this.approverAccess(link, parsed.proposalId)
+      if ('refusal' in access) return answer(access.refusal, true)
+      const definition = getAction(access.proposal.kind, link.htxCode)
+      if (access.proposal.status === 'proposed' && isHighMoney(definition, access.proposal)) {
+        return this.moneySecondStep(parsed.proposalId, definition!.titleVi, callback.message.chat.id, String(callback.from.id))
       }
     }
 
@@ -520,6 +535,8 @@ export class TelegramUpdateHandler {
   ): Promise<UpdateResponse> {
     const access = await this.approverAccess(link, proposalId)
     if ('refusal' in access) return answer(access.refusal, true)
+    // The accountant has no part in the autonomous mode (money never runs on its own).
+    if (access.tenant.role === 'accountant') return answer(TELEGRAM_TEXT.autopilotNotAllowed, true)
 
     if (op === 'v') {
       if (access.proposal.status !== 'proposed') return answer(TELEGRAM_TEXT.alreadyDecided(access.proposal.decidedByName))
@@ -619,6 +636,26 @@ export class TelegramUpdateHandler {
       replies: [{ op: 'edit', chat_id: chatId, edit_message_id: messageId, text }],
       answer_callback: { text, show_alert: false },
     }
+  }
+
+  private moneySecondStep(proposalId: string, title: string, chatId: number, telegramUserId: string): UpdateResponse {
+    const data = signConfirmCallback(this.deps.callbackKey, proposalId, telegramUserId, this.now())
+    return {
+      replies: [{ op: 'send', chat_id: chatId, text: TELEGRAM_TEXT.moneySecondStep(title), buttons: [[{ text: TELEGRAM_BUTTON.finalConfirm, callback_data: data }]] }],
+      answer_callback: { text: TELEGRAM_TEXT.secondCardTitle, show_alert: false },
+    }
+  }
+
+  /** The second press: re-read the proposal and decide only a still-open high-risk money one; the claim makes a double press decide once. */
+  private async moneyConfirm(link: TelegramLink, proposalId: string, message: { message_id?: number; chat: { id: number } }): Promise<UpdateResponse> {
+    const access = await this.approverAccess(link, proposalId)
+    if ('refusal' in access) return answer(access.refusal, true)
+    if (access.proposal.status !== 'proposed') {
+      return this.withDecidedCard(answer(TELEGRAM_TEXT.alreadyDecided(access.proposal.decidedByName)), link, proposalId, message)
+    }
+    if (!isHighMoney(getAction(access.proposal.kind, link.htxCode), access.proposal)) return answer(TELEGRAM_TEXT.moneyConfirmRefused, true)
+    const result = await this.decideAs(link, proposalId, 'approve')
+    return this.withDecidedCard(answer(result.text, result.showAlert), link, proposalId, message)
   }
 
   /** Re-checks the approver now (role, enabled flag, cooperative), then runs the same decision as the inbox. */

@@ -15,7 +15,7 @@ import type { ImprovementRepository } from '@/domain/agent/ports/ImprovementRepo
 import { signCallbackData } from '@/domain/telegram/callback-data'
 import type { OutboxInsert, OutboxRow, TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
-import { detailButton } from './chat/mini-app'
+import { accountantInboxButton, detailButton } from './chat/mini-app'
 import type { ReplyButton } from './TelegramUpdateHandler'
 import { telegramCallbackKey } from './telegram-config'
 import { measuredLines, templateReminderLines, vnIsoWeekday, vnMondayOf, weeklyImprovementLines } from './improvement-lines'
@@ -119,6 +119,8 @@ function isNotModified(error: string): boolean {
  * Turns decisions, reports and health conditions into outbox rows the relay sends.
  * Nothing here calls Telegram: the relay drains the outbox.
  */
+const withWebButton = (buttons: ReplyButton[][], extra: ReplyButton | null): ReplyButton[][] => (extra ? [...buttons, [extra]] : buttons)
+
 export class TelegramNotifier {
   private readonly repo: TelegramRepository
   private readonly proposals: Pick<ProposalRepository, 'findById'>
@@ -217,7 +219,7 @@ export class TelegramNotifier {
         chatId: link.chatId,
         op: 'send' as const,
         text: message.text,
-        buttons: message.buttons,
+        buttons: link.role === 'accountant' ? withWebButton(message.buttons, accountantInboxButton(proposal.id)) : message.buttons,
         proposalId: proposal.id,
         purpose: 'proposal' as const,
       }))

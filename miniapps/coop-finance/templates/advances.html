@@ -1,0 +1,20 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "content"}}<h1>Tạm ứng điện</h1>
+<p>Tiền điện chong đèn mà HTX ứng thay cho hộ (từ nhật ký chong đèn của ứng dụng thanh long). Tạm ứng không tính lãi. Hộ hoàn lại ở trang Hợp đồng vay (khoản trả loại "Hoàn tạm ứng điện") hoặc được trừ khi quyết toán vụ.</p>
+{{with .Data}}{{if .Owing}}<h2>Hộ còn nợ tạm ứng</h2>
+<table>
+<thead><tr><th>Hộ</th><th>Còn nợ</th></tr></thead>
+<tbody>
+{{range .Owing}}<tr><td data-label="Hộ">{{if .HouseholdName}}{{.HouseholdName}}{{else}}{{.HouseholdID}}{{end}}</td><td data-label="Còn nợ">{{money .OwedVND}}</td></tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="notice">Không hộ nào còn nợ tạm ứng điện.</p>
+{{end}}{{if .Advances}}<h2>Các lần ứng gần đây</h2>
+<table>
+<thead><tr><th>Ngày</th><th>Hộ</th><th>Số tiền</th><th>Mã nhật ký</th></tr></thead>
+<tbody>
+{{range .Advances}}<tr><td data-label="Ngày">{{day .AdvancedOn}}</td><td data-label="Hộ">{{with index $.Data.Names .HouseholdID}}{{.}}{{else}}{{.HouseholdID}}{{end}}</td><td data-label="Số tiền">{{money .AmountVND}}</td><td data-label="Mã nhật ký">{{.LightingID}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}{{end}}{{end}}
