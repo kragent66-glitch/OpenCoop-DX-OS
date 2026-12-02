@@ -330,6 +330,21 @@ jobs:
     # Python unit tests of the platform services, the CLI and the mini-apps: no stack, about 5 min.
     timeout-minutes: 20
     needs: [lint]
+    # The store_pg tests of the Go mini-apps (they skip without their *_TEST_DB_URL and accept only 127.0.0.1). One database holds
+    # them all: dragon-fruit makes a schema of its own per test; the others need their schema made from migrations/ first.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: apptest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d apptest"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - name: Setup Python 3.12
@@ -381,7 +396,22 @@ jobs:
         run: bash scripts/sdk-sync.sh --check
       - name: Mini-app Kit Unit Tests
         run: cd platform/appkit && python -m pip install -r ../../miniapps/tea-shop/requirements-dev.txt && python -m pytest tests -q -W error
+      - name: Prepare Mini-app Test Schemas
+        run: |
+          export PGPASSWORD=postgres
+          for pair in shrimp-farm:app_shrimp_farm coop-finance:app_coop_finance coop-ledger:app_coop_ledger; do
+            app="${pair%%:*}"; schema="${pair##*:}"
+            psql -h 127.0.0.1 -U postgres -d apptest -v ON_ERROR_STOP=1 -q -c "CREATE SCHEMA $schema"
+            for file in "miniapps/$app"/migrations/*.sql; do
+              PGOPTIONS="-c search_path=$schema" psql -h 127.0.0.1 -U postgres -d apptest -v ON_ERROR_STOP=1 -q -f "$file"
+            done
+          done
       - name: Mini-app Unit Tests
+        env:
+          SHRIMP_TEST_DB_URL: postgresql://postgres:postgres@127.0.0.1:5432/apptest?sslmode=disable
+          DRAGON_TEST_DB_URL: postgresql://postgres:postgres@127.0.0.1:5432/apptest?sslmode=disable
+          FINANCE_TEST_DB_URL: postgresql://postgres:postgres@127.0.0.1:5432/apptest?sslmode=disable
+          LEDGER_TEST_DB_URL: postgresql://postgres:postgres@127.0.0.1:5432/apptest?sslmode=disable
         run: |
           (cd miniapps/hello && python -m unittest -v)
           (cd miniapps/hub-mobile && python -m unittest -v)
@@ -407,6 +437,8 @@ jobs:
       BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
       # The smokes exercise frozen features (app factory, autopilot, strategy, staff sync, MCP).
       DXOS_LABS: '1'
+      # The outbox sends it to the web, which refuses the delivery of an event to a mini-app without it (the money smoke needs it).
+      DXOS_OUTBOX_SECRET: ci-outbox-secret-not-a-real-secret
     steps:
       - uses: actions/checkout@v4
       - name: Setup Node.js
