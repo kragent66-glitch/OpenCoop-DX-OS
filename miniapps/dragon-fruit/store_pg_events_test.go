@@ -52,7 +52,7 @@ func TestPGEventsAreWrittenWithWhatTheyAnnounce(t *testing.T) {
 	if confirmed.Subject != "ticket:"+ticket.ID || confirmed.Payload["household_id"] != "hh-1" || confirmed.Payload["weight_kg"] != 100.0 {
 		t.Errorf("confirmed = %+v", confirmed)
 	}
-	if topics[topicIntakeVoided].Subject != "ticket:"+ticket.ID || topics[topicLightingAdvanced].Payload["kwh_consumed"] != 40.0 {
+	if topics[topicIntakeVoided].Subject != "ticket:"+ticket.ID+":void" || topics[topicLightingAdvanced].Payload["kwh_consumed"] != 40.0 {
 		t.Errorf("events = %+v", topics)
 	}
 	if others, _ := store.UnsentEvents(ctx, "TC", 10); len(others) != 0 {

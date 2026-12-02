@@ -232,7 +232,7 @@ func (s *fakeStore) VoidTicket(_ context.Context, htx, id, reason string) (bool,
 		}
 		if t.ID == id && !t.Voided {
 			s.in.tickets[htx][i].Voided, s.in.tickets[htx][i].VoidReason = true, reason
-			s.enqueue(htx, topicIntakeVoided, "ticket:"+id, map[string]any{"ticket_id": id})
+			s.enqueue(htx, topicIntakeVoided, "ticket:"+id+":void", map[string]any{"ticket_id": id})
 			return true, nil
 		}
 	}

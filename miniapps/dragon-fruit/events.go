@@ -14,7 +14,7 @@ import (
 // A page sends what its own write produced right after the commit, and the orchard-and-cold-watch worker sends what is
 // left every 30 minutes, so an event the core could not take (down, or over its 300 events an hour) goes later. The
 // core delivers it at least once to every destination the operator subscribed (./dxos events subscribe), which tell
-// repeats apart by the subject: one subject per topic (ticket:<id>, lighting:<id>).
+// repeats apart by the subject: one subject per topic (ticket:<id>, ticket:<id>:void, lighting:<id>).
 
 const eventsPerFlush = 20
 

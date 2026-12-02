@@ -392,7 +392,7 @@ func (s *PgStore) VoidTicket(ctx context.Context, htx, id, reason string) (bool,
 	if err != nil || tag.RowsAffected() != 1 {
 		return false, err
 	}
-	if err := enqueueEvent(ctx, tx, htx, topicIntakeVoided, "ticket:"+id, map[string]any{"ticket_id": id}); err != nil {
+	if err := enqueueEvent(ctx, tx, htx, topicIntakeVoided, "ticket:"+id+":void", map[string]any{"ticket_id": id}); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)

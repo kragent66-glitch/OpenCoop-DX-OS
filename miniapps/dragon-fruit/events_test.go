@@ -31,7 +31,7 @@ func TestTicketAndVoidAreAnnouncedOnce(t *testing.T) {
 		}
 	}
 	mustStatus(t, do(server, "POST", "/intake/tickets/"+ticket.ID+"/void", officer, url.Values{"reason": {"Cân nhầm"}}), http.StatusSeeOther)
-	if len(core.emitted) != 2 || core.emitted[1].topic != topicIntakeVoided || core.emitted[1].subject != "ticket:"+ticket.ID {
+	if len(core.emitted) != 2 || core.emitted[1].topic != topicIntakeVoided || core.emitted[1].subject != "ticket:"+ticket.ID+":void" {
 		t.Errorf("emitted = %+v", core.emitted)
 	}
 	// A refused ticket (PHI gate, no price) announces nothing.
