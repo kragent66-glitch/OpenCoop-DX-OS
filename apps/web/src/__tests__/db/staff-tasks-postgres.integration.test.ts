@@ -138,6 +138,38 @@ maybe('staff tasks on a real Postgres', () => {
     expect((await tasks.list(HTX, { statuses: ['done'] })).map((t) => t.id)).toContain(row.id)
   })
 
+  it('records one audit event per successful action and none for a refused one; find is per cooperative', async () => {
+    const id = await insertProposal({ title_vi: 'Nhật ký', due_date: '2026-12-05', assignee_ref: 'u1', source: { kind: 'x' } })
+    await tasks.createFromApproval(newTask(id, { assigneeKind: 'user', assigneeRef: 'u1', assigneeName: 'Cán bộ' }))
+    const [row] = (await tasks.list(HTX, { assigneeUserId: 'u1', statuses: ['open'] })).filter((t) => t.titleVi === 'Gọi lại khách' && t.sourceKind !== undefined).slice(-1)
+    expect(await tasks.find(HTX, row.id)).toMatchObject({ id: row.id, assigneeRef: 'u1' })
+    expect(await tasks.find('OTHER', row.id)).toBeNull()
+    await tasks.transition(HTX, row.id, 'in_progress', 'user:u1')
+    await expect(tasks.transition(HTX, row.id, 'in_progress', 'user:u1')).rejects.toBeTruthy()
+    await tasks.reassign(HTX, row.id, { kind: 'user', ref: 'u2', name: 'Bình' }, 'user:m1')
+    await tasks.transition(HTX, row.id, 'done', 'user:u2')
+    await expect(tasks.reassign(HTX, row.id, { kind: 'user', ref: 'u3', name: 'x' }, 'user:m1')).rejects.toBeTruthy()
+    const events = await prisma.$queryRaw<{ op: string; actor: string }[]>`
+      SELECT op, actor FROM audit.events WHERE op LIKE 'staff.task.%' AND row_id = ${row.id} ORDER BY id`
+    expect(events).toEqual([
+      { op: 'staff.task.started', actor: 'user:u1' },
+      { op: 'staff.task.reassigned', actor: 'user:m1' },
+      { op: 'staff.task.done', actor: 'user:u2' },
+    ])
+  })
+
+  it('a roster task given to a web user leaves the staff app list and its ack no longer moves it', async () => {
+    await prisma.$executeRaw`INSERT INTO platform.staff_roster (htx_code, staff_ref, name) VALUES (${HTX}, 'E2', 'Mai') ON CONFLICT DO NOTHING`
+    const id = await insertProposal({ title_vi: 'Giao lại', due_date: '2026-12-06', assignee_ref: 'E2', source: { kind: 'x' } })
+    expect(await tasks.createFromApproval(newTask(id, { assigneeKind: 'roster', assigneeRef: 'E2', assigneeName: 'Mai' }))).toBe('created')
+    expect(JSON.stringify(await sync.tasks(HTX))).toContain(id)
+    const [row] = await tasks.list(HTX, { statuses: ['open'] }).then((all) => all.filter((t) => t.assigneeRef === 'E2'))
+    await tasks.reassign(HTX, row.id, { kind: 'user', ref: 'u5', name: 'Hà' }, 'user:m1')
+    expect(JSON.stringify(await sync.tasks(HTX))).not.toContain(id)
+    await syncRepo.acknowledge(HTX, id, 'task-88')
+    expect(await taskOf(id)).toMatchObject({ status: 'open', external_ref: null })
+  })
+
   async function backfill() {
     const fs = require('fs') as typeof import('fs')
     const path = require('path') as typeof import('path')

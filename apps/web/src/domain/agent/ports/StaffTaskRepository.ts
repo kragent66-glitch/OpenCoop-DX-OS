@@ -43,7 +43,7 @@ export interface StaffTaskFilter {
   limit?: number
 }
 
-/** The web's side of platform.staff_tasks (the staff app's side is StaffSyncRepository). `actor` lands in the row audit. Always one cooperative. */
+/** The web's side of platform.staff_tasks (the staff app's side is StaffSyncRepository). `actor` lands in the row audit; each transition and reassign also records `staff.task.started|done|reassigned`. Always one cooperative. */
 export interface StaffTaskRepository {
   /** Inserts the row in the same transaction that checks the source session is still `handed_off`; repeating a proposal is a no-op. */
   createFromApproval(task: NewStaffTask): Promise<CreateTaskOutcome>
@@ -52,6 +52,8 @@ export interface StaffTaskRepository {
   /** Open and in-progress tasks per assignee, keyed `<kind>:<ref>` in the column form. */
   openCountByAssignee(htxCode: string): Promise<Map<string, number>>
   list(htxCode: string, filter: StaffTaskFilter): Promise<StaffTask[]>
+  /** One task of this cooperative, or null. */
+  find(htxCode: string, id: string): Promise<StaffTask | null>
   /** Moves to `in_progress` or `done`; null when the task is not of this cooperative, and a ConflictError for a forbidden move. */
   transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string): Promise<StaffTask | null>
   /** Gives a task that is not done to another assignee; same null and ConflictError as `transition`. */

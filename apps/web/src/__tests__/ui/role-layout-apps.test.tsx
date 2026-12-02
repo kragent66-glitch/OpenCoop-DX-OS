@@ -16,6 +16,9 @@ jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('next/navigation', () => ({ redirect: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: {} }))
+jest.mock('@/infrastructure/db/agent/PostgresStaffTaskRepository', () => ({
+  PostgresStaffTaskRepository: jest.fn().mockImplementation(() => ({ openCountByAssignee: jest.fn().mockResolvedValue(new Map()) })),
+}))
 jest.mock('@/infrastructure/db/agent/PrismaProposalRepository', () => ({
   PrismaProposalRepository: jest.fn().mockImplementation(() => ({ countOpen: jest.fn().mockResolvedValue(0) })),
 }))

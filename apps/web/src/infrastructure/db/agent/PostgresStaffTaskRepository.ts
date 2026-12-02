@@ -112,9 +112,14 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
     return rows.map(toTask)
   }
 
+  async find(htxCode: string, id: string): Promise<StaffTask | null> {
+    const rows = await prisma.$queryRaw<TaskRow[]>`SELECT ${COLUMNS} FROM platform.staff_tasks WHERE id = ${id}::uuid AND htx_code = ${htxCode}`
+    return rows[0] ? toTask(rows[0]) : null
+  }
+
   async transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string): Promise<StaffTask | null> {
     const from = to === 'done' ? ['open', 'in_progress'] : ['open']
-    return this.write(htxCode, id, actor, async (tx) => {
+    return this.write(htxCode, id, actor, to === 'done' ? 'staff.task.done' : 'staff.task.started', async (tx) => {
       const set =
         to === 'done'
           ? Prisma.sql`status = 'done', closed_reason = 'done', done_at = now()`
@@ -128,7 +133,7 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
   }
 
   async reassign(htxCode: string, id: string, to: { kind: AssigneeKind; ref: string; name: string }, actor: string): Promise<StaffTask | null> {
-    return this.write(htxCode, id, actor, (tx) =>
+    return this.write(htxCode, id, actor, 'staff.task.reassigned', (tx) =>
       tx.$queryRaw<TaskRow[]>`
         UPDATE platform.staff_tasks
         SET assignee_kind = ${to.kind}, assignee_ref = ${to.ref}, assignee_name = ${to.name.slice(0, 80)}, updated_at = now()
@@ -138,12 +143,15 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
     )
   }
 
-  /** Runs one guarded UPDATE; no row means the task is of another cooperative (null) or the move is forbidden (409). */
-  private async write(htxCode: string, id: string, actor: string, update: (tx: Prisma.TransactionClient) => Promise<TaskRow[]>): Promise<StaffTask | null> {
+  /** Runs one guarded UPDATE and its audit event; no row means the task is of another cooperative (null) or the move is forbidden (409). */
+  private async write(htxCode: string, id: string, actor: string, auditAction: string, update: (tx: Prisma.TransactionClient) => Promise<TaskRow[]>): Promise<StaffTask | null> {
     try {
       const updated = await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
-        return update(tx)
+        const rows = await update(tx)
+        // The audit event is written with the change or not at all; details hold ids, never text.
+        if (rows[0]) await tx.$executeRaw`SELECT audit.record_event('web', ${auditAction}, ${id}, ${JSON.stringify({ actor, task_id: id })}::jsonb)`
+        return rows
       })
       if (updated[0]) return toTask(updated[0])
     } catch (e) {

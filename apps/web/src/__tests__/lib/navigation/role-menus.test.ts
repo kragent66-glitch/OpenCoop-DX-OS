@@ -34,6 +34,7 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Thông báo Zalo', '/manager/zalo', 'Quản trị', 'MessageSquare'),
     e('Chatbot', '/manager/chat', 'Ứng dụng', 'MessageCircle'),
     e('Hội thoại khách', '/manager/conversations', 'Ứng dụng', 'MessageSquare'),
+    e('Việc của tôi', '/manager/tasks', 'Ứng dụng', 'ListChecks'),
     e('Đề xuất AI', '/manager/ai', 'Ứng dụng', 'Sparkles'),
     e('Kho ứng dụng', '/manager/app-store', 'Ứng dụng', 'Store'),
   ],
@@ -52,6 +53,7 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Chatbot', '/officer/chat', 'Tài nguyên', 'MessageCircle'),
     e('Đề xuất AI', '/officer/ai', 'Tài nguyên', 'Sparkles'),
     e('Hội thoại khách', '/officer/conversations', 'Ứng dụng', 'MessageSquare'),
+    e('Việc của tôi', '/officer/tasks', 'Ứng dụng', 'ListChecks'),
     e('Thông báo', '/officer/notifications', 'Cá nhân', 'Bell'),
     e('Tài khoản', '/officer/profile', 'Cá nhân', 'User'),
   ],
@@ -94,10 +96,10 @@ const labels = (role: Role, packs: string[]) => menuFor(role, packs).map((entry)
 
 describe('menuFor without a pack', () => {
   test('manager keeps the core entries only', () => {
-    expect(labels('manager', [])).toEqual(['Tổng quan', 'Quản lý thành viên', 'Nông hộ', 'Hồ sơ HTX', 'Bản tin', 'Thông báo', 'Chatbot', 'Hội thoại khách', 'Đề xuất AI', 'Kho ứng dụng'])
+    expect(labels('manager', [])).toEqual(['Tổng quan', 'Quản lý thành viên', 'Nông hộ', 'Hồ sơ HTX', 'Bản tin', 'Thông báo', 'Chatbot', 'Hội thoại khách', 'Việc của tôi', 'Đề xuất AI', 'Kho ứng dụng'])
   })
   test('officer keeps the core entries only', () => {
-    expect(labels('officer', [])).toEqual(['Tổng quan', 'Nông hộ', 'Tài liệu', 'Chatbot', 'Đề xuất AI', 'Hội thoại khách', 'Thông báo', 'Tài khoản'])
+    expect(labels('officer', [])).toEqual(['Tổng quan', 'Nông hộ', 'Tài liệu', 'Chatbot', 'Đề xuất AI', 'Hội thoại khách', 'Việc của tôi', 'Thông báo', 'Tài khoản'])
   })
   test('Đề xuất AI is in the accountant menu and not in the farmer menu', () => {
     expect(labels('farmer', ['tea-core'])).not.toContain('Đề xuất AI')
