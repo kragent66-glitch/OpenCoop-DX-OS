@@ -67,5 +67,17 @@ case "$(web_status_as smoke_manager_tc TC /api/agent/app-requests POST body)" in
   *'chưa mở'*|404*) fail "POST /api/agent/app-requests is still frozen without labs" ;;
   *) pass "POST /api/agent/app-requests is open without labs (not the web's 404)" ;;
 esac
+# A8 and A11 left labs too. Their internal routes want a bearer token, so a call without one is answered by the route's own auth (401),
+# where the labs gate used to answer 404 first; the internal port is reached from inside the web container.
+internal_status() {  # <path>: "<status> <body>" of an unauthenticated call to the web's internal port
+  $COMPOSE exec -T web node -e 'fetch("http://localhost:3000" + process.argv[1]).then(async (r) => console.log(r.status + " " + (await r.text()).slice(0, 200))).catch((e) => { console.error(e.message); process.exit(1); })' "$1"
+}
+M12_SEASON="$(psql_app "select to_char(now() at time zone 'Asia/Ho_Chi_Minh', 'YYYY') || '-Q' || extract(quarter from now() at time zone 'Asia/Ho_Chi_Minh')::int")"
+for route in /api/internal/staff/tasks "/api/internal/agent/strategy/inputs?season=$M12_SEASON"; do
+  case "$(internal_status "$route")" in
+    *'chưa mở'*|404*) fail "GET ${route%%\?*} is still frozen without labs" ;;
+    *) pass "GET ${route%%\?*} is open without labs (not the web's 404)" ;;
+  esac
+done
 assert_frozen /api/mcp/tools GET "GET /api/mcp/tools is still frozen without labs (the web's own 404)"
 echo "no-labs smoke passed"

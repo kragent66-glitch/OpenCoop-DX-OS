@@ -839,6 +839,7 @@ def test_nolabs_smoke_keeps_the_mcp_route_frozen_and_opens_the_app_requests():
     assert 'assert_frozen /api/mcp/tools GET' in text
     assert 'assert_frozen /api/agent/app-requests' not in text
     assert "/api/agent/app-requests POST body" in text and "is open without labs" in text
+    assert "/api/internal/staff/tasks" in text and "/api/internal/agent/strategy/inputs?season=" in text
 
 
 def test_staff_smoke_has_a_care_part_that_cleans_its_task_rows():
@@ -854,7 +855,7 @@ def test_staff_smoke_has_a_care_part_that_cleans_its_task_rows():
 def test_strategy_smoke_plans_for_a_cooperative_without_tea():
     text = (TESTS / "smoke-strategy.sh").read_text(encoding="utf-8")
     assert "shrimp-farm.harvest_kg" in text and "client_token ST" in text
-    assert "NO_USABLE_GOALS" in text
+    assert "app_shrimp_farm.harvests" in text and "NO_USABLE_GOALS" not in text
     assert "htx_code='ST'" in text.split("strategy_cleanup() {", 1)[1].split("\n}\n", 1)[0]
 
 
