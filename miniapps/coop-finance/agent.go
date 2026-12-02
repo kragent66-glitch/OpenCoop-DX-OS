@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -47,27 +49,99 @@ type suggestion struct {
 	Subjects []string          `json:"subjects"`
 }
 
-// suggestions is the agent's poll: at most ten unheld contracts of the agent's cooperative that owe principal and are overdue or due
-// within two weeks, the most overdue first.
+// riskNote gathers the signals that point at one contract, so the accountant gets one reminder with every reason on it.
+type riskNote struct {
+	contract Contract
+	severity int
+	reasons  []string
+	subjects []string
+}
+
+type ranked struct {
+	severity int
+	sug      suggestion
+}
+
+// nearCapPercent is where the cap signals start: a household or the fund is at 80 % of its cap or above.
+const nearCapPercent = 80
+
+// suggestions is the agent's poll, every 30 minutes. It sends the events still waiting, then looks at four signals of the
+// cooperative's lending book and suggests at most ten actions, the most severe first, each with the figures and the documents it rests on:
+//
+//  1. a contract that still owes and is overdue, or due within two weeks: loan.remind, and loan.hold when it is not held yet;
+//  2. a household whose debt, deliveries waiting for confirmation and electricity advances reach 80 % of the member cap: loan.remind;
+//  3. the fund's overdue debt at 80 % of the overdue cap: loan.remind on the largest overdue contract;
+//  4. a household that owes electricity advances: loan.remind on its contract.
 func (s *Server) suggestions(w http.ResponseWriter, r *http.Request, c Claims) {
-	contracts, err := s.store.ListContracts(r.Context(), c.Htx)
+	ctx := r.Context()
+	s.sendEvents(ctx, c.Htx)
+	contracts, err := s.store.ListContracts(ctx, c.Htx)
 	if err != nil {
 		s.serverError(w, "list contracts", err)
 		return
 	}
-	today := vietnamDay(s.cfg.Now())
-	var risky []Contract
-	for _, ct := range contracts {
-		if ct.HeldAt == nil && inRiskWindow(ct, today) {
-			risky = append(risky, ct)
+	pool, hasPool, err := s.store.GetPool(ctx, c.Htx)
+	if err == nil {
+		var owed map[string]int64
+		var deliveries []Delivery
+		var advances []Advance
+		if owed, err = s.store.AdvanceBalances(ctx, c.Htx); err == nil {
+			if deliveries, err = s.store.ListDeliveries(ctx, c.Htx, listShown); err == nil {
+				advances, err = s.store.ListAdvances(ctx, c.Htx, listShown)
+			}
+		}
+		if err == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"suggestions": riskSuggestions(contracts, pool, hasPool, owed, deliveries, advances, vietnamDay(s.cfg.Now()))})
+			return
 		}
 	}
-	sort.SliceStable(risky, func(i, j int) bool { return risky[i].DueOn.Before(risky[j].DueOn) })
-	if len(risky) > maxSuggestions {
-		risky = risky[:maxSuggestions]
+	s.serverError(w, "read the lending book", err)
+}
+
+func riskSuggestions(contracts []Contract, pool Pool, hasPool bool, owed map[string]int64, deliveries []Delivery, advances []Advance, today time.Time) []suggestion {
+	notes := map[string]*riskNote{}
+	var order []string
+	add := func(ct Contract, severity int, reason string, subjects []string) {
+		n := notes[ct.ID]
+		if n == nil {
+			n = &riskNote{contract: ct}
+			notes[ct.ID] = n
+			order = append(order, ct.ID)
+		}
+		n.severity = max(n.severity, severity)
+		n.reasons = append(n.reasons, reason)
+		for _, subject := range subjects {
+			if !slices.Contains(n.subjects, subject) {
+				n.subjects = append(n.subjects, subject)
+			}
+		}
 	}
-	found := make([]suggestion, 0, len(risky))
-	for _, ct := range risky {
+	deliverySubjects := func(contractID string) []string {
+		var out []string
+		for _, d := range deliveries { // newest first
+			if d.ContractID == contractID && d.Status == "CONFIRMED" && len(out) < 3 {
+				out = append(out, "delivery:"+d.ID)
+			}
+		}
+		return out
+	}
+	// biggest is the household's contract that owes the most principal (the latest due when none does).
+	biggest := func(household string) (Contract, bool) {
+		var best Contract
+		found := false
+		for _, ct := range contracts {
+			if ct.HouseholdID == household && (!found || ct.Outstanding() > best.Outstanding()) {
+				best, found = ct, true
+			}
+		}
+		return best, found
+	}
+
+	var holds []ranked
+	for _, ct := range contracts {
+		if !inRiskWindow(ct, today) {
+			continue
+		}
 		days := int(ct.DueOn.Sub(today).Hours() / 24)
 		when := "tới hạn trả hôm nay"
 		switch {
@@ -76,14 +150,93 @@ func (s *Server) suggestions(w http.ResponseWriter, r *http.Request, c Claims) {
 		case days > 0:
 			when = fmt.Sprintf("còn %d ngày tới hạn trả", days)
 		}
-		found = append(found, suggestion{Action: "loan.hold", Payload: map[string]any{"contract_id": ct.ID},
-			Labels: map[string]string{"household_name": ct.HouseholdName, "season_code": ct.SeasonCode,
-				"outstanding_vnd": grouped(ct.Outstanding()), "due_on": viDay(ct.DueOn)},
-			ReasonVI: fmt.Sprintf("Hộ %s (vụ %s) còn nợ %s, %s (hạn %s). Nên tạm dừng giao thêm vật tư chịu.", ct.HouseholdName, ct.SeasonCode,
-				moneyText(ct.Outstanding()), when, viDay(ct.DueOn)),
-			Subjects: []string{"contract:" + ct.ID}})
+		severity := 1_000_000 - days
+		add(ct, severity, fmt.Sprintf("Hợp đồng còn nợ %s, %s (hạn %s).", moneyText(ct.Outstanding()), when, viDay(ct.DueOn)), deliverySubjects(ct.ID))
+		if ct.HeldAt == nil {
+			holds = append(holds, ranked{severity, suggestion{Action: "loan.hold", Payload: map[string]any{"contract_id": ct.ID}, Labels: contractLabels(ct, 0),
+				ReasonVI: fmt.Sprintf("Hộ %s (vụ %s) còn nợ %s, %s (hạn %s). Nên tạm dừng giao thêm vật tư chịu.", ct.HouseholdName, ct.SeasonCode,
+					moneyText(ct.Outstanding()), when, viDay(ct.DueOn)), Subjects: []string{"contract:" + ct.ID}}})
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"suggestions": found})
+
+	if hasPool {
+		if cap := MemberCap(pool); cap > 0 {
+			seen := map[string]bool{}
+			for _, ct := range contracts {
+				if seen[ct.HouseholdID] {
+					continue
+				}
+				seen[ct.HouseholdID] = true
+				load := committed(contracts, ct.HouseholdID) + owed[ct.HouseholdID]
+				pick, _ := biggest(ct.HouseholdID)
+				if load*100 >= cap*nearCapPercent && pick.Outstanding()+owed[ct.HouseholdID] > 0 {
+					add(pick, 500_000+int(load*100/cap), fmt.Sprintf("Dư nợ, phiếu giao chờ nhận và tạm ứng điện của hộ là %s, bằng %d %% trần cho vay mỗi thành viên (%s).",
+						moneyText(load), load*100/cap, moneyText(cap)), deliverySubjects(pick.ID))
+				}
+			}
+		}
+		if e := exposure(contracts, today); e.Outstanding > 0 && e.Overdue*10000*100 >= e.Outstanding*int64(pool.MaxOverdueBP)*nearCapPercent {
+			var worst Contract
+			for _, ct := range contracts {
+				if ct.Overdue(today) && ct.Outstanding() > worst.Outstanding() {
+					worst = ct
+				}
+			}
+			if worst.ID != "" {
+				add(worst, 400_000, fmt.Sprintf("Nợ quá hạn cả quỹ là %s trên tổng dư nợ %s (%s), sát trần nợ quá hạn %s.",
+					moneyText(e.Overdue), moneyText(e.Outstanding), bpText(int(e.Overdue*10000/e.Outstanding)), bpText(pool.MaxOverdueBP)), deliverySubjects(worst.ID))
+			}
+		}
+	}
+	households := make([]string, 0, len(owed))
+	for household := range owed {
+		households = append(households, household)
+	}
+	sort.Strings(households) // a fixed order, so equal severities always rank the same
+	for _, household := range households {
+		amount := owed[household]
+		if amount <= 0 {
+			continue
+		}
+		pick, found := biggest(household)
+		if !found {
+			continue // no contract to remind on: the advance waits for one
+		}
+		var docs []string
+		for _, a := range advances {
+			if a.HouseholdID == household && len(docs) < 3 {
+				docs = append(docs, "lighting:"+a.LightingID)
+			}
+		}
+		add(pick, 300_000+int(min(amount/1000, 99_999)), fmt.Sprintf("Hộ còn nợ tạm ứng điện %s.", moneyText(amount)), docs)
+	}
+
+	var all []ranked
+	for _, id := range order {
+		n := notes[id]
+		debt := n.contract.Outstanding() + owed[n.contract.HouseholdID]
+		reason := fmt.Sprintf("Hộ %s (vụ %s): %s Nên nhắc thu hồi nợ.", n.contract.HouseholdName, n.contract.SeasonCode, strings.Join(n.reasons, " "))
+		all = append(all, ranked{n.severity, suggestion{Action: "loan.remind", Payload: map[string]any{"contract_id": n.contract.ID},
+			Labels: contractLabels(n.contract, debt), ReasonVI: reason, Subjects: append([]string{"contract:" + n.contract.ID}, n.subjects...)}})
+	}
+	all = append(all, holds...)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].severity > all[j].severity })
+	if len(all) > maxSuggestions {
+		all = all[:maxSuggestions]
+	}
+	out := make([]suggestion, 0, len(all))
+	for _, item := range all {
+		out = append(out, item.sug)
+	}
+	return out
+}
+
+// contractLabels fills the preview of an action; debt 0 means the contract's own principal.
+func contractLabels(ct Contract, debt int64) map[string]string {
+	if debt == 0 {
+		debt = ct.Outstanding()
+	}
+	return map[string]string{"household_name": ct.HouseholdName, "season_code": ct.SeasonCode, "outstanding_vnd": grouped(debt), "due_on": viDay(ct.DueOn)}
 }
 
 func viDay(t time.Time) string { return t.Format("02/01/2006") }

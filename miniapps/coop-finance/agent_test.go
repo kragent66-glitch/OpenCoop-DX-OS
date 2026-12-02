@@ -58,14 +58,26 @@ func seed(store *fakeStore, htx, household string, due time.Time, confirmed, rep
 	return id
 }
 
+type suggestionItem struct {
+	Action   string            `json:"action"`
+	Payload  map[string]any    `json:"payload"`
+	Labels   map[string]string `json:"labels"`
+	ReasonVI string            `json:"reason_vi"`
+	Subjects []string          `json:"subjects"`
+}
+
 type suggestionsBody struct {
-	Suggestions []struct {
-		Action   string            `json:"action"`
-		Payload  map[string]any    `json:"payload"`
-		Labels   map[string]string `json:"labels"`
-		ReasonVI string            `json:"reason_vi"`
-		Subjects []string          `json:"subjects"`
-	} `json:"suggestions"`
+	Suggestions []suggestionItem `json:"suggestions"`
+}
+
+func onlyAction(all []suggestionItem, action string) []suggestionItem {
+	var out []suggestionItem
+	for _, s := range all {
+		if s.Action == action {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func suggestionsOf(t *testing.T, server *Server, token string) suggestionsBody {
@@ -91,7 +103,7 @@ func TestSuggestionsWindowOrderAndExclusions(t *testing.T) {
 	now := testNow
 	store.contracts["ST"][indexOf(store, held)].HeldAt = &now
 
-	got := suggestionsOf(t, server, agentToken("ST")).Suggestions
+	got := onlyAction(suggestionsOf(t, server, agentToken("ST")).Suggestions, "loan.hold")
 	if len(got) != 2 || got[0].Subjects[0] != "contract:"+late || got[1].Subjects[0] != "contract:"+soon {
 		t.Fatalf("suggestions = %+v", got)
 	}
@@ -106,7 +118,7 @@ func TestSuggestionsWindowOrderAndExclusions(t *testing.T) {
 		t.Errorf("reasons: %q / %q", first.ReasonVI, got[1].ReasonVI)
 	}
 	// The other cooperative's agent sees only its own contract.
-	other := suggestionsOf(t, server, agentToken("OTHER")).Suggestions
+	other := onlyAction(suggestionsOf(t, server, agentToken("OTHER")).Suggestions, "loan.hold")
 	if len(other) != 1 || other[0].Labels["household_name"] != "Hộ foreign" {
 		t.Errorf("other = %+v", other)
 	}
@@ -130,7 +142,8 @@ func TestSuggestionsAreCappedAtTenMostOverdueFirst(t *testing.T) {
 		seed(store, "ST", fmt.Sprintf("h%02d", i), day(2026, 11, 29).AddDate(0, 0, -i), 1_000_000, 0) // h12 is the most overdue
 	}
 	got := suggestionsOf(t, server, agentToken("ST")).Suggestions
-	if len(got) != 10 || got[0].Labels["household_name"] != "Hộ h12" || got[9].Labels["household_name"] != "Hộ h03" {
+	// Each overdue contract is a reminder and a hold, so the ten are the five most overdue households.
+	if len(got) != 10 || got[0].Labels["household_name"] != "Hộ h12" || got[9].Labels["household_name"] != "Hộ h08" {
 		t.Fatalf("got %d, first %q, last %q", len(got), got[0].Labels["household_name"], got[len(got)-1].Labels["household_name"])
 	}
 }
@@ -179,7 +192,7 @@ func TestHoldActionHoldsAuditsAndIsIdempotent(t *testing.T) {
 		t.Errorf("audits = %+v", core.audits)
 	}
 	// The held contract is no longer suggested.
-	if got := suggestionsOf(t, server, agentToken("ST")); len(got.Suggestions) != 0 {
+	if got := onlyAction(suggestionsOf(t, server, agentToken("ST")).Suggestions, "loan.hold"); len(got) != 0 {
 		t.Errorf("held contract suggested again: %+v", got)
 	}
 }

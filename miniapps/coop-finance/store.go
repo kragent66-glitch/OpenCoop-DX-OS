@@ -37,9 +37,11 @@ type Contract struct {
 	RepaidVND     int64
 	HeldAt        *time.Time // set while the contract is held: no new delivery, no confirmation of a waiting one
 	HeldBy        string     // the sub of the approver who held it
+	MemberUserID  string     // the member's own account (a Keycloak user id), "" when none: a reminder reaches them
 }
 
-// Outstanding is the principal still owed: disbursed less repaid.
+// Outstanding is the principal still owed: disbursed less the principal repaid. RepaidVND counts only what paid principal: an
+// advance paid back, and the interest or advances part of a settlement offset, do not lower it.
 func (c Contract) Outstanding() int64 { return c.ConfirmedVND - c.RepaidVND }
 
 // Overdue reports whether the contract is past its due day with principal still owed.
@@ -81,9 +83,17 @@ type Delivery struct {
 	Unit            string
 	HouseholdID     string // of the contract, filled when listing
 	HouseholdName   string
+	SeasonCode      string
 }
 
-// Repayment is principal paid back on a contract.
+// Repayment kinds: principal and an advance paid back by hand, and the debt a season settlement paid.
+const (
+	kindPrincipal = "PRINCIPAL"
+	kindAdvance   = "ADVANCE"
+	kindOffset    = "SETTLEMENT_OFFSET"
+)
+
+// Repayment is money paid back on a contract. AmountVND is the total; the three parts say what it paid.
 type Repayment struct {
 	ID             string
 	ContractID     string
@@ -91,6 +101,47 @@ type Repayment struct {
 	PaidOn         time.Time
 	RecordedByName string
 	HouseholdName  string // filled when listing
+	HouseholdID    string
+	SeasonCode     string
+	Kind           string // "" means PRINCIPAL
+	PrincipalVND   int64
+	InterestVND    int64
+	AdvancesVND    int64
+	SourceRef      string // set for an offset: settlement:<id>:issued
+}
+
+// normalized fills the kind and the split of a repayment written by hand: principal, or an advance paid back.
+func (r Repayment) normalized() Repayment {
+	switch r.Kind {
+	case "", kindPrincipal:
+		r.Kind, r.PrincipalVND = kindPrincipal, r.AmountVND
+	case kindAdvance:
+		r.AdvancesVND = r.AmountVND
+	}
+	return r
+}
+
+// Advance is electricity the cooperative paid for a household (dragon-fruit lighting.advanced).
+type Advance struct {
+	LightingID  string
+	HouseholdID string
+	AmountVND   int64
+	AdvancedOn  time.Time
+}
+
+// EventEffect is what a received event does to the book: write an advance, offset a settlement, or nothing (a source that is gone).
+type EventEffect struct {
+	Advance *Advance
+	Offset  *SettlementOffset
+}
+
+// SettlementOffset is what coop-ledger read says a season settlement paid of a household's debt.
+type SettlementOffset struct {
+	SettlementID string
+	HouseholdID  string
+	SeasonCode   string
+	Offset       Offset
+	IssuedOn     time.Time
 }
 
 var (
@@ -101,8 +152,14 @@ var (
 	errNotHeld           = errors.New("the contract is not held")
 )
 
+// advanceExceeded is the refusal of an advance repayment larger than the advances still owed.
+func advanceExceeded(owed int64) error {
+	return refuse("Số trả lớn hơn tạm ứng điện còn nợ của hộ (" + moneyText(owed) + ").")
+}
+
 // Store is the plugin's own database. The cooperative always comes from the verified token, never from a form.
 type Store interface {
+	EventStore
 	GetPool(ctx context.Context, htx string) (Pool, bool, error)
 	SavePool(ctx context.Context, htx string, p Pool) error
 
@@ -130,9 +187,27 @@ type Store interface {
 	// ReleaseContract lifts the hold under the same lock; errNotHeld when there is none. record runs before the commit.
 	ReleaseContract(ctx context.Context, htx, id string, record func(Contract) error) error
 
-	// AddRepayment checks the contract's balance under the pool lock, saves the repayment and runs record before commit.
+	// AddRepayment checks the contract's balance under the pool lock (an advance repayment: the household's advances), saves the
+	// repayment with its loan.repaid event and runs record before commit.
 	AddRepayment(ctx context.Context, htx string, r Repayment, check func([]Contract) error, record func(Repayment) error) error
 	ListRepayments(ctx context.Context, htx string, limit int) ([]Repayment, error)
+	GetRepayment(ctx context.Context, htx, id string) (Repayment, bool, error)
+	GetDelivery(ctx context.Context, htx, id string) (Delivery, bool, error)
+
+	// LoanBook is what the balance of a household's contract in a season is computed from; the contract id is "" when the household has
+	// none (its advances are still loaded). AdvanceBalances is what each household with advances still owes of them.
+	LoanBook(ctx context.Context, htx, household, season string) (string, loanBook, error)
+	AdvanceBalances(ctx context.Context, htx string) (map[string]int64, error)
+	ListAdvances(ctx context.Context, htx string, limit int) ([]Advance, error)
+
+	// ReceiveEvent writes the event id and its effect in one transaction. applied is false, and nothing changes, when the event id was
+	// already received. An offset is clamped to what is owed, written once per settlement, and record runs before the commit.
+	ReceiveEvent(ctx context.Context, htx string, eventID int64, topic string, effect EventEffect, record func(Repayment) error) (applied bool, err error)
+	Received(ctx context.Context, htx string, eventID int64) (bool, error)
+
+	// ReminderSent and MarkReminderSent make loan.remind tell each person once a day.
+	ReminderSent(ctx context.Context, htx, key string) (bool, error)
+	MarkReminderSent(ctx context.Context, htx, key string) error
 }
 
 // The SQL. Every statement is parameterised and $1 is always the cooperative (store_test.go checks it).
@@ -146,11 +221,11 @@ max_overdue_bp = EXCLUDED.max_overdue_bp, updated_by_name = EXCLUDED.updated_by_
 	sqlListContracts = `SELECT c.id::text, c.household_id, c.household_name, c.season_code, c.limit_vnd, c.interest_bp_per_year, c.due_on, c.created_by_name,
 COALESCE((SELECT sum(d.amount_vnd) FROM deliveries d WHERE d.htx_code = c.htx_code AND d.contract_id = c.id AND d.status = 'CONFIRMED'), 0)::bigint,
 COALESCE((SELECT sum(d.amount_vnd) FROM deliveries d WHERE d.htx_code = c.htx_code AND d.contract_id = c.id AND d.status = 'PENDING'), 0)::bigint,
-COALESCE((SELECT sum(r.amount_vnd) FROM repayments r WHERE r.htx_code = c.htx_code AND r.contract_id = c.id), 0)::bigint,
-c.held_at, COALESCE(c.held_by, '')
+COALESCE((SELECT sum(r.principal_vnd) FROM repayments r WHERE r.htx_code = c.htx_code AND r.contract_id = c.id), 0)::bigint,
+c.held_at, COALESCE(c.held_by, ''), COALESCE(c.member_user_id, '')
 FROM loan_contracts c WHERE c.htx_code = $1 ORDER BY c.due_on, c.household_name`
-	sqlCreateContract = `INSERT INTO loan_contracts (htx_code, household_id, household_name, season_code, limit_vnd, interest_bp_per_year, due_on, created_by_name)
-VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8) RETURNING id::text`
+	sqlCreateContract = `INSERT INTO loan_contracts (htx_code, household_id, household_name, season_code, limit_vnd, interest_bp_per_year, due_on, created_by_name, member_user_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, NULLIF($9, '')) RETURNING id::text`
 
 	sqlHoldContract    = `UPDATE loan_contracts SET held_at = $3, held_by = $4 WHERE htx_code = $1 AND id = $2::uuid AND held_at IS NULL`
 	sqlReleaseContract = `UPDATE loan_contracts SET held_at = NULL, held_by = NULL WHERE htx_code = $1 AND id = $2::uuid AND held_at IS NOT NULL`
@@ -164,7 +239,7 @@ WHERE htx_code = $1 AND purchase_id = $2::uuid ORDER BY unit_price_vnd, supplier
 	sqlAwardPurchase  = `UPDATE purchases SET status = 'AWARDED', awarded_quote_id = $3::uuid WHERE htx_code = $1 AND id = $2::uuid AND status = 'OPEN'`
 
 	deliveryColumns = `d.id::text, d.purchase_id::text, d.contract_id::text, d.quantity, d.unit_price_vnd, d.amount_vnd, d.status, d.confirmed_at,
-d.confirmed_by_name, d.created_by_name, p.item_name, p.unit, c.household_id, c.household_name`
+d.confirmed_by_name, d.created_by_name, p.item_name, p.unit, c.household_id, c.household_name, c.season_code`
 	deliveryFrom = ` FROM deliveries d JOIN purchases p ON p.htx_code = d.htx_code AND p.id = d.purchase_id
 JOIN loan_contracts c ON c.htx_code = d.htx_code AND c.id = d.contract_id`
 	sqlListDeliveries = `SELECT ` + deliveryColumns + deliveryFrom + ` WHERE d.htx_code = $1 ORDER BY d.created_at DESC LIMIT $2`
@@ -175,15 +250,40 @@ VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7) RETURNING id::text`
 WHERE htx_code = $1 AND id = $2::uuid AND status = 'PENDING'`
 	sqlVoidDelivery = `UPDATE deliveries SET status = 'VOID' WHERE htx_code = $1 AND id = $2::uuid AND status = 'PENDING'`
 
-	sqlAddRepayment   = `INSERT INTO repayments (htx_code, contract_id, amount_vnd, paid_on, recorded_by_name) VALUES ($1, $2::uuid, $3, $4::date, $5) RETURNING id::text`
-	sqlListRepayments = `SELECT r.id::text, r.contract_id::text, r.amount_vnd, r.paid_on, r.recorded_by_name, c.household_name FROM repayments r
-JOIN loan_contracts c ON c.htx_code = r.htx_code AND c.id = r.contract_id WHERE r.htx_code = $1 ORDER BY r.paid_on DESC, r.created_at DESC LIMIT $2`
+	sqlAddRepayment = `INSERT INTO repayments (htx_code, contract_id, amount_vnd, paid_on, recorded_by_name, kind, principal_vnd, interest_vnd, advances_vnd, source_ref)
+VALUES ($1, $2::uuid, $3, $4::date, $5, $6, $7, $8, $9, NULLIF($10, '')) ON CONFLICT DO NOTHING RETURNING id::text`
+	repaymentColumns = `r.id::text, r.contract_id::text, r.amount_vnd, r.paid_on, r.recorded_by_name, c.household_name, c.household_id, c.season_code,
+r.kind, r.principal_vnd, r.interest_vnd, r.advances_vnd, COALESCE(r.source_ref, '')`
+	repaymentFrom     = ` FROM repayments r JOIN loan_contracts c ON c.htx_code = r.htx_code AND c.id = r.contract_id`
+	sqlListRepayments = `SELECT ` + repaymentColumns + repaymentFrom + ` WHERE r.htx_code = $1 ORDER BY r.paid_on DESC, r.created_at DESC LIMIT $2`
+	sqlGetRepayment   = `SELECT ` + repaymentColumns + repaymentFrom + ` WHERE r.htx_code = $1 AND r.id = $2::uuid`
+
+	sqlBookContract    = `SELECT id::text, interest_bp_per_year FROM loan_contracts WHERE htx_code = $1 AND household_id = $2 AND season_code = $3`
+	sqlBookDeliveries  = `SELECT confirmed_at, amount_vnd FROM deliveries WHERE htx_code = $1 AND contract_id = $2::uuid AND status = 'CONFIRMED' ORDER BY confirmed_at, id`
+	sqlBookRepayments  = `SELECT paid_on, principal_vnd, interest_vnd FROM repayments WHERE htx_code = $1 AND contract_id = $2::uuid ORDER BY paid_on, created_at`
+	sqlBookAdvances    = `SELECT advanced_on, amount_vnd FROM advances WHERE htx_code = $1 AND household_id = $2`
+	sqlBookAdvancePaid = `SELECT r.paid_on, r.advances_vnd FROM repayments r JOIN loan_contracts c ON c.htx_code = r.htx_code AND c.id = r.contract_id
+WHERE r.htx_code = $1 AND c.household_id = $2 AND r.advances_vnd > 0`
+	sqlAdvanceBalances = `SELECT a.household_id, (sum(a.amount_vnd) - COALESCE((SELECT sum(r.advances_vnd) FROM repayments r JOIN loan_contracts c
+ON c.htx_code = r.htx_code AND c.id = r.contract_id WHERE r.htx_code = a.htx_code AND c.household_id = a.household_id), 0))::bigint
+FROM advances a WHERE a.htx_code = $1 GROUP BY a.htx_code, a.household_id`
+	sqlListAdvances = `SELECT lighting_id, household_id, amount_vnd, advanced_on FROM advances WHERE htx_code = $1 ORDER BY advanced_on DESC, created_at DESC LIMIT $2`
+
+	sqlReceived       = `SELECT EXISTS (SELECT 1 FROM received_events WHERE htx_code = $1 AND event_id = $2)`
+	sqlInsertReceived = `INSERT INTO received_events (htx_code, event_id, topic) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`
+	sqlInsertAdvance  = `INSERT INTO advances (htx_code, household_id, lighting_id, amount_vnd, advanced_on) VALUES ($1, $2, $3, $4, $5::date)
+ON CONFLICT (htx_code, lighting_id) DO NOTHING`
+	sqlReminderSent = `SELECT EXISTS (SELECT 1 FROM sent_reminders WHERE htx_code = $1 AND dedupe_key = $2)`
+	sqlMarkReminder = `INSERT INTO sent_reminders (htx_code, dedupe_key) VALUES ($1, $2) ON CONFLICT DO NOTHING`
 )
 
 var allSQL = []string{
 	sqlGetPool, sqlLockPool, sqlSavePool, sqlListContracts, sqlCreateContract, sqlListPurchases, sqlGetPurchase, sqlPurchaseQuotes,
 	sqlCreatePurchase, sqlAddQuote, sqlAwardPurchase, sqlListDeliveries, sqlGetDelivery, sqlAddDelivery, sqlConfirmDelivery,
 	sqlVoidDelivery, sqlAddRepayment, sqlListRepayments, sqlHoldContract, sqlReleaseContract,
+	sqlGetRepayment, sqlBookContract, sqlBookDeliveries, sqlBookRepayments, sqlBookAdvances, sqlBookAdvancePaid, sqlAdvanceBalances, sqlListAdvances,
+	sqlReceived, sqlInsertReceived, sqlInsertAdvance, sqlReminderSent, sqlMarkReminder,
+	sqlEnqueueEvent, sqlUnsentEvents, sqlMarkEventSent, sqlMarkEventFailed,
 }
 
 const dateLayout = "2006-01-02"
@@ -245,7 +345,7 @@ func listContracts(ctx context.Context, q querier, htx string) ([]Contract, erro
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Contract, error) {
 		var c Contract
 		err := row.Scan(&c.ID, &c.HouseholdID, &c.HouseholdName, &c.SeasonCode, &c.LimitVND, &c.InterestBP, &c.DueOn, &c.CreatedByName,
-			&c.ConfirmedVND, &c.PendingVND, &c.RepaidVND, &c.HeldAt, &c.HeldBy)
+			&c.ConfirmedVND, &c.PendingVND, &c.RepaidVND, &c.HeldAt, &c.HeldBy, &c.MemberUserID)
 		return c, err
 	})
 }
@@ -257,7 +357,7 @@ func (s *PgStore) ListContracts(ctx context.Context, htx string) ([]Contract, er
 func (s *PgStore) CreateContract(ctx context.Context, htx string, c Contract) (string, error) {
 	var id string
 	err := s.pool.QueryRow(ctx, sqlCreateContract, htx, c.HouseholdID, c.HouseholdName, c.SeasonCode, c.LimitVND, c.InterestBP,
-		c.DueOn.Format(dateLayout), c.CreatedByName).Scan(&id)
+		c.DueOn.Format(dateLayout), c.CreatedByName, c.MemberUserID).Scan(&id)
 	if isUniqueViolation(err) {
 		return "", errDuplicateContract
 	}
@@ -317,7 +417,7 @@ func (s *PgStore) AwardPurchase(ctx context.Context, htx, id, quoteID string) (b
 func scanDelivery(row pgx.Row) (Delivery, error) {
 	var d Delivery
 	err := row.Scan(&d.ID, &d.PurchaseID, &d.ContractID, &d.Quantity, &d.UnitPriceVND, &d.AmountVND, &d.Status, &d.ConfirmedAt,
-		&d.ConfirmedByName, &d.CreatedByName, &d.ItemName, &d.Unit, &d.HouseholdID, &d.HouseholdName)
+		&d.ConfirmedByName, &d.CreatedByName, &d.ItemName, &d.Unit, &d.HouseholdID, &d.HouseholdName, &d.SeasonCode)
 	return d, err
 }
 
@@ -390,6 +490,10 @@ func (s *PgStore) ConfirmDelivery(ctx context.Context, htx, id, by string, at ti
 	if err := record(d); err != nil {
 		return err
 	}
+	contract, _ := findContract(contracts, d.ContractID)
+	if err := enqueueEvent(ctx, tx, htx, topicLoanDisbursed, "delivery:"+d.ID+":confirmed", disbursedPayload(d, contract)); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -455,13 +559,37 @@ func (s *PgStore) AddRepayment(ctx context.Context, htx string, r Repayment, che
 	if err := check(contracts); err != nil {
 		return err
 	}
-	if err := tx.QueryRow(ctx, sqlAddRepayment, htx, r.ContractID, r.AmountVND, r.PaidOn.Format(dateLayout), r.RecordedByName).Scan(&r.ID); err != nil {
+	r = r.normalized()
+	contract, _ := findContract(contracts, r.ContractID)
+	if r.Kind == kindAdvance {
+		_, book, err := loadBook(ctx, tx, htx, contract.HouseholdID, contract.SeasonCode)
+		if err != nil {
+			return err
+		}
+		if owed := computeBalance(book, farFuture).AdvancesVND; r.AmountVND > owed {
+			return advanceExceeded(owed)
+		}
+	}
+	if err := insertRepayment(ctx, tx, htx, &r); err != nil {
 		return err
 	}
 	if err := record(r); err != nil {
 		return err
 	}
+	if err := enqueueEvent(ctx, tx, htx, topicLoanRepaid, "repayment:"+r.ID, repaidPayload(r, contract)); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
+}
+
+// insertRepayment writes the row and fills r.ID; a repayment with the same source_ref is left alone and r.ID stays empty.
+func insertRepayment(ctx context.Context, tx pgx.Tx, htx string, r *Repayment) error {
+	err := tx.QueryRow(ctx, sqlAddRepayment, htx, r.ContractID, r.AmountVND, r.PaidOn.Format(dateLayout), r.RecordedByName, r.Kind,
+		r.PrincipalVND, r.InterestVND, r.AdvancesVND, r.SourceRef).Scan(&r.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
 func (s *PgStore) ListRepayments(ctx context.Context, htx string, limit int) ([]Repayment, error) {
@@ -470,8 +598,29 @@ func (s *PgStore) ListRepayments(ctx context.Context, htx string, limit int) ([]
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Repayment, error) {
-		var r Repayment
-		err := row.Scan(&r.ID, &r.ContractID, &r.AmountVND, &r.PaidOn, &r.RecordedByName, &r.HouseholdName)
-		return r, err
+		return scanRepayment(row)
 	})
+}
+
+func scanRepayment(row pgx.Row) (Repayment, error) {
+	var r Repayment
+	err := row.Scan(&r.ID, &r.ContractID, &r.AmountVND, &r.PaidOn, &r.RecordedByName, &r.HouseholdName, &r.HouseholdID, &r.SeasonCode,
+		&r.Kind, &r.PrincipalVND, &r.InterestVND, &r.AdvancesVND, &r.SourceRef)
+	return r, err
+}
+
+func (s *PgStore) GetRepayment(ctx context.Context, htx, id string) (Repayment, bool, error) {
+	r, err := scanRepayment(s.pool.QueryRow(ctx, sqlGetRepayment, htx, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Repayment{}, false, nil
+	}
+	return r, err == nil, err
+}
+
+func (s *PgStore) GetDelivery(ctx context.Context, htx, id string) (Delivery, bool, error) {
+	d, err := scanDelivery(s.pool.QueryRow(ctx, sqlGetDelivery, htx, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Delivery{}, false, nil
+	}
+	return d, err == nil, err
 }

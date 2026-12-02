@@ -27,12 +27,19 @@ type fakeStore struct {
 	quotes     map[string][]Quote
 	deliveries map[string][]Delivery
 	repayments map[string][]Repayment
+	advances   map[string][]Advance
+	received   map[string]map[int64]bool
+	reminders  map[string]map[string]bool
+	events     map[string][]OutEvent
+	sentEvents map[string]bool
 	nextID     int
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{pools: map[string]Pool{}, contracts: map[string][]Contract{}, purchases: map[string][]Purchase{},
-		quotes: map[string][]Quote{}, deliveries: map[string][]Delivery{}, repayments: map[string][]Repayment{}}
+		quotes: map[string][]Quote{}, deliveries: map[string][]Delivery{}, repayments: map[string][]Repayment{},
+		advances: map[string][]Advance{}, received: map[string]map[int64]bool{}, reminders: map[string]map[string]bool{}, events: map[string][]OutEvent{},
+		sentEvents: map[string]bool{}}
 }
 
 func (s *fakeStore) id() string {
@@ -64,7 +71,7 @@ func (s *fakeStore) ListContracts(_ context.Context, htx string) ([]Contract, er
 		}
 		for _, r := range s.repayments[htx] {
 			if r.ContractID == c.ID {
-				c.RepaidVND += r.AmountVND
+				c.RepaidVND += r.normalized().PrincipalVND
 			}
 		}
 		out = append(out, c)
@@ -178,7 +185,7 @@ func (s *fakeStore) fill(htx string, d Delivery) Delivery {
 	}
 	for _, c := range s.contracts[htx] {
 		if c.ID == d.ContractID {
-			d.HouseholdID, d.HouseholdName = c.HouseholdID, c.HouseholdName
+			d.HouseholdID, d.HouseholdName, d.SeasonCode = c.HouseholdID, c.HouseholdName, c.SeasonCode
 		}
 	}
 	return d
@@ -228,6 +235,8 @@ func (s *fakeStore) ConfirmDelivery(ctx context.Context, htx, id, by string, at 
 			return err // like the rollback: nothing changed
 		}
 		s.deliveries[htx][i] = d
+		contract, _ := findContract(contracts, d.ContractID)
+		s.enqueue(htx, topicLoanDisbursed, "delivery:"+d.ID+":confirmed", disbursedPayload(d, contract))
 		return nil
 	}
 	return errNotPending
@@ -243,6 +252,15 @@ func (s *fakeStore) VoidDelivery(_ context.Context, htx, id string) (bool, error
 	return false, nil
 }
 
+func (s *fakeStore) enqueue(htx, topic, subject string, payload map[string]any) {
+	for _, e := range s.events[htx] {
+		if e.Topic == topic && e.Subject == subject {
+			return
+		}
+	}
+	s.events[htx] = append(s.events[htx], OutEvent{ID: s.id(), Topic: topic, Subject: subject, Payload: payload})
+}
+
 func (s *fakeStore) AddRepayment(ctx context.Context, htx string, r Repayment, check func([]Contract) error, record func(Repayment) error) error {
 	if _, ok := s.pools[htx]; !ok {
 		return errNoPool
@@ -251,17 +269,175 @@ func (s *fakeStore) AddRepayment(ctx context.Context, htx string, r Repayment, c
 	if err := check(contracts); err != nil {
 		return err
 	}
+	r = r.normalized()
+	contract, _ := findContract(contracts, r.ContractID)
+	if r.Kind == kindAdvance {
+		_, book, _ := s.LoanBook(ctx, htx, contract.HouseholdID, contract.SeasonCode)
+		if owed := computeBalance(book, farFuture).AdvancesVND; r.AmountVND > owed {
+			return advanceExceeded(owed)
+		}
+	}
 	r.ID = s.id()
 	if err := record(r); err != nil {
 		return err
 	}
 	s.repayments[htx] = append(s.repayments[htx], r)
+	s.enqueue(htx, topicLoanRepaid, "repayment:"+r.ID, repaidPayload(r, contract))
 	return nil
 }
 
-func (s *fakeStore) ListRepayments(_ context.Context, htx string, limit int) ([]Repayment, error) {
-	return append([]Repayment(nil), s.repayments[htx]...), nil
+func (s *fakeStore) fillRepayment(htx string, r Repayment) Repayment {
+	r = r.normalized()
+	for _, c := range s.contracts[htx] {
+		if c.ID == r.ContractID {
+			r.HouseholdName, r.HouseholdID, r.SeasonCode = c.HouseholdName, c.HouseholdID, c.SeasonCode
+		}
+	}
+	return r
 }
+
+func (s *fakeStore) ListRepayments(_ context.Context, htx string, limit int) ([]Repayment, error) {
+	var out []Repayment
+	for _, r := range s.repayments[htx] {
+		out = append(out, s.fillRepayment(htx, r))
+	}
+	return out, nil
+}
+
+func (s *fakeStore) GetRepayment(_ context.Context, htx, id string) (Repayment, bool, error) {
+	for _, r := range s.repayments[htx] {
+		if r.ID == id {
+			return s.fillRepayment(htx, r), true, nil
+		}
+	}
+	return Repayment{}, false, nil
+}
+
+func (s *fakeStore) GetDelivery(_ context.Context, htx, id string) (Delivery, bool, error) {
+	for _, d := range s.deliveries[htx] {
+		if d.ID == id {
+			return s.fill(htx, d), true, nil
+		}
+	}
+	return Delivery{}, false, nil
+}
+
+func (s *fakeStore) LoanBook(_ context.Context, htx, household, season string) (string, loanBook, error) {
+	var book loanBook
+	contractID := ""
+	for _, c := range s.contracts[htx] {
+		if c.HouseholdID == household && c.SeasonCode == season {
+			contractID, book.InterestBP = c.ID, c.InterestBP
+		}
+	}
+	if contractID != "" {
+		for _, d := range s.deliveries[htx] {
+			if d.ContractID == contractID && d.Status == "CONFIRMED" {
+				book.Deliveries = append(book.Deliveries, bookDelivery{ConfirmedAt: *d.ConfirmedAt, AmountVND: d.AmountVND})
+			}
+		}
+		for _, r := range s.repayments[htx] {
+			if n := r.normalized(); r.ContractID == contractID {
+				book.Repayments = append(book.Repayments, bookRepayment{PaidOn: r.PaidOn, PrincipalVND: n.PrincipalVND, InterestVND: n.InterestVND})
+			}
+		}
+	}
+	for _, a := range s.advances[htx] {
+		if a.HouseholdID == household {
+			book.Advances = append(book.Advances, datedAmount{On: a.AdvancedOn, AmountVND: a.AmountVND})
+		}
+	}
+	for _, r := range s.repayments[htx] {
+		n := s.fillRepayment(htx, r)
+		if n.HouseholdID == household && n.AdvancesVND > 0 {
+			book.AdvanceRepayments = append(book.AdvanceRepayments, datedAmount{On: r.PaidOn, AmountVND: n.AdvancesVND})
+		}
+	}
+	return contractID, book, nil
+}
+
+func (s *fakeStore) AdvanceBalances(ctx context.Context, htx string) (map[string]int64, error) {
+	out := map[string]int64{}
+	for _, a := range s.advances[htx] {
+		_, book, _ := s.LoanBook(ctx, htx, a.HouseholdID, "")
+		out[a.HouseholdID] = computeBalance(book, farFuture).AdvancesVND
+	}
+	return out, nil
+}
+
+func (s *fakeStore) ListAdvances(_ context.Context, htx string, limit int) ([]Advance, error) {
+	return append([]Advance(nil), s.advances[htx]...), nil
+}
+
+func (s *fakeStore) Received(_ context.Context, htx string, eventID int64) (bool, error) {
+	return s.received[htx][eventID], nil
+}
+
+func (s *fakeStore) ReceiveEvent(ctx context.Context, htx string, eventID int64, topic string, effect EventEffect, record func(Repayment) error) (bool, error) {
+	if s.received[htx][eventID] {
+		return false, nil
+	}
+	if a := effect.Advance; a != nil {
+		dup := false
+		for _, other := range s.advances[htx] {
+			dup = dup || other.LightingID == a.LightingID
+		}
+		if !dup {
+			s.advances[htx] = append(s.advances[htx], *a)
+		}
+	}
+	if o := effect.Offset; o != nil {
+		contractID, book, _ := s.LoanBook(ctx, htx, o.HouseholdID, o.SeasonCode)
+		if r, ok := offsetRepayment(contractID, book, *o); ok {
+			for _, other := range s.repayments[htx] {
+				if other.SourceRef == r.SourceRef {
+					ok = false
+				}
+			}
+			if ok {
+				r.ID = s.id()
+				if err := record(r); err != nil {
+					return false, err
+				}
+				s.repayments[htx] = append(s.repayments[htx], r)
+			}
+		}
+	}
+	if s.received[htx] == nil {
+		s.received[htx] = map[int64]bool{}
+	}
+	s.received[htx][eventID] = true
+	return true, nil
+}
+
+func (s *fakeStore) ReminderSent(_ context.Context, htx, key string) (bool, error) {
+	return s.reminders[htx][key], nil
+}
+
+func (s *fakeStore) MarkReminderSent(_ context.Context, htx, key string) error {
+	if s.reminders[htx] == nil {
+		s.reminders[htx] = map[string]bool{}
+	}
+	s.reminders[htx][key] = true
+	return nil
+}
+
+func (s *fakeStore) UnsentEvents(_ context.Context, htx string, limit int) ([]OutEvent, error) {
+	var out []OutEvent
+	for _, e := range s.events[htx] {
+		if !s.sentEvents[e.ID] && len(out) < limit {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) MarkEventSent(_ context.Context, htx, id string, eventID int64) error {
+	s.sentEvents[id] = true
+	return nil
+}
+
+func (s *fakeStore) MarkEventFailed(_ context.Context, htx, id, reason string) error { return nil }
 
 type fakeAudit struct {
 	who         Caller
@@ -269,11 +445,59 @@ type fakeAudit struct {
 	details     map[string]any
 }
 
+type fakeNotice struct {
+	who Caller
+	n   Notification
+}
+
+type fakeEmit struct {
+	topic, subject string
+	payload        map[string]any
+}
+
 type fakeCore struct {
 	households     []Household
 	failHouseholds error
 	audits         []fakeAudit
 	failAudit      error
+	emitted        []fakeEmit
+	failEmit       error
+	notices        []fakeNotice
+	failNotify     func(n Notification) error
+	reads          map[string]func(q url.Values) (any, error) // "provider/name" to the provider's answer
+	readCalls      []string
+}
+
+func (c *fakeCore) Emit(_ context.Context, who Caller, topic, subject string, payload map[string]any) (int64, error) {
+	if c.failEmit != nil {
+		return 0, c.failEmit
+	}
+	c.emitted = append(c.emitted, fakeEmit{topic, subject, payload})
+	return int64(len(c.emitted)), nil
+}
+
+func (c *fakeCore) Notify(_ context.Context, who Caller, n Notification) error {
+	if c.failNotify != nil {
+		if err := c.failNotify(n); err != nil {
+			return err
+		}
+	}
+	c.notices = append(c.notices, fakeNotice{who, n})
+	return nil
+}
+
+func (c *fakeCore) Read(_ context.Context, who Caller, provider, name string, query url.Values, out any) error {
+	c.readCalls = append(c.readCalls, provider+"/"+name+"?"+query.Encode()+" htx="+who.Htx)
+	handler := c.reads[provider+"/"+name]
+	if handler == nil {
+		return &CoreError{Status: 403, Code: "APP_NOT_ENABLED"}
+	}
+	answer, err := handler(query)
+	if err != nil {
+		return err
+	}
+	raw, _ := json.Marshal(answer)
+	return json.Unmarshal(raw, out)
 }
 
 func (c *fakeCore) RecordAudit(_ context.Context, who Caller, op, subject string, details map[string]any) error {

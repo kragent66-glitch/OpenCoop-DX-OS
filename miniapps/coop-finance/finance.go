@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -161,7 +162,17 @@ type ContractsPage struct {
 	CanEdit    bool
 	Repayments []Repayment
 	Today      time.Time
+	Seasons    []Season // from the ledger's calendar; empty when the ledger is not installed, then the code is typed
+	Kinds      map[string]string
 }
+
+// Season is one season of coop-ledger's calendar (its read "seasons").
+type Season struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+var repaymentKinds = map[string]string{kindPrincipal: "Nợ gốc", kindAdvance: "Hoàn tạm ứng điện", kindOffset: "Bù trừ khi quyết toán"}
 
 func (s *Server) contractsPage(w http.ResponseWriter, r *http.Request, c Claims, status int, errMsg string) {
 	contracts, err := s.store.ListContracts(r.Context(), c.Htx)
@@ -175,12 +186,16 @@ func (s *Server) contractsPage(w http.ResponseWriter, r *http.Request, c Claims,
 		return
 	}
 	today := vietnamDay(s.cfg.Now())
-	page := ContractsPage{CanEdit: c.Has("manager") || c.Has("accountant"), Repayments: repayments, Today: today}
+	page := ContractsPage{CanEdit: c.Has("manager") || c.Has("accountant"), Repayments: repayments, Today: today, Kinds: repaymentKinds}
 	for _, ct := range contracts {
 		page.Rows = append(page.Rows, ContractRow{Contract: ct, Outstanding: ct.Outstanding(), Overdue: ct.Overdue(today)})
 	}
 	if page.CanEdit {
 		page.Households, page.Known = s.households(r, c)
+		// The season list is the ledger's; without it (not installed, or it did not answer) the form takes a typed code.
+		if err := s.core.Read(r.Context(), Caller{Htx: c.Htx}, "coop-ledger", "seasons", nil, &page.Seasons); err != nil {
+			page.Seasons = nil
+		}
 	}
 	s.render(w, r, status, "contracts", "Hợp đồng vay nội bộ", errMsg, "", page)
 }
@@ -194,6 +209,7 @@ func (s *Server) listContracts(w http.ResponseWriter, r *http.Request, c Claims)
 func (s *Server) addContract(w http.ResponseWriter, r *http.Request, c Claims) {
 	bad := func(status int, msg string) { s.contractsPage(w, r, c, status, msg) }
 	ct := Contract{HouseholdID: r.Form.Get("household_id"), SeasonCode: strings.TrimSpace(r.Form.Get("season_code")), CreatedByName: c.Name}
+	member := strings.TrimSpace(r.Form.Get("member_user_id"))
 	limit, okLimit := parseMoney(r.Form.Get("limit_vnd"))
 	rate, okRate := parseBP(r.Form.Get("interest_pct"))
 	due, okDue := parseDay(r.Form.Get("due_on"))
@@ -218,15 +234,22 @@ func (s *Server) addContract(w http.ResponseWriter, r *http.Request, c Claims) {
 		bad(http.StatusBadGateway, "Chưa đọc được danh sách nông hộ từ lõi. Thử lại sau.")
 		return
 	}
+	memberOK := member == ""
 	for _, h := range list {
 		if h.ID == ct.HouseholdID {
 			ct.HouseholdName = h.Name
+			memberOK = memberOK || (h.KeycloakUserID != "" && h.KeycloakUserID == member) // the account must be the household's own
 		}
 	}
 	if ct.HouseholdName == "" {
 		bad(http.StatusUnprocessableEntity, "Hộ vay không có trong danh sách nông hộ của HTX.")
 		return
 	}
+	if !memberOK {
+		bad(http.StatusUnprocessableEntity, "Tài khoản xã viên không phải của hộ vay này.")
+		return
+	}
+	ct.MemberUserID = member
 	pool, found, err := s.store.GetPool(r.Context(), c.Htx)
 	if err != nil {
 		s.serverError(w, "get pool", err)
@@ -250,14 +273,18 @@ func (s *Server) addContract(w http.ResponseWriter, r *http.Request, c Claims) {
 	s.redirect(w, r, "/contracts")
 }
 
-// addRepayment records principal paid back, at most what the contract owes, in the audit chain.
+// addRepayment records principal paid back (at most what the contract owes), or an electricity advance paid back (at most what the
+// household owes of them), in the audit chain; the loan.repaid event goes with it.
 func (s *Server) addRepayment(w http.ResponseWriter, r *http.Request, c Claims) {
 	bad := func(status int, msg string) { s.contractsPage(w, r, c, status, msg) }
-	rp := Repayment{ContractID: r.Form.Get("contract_id"), RecordedByName: c.Name}
+	rp := Repayment{ContractID: r.Form.Get("contract_id"), RecordedByName: c.Name, Kind: r.Form.Get("kind")}
 	amount, okAmount := parseMoney(r.Form.Get("amount_vnd"))
 	paid, okPaid := parseDay(r.Form.Get("paid_on"))
 	today := vietnamDay(s.cfg.Now())
 	switch {
+	case rp.Kind != "" && rp.Kind != kindPrincipal && rp.Kind != kindAdvance:
+		bad(http.StatusUnprocessableEntity, "Chọn khoản trả nợ gốc hoặc hoàn tạm ứng điện.")
+		return
 	case !uuidPattern.MatchString(rp.ContractID):
 		bad(http.StatusUnprocessableEntity, "Chọn hợp đồng.")
 		return
@@ -270,10 +297,18 @@ func (s *Server) addRepayment(w http.ResponseWriter, r *http.Request, c Claims) 
 	}
 	rp.AmountVND, rp.PaidOn = amount, paid
 	err := s.store.AddRepayment(r.Context(), c.Htx, rp,
-		func(contracts []Contract) error { return checkRepayment(contracts, rp.ContractID, amount) },
+		func(contracts []Contract) error {
+			if rp.Kind == kindAdvance { // the store checks it against the household's advances
+				if _, ok := findContract(contracts, rp.ContractID); !ok {
+					return refuse("Không có hợp đồng vay này.")
+				}
+				return nil
+			}
+			return checkRepayment(contracts, rp.ContractID, amount)
+		},
 		func(saved Repayment) error {
 			return s.core.RecordAudit(r.Context(), userCaller(r), auditOpRepaid, "loan:"+saved.ContractID,
-				map[string]any{"repayment_id": saved.ID, "amount_vnd": saved.AmountVND, "paid_on": saved.PaidOn.Format(dateLayout)})
+				map[string]any{"repayment_id": saved.ID, "amount_vnd": saved.AmountVND, "kind": saved.Kind, "paid_on": saved.PaidOn.Format(dateLayout)})
 		})
 	if status, msg := s.gateStatus(err); status != 0 {
 		bad(status, msg)
@@ -284,6 +319,7 @@ func (s *Server) addRepayment(w http.ResponseWriter, r *http.Request, c Claims) 
 		bad(http.StatusBadGateway, "Chưa ghi được vào chuỗi kiểm toán nên chưa lưu khoản trả. Thử lại sau.")
 		return
 	}
+	s.sendEvents(r.Context(), c.Htx)
 	s.redirect(w, r, "/contracts")
 }
 
@@ -621,8 +657,54 @@ func (s *Server) confirmDelivery(w http.ResponseWriter, r *http.Request, c Claim
 		s.logf("delivery not confirmed: %v", err)
 		s.minePage(w, r, c, http.StatusBadGateway, "Chưa ghi được vào chuỗi kiểm toán nên chưa giải ngân. Thử lại sau.")
 	default:
+		s.sendEvents(r.Context(), c.Htx)
 		s.redirect(w, r, "/mine")
 	}
 }
 
 var errNotYours = errors.New("the delivery is not for the caller's household")
+
+// ---- the advances ----
+
+type AdvanceRow struct {
+	HouseholdID   string
+	HouseholdName string
+	OwedVND       int64
+}
+
+type AdvancesPage struct {
+	Owing    []AdvanceRow
+	Advances []Advance
+	Names    map[string]string
+}
+
+// advancesPage shows the electricity the cooperative advanced for households and what each still owes of it.
+func (s *Server) advancesPage(w http.ResponseWriter, r *http.Request, c Claims) {
+	ctx := r.Context()
+	balances, err := s.store.AdvanceBalances(ctx, c.Htx)
+	if err != nil {
+		s.serverError(w, "advance balances", err)
+		return
+	}
+	list, err := s.store.ListAdvances(ctx, c.Htx, listShown)
+	if err != nil {
+		s.serverError(w, "list advances", err)
+		return
+	}
+	contracts, err := s.store.ListContracts(ctx, c.Htx)
+	if err != nil {
+		s.serverError(w, "list contracts", err)
+		return
+	}
+	page := AdvancesPage{Advances: list, Names: map[string]string{}}
+	for _, ct := range contracts {
+		page.Names[ct.HouseholdID] = ct.HouseholdName
+	}
+	for household, owed := range balances {
+		if owed > 0 {
+			page.Owing = append(page.Owing, AdvanceRow{HouseholdID: household, HouseholdName: page.Names[household], OwedVND: owed})
+		}
+	}
+	sort.Slice(page.Owing, func(i, j int) bool { return page.Owing[i].OwedVND > page.Owing[j].OwedVND })
+	s.render(w, r, http.StatusOK, "advances", "Tạm ứng điện", "", "", page)
+}
