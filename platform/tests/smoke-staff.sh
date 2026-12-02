@@ -204,3 +204,8 @@ assert_eq "$(web_status_as smoke_manager_tc TC "/api/staff-tasks?scope=mine&stat
 assert_eq "$(web_status_as smoke_manager_tc TC "/api/staff-tasks/$M10_CARE_TASK/done" POST)" "200" "the recipient marks the care task done"
 assert_eq "$(psql_app "select status || ':' || closed_reason from platform.staff_tasks where id='$M10_CARE_TASK'")" "done:done" "the task is done by the person"
 assert_eq "$(psql_app "select count(*) from platform.staff_tasks where source_session_id='$M10_SESSION' and status <> 'done'")" "0" "no open task is left for the conversation"
+
+# smoke-care runs next in the same shell and expects exactly one handed-off TC conversation: drop the seeded one now, not at exit.
+psql_app "delete from platform.staff_tasks where source_session_id='$M10_SESSION'" >/dev/null
+psql_app "delete from platform.chat_sessions where id='$M10_SESSION'" >/dev/null
+assert_eq "$(psql_app "select count(*) from platform.chat_sessions where id='$M10_SESSION'")" "0" "the seeded care conversation is removed before smoke-care"
