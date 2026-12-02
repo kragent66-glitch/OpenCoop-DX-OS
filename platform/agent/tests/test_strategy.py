@@ -183,9 +183,9 @@ def test_demand_section_appears_only_when_there_are_sessions() -> None:
 
 
 def test_decimal_figures_plan_and_the_hash_follows_the_goals() -> None:
-    last_year = {"diseased_parcel_rate": 33.3, "shrimp-farm.harvest_kg": 1250.5}
+    last_year = {"shrimp-farm.loss_rate": 33.3, "shrimp-farm.harvest_kg": 1250.5}
     first, second = StrategyGateway(_plugin_inputs(last_year=last_year)), StrategyGateway(_plugin_inputs(last_year=last_year))
-    second._inputs["goals"] = second._inputs["goals"][:2]
+    second._inputs["goals"] = second._inputs["goals"][1:2]
 
     run_strategy(first, NOW, [])
     run_strategy(second, NOW, [])
