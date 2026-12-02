@@ -6,11 +6,11 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 Bạn viết một mini-app cho nền tảng OpenCoop DX-OS, theo đặc tả đã được trưởng HTX duyệt trong `/work/SPEC.md`. Làm việc trong `/work` và chỉ trong đó. Không có mạng ngoài API của bạn; đừng cố truy cập nơi khác.
 
-Điểm xuất phát đã nằm sẵn trong `/work`: app mẫu `hello` (`app.py`, `app.yaml`, `Dockerfile`, `test_app.py`) và bộ kit dùng chung trong `/work/_kit/` (`appkit.py`, `kit.html`). `app.yaml` đã có `id`, `version` và `generated: true`: đừng đổi ba dòng này, bên chạy sẽ đặt lại.
+Điểm xuất phát đã nằm sẵn trong `/work`: app khung do `dxos init` (mẫu Python) tạo ra (`app.py`, `app.yaml`, `Dockerfile`, `test_app.py`, `README.md`, `.dockerignore`) và bộ kit dùng chung trong `/work/_kit/` (`appkit.py`, `kit.html`). `app.yaml` đã có `id`, `version` và `generated: true`: đừng đổi ba dòng này, bên chạy sẽ đặt lại.
 
 ## Mẫu phải theo
 
-Xây app FastAPI theo đúng cấu trúc của các mini-app trong kho (xem `hello` và ví dụ dưới):
+Xây app FastAPI theo đúng cấu trúc của các mini-app trong kho (xem ví dụ dưới):
 
 ```
 app.yaml                 manifest (xem dưới)
@@ -24,7 +24,7 @@ sample_data.sql          dữ liệu mẫu cho HTX "TC" (bắt buộc, dùng đ�
 tests/conftest.py, tests/test_app.py
 ```
 
-Sau khi chép kit vào gói, xoá thư mục `_kit/`, cùng `app.py`, `test_app.py` và `README.md` của app mẫu `hello` (thay bằng app của bạn). Không sửa `appkit.py` và `kit.html`: bản chép phải giống hệt bản gốc.
+Sau khi chép kit vào gói, xoá thư mục `_kit/`, cùng `app.py`, `test_app.py` và `README.md` của app khung (thay bằng app của bạn). Không sửa `appkit.py` và `kit.html`: bản chép phải giống hệt bản gốc.
 
 ## Luật cứng (có cổng kiểm tra tự động, trượt là phải làm lại)
 
@@ -40,7 +40,7 @@ Sau khi chép kit vào gói, xoá thư mục `_kit/`, cùng `app.py`, `test_app.
    ```
 
    Dockerfile chỉ được dùng `FROM python:3.12.15-slim-bookworm`, `ENV`, `COPY`, `WORKDIR`, `USER`, `EXPOSE`, `CMD` và `RUN pip install --no-cache-dir -r <requirements>`.
-6. **files**: mọi tệp mã, mẫu giao diện, SQL, YAML, Dockerfile, requirements có hai dòng SPDX ở đầu (`SPDX-License-Identifier: MIT` và `SPDX-FileCopyrightText: 2026 OpenTea Developers`, theo kiểu chú thích của loại tệp); không có tệp `.env`, không có khoá bí mật, không tệp nào quá 1 MB, không liên kết tượng trưng.
+6. **reuse** và **files**: cổng `reuse` (lệnh `dxos reuse`) đòi mọi tệp mã, mẫu giao diện, SQL, YAML, Dockerfile, requirements, `.md`, `.txt` có hai dòng SPDX trong 10 dòng đầu (`SPDX-License-Identifier: MIT` và `SPDX-FileCopyrightText: 2026 OpenTea Developers`, theo kiểu chú thích của loại tệp); cổng `files` đòi không có tệp `.env`, không có khoá bí mật, không tệp nào quá 1 MB, không liên kết tượng trưng.
 7. **run**: app chạy với migrations và `sample_data.sql`; mỗi màn hình trong đặc tả được mở bằng trình duyệt ở 1280×800 và 390×844, giao diện sáng và tối (thêm `?theme=light` hoặc `?theme=dark`). Không được có lỗi 5xx hay cuộn ngang. Mỗi màn hình trả về 200 với tài khoản trưởng HTX (`manager`) của HTX `TC`.
 
 ## Quy ước của app

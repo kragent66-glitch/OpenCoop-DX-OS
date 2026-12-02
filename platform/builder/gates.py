@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
-"""The seven gates that check an AI-written mini-app (plan M13, C6). Runs in the `gates` container, from the image.
+"""The eight gates that check an AI-written mini-app (plan M13, C6). Runs in the `gates` container, from the image.
 
 Nothing here is read from the workspace: the gate code, the allowed requirements, the kit and the manifest schema come from
 /opt/dxos-gates, the request (app id, spec) comes from the read-only /input mount, and the workspace is only data. The tests
@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.request import urlopen
 
-GATE_NAMES = ("manifest", "markup", "kit", "tests", "deps", "files", "run")
+GATE_NAMES = ("manifest", "reuse", "markup", "kit", "tests", "deps", "files", "run")
 HERE = Path(__file__).resolve().parent
 GEN_ID = re.compile(r"^gen-[a-z0-9-]{3,27}$")
 SKIP_DIRS = {".git", ".dxos", "__pycache__", ".pytest_cache", "node_modules"}
@@ -32,8 +32,6 @@ BASE_IMAGE = "python:3.12.15-slim-bookworm"  # the one image an app's Dockerfile
 VIEWPORTS = (("desktop", 1280, 800), ("mobile", 390, 844))
 SCHEMES = ("light", "dark")
 SCREENSHOT_NAMES = tuple(f"{v}-{s}.png" for v, _, _ in VIEWPORTS for s in SCHEMES)
-SPDX_SUFFIXES = {".py", ".html", ".sql", ".yaml", ".yml", ".sh", ".css", ".j2", ".jinja"}
-SPDX_NAMES = ("Dockerfile",)
 KEY_SHAPES = (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"), re.compile(r"\bAKIA[0-9A-Z]{16}"),
               re.compile(r"-----BEGIN"), re.compile(r"\bxox[a-z]-[A-Za-z0-9-]{8,}"))
 # Words that rewrite a pytest result or leave the harness; a test file has no use for them.
@@ -145,6 +143,19 @@ def gate_manifest(ctx: Context) -> Result:
     if problems:
         return Result("manifest", False, "; ".join(problems)[:300], log)
     return Result("manifest", True, "app.yaml hợp lệ.", log)
+
+
+# ── reuse ───────────────────────────────────────────────────────────────────
+
+def gate_reuse(ctx: Context) -> Result:
+    """The same SPDX check as `dxos reuse`; it replaces the separate SPDX test `files` used to carry."""
+    env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(ctx.config.cli_dir), "PYTHONDONTWRITEBYTECODE": "1"}
+    done = run([ctx.config.python, "-m", "dxos_cli.sdk", "reuse", str(ctx.work)], env=env, timeout=60)
+    log = (done.stdout + done.stderr).strip()
+    if done.returncode:
+        names = [line.split(": ", 1)[0].removeprefix(f"{ctx.work}/") for line in done.stderr.splitlines() if "SPDX" in line and ": " in line]
+        return Result("reuse", False, "Thiếu dòng SPDX: " + ", ".join(names[:4])[:260], log)
+    return Result("reuse", True, "Mọi tệp có dòng SPDX.", log)
 
 
 # ── markup ──────────────────────────────────────────────────────────────────
@@ -272,10 +283,6 @@ def gate_deps(ctx: Context) -> Result:
 
 # ── files ───────────────────────────────────────────────────────────────────
 
-def needs_spdx(path: Path) -> bool:
-    return path.suffix in SPDX_SUFFIXES or path.name in SPDX_NAMES or fnmatch.fnmatch(path.name, "requirements*.txt")
-
-
 def gate_files(ctx: Context) -> Result:
     bad = []
     for path, rel in walk(ctx.work):
@@ -289,13 +296,11 @@ def gate_files(ctx: Context) -> Result:
             bad.append(f"{rel}: lớn hơn 1 MB")
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        if needs_spdx(path) and "SPDX-License-Identifier" not in "\n".join(text.splitlines()[:6]):
-            bad.append(f"{rel}: thiếu dòng SPDX")
         if any(shape.search(text) for shape in KEY_SHAPES):
             bad.append(f"{rel}: có chuỗi giống khoá bí mật")
     if bad:
         return Result("files", False, "Tệp không đạt: " + "; ".join(bad[:4])[:260], "\n".join(bad))
-    return Result("files", True, "Có dòng SPDX, không có khoá, không có tệp .env hay tệp quá lớn.")
+    return Result("files", True, "Không có khoá, không có tệp .env hay tệp quá lớn.")
 
 
 # ── a throwaway local PostgreSQL, the venv for the app's own requirements ────
@@ -521,7 +526,7 @@ def gate_run(ctx: Context) -> Result:
     return Result("run", True, f"Mở {len(screens)} màn hình ở 2 cỡ, sáng và tối: không lỗi 5xx, không tràn ngang.", log)
 
 
-GATES = {"manifest": gate_manifest, "markup": gate_markup, "kit": gate_kit, "tests": gate_tests, "deps": gate_deps,
+GATES = {"manifest": gate_manifest, "reuse": gate_reuse, "markup": gate_markup, "kit": gate_kit, "tests": gate_tests, "deps": gate_deps,
          "files": gate_files, "run": gate_run}
 
 

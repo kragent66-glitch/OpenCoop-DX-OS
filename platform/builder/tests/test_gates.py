@@ -14,7 +14,7 @@ import entrypoint  # noqa: E402
 import gates  # noqa: E402
 
 REQUEST = {"app_id": "gen-fertiliser-stock", "version": "0.1.0", "spec": {"screens": [{"path": "/"}, {"path": "/history"}]}}
-LIGHT = ("manifest", "markup", "kit", "deps", "files")
+LIGHT = ("manifest", "reuse", "markup", "kit", "deps", "files")
 CONFIG = gates.Config(cli_dir=ROOT / "platform" / "cli", repo_root=ROOT, allowed=BUILDER / "allowed-requirements.txt")
 
 
@@ -47,8 +47,8 @@ def test_each_bad_fixture_fails_exactly_its_gate(workspace, tmp_path, fixture, f
     assert mention in results[failing].detail_vi + results[failing].log
 
 
-def test_gate_names_are_the_seven_of_the_plan():
-    assert gates.GATE_NAMES == ("manifest", "markup", "kit", "tests", "deps", "files", "run") and set(gates.GATES) == set(gates.GATE_NAMES)
+def test_gate_names_are_the_eight_in_order():
+    assert gates.GATE_NAMES == ("manifest", "reuse", "markup", "kit", "tests", "deps", "files", "run") and set(gates.GATES) == set(gates.GATE_NAMES)
 
 
 def mutate(work: Path, rel: str, old: str, new: str) -> None:
@@ -150,13 +150,24 @@ def test_deps_accepts_the_dockerfile_of_the_fixture(workspace):
     lambda w: (w / "notes.txt").write_text("xoxb-1234567890-abc\n"),
     lambda w: (w / "big.bin").write_bytes(b"0" * 1_000_001),
     lambda w: (w / "link").symlink_to("/etc/passwd"),
-    lambda w: (w / "fertiliser_stock" / "extra.py").write_text("x = 1\n"),
-    lambda w: (w / "fertiliser_stock" / "templates" / "extra.html").write_text("<p>x</p>\n"),
 ])
-def test_files_refuses_secrets_big_files_links_and_missing_spdx(workspace, tmp_path, make):
+def test_files_refuses_secrets_big_files_and_links(workspace, tmp_path, make):
     work = workspace()
     make(work)
     assert not outcome(work, tmp_path, ["files"])["files"].ok
+
+
+@pytest.mark.parametrize("rel, content", [
+    ("fertiliser_stock/extra.py", "x = 1\n"),
+    ("fertiliser_stock/templates/extra.html", "<p>x</p>\n"),
+    ("NOTES.md", "no header\n"),
+])
+def test_reuse_names_a_file_without_spdx_and_files_no_longer_reports_it(workspace, tmp_path, rel, content):
+    work = workspace()
+    (work / rel).write_text(content, encoding="utf-8")
+    results = outcome(work, tmp_path, ["reuse", "files"])
+    assert not results["reuse"].ok and rel in results["reuse"].detail_vi
+    assert results["files"].ok and "SPDX" not in results["files"].detail_vi
 
 
 def test_files_allows_a_png_and_a_markdown_without_a_header(workspace, tmp_path):

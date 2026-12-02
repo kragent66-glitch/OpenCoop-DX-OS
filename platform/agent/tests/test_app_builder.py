@@ -551,3 +551,16 @@ def test_requests_the_web_no_longer_lists_are_forgotten():
     backoff.fail("gone", NOW)
     run_app_builder(Gateway([]), NOW, [], backoff)
     assert backoff.until == {}
+
+
+def test_the_prompt_names_no_sector_and_the_version_is_b4():
+    seen: list[str] = []
+
+    def resolver(messages, schema, base_hash):
+        seen.append(messages[0].content)
+        return {"spec": SPEC}
+
+    run_app_builder(Gateway([request()]), NOW, [ReplayProvider(resolver=resolver)])
+
+    assert app_builder.PROMPT_VERSION == "b4-a12-v1"
+    assert "chè" not in seen[0] and "hợp tác xã" in seen[0]
