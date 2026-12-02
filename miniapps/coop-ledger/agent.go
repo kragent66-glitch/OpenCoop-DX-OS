@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	maxPrincipalVND   = 10_000_000_000 // the manifest's maximum for principal_vnd
 	maxSuggestions    = 10
 	settlementAction  = "settlement.draft"
 	maxHouseholdIDLen = 80
@@ -35,8 +36,9 @@ func (s *Server) suggestSettlements(w http.ResponseWriter, r *http.Request, c Cl
 	for _, p := range pairs {
 		net := moneyGrouped(SettlementNet(p.SalesVND, 0, p.InterestVND, p.ServiceFeeVND))
 		found = append(found, suggestion{Action: settlementAction,
-			Payload:  map[string]any{"household_id": p.HouseholdID, "season_code": p.SeasonCode},
-			Labels:   map[string]string{"household_name": p.HouseholdName, "season_code": p.SeasonCode, "net_vnd": net},
+			Payload: map[string]any{"household_id": p.HouseholdID, "season_code": p.SeasonCode, "principal_vnd": 0},
+			Labels: map[string]string{"household_name": p.HouseholdName, "season_code": p.SeasonCode, "net_vnd": net, "sales_vnd": grouped(p.SalesVND),
+				"interest_vnd": grouped(p.InterestVND), "service_fee_vnd": grouped(p.ServiceFeeVND), "principal_note": "Kế toán nhập nợ gốc từ Sổ vay trước khi duyệt"},
 			ReasonVI: p.HouseholdName + " có bút toán nội bộ vụ " + p.SeasonCode + " nhưng chưa có bảng quyết toán; thực lĩnh dự kiến " + net + " đồng.",
 			Subjects: []string{"household:" + p.HouseholdID}})
 	}
@@ -45,17 +47,22 @@ func (s *Server) suggestSettlements(w http.ResponseWriter, r *http.Request, c Cl
 
 func moneyGrouped(n int64) string { return grouped(n) }
 
-// draftSettlement is POST /agent/actions/settlement-draft, run after an accountant or manager approved the proposal. It reads only
-// household_id and season_code: sales, interest and fee are summed again from the postings now, never taken from the payload, and
-// the principal is 0 (the ledger has no kind for it). A settlement that already exists, in any status, is returned untouched.
+// draftSettlement is POST /agent/actions/settlement-draft, run after an accountant or manager approved the proposal. Sales, interest and
+// fee are summed again from the postings now, never taken from the payload; the only amount it takes is the principal the approver
+// typed (the ledger has no kind for it). A settlement that already exists, in any status, is returned untouched.
 func (s *Server) draftSettlement(w http.ResponseWriter, r *http.Request, c Claims) {
 	var body struct {
-		HouseholdID string `json:"household_id"`
-		SeasonCode  string `json:"season_code"`
+		HouseholdID  string `json:"household_id"`
+		SeasonCode   string `json:"season_code"`
+		PrincipalVND *int64 `json:"principal_vnd"` // a fraction, a string or a missing value fails the decode or the check below
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, maxFormBody)).Decode(&body) != nil || body.HouseholdID == "" ||
 		len(body.HouseholdID) > maxHouseholdIDLen || !seasonPattern.MatchString(body.SeasonCode) {
 		messageVI(w, http.StatusBadRequest, "Thiếu hoặc sai mã thành viên hoặc mã vụ.")
+		return
+	}
+	if body.PrincipalVND == nil || *body.PrincipalVND < 0 || *body.PrincipalVND > maxPrincipalVND {
+		messageVI(w, http.StatusBadRequest, "Nợ gốc là số đồng nguyên, từ 0 đến 10.000.000.000.")
 		return
 	}
 	answer := func(st Settlement, created bool) {
@@ -81,7 +88,8 @@ func (s *Server) draftSettlement(w http.ResponseWriter, r *http.Request, c Claim
 	}
 	st := Settlement{HouseholdID: t.HouseholdID, HouseholdName: t.HouseholdName, SeasonCode: t.SeasonCode, SalesVND: t.SalesVND,
 		InterestVND: t.InterestVND, ServiceFeeVND: t.ServiceFeeVND, CreatedByName: "Trợ lý AI (duyệt: " + c.Sub + ")"}
-	st.NetVND = SettlementNet(st.SalesVND, 0, st.InterestVND, st.ServiceFeeVND)
+	st.PrincipalVND = *body.PrincipalVND
+	st.NetVND = SettlementNet(st.SalesVND, st.PrincipalVND, st.InterestVND, st.ServiceFeeVND)
 	id, err := s.store.CreateSettlement(r.Context(), c.Htx, st)
 	if errors.Is(err, errDuplicate) { // a second approval raced this one: the first row stands
 		if existing, found, err = s.store.FindSettlement(r.Context(), c.Htx, body.HouseholdID, body.SeasonCode); err == nil && found {

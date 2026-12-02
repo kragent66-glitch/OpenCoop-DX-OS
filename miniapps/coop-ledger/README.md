@@ -30,7 +30,7 @@ miniapps/coop-ledger/
 
 ## Quyết toán do AI soạn (0.2.0)
 
-Bút toán có thêm mã vụ tuỳ chọn (`season_code`, migration 002; bút toán cũ không có vụ). Mỗi 30 phút trợ lý (`GET /agent/suggestions`, token agent của HTX) gợi ý tối đa 10 cặp (thành viên, vụ) có bút toán **nội bộ** gắn mã vụ mà chưa có bảng quyết toán. Hành động `settlement.draft` (`money: true`, rủi ro `medium`, kế toán hoặc trưởng HTX duyệt từng việc) chỉ nhận `household_id` và `season_code`: lúc chạy app **tính lại từ sổ cái của HTX trong token**, bỏ qua mọi số tiền gửi kèm, rồi tạo bảng `DRAFT`. Đã có bảng của cặp đó ở bất kỳ trạng thái nào thì trả bảng cũ, không tạo thêm, không ghi đè. Phát hành vẫn là bước tay.
+Bút toán có thêm mã vụ tuỳ chọn (`season_code`, migration 002; bút toán cũ không có vụ). Mỗi 30 phút trợ lý (`GET /agent/suggestions`, token agent của HTX) gợi ý tối đa 10 cặp (thành viên, vụ) có bút toán **nội bộ** gắn mã vụ mà chưa có bảng quyết toán. Hành động `settlement.draft` (`money: true`, rủi ro `medium`, kế toán hoặc trưởng HTX duyệt từng việc) nhận `household_id`, `season_code` và `principal_vnd`. Lúc chạy app **tính lại tiền bán, lãi, phí từ sổ cái của HTX trong token**, bỏ qua mọi số tiền khác gửi kèm; số duy nhất lấy từ payload là nợ gốc kế toán nhập, phải là số đồng nguyên từ 0 đến 10.000.000.000. Rồi tạo bảng `DRAFT`. Đã có bảng của cặp đó ở bất kỳ trạng thái nào thì trả bảng cũ, không tạo thêm, không ghi đè. Phát hành vẫn là bước tay.
 
 Loại bút toán nội bộ của cặp (thành viên, vụ) vào cột quyết toán, tổng âm tính 0:
 
@@ -40,9 +40,9 @@ Loại bút toán nội bộ của cặp (thành viên, vụ) vào cột quyết
 | `INTEREST` | `interest_vnd` (lãi) |
 | `SERVICE_FEE` | `service_fee_vnd` (phí dịch vụ) |
 | `PURCHASE`, `OTHER_INCOME`, `OTHER_COST` | không vào bảng quyết toán |
-| (không có loại nào) | `principal_vnd` = 0: nợ gốc không phải bút toán sổ cái, kế toán kiểm lại với `coop-finance` trước khi phát hành |
+| (không có loại nào) | `principal_vnd`: nợ gốc không phải bút toán sổ cái. Gợi ý gửi `principal_vnd: 0` kèm ghi chú; kế toán sửa số này (trường `editable`) theo Sổ vay của `coop-finance` trước khi duyệt |
 
-Thực lĩnh = bán − 0 − lãi − phí. Bản nháp chưa sửa được số; nếu nợ gốc khác 0 thì huỷ nháp (nút huỷ có sẵn) và nhập tay như trước.
+Thực lĩnh = bán − nợ gốc − lãi − phí; âm thì là phần thành viên còn nợ (luật CSDL như cũ).
 
 ## Còn tạm thời
 

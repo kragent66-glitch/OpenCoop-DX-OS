@@ -46,7 +46,7 @@ func seed(store *fakeStore, htx, household, season, scope, kind string, amount i
 type suggestionBody struct {
 	Suggestions []struct {
 		Action   string            `json:"action"`
-		Payload  map[string]string `json:"payload"`
+		Payload  map[string]any    `json:"payload"`
 		Labels   map[string]string `json:"labels"`
 		ReasonVI string            `json:"reason_vi"`
 		Subjects []string          `json:"subjects"`
@@ -78,10 +78,11 @@ func TestSuggestsOnlyPairsWithInternalPostingsAndNoSettlement(t *testing.T) {
 		t.Fatalf("suggestions = %+v", got)
 	}
 	s := got.Suggestions[0]
-	if s.Action != "settlement.draft" || s.Payload["household_id"] != "hh1" || s.Payload["season_code"] != "V1" {
+	if s.Action != "settlement.draft" || s.Payload["household_id"] != "hh1" || s.Payload["season_code"] != "V1" || s.Payload["principal_vnd"] != float64(0) {
 		t.Errorf("suggestion = %+v", s)
 	}
-	if s.Labels["household_name"] != "Hộ hh1" || s.Labels["season_code"] != "V1" || s.Labels["net_vnd"] != "93.000.000" {
+	if s.Labels["household_name"] != "Hộ hh1" || s.Labels["season_code"] != "V1" || s.Labels["net_vnd"] != "93.000.000" || s.Labels["sales_vnd"] != "100.000.000" || s.Labels["interest_vnd"] != "5.000.000" ||
+		s.Labels["service_fee_vnd"] != "2.000.000" || s.Labels["principal_note"] == "" {
 		t.Errorf("labels = %+v", s.Labels)
 	}
 	if s.ReasonVI == "" || len(s.Subjects) != 1 || s.Subjects[0] != "household:hh1" {
@@ -134,14 +135,14 @@ func TestSettlementDraftComputesFromPostingsAndIgnoresPayloadAmounts(t *testing.
 	seed(store, "ST", "hh1", "V1", "INTERNAL", "SERVICE_FEE", 2_000_000)
 	seed(store, "ST", "hh1", "V1", "EXTERNAL", "SALE", 999) // external: not counted
 	seed(store, "ST", "hh1", "V2", "INTERNAL", "SALE", 888) // another season
-	rec := callAction(server, draftPath, `{"household_id":"hh1","season_code":"V1","sales_vnd":1,"net_vnd":999999999,"principal_vnd":5}`, "accountant", "ST")
+	rec := callAction(server, draftPath, `{"household_id":"hh1","season_code":"V1","principal_vnd":30000000,"sales_vnd":1,"net_vnd":999999999,"interest_vnd":7}`, "accountant", "ST")
 	mustStatus(t, rec, 200)
 	if n := len(store.settlements["ST"]); n != 1 {
 		t.Fatalf("settlements = %d", n)
 	}
 	st := store.settlements["ST"][0]
 	if st.Status != "DRAFT" || st.SalesVND != 120_000_000 || st.InterestVND != 5_000_000 || st.ServiceFeeVND != 2_000_000 ||
-		st.PrincipalVND != 0 || st.NetVND != 113_000_000 || st.HouseholdName != "Hộ hh1" {
+		st.PrincipalVND != 30_000_000 || st.NetVND != 83_000_000 || st.HouseholdName != "Hộ hh1" {
 		t.Errorf("settlement = %+v", st)
 	}
 }
@@ -149,16 +150,16 @@ func TestSettlementDraftComputesFromPostingsAndIgnoresPayloadAmounts(t *testing.
 func TestSettlementDraftIsIdempotentAndNeverTouchesIssued(t *testing.T) {
 	server, store, _ := ledgerFixture(t)
 	seed(store, "ST", "hh1", "V1", "INTERNAL", "SALE", 100)
-	mustStatus(t, callAction(server, draftPath, `{"household_id":"hh1","season_code":"V1"}`, "manager", "ST"), 200)
+	mustStatus(t, callAction(server, draftPath, `{"household_id":"hh1","season_code":"V1","principal_vnd":0}`, "manager", "ST"), 200)
 	// The draft is issued; a later posting and a second approval must change nothing.
 	mustStatus(t, do(server, "POST", "/settlements/"+store.settlements["ST"][0].ID+"/issue", accountantST, nil), 303)
 	seed(store, "ST", "hh1", "V1", "INTERNAL", "SALE", 500)
-	rec := callAction(server, draftPath, `{"household_id":"hh1","season_code":"V1"}`, "accountant", "ST")
+	rec := callAction(server, draftPath, `{"household_id":"hh1","season_code":"V1","principal_vnd":99}`, "accountant", "ST")
 	mustStatus(t, rec, 200)
 	if len(store.settlements["ST"]) != 1 {
 		t.Fatalf("second run made %d rows", len(store.settlements["ST"]))
 	}
-	if st := store.settlements["ST"][0]; st.Status != "ISSUED" || st.SalesVND != 100 {
+	if st := store.settlements["ST"][0]; st.Status != "ISSUED" || st.SalesVND != 100 || st.PrincipalVND != 0 {
 		t.Errorf("an issued settlement was changed: %+v", st)
 	}
 	if !strings.Contains(rec.Body.String(), store.settlements["ST"][0].ID) {
@@ -174,13 +175,18 @@ func TestSettlementDraftRefusals(t *testing.T) {
 		name, body, role, htx string
 		want                  int
 	}{
-		{"unknown household", `{"household_id":"nobody","season_code":"V1"}`, "accountant", "ST", 404},
-		{"other cooperative's household", `{"household_id":"hx9","season_code":"V1"}`, "accountant", "ST", 404},
-		{"no postings in that season", `{"household_id":"hh1","season_code":"V7"}`, "accountant", "ST", 404},
-		{"bad season", `{"household_id":"hh1","season_code":"a b"}`, "accountant", "ST", 400},
-		{"missing household", `{"season_code":"V1"}`, "accountant", "ST", 400},
+		{"negative principal", `{"household_id":"hh1","season_code":"V1","principal_vnd":-1}`, "accountant", "ST", 400},
+		{"fractional principal", `{"household_id":"hh1","season_code":"V1","principal_vnd":1.5}`, "accountant", "ST", 400},
+		{"text principal", `{"household_id":"hh1","season_code":"V1","principal_vnd":"5"}`, "accountant", "ST", 400},
+		{"too big principal", `{"household_id":"hh1","season_code":"V1","principal_vnd":10000000001}`, "accountant", "ST", 400},
+		{"missing principal", `{"household_id":"hh1","season_code":"V1"}`, "accountant", "ST", 400},
+		{"unknown household", `{"household_id":"nobody","season_code":"V1","principal_vnd":0}`, "accountant", "ST", 404},
+		{"other cooperative's household", `{"household_id":"hx9","season_code":"V1","principal_vnd":0}`, "accountant", "ST", 404},
+		{"no postings in that season", `{"household_id":"hh1","season_code":"V7","principal_vnd":0}`, "accountant", "ST", 404},
+		{"bad season", `{"household_id":"hh1","season_code":"a b","principal_vnd":0}`, "accountant", "ST", 400},
+		{"missing household", `{"season_code":"V1","principal_vnd":0}`, "accountant", "ST", 400},
 		{"not json", `x`, "accountant", "ST", 400},
-		{"officer may not approve", `{"household_id":"hh1","season_code":"V1"}`, "officer", "ST", 401},
+		{"officer may not approve", `{"household_id":"hh1","season_code":"V1","principal_vnd":0}`, "officer", "ST", 401},
 	}
 	for _, c := range cases {
 		rec := callAction(server, draftPath, c.body, c.role, c.htx)
@@ -214,5 +220,14 @@ func TestActionRouteRefusesPeopleAndTheAgent(t *testing.T) {
 	}
 	if len(store.settlements["ST"]) != 0 {
 		t.Error("created without a person's approval")
+	}
+}
+
+func TestSettlementDraftAllowsANegativeNet(t *testing.T) {
+	server, store, _ := ledgerFixture(t)
+	seed(store, "ST", "hh1", "V1", "INTERNAL", "SALE", 100)
+	mustStatus(t, callAction(server, draftPath, `{"household_id":"hh1","season_code":"V1","principal_vnd":500}`, "accountant", "ST"), 200)
+	if st := store.settlements["ST"][0]; st.NetVND != -400 {
+		t.Errorf("net = %d", st.NetVND)
 	}
 }

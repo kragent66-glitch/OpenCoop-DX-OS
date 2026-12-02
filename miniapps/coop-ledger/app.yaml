@@ -32,14 +32,16 @@ agent:
       money: true
       approver_roles: [accountant, manager]
       path: /agent/actions/settlement-draft
+      editable: [principal_vnd]
       payload:
         type: object
-        required: [household_id, season_code]
+        required: [household_id, season_code, principal_vnd]
         additionalProperties: false
         properties:
           household_id: { type: string, minLength: 1, maxLength: 80 }
           season_code: { type: string, minLength: 1, maxLength: 20 }
-      preview_vi: "Soạn nháp quyết toán {household_name}, vụ {season_code}: thực lĩnh dự kiến {net_vnd} đồng"
+          principal_vnd: { type: integer, minimum: 0, maximum: 10000000000 }
+      preview_vi: "Soạn nháp quyết toán {household_name}, vụ {season_code}: bán {sales_vnd}, lãi {interest_vnd}, phí {service_fee_vnd}, nợ gốc {principal_vnd}; {principal_note}"
 menu:
   - { label: Sổ cái HTX, path: /postings, roles: [manager, accountant] }
   - { label: Quyết toán vụ, path: /settlements, roles: [manager, accountant] }
