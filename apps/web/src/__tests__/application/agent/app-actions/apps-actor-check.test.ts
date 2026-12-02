@@ -25,6 +25,29 @@ function makeClient(answer: unknown) {
 
 const call = { appId: 'shrimp-farm', checksPath: '/agent/checks', name: 'pond_active', payload: { pond_code: 'A1', amount_kg: 20 }, actor }
 
+describe('AppsActorClient token', () => {
+  it('a cold cache fetches the token once for concurrent reads, and a failed fetch is tried again', async () => {
+    let tokenCalls = 0
+    let failFirst = true
+    const fetchImpl = jest.fn(async (url: string) => {
+      if (url.includes('/token')) {
+        tokenCalls++
+        await new Promise((r) => setTimeout(r, 5))
+        if (failFirst) return json(500, {})
+        return token
+      }
+      return { status: 200, body: new Response('{}').body }
+    })
+    const client = new AppsActorClient(fetchImpl as never, async () => '', { CORE_GATEWAY_URL: 'http://gw', DXOS_APPS_ACTOR_SECRET: 's' }, () => 1_000_000)
+    const read = () => client.read({ appId: 'a', path: '/p', query: '', htxCode: 'TC' })
+    await Promise.allSettled([read(), read(), read()])
+    expect(tokenCalls).toBe(1)
+    failFirst = false
+    await Promise.all([read(), read(), read()])
+    expect(tokenCalls).toBe(2)
+  })
+})
+
 describe('AppsActorClient.check', () => {
   it('sends a GET with the acting headers, no body and no redirect following, and returns the answer', async () => {
     const { client, calls } = makeClient(json(200, { ok: false, reason_vi: 'Ao A1 đã ngừng nuôi.' }))
