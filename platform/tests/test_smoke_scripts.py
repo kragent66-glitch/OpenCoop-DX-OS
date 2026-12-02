@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "platform" / "tests"
 SHELL_SCRIPTS = [
     "smoke-telegram.sh", "smoke-zalo.sh", "lib-zalo.sh", "smoke-platform.sh", "smoke-agent.sh", "smoke-llm.sh", "smoke-agents.sh", "smoke-assistant.sh",
-    "smoke-campaign.sh", "smoke-improvement.sh", "smoke-mcp.sh", "smoke-staff.sh", "smoke-autopilot.sh", "smoke-app-actions.sh", "smoke-builder.sh", "smoke-strategy.sh", "smoke-voice.sh", "smoke-intake.sh", "smoke-care.sh", "smoke-nolabs.sh", "smoke-agentic.sh", "lib.sh", "lib-telegram.sh", "tokens.sh",
+    "smoke-campaign.sh", "smoke-improvement.sh", "smoke-mcp.sh", "smoke-staff.sh", "smoke-autopilot.sh", "smoke-app-actions.sh", "smoke-builder.sh", "smoke-strategy.sh", "smoke-voice.sh", "smoke-intake.sh", "smoke-care.sh", "smoke-money.sh", "smoke-nolabs.sh", "smoke-agentic.sh", "lib.sh", "lib-telegram.sh", "tokens.sh",
 ]
 
 
@@ -889,3 +889,42 @@ def test_care_smoke_defines_each_helper_before_its_first_use():
     assert "care_web" in names and "care_cleanup" in names
     for name in names:
         assert text.index(name) == text.index(f"{name}() {{"), name
+
+
+def test_money_smoke_runs_after_care_and_stays_out_of_the_platform_count():
+    text = (TESTS / "smoke-agentic.sh").read_text(encoding="utf-8")
+    assert text.index("source platform/tests/smoke-care.sh") < text.index("source platform/tests/smoke-money.sh") < text.index('echo "agentic smoke passed"')
+    assert "smoke-money.sh" not in (TESTS / "smoke-platform.sh").read_text(encoding="utf-8")
+
+
+def test_money_smoke_defines_each_helper_before_its_first_use_and_chains_the_care_cleanup():
+    import re
+    raw = (TESTS / "smoke-money.sh").read_text(encoding="utf-8")
+    text = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#"))
+    names = re.findall(r"^(mm_\w+|money_cleanup)\(\) \{", text, re.M)
+    assert {"mm_app", "mm_deliver", "mm_read", "money_cleanup"} <= set(names)
+    for name in names:
+        assert text.index(name) == text.index(f"{name}() {{"), name
+    # The trap of smoke-care is replaced, so its cleanup must follow the smoke's own.
+    assert "trap 'money_cleanup; care_cleanup; intake_cleanup;" in text
+
+
+def test_money_smoke_covers_the_seven_steps_of_the_spec():
+    text = (TESTS / "smoke-money.sh").read_text(encoding="utf-8")
+    for needle in ("ticket:$MM_T1:confirmed", "ticket:$MM_T1:voided", "LOAN_DISBURSEMENT", "app.coop-finance.loan.remind",
+                   "app.coop-ledger.settlement.issue", "edited_payload", "SETTLEMENT_OFFSET", "loan-balance", "audit.verify_chain()",
+                   "batch-decision", "not_eligible", "X-Dxos-Outbox-Secret"):
+        assert needle in text, needle
+    # Every step has an assertion of its own.
+    for step in ("(1)", "(2)", "(3)", "(4)", "(5)", "(6)", "(7)"):
+        assert step in text, step
+
+
+def test_ci_gives_the_platform_smoke_an_outbox_secret_and_the_go_tests_a_postgres():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    smoke = ci.split("\n  platform-smoke:", 1)[1].split("\n  browser-core:", 1)[0]
+    assert "DXOS_OUTBOX_SECRET:" in smoke
+    units = ci.split("\n  platform-units:", 1)[1].split("\n  platform-smoke:", 1)[0]
+    assert "postgres:16-alpine" in units
+    for name in ("DRAGON_TEST_DB_URL", "FINANCE_TEST_DB_URL", "LEDGER_TEST_DB_URL"):
+        assert name in units, name
