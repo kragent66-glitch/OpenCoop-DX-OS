@@ -887,11 +887,11 @@ def test_a_generated_app_may_use_none_of_the_new_keys(valid):
 
 
 def test_shrimp_farm_stays_valid():
-    # 0.7.0 needs core 1.38.0 (certificate upload uses `PUT /files/content`; 0.3.0 needed 1.36.0 for `origins`, `starters`, `intake`, `photo`); the manifest is read
+    # 0.8.0 needs core 1.45.0 (`strategy:`; 0.7.0 needed 1.38.0 for certificate upload through `PUT /files/content`, 0.3.0 needed 1.36.0 for `origins`, `starters`, `intake`, `photo`); the manifest is read
     # from the file, so a YAML 1.1 `on:` key counts too. The older core is refused, not silently accepted.
     root = Path(__file__).resolve().parents[3]
-    assert errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.38.0") == []
-    assert any("1.38.0" in message for message in errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.37.0"))
+    assert errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.45.0") == []
+    assert any("1.45.0" in message for message in errors(load_manifest(root / "miniapps" / "shrimp-farm"), core="1.44.0"))
 
 
 def test_an_unquoted_on_key_of_a_worker_is_read_as_on_not_as_true(tmp_path):
@@ -1121,3 +1121,62 @@ def test_a_receiver_never_subscribes_to_all_apps(valid):
     for on in (["app.x.a", "app.y.a"], ["app.*"]):
         assert any("app." in e for e in errors(with_plugin_keys(valid, events=receive(on=on)), core=RECV_FLOOR))
     assert errors(with_plugin_keys(valid, events=receive(on=["app.x.a", "app.x.b"])), core=RECV_FLOOR) == []
+
+
+# --- strategy (v2.5 batch 4, spec 6.2) --------------------------------------------------------------------------------------
+
+STRATEGY_FLOOR = "1.45.0"
+STRATEGY_READS = {"provide": [{"name": "quarter-figures", "path": "/internal/reads/quarter-figures"}]}
+GOAL = {"key": "harvest_kg", "label_vi": "Sản lượng tôm thu hoạch", "unit_vi": "kg", "direction": "up", "cumulative": True}
+
+
+def strategy(**changes):
+    return {"figures_read": "quarter-figures", "goals": [dict(GOAL)], **changes}
+
+
+def strategic(valid, block, core=f">={STRATEGY_FLOOR}", **extra):
+    return with_plugin_keys(valid, core=core, reads=STRATEGY_READS, strategy=block, **extra)
+
+
+def test_a_correct_strategy_block_is_accepted(valid):
+    assert errors(strategic(valid, strategy()), core=STRATEGY_FLOOR) == []
+
+
+def test_figures_read_must_be_one_of_the_apps_reads_provide(valid):
+    errs = errors(strategic(valid, strategy(figures_read="other-read")), core=STRATEGY_FLOOR)
+    assert any("strategy.figures_read" in e for e in errs)
+    data = with_plugin_keys(valid, core=f">={STRATEGY_FLOOR}", strategy=strategy())
+    assert any("strategy.figures_read" in e for e in errors(data, core=STRATEGY_FLOOR))
+
+
+def test_more_than_four_goals_are_refused(valid):
+    goals = [{**GOAL, "key": f"goal_{n}"} for n in range(5)]
+    assert errors(strategic(valid, strategy(goals=goals)), core=STRATEGY_FLOOR) != []
+    assert errors(strategic(valid, strategy(goals=[])), core=STRATEGY_FLOOR) != []
+
+
+@pytest.mark.parametrize("change", [
+    {"key": "Harvest"}, {"key": "h"}, {"key": "1abc"}, {"key": "a" * 41}, {"key": "harvest_kg\n"},
+    {"label_vi": ""}, {"label_vi": "x" * 41}, {"unit_vi": "x" * 13}, {"direction": "sideways"}, {"cumulative": "yes"}])
+def test_a_bad_goal_is_refused(valid, change):
+    assert errors(strategic(valid, strategy(goals=[{**GOAL, **change}])), core=STRATEGY_FLOOR) != []
+
+
+def test_a_duplicate_goal_key_is_refused(valid):
+    errs = errors(strategic(valid, strategy(goals=[dict(GOAL), dict(GOAL)])), core=STRATEGY_FLOOR)
+    assert any("hai lần" in e and "harvest_kg" in e for e in errs)
+
+
+def test_a_label_of_exactly_forty_characters_is_accepted(valid):
+    assert errors(strategic(valid, strategy(goals=[{**GOAL, "label_vi": "x" * 40}])), core=STRATEGY_FLOOR) == []
+
+
+def test_strategy_needs_core_1_45_0(valid):
+    errs = errors(strategic(valid, strategy(), core=">=1.44.0"), core=STRATEGY_FLOOR)
+    assert len(errs) == 1 and "requires.core" in errs[0] and "1.45.0" in errs[0]
+
+
+def test_an_app_generated_by_the_ai_may_not_declare_strategy(valid):
+    data = strategic(valid, strategy())
+    data["id"], data["generated"] = "gen-ledger", True
+    assert any("generated" in e and "strategy" in e for e in errors(data, core=STRATEGY_FLOOR))

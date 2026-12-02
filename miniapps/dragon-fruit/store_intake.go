@@ -120,6 +120,8 @@ type IntakeStore interface {
 	GetTicket(ctx context.Context, htx, id string) (Ticket, bool, error)
 	VoidTicket(ctx context.Context, htx, id, reason string) (bool, error)
 	IntakeTotals(ctx context.Context, htx string, day time.Time) (tickets int, weightKg float64, err error)
+	// IntakeWeight is the weight of the confirmed tickets harvested in [from, to), nil when there are none.
+	IntakeWeight(ctx context.Context, htx string, from, to time.Time) (*float64, error)
 }
 
 // amountOf is weight times unit price, rounded to the dong.
@@ -188,11 +190,12 @@ ORDER BY t.created_at DESC LIMIT $3`
 	sqlGetTicket    = `SELECT ` + ticketColumns + ticketFrom + ` WHERE t.htx_code = $1 AND t.id = $2::uuid`
 	sqlVoidTicket   = `UPDATE intake_tickets SET voided = true, void_reason = $3 WHERE htx_code = $1 AND id = $2::uuid AND NOT voided`
 	sqlIntakeTotals = `SELECT count(*), COALESCE(sum(weight_kg), 0) FROM intake_tickets WHERE htx_code = $1 AND harvested_on = $2::date AND NOT voided`
+	sqlIntakeWeight = `SELECT sum(weight_kg) FROM intake_tickets WHERE htx_code = $1 AND harvested_on >= $2::date AND harvested_on < $3::date AND NOT voided`
 )
 
 var _ = register(sqlListPesticides, sqlSavePesticide, sqlSetPHI, sqlListLogs, sqlGetLog, sqlLockOrchard, sqlAddLog,
 	sqlListGrades, sqlSaveGrade, sqlListPrices, sqlSavePrice, sqlSprayFacts, sqlTicketPrice, sqlAddTicket,
-	sqlListTickets, sqlGetTicket, sqlVoidTicket, sqlIntakeTotals)
+	sqlListTickets, sqlGetTicket, sqlVoidTicket, sqlIntakeTotals, sqlIntakeWeight)
 
 func (s *PgStore) ListPesticides(ctx context.Context, htx string) ([]Pesticide, error) {
 	rows, err := s.pool.Query(ctx, sqlListPesticides, htx)
@@ -403,6 +406,12 @@ func (s *PgStore) IntakeTotals(ctx context.Context, htx string, day time.Time) (
 	var kg float64
 	err := s.pool.QueryRow(ctx, sqlIntakeTotals, htx, day.Format(dateLayout)).Scan(&count, &kg)
 	return count, kg, err
+}
+
+func (s *PgStore) IntakeWeight(ctx context.Context, htx string, from, to time.Time) (*float64, error) {
+	var kg *float64
+	err := s.pool.QueryRow(ctx, sqlIntakeWeight, htx, from.Format(dateLayout), to.Format(dateLayout)).Scan(&kg)
+	return kg, err
 }
 
 // PHIText is the interval of the product for a market as the catalogue shows it, or "" when none is declared.

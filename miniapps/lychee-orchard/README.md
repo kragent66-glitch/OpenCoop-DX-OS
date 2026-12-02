@@ -55,6 +55,10 @@ Cả hai hành động khai `food_safety: true`, `risk: medium`: không bao gi�
 - **`record_harvest_lot`** ("khối B1 thu 800 kg vải"): cần người gửi hợp lệ (bốn header `Requested-By`, không thì 400). Ngày thu là ngày Việt Nam của `Requested-At`, ngoài [hôm nay − 3, hôm nay] thì 409. Nếu người gửi là `farmer`, khối phải có `household_user_id` bằng `sub` của người gửi (kiểm dưới khoá dòng khối; sai thì 409). Chạy đúng `RecordLot` của biểu mẫu (khoá, khoá cách ly, kiểm toán trong giao dịch) với `source = message`, `recorded_by_*` của người gửi, `approved_by_sub` của người duyệt. Khối còn cách ly thì 409 kèm `message_vi` và không lưu gì; lõi không nhận thì 502. Chặn trên 10 tấn một lô, kiểm `phi_clear` trước khi duyệt.
 - **`notify_phi_ending`**: đọc lại khối, báo vai `officer`, `manager` và tài khoản của hộ nếu có (hai lần gọi, hộ trước: cán bộ đã biết vì chính họ duyệt, hộ là bên duy nhất chỉ biết nhờ tin này). Khối đã hết cách ly thì 409.
 
+## Số liệu quý cho trợ lý chiến lược (lõi ≥ 1.45.0)
+
+App khai chỉ tiêu `harvest_kg` (kg, tăng là tốt, cộng dồn) trong `strategy:`. Lõi đọc `GET /internal/reads/quarter-figures?season=YYYY-Qn` qua relay đọc (chỉ token `dxos-apps-actor`, HTX trong `X-Dxos-Htx`, người đăng nhập nhận `403`) và nhận `{"figures": {"harvest_kg": số hoặc null}}`: tổng `quantity_kg` của các lô thu hoạch có `harvested_on` trong quý. Quý là nửa mở `[ngày đầu 00:00 +07:00, ngày đầu quý sau)`; `null` khi quý không có dòng nào; `400` khi `season` thiếu hoặc sai khuôn. Không bao giờ đếm dòng của HTX khác.
+
 ## Dữ liệu mẫu
 
 `seed-demo LN` (chỉ nhận mã `LN`; chạy trong container, `./dxos` gọi ở bước demo): hai thuốc, bốn khối B1 đến B4 (hộ 1 có tài khoản `farmer_ln`), bốn lần phun, hai lô thu và một lô xuất khẩu `US` đang mở chứa hai lô đó, chưa có hồ sơ chiếu xạ. Ngày tính từ ngày chạy: B2 đang cách ly, B4 hết cách ly ngày mai (ca nhắc của `phi-watch`). Ghi thẳng qua kho nên không chịu cửa sổ ngày của biểu mẫu. Chạy lần đầu in `seed-demo LN: blocks=4 sprays=4 lots=2 batches=1`; chạy lại, vào ngày nào cũng vậy, in `seed-demo LN: nothing added` (chỉ nạp khi HTX chưa có khối nào).

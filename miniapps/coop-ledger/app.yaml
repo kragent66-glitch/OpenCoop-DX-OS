@@ -4,10 +4,10 @@ apiVersion: dxos/v1
 id: coop-ledger
 name: Sổ cái và quyết toán HTX
 description: Sổ cái tách giao dịch nội bộ và bên ngoài, quyết toán vụ cho từng thành viên, phân phối thu nhập cuối năm theo mức độ sử dụng dịch vụ; dùng cho mọi HTX.
-version: 0.2.0
+version: 0.3.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.44.0", services: [audit, events] }
+requires: { core: ">=1.45.0", services: [audit, events] }
 runtime:
   build: .
   port: 8080
@@ -55,12 +55,17 @@ reads:
   provide:
     - { name: settlement-offset, path: /internal/reads/settlement-offset }
     - { name: seasons, path: /internal/reads/seasons }
+    - { name: quarter-figures, path: /internal/reads/quarter-figures }
   use:
     - { app: dragon-fruit, name: ticket-amount }
     - { app: dragon-fruit, name: lighting-cost }
     - { app: coop-finance, name: disbursement }
     - { app: coop-finance, name: repayment }
     - { app: coop-finance, name: loan-balance }
+strategy:
+  figures_read: quarter-figures
+  goals:
+    - { key: member_purchases_vnd, label_vi: Thu mua từ thành viên, unit_vi: đồng, direction: up, cumulative: true }
 menu:
   - { label: Sổ cái HTX, path: /postings, roles: [manager, accountant] }
   - { label: Quyết toán vụ, path: /settlements, roles: [manager, accountant] }

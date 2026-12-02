@@ -162,6 +162,9 @@ type Store interface {
 	ListPostings(ctx context.Context, htx string, year int, limit int) ([]Posting, error)
 	YearResults(ctx context.Context, htx string, year int) (internal, external int64, err error)
 	YearUsage(ctx context.Context, htx string, year int) ([]Usage, error)
+	// PurchaseTotal is what the cooperative bought from its members in [from, to): the internal SALE postings (a member's sale to
+	// the cooperative) with their reversing postings, which carry the opposite sign. nil when there is no such posting.
+	PurchaseTotal(ctx context.Context, htx string, from, to time.Time) (*int64, error)
 
 	// SeasonCandidates are the (member, season) pairs of seasons that ended before the day, with internal postings and
 	// no settlement row, at most limit.
@@ -233,6 +236,8 @@ FROM postings WHERE htx_code = $1 AND extract(year FROM posted_on) = $2 ORDER BY
 	sqlYearResults = `SELECT COALESCE(sum(amount_vnd) FILTER (WHERE scope = 'INTERNAL'), 0)::bigint, COALESCE(sum(amount_vnd) FILTER (WHERE scope = 'EXTERNAL'), 0)::bigint
 FROM postings WHERE htx_code = $1 AND extract(year FROM posted_on) = $2 AND kind NOT IN ` + debtKinds + `
 `
+	sqlPurchaseTotal = `SELECT sum(amount_vnd)::bigint FROM postings
+WHERE htx_code = $1 AND scope = 'INTERNAL' AND kind = 'SALE' AND posted_on >= $2::date AND posted_on < $3::date`
 	sqlYearUsage = `SELECT household_id, max(household_name), sum(service_usage_vnd)::bigint FROM postings
 WHERE htx_code = $1 AND extract(year FROM posted_on) = $2 AND scope = 'INTERNAL' AND household_id IS NOT NULL AND kind NOT IN ` + debtKinds + `
 GROUP BY household_id HAVING sum(service_usage_vnd) > 0 ORDER BY household_id`
@@ -281,7 +286,7 @@ WHERE l.htx_code = $1 AND d.status = 'APPROVED' AND l.household_id = ANY($2) ORD
 )
 
 var allSQL = []string{
-	sqlAddPosting, sqlSeasonCandidates, sqlSeasonPostings, sqlFindSettlement, sqlFindSettlementByID, sqlListPostings, sqlYearResults, sqlYearUsage, sqlCreateSettlement, sqlListSettlements, sqlIssueSettlement,
+	sqlAddPosting, sqlSeasonCandidates, sqlSeasonPostings, sqlFindSettlement, sqlFindSettlementByID, sqlListPostings, sqlYearResults, sqlYearUsage, sqlPurchaseTotal, sqlCreateSettlement, sqlListSettlements, sqlIssueSettlement,
 	sqlPaySettlement, sqlVoidSettlement, sqlListSupervisors, sqlAddSupervisor, sqlRemoveSupervisor, sqlCreateDistribution, sqlAddLine,
 	sqlListDistributions, sqlGetDistribution, sqlDistributionLines, sqlCheckDistribution, sqlApproveDistribution, sqlDiscardDistribution,
 	sqlApprovedLines,
@@ -357,6 +362,12 @@ func (s *PgStore) YearResults(ctx context.Context, htx string, year int) (int64,
 	var internal, external int64
 	err := s.pool.QueryRow(ctx, sqlYearResults, htx, year).Scan(&internal, &external)
 	return internal, external, err
+}
+
+func (s *PgStore) PurchaseTotal(ctx context.Context, htx string, from, to time.Time) (*int64, error) {
+	var vnd *int64
+	err := s.pool.QueryRow(ctx, sqlPurchaseTotal, htx, from.Format(dateLayout), to.Format(dateLayout)).Scan(&vnd)
+	return vnd, err
 }
 
 func (s *PgStore) YearUsage(ctx context.Context, htx string, year int) ([]Usage, error) {

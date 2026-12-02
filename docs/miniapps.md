@@ -408,6 +408,26 @@ Hợp đồng phản hồi (chốt ngay để plugin không phải sửa khi gia
 
 **Nơi thẻ hiện (từ lõi 1.29.0).** Với mỗi app đã bật cho HTX và khai `dashboards` cho vai trò của người xem, trang Tổng quan gọi `GET /apps/<id><path>` bằng token của người dùng (cùng đường đi và cùng giới hạn với `feed`): chờ tối đa 1,5 giây, đọc tối đa 64 KB, nhớ kết quả tốt 15 giây và lỗi 5 giây cho mỗi (app, đường dẫn, HTX, vai trò). Lõi kiểm từng thẻ theo hợp đồng trên; thẻ sai khuôn (nhãn hay giá trị quá dài, đơn vị quá dài, `href` tuyệt đối hoặc chứa `..`) bị bỏ riêng thẻ đó, quá 12 thẻ thì bỏ phần dư, `status` lạ thành `ok`; app trả chậm, lỗi hay sai khuôn thì chỉ mất thẻ của chính nó, trang vẫn hiện. Mọi chữ hiện dạng văn bản thuần; thẻ chỉ là liên kết khi có `href`, và `href` mở trang của app trong khung (`/<vai>/apps/<id><href>`). HTX không có gói `tea-core` thấy trang Tổng quan trung tính (lời chào, tên HTX, thông báo, thời tiết, thẻ của app); HTX có `tea-core` giữ nguyên Tổng quan chè và thấy khối thẻ ở cuối khi có thẻ. Câu trả lời được nhớ 15 giây và hiện cho mọi người cùng HTX và cùng vai trò, nên thẻ không được phụ thuộc vào từng người dùng. Thẻ có `href` chỉ là liên kết khi app có mục menu cho vai trò đó; không thì thẻ hiện không có liên kết.
 
+#### Chỉ tiêu chiến lược của plugin (`strategy`)
+
+Khai báo để agent chiến lược (A11) lập kế hoạch quý cho cả ngành của app, không chỉ ngành chè. `./dxos validate` kiểm khai báo. Cần `requires.core: ">=1.45.0"` và app phải cung cấp một route đọc trong `reads.provide`.
+
+```yaml
+requires: { core: ">=1.45.0" }
+reads:
+  provide:
+    - { name: quarter-figures, path: /internal/reads/quarter-figures }
+strategy:
+  figures_read: quarter-figures              # tên một mục trong reads.provide của chính app
+  goals:                                     # 1-4 mục, key không trùng
+    - { key: harvest_kg, label_vi: Sản lượng tôm thu hoạch, unit_vi: kg, direction: up, cumulative: true }
+```
+
+- `key` khớp `^[a-z][a-z0-9_]{1,39}$`; `label_vi` 1–40 ký tự; `unit_vi` 1–12 ký tự; `direction` là `up` hoặc `down`; `cumulative` là boolean (chỉ tiêu cộng dồn trong quý).
+- **Đường đọc.** Lõi gọi `GET <path>?season=YYYY-Qn` của route `figures_read` (cùng đường đi với `reads`: token `dxos-apps-actor`, `X-Dxos-Htx`, chờ tối đa 5 giây, đọc tối đa 64 KB). Quý tính theo giờ +07:00, nửa mở: `[00:00 ngày đầu quý, 00:00 ngày đầu quý sau)`. Plugin trả `{"figures": {"<key>": số | null}}`, `null` khi không có dữ liệu; thiếu hoặc sai `season` trả 400.
+- Khoá lạ bị bỏ; giá trị không phải số hữu hạn hoặc null thì cả plugin đó coi như không đọc được: chỉ tiêu của nó là null, A11 ghi cảnh báo và vẫn lập kế hoạch với các chỉ tiêu còn lại.
+- **Cấm.** App `generated: true` không được khai `strategy`.
+
 ## 3. Đăng nhập, claim và ranh giới tin cậy
 
 Trên route cần đăng nhập, app nhận `Authorization: Bearer <access token>` của người dùng. Token đã được APISIX kiểm chữ ký, hạn dùng, `aud` và vai trò. Phần payload (JWT, base64url) có các claim:

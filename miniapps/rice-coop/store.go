@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -181,6 +182,8 @@ type Store interface {
 
 	AddLot(ctx context.Context, htx string, in LotInput, today string, hook TxHook) (RiceLot, error)
 	Lots(ctx context.Context, htx string, limit int) ([]RiceLot, error)
+	// HarvestWeight is the weight of the lots harvested in [from, to), nil when there are none.
+	HarvestWeight(ctx context.Context, htx string, from, to time.Time) (*float64, error)
 
 	Overview(ctx context.Context, htx, today string) (Overview, error)
 	// DueStages lists the undone stages of active plots in open seasons planned in [today, today + withinDays] (SOWING left out), earliest first.
@@ -245,9 +248,10 @@ AND measured_on > $4::date - $3::int AND measured_on <= $4::date ORDER BY measur
 	sqlInsertReading = `INSERT INTO water_readings (htx_code, plot_code, measured_on, level_cm, photo_key, source, recorded_by_sub, recorded_by_name, approved_by_sub)
 VALUES ($1, $2, $3::date, $4, NULLIF($5, ''), $6, $7, $8, NULLIF($9, '')) RETURNING id::text`
 
-	lotColumns      = `lot_code, season_code, plot_code, to_char(harvested_on, 'YYYY-MM-DD'), weight_kg, moisture_pct::float8, recorded_by_sub, recorded_by_name`
-	sqlListLots     = `SELECT ` + lotColumns + ` FROM harvest_lots WHERE htx_code = $1 ORDER BY harvested_on DESC, lot_code DESC LIMIT $2`
-	sqlMaxLotNumber = `SELECT COALESCE(max(substring(lot_code from char_length($2::text) + 1)::int), 0) FROM harvest_lots
+	lotColumns       = `lot_code, season_code, plot_code, to_char(harvested_on, 'YYYY-MM-DD'), weight_kg, moisture_pct::float8, recorded_by_sub, recorded_by_name`
+	sqlListLots      = `SELECT ` + lotColumns + ` FROM harvest_lots WHERE htx_code = $1 ORDER BY harvested_on DESC, lot_code DESC LIMIT $2`
+	sqlHarvestWeight = `SELECT sum(weight_kg)::float8 FROM harvest_lots WHERE htx_code = $1 AND harvested_on >= $2::date AND harvested_on < $3::date`
+	sqlMaxLotNumber  = `SELECT COALESCE(max(substring(lot_code from char_length($2::text) + 1)::int), 0) FROM harvest_lots
 WHERE htx_code = $1 AND starts_with(lot_code, $2::text) AND substring(lot_code from char_length($2::text) + 1) ~ '^[0-9]{1,6}$'`
 	sqlCountPlots = `SELECT count(*) FROM plots WHERE htx_code = $1`
 	sqlOverview   = `SELECT
@@ -276,7 +280,7 @@ var allSQL = []string{
 	sqlListSeasons, sqlGetSeason, sqlInsertSeason, sqlUpdateSeason, sqlCloseSeason, sqlCountPlants,
 	sqlListPlantings, sqlHasPlanting, sqlInsertPlanting, sqlListStages, sqlInsertStage, sqlUpdateStage, sqlMarkHarvest,
 	sqlListInputs, sqlInsertInput, sqlListReadings, sqlGetReading, sqlHasReading, sqlInsertReading,
-	sqlListLots, sqlMaxLotNumber, sqlInsertLot, sqlCountPlots, sqlOverview, sqlDueStages, sqlMarkReminded,
+	sqlListLots, sqlHarvestWeight, sqlMaxLotNumber, sqlInsertLot, sqlCountPlots, sqlOverview, sqlDueStages, sqlMarkReminded,
 }
 
 // maxCodeAttempts is how often a lot is numbered again after a clash on the unique key.
@@ -842,4 +846,10 @@ func (s *PgStore) MarkStageReminded(ctx context.Context, htx, season, plot, stag
 	}
 	_, err := s.pool.Exec(ctx, sqlMarkReminded, htx, season, plot, stage, day)
 	return err
+}
+
+func (s *PgStore) HarvestWeight(ctx context.Context, htx string, from, to time.Time) (*float64, error) {
+	var kg *float64
+	err := s.pool.QueryRow(ctx, sqlHarvestWeight, htx, from.Format(dateFormat), to.Format(dateFormat)).Scan(&kg)
+	return kg, err
 }

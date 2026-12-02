@@ -91,3 +91,41 @@ func TestReadsAcceptOnlyTheActorTokenWithAnHTX(t *testing.T) {
 		t.Error("the actor token read a page")
 	}
 }
+
+func TestQuarterFiguresSumsConfirmedTicketsOnTheQuarterBoundaries(t *testing.T) {
+	server, store, _, _ := intakeFixture(t)
+	add := func(htx, on string, kg float64, voided bool) {
+		store.intake().tickets[htx] = append(store.intake().tickets[htx], Ticket{HarvestedOn: day(on), WeightKg: kg, Voided: voided})
+	}
+	add("BT", "2026-09-30", 1000, false) // the day before
+	add("BT", "2026-10-01", 100, false)  // the first day
+	add("BT", "2026-12-31", 20, false)   // the last day
+	add("BT", "2026-12-15", 5000, true)  // voided
+	add("BT", "2027-01-01", 1000, false) // the next quarter
+	add("OT", "2026-11-01", 7000, false) // another cooperative
+	code, body := readJSON(t, server, "/internal/reads/quarter-figures?season=2026-Q4", actorToken, "X-Dxos-Htx", "BT")
+	figures, _ := body["figures"].(map[string]any)
+	if code != http.StatusOK || len(figures) != 1 || figures["intake_kg"] != 120.0 {
+		t.Fatalf("%d %v", code, body)
+	}
+	code, body = readJSON(t, server, "/internal/reads/quarter-figures?season=2026-Q1", actorToken, "X-Dxos-Htx", "BT")
+	if figures, _ := body["figures"].(map[string]any); code != http.StatusOK || len(figures) != 1 || figures["intake_kg"] != nil {
+		t.Errorf("no rows: %d %v", code, body)
+	}
+}
+
+func TestQuarterFiguresRefusesBadSeasonsAndOtherTokens(t *testing.T) {
+	server, _, _, _ := intakeFixture(t)
+	for _, season := range []string{"", "2026", "2026-Q5", "2026-Q0", "26-Q1", "2026-q1", "2026-Q1x"} {
+		if code, _ := readJSON(t, server, "/internal/reads/quarter-figures?season="+season, actorToken, "X-Dxos-Htx", "BT"); code != http.StatusBadRequest {
+			t.Errorf("season %q: %d", season, code)
+		}
+	}
+	path := "/internal/reads/quarter-figures?season=2026-Q4"
+	if code, _ := readJSON(t, server, path, officer, "X-Dxos-Htx", "BT"); code != http.StatusForbidden {
+		t.Errorf("a person's token: %d", code)
+	}
+	if code, _ := readJSON(t, server, path, actorToken); code != http.StatusUnauthorized {
+		t.Errorf("no cooperative header: %d", code)
+	}
+}

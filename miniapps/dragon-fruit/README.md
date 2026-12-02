@@ -121,6 +121,7 @@ Sự kiện không mang tiền, nên bên nhận hỏi lại plugin qua lõi (`G
 | --- | --- | --- |
 | `ticket-amount` | `ticket_id` | `ticket_id`, `household_id`, `status` (`CONFIRMED` hoặc `VOID`), `harvested_on`, `weight_kg`, `unit_price_vnd`, `amount_vnd`, `market_code`, `grade_code` |
 | `lighting-cost` | `lighting_id` | `lighting_id`, `household_id` (lấy từ vườn), `started_on`, `kwh_consumed`, `cost_vnd`, `advanced_by_htx` |
+| `quarter-figures` | `season=YYYY-Qn` | `{"figures": {"intake_kg": số hoặc null}}`: tổng khối lượng phiếu cân chưa hủy có `harvested_on` trong quý (nửa mở, múi +07:00), `null` khi không có phiếu; `400` khi `season` thiếu hoặc sai. Là chỉ tiêu `strategy` của app cho trợ lý chiến lược (lõi ≥ 1.45.0) |
 
 Đơn giá và thành tiền là số đã lưu trên phiếu lúc cân, không tra lại bảng giá; phiếu đã hủy vẫn trả số cũ với `status` `VOID`.
 

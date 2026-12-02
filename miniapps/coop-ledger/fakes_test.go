@@ -682,3 +682,16 @@ func TestMain(m *testing.M) {
 	log.SetOutput(io.Discard)
 	os.Exit(m.Run())
 }
+
+func (s *fakeStore) PurchaseTotal(_ context.Context, htx string, from, to time.Time) (*int64, error) {
+	var vnd *int64
+	for _, p := range s.postings[htx] {
+		if d := p.PostedOn.Format(dateLayout); p.Scope == "INTERNAL" && p.Kind == "SALE" && d >= from.Format(dateLayout) && d < to.Format(dateLayout) {
+			if vnd == nil {
+				vnd = new(int64)
+			}
+			*vnd += p.AmountVND
+		}
+	}
+	return vnd, nil
+}
