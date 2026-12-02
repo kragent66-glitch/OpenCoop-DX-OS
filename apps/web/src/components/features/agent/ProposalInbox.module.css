@@ -432,3 +432,46 @@
 .cardError p {
   margin: 0;
 }
+
+/* Money figures: label and value pairs that wrap on a phone. */
+.figures {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: var(--spacing-1) var(--spacing-3);
+  font-size: var(--font-size-label);
+  min-width: 0;
+}
+
+.figureTerm {
+  color: var(--color-ink-secondary);
+}
+
+.figureValue {
+  margin: 0;
+  color: var(--color-ink-primary);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.figureNote {
+  color: var(--color-ink-secondary);
+}
+
+.figureWarn,
+.figureWarn .figureNote {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+/* A long evidence list stays compact: it scrolls inside the card. */
+.evidenceScroll {
+  max-height: 12rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.evidenceScroll:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}

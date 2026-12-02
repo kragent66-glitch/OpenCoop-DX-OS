@@ -72,6 +72,7 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Phiếu cân', '/accountant/leaf-tickets', 'Vận hành', 'Receipt'),
     e('Vật tư', '/accountant/inputs', 'Vận hành', 'Boxes'),
     e('Quyết toán', '/accountant/settlements', 'Vận hành', 'Wallet'),
+    e('Đề xuất AI', '/accountant/ai', 'Vận hành', 'Sparkles'),
     e('Bán hàng', '/accountant/sales', 'Vận hành', 'ShoppingCart'),
     e('Báo cáo vụ/năm', '/accountant/reports', 'Vận hành', 'FileText'),
     e('Chatbot', '/accountant/chat', 'Vận hành', 'MessageCircle'),
@@ -98,11 +99,15 @@ describe('menuFor without a pack', () => {
   test('officer keeps the core entries only', () => {
     expect(labels('officer', [])).toEqual(['Tổng quan', 'Nông hộ', 'Tài liệu', 'Chatbot', 'Đề xuất AI', 'Hội thoại khách', 'Thông báo', 'Tài khoản'])
   })
+  test('Đề xuất AI is in the accountant menu and not in the farmer menu', () => {
+    expect(labels('farmer', ['tea-core'])).not.toContain('Đề xuất AI')
+    expect(labels('accountant', [])).toContain('Đề xuất AI')
+  })
   test('farmer keeps the core entries only', () => {
     expect(labels('farmer', [])).toEqual(['Tổng quan', 'Bản tin', 'Thông báo', 'Tài khoản'])
   })
   test('accountant keeps the core entries only', () => {
-    expect(labels('accountant', [])).toEqual(['Tổng quan', 'Chatbot', 'Thông báo', 'Tài khoản'])
+    expect(labels('accountant', [])).toEqual(['Tổng quan', 'Đề xuất AI', 'Chatbot', 'Thông báo', 'Tài khoản'])
   })
   test.each(ROLES)('%s menu has no tea word in any label or path', (role) => {
     for (const entry of menuFor(role, [])) {
