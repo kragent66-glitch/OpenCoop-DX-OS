@@ -1,0 +1,62 @@
+{
+  "results": [
+    {
+      "test": "Mini: incomplete and H60/P20/D10/I10, level 2; save distinct history",
+      "result": "PASS"
+    },
+    {
+      "test": "FULL blocks publication even after one sample evidence",
+      "result": "PASS"
+    },
+    {
+      "test": "Note -> task -> start -> complete with proof",
+      "result": "PASS"
+    },
+    {
+      "test": "Time block rejects overlap then saves free slot",
+      "result": "PASS"
+    },
+    {
+      "test": "Ticket assign -> linked task -> proof required close -> CSAT",
+      "result": "PASS"
+    },
+    {
+      "test": "AI: stale denied, reason required, decision not execution, emergency stop",
+      "result": "PASS"
+    },
+    {
+      "test": "Retry requires receipt check then demo receipt",
+      "result": "PASS"
+    },
+    {
+      "test": "Data issue requires evidence and confirmation",
+      "result": "PASS"
+    },
+    {
+      "test": "PHI hard-block demo and valid fixture; settlement cannot close",
+      "result": "PASS"
+    },
+    {
+      "test": "0-plugin: no tea routes or tea operational fixture on core views",
+      "result": "PASS"
+    },
+    {
+      "test": "Spotlight, theme/palette, lock/unlock",
+      "result": "PASS"
+    },
+    {
+      "test": "Window maximize, restore, minimize, reopen, drag, close",
+      "result": "PASS"
+    },
+    {
+      "test": "Mobile farmer 390x844: pending sync, demo receipt, own record scope",
+      "result": "PASS"
+    },
+    {
+      "test": "Mobile role/screen rendering, no horizontal main content overflow",
+      "result": "PASS"
+    }
+  ],
+  "browser_errors": [],
+  "method": "Chromium Playwright page.set_content(local self-contained HTML); local file/localhost navigation blocked by environment, no server/production test."
+}

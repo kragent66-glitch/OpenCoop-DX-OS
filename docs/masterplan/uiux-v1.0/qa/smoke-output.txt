@@ -1,0 +1,11 @@
+title OpenCoop Workspace · UI/UX Master Design v1.0 errors []
+window 1
+front ['Chào buổi sáng, Minh Anh.']
+manager 34 screens OK
+accountant 15 screens OK
+officer 16 screens OK
+farmer 8 screens OK
+staff 13 screens OK
+admin 15 screens OK
+neutral screens 27
+page errors []
