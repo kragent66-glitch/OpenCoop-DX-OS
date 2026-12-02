@@ -6,18 +6,18 @@ Nguồn chính: `apps/web/src/styles/globals.css`, `WorkspaceShell.module.css`, 
 
 ## Token màu (source chính + adaptation prototype)
 
-| Token | Graphite light | Graphite dark | Emerald light | Emerald dark prototype |
+| Token | Graphite light | Graphite dark | Emerald light | Emerald dark (source) |
 |---|---|---|---|---|
-| Page / background | #F3F5F8 | #0E1522 | #F5F7F3 | #102219 |
-| Foreground | #253147 | #E6EDF7 | #19231E | #EDF7EF |
-| Card | #FFFFFF | #121B2A | #FFFFFF | #142B20 |
-| Primary | #4D648B | #AAC0F2 | #176C4B | #8BD4AA |
-| On primary | #FFFFFF | #0B1320 | #FFFFFF | #102219 |
-| Secondary | #EAF0F8 | #1C2A40 | #E7F0EA | #234333 |
-| Muted text | #526075 | #ACBBD1 | #5D6A63 | #B4CBBB |
-| Border | #DFE4ED | #2F3E55 | #DDE6E0 | #355442 |
+| Page / background | #F3F5F8 | #0E1522 | #F5F7F3 | #0B1712 |
+| Foreground | #253147 | #E6EDF7 | #19231E | #E3ECE6 |
+| Card | #FFFFFF | #121B2A | #FFFFFF | #112219 |
+| Primary | #4D648B | #AAC0F2 | #176C4B | #4CC38A |
+| On primary | #FFFFFF | #0B1320 | #FFFFFF | #04140C |
+| Secondary | #EAF0F8 | #1C2A40 | #E7F0EA | #173328 |
+| Muted text | #526075 | #ACBBD1 | #5D6A63 | #9FB4A8 |
+| Border | #DFE4ED | #2F3E55 | #DDE6E0 | #2A4034 |
 
-Graphite và Emerald light lấy từ token source; Graphite dark lấy từ source. Emerald dark ở prototype là phối màu đề xuất phù hợp palette, cần dùng giá trị chính xác của source tại integration. Badge semantic: success `#147A3A` / `#DCFCE7`; warning `#854D0E` / `#FEF3C7`; danger `#B91C1C` / `#FEE2E2`; info `#1D4ED8` / `#DBEAFE` (light). Dark badge dùng foreground sáng trên nền tương phản. Không dùng màu làm tín hiệu duy nhất, luôn có label và/hoặc icon. HPDI series H/P/D/I chỉ để phân biệt trục, không đồng nghĩa mức tốt/xấu. Danger dành cho chặn/rủi ro thật, không để trang trí.
+Graphite và Emerald light lấy từ token source; Graphite dark lấy từ source. Emerald dark lấy đúng từ khối `:root[data-theme="dark"]` trong `apps/web/src/styles/globals.css` (SHA f74cd389; primary `#4cc38a` trùng DESIGN.md dòng Emerald). Lưu ý source đặt các giá trị này là dark mặc định của `:root`, còn selector `data-palette="emerald"` chưa tồn tại riêng; khi tích hợp cần xác nhận lại với source hiện hành. Badge semantic: success `#147A3A` / `#DCFCE7`; warning `#854D0E` / `#FEF3C7`; danger `#B91C1C` / `#FEE2E2`; info `#1D4ED8` / `#DBEAFE` (light). Dark badge dùng foreground sáng trên nền tương phản. Không dùng màu làm tín hiệu duy nhất, luôn có label và/hoặc icon. HPDI series H/P/D/I chỉ để phân biệt trục, không đồng nghĩa mức tốt/xấu. Danger dành cho chặn/rủi ro thật, không để trang trí.
 
 ## Typography, spacing, shell
 
