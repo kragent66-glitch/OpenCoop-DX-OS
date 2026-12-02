@@ -40,7 +40,7 @@ Sau khi chép kit vào gói, xoá thư mục `_kit/`, cùng `app.py`, `test_app.
    ```
 
    Dockerfile chỉ được dùng `FROM python:3.12.15-slim-bookworm`, `ENV`, `COPY`, `WORKDIR`, `USER`, `EXPOSE`, `CMD` và `RUN pip install --no-cache-dir -r <requirements>`.
-6. **reuse** và **files**: cổng `reuse` (lệnh `dxos reuse`) đòi mọi tệp mã, mẫu giao diện, SQL, YAML, Dockerfile, requirements, `.md`, `.txt` có hai dòng SPDX trong 10 dòng đầu (`SPDX-License-Identifier: MIT` và `SPDX-FileCopyrightText: 2026 OpenTea Developers`, theo kiểu chú thích của loại tệp); cổng `files` đòi không có tệp `.env`, không có khoá bí mật, không tệp nào quá 1 MB, không liên kết tượng trưng.
+6. **reuse** và **files**: cổng `reuse` (lệnh `dxos reuse`) đòi mọi tệp văn bản có hai dòng SPDX trong 10 dòng đầu (`SPDX-License-Identifier: MIT` và `SPDX-FileCopyrightText: 2026 OpenTea Developers`, theo kiểu chú thích của loại tệp). Tệp văn bản là tệp có đuôi `.py`, `.js`, `.mjs`, `.cjs`, `.ts`, `.go`, `.sql`, `.sh`, `.yaml`, `.yml`, `.html`, `.css`, `.md`, `.toml`, `.txt`, `.ini`, hoặc tên `Dockerfile`, `Makefile`, `go.mod`, `.gitignore`, `.dockerignore`. Cổng `files` đòi không có tệp `.env`, không có khoá bí mật, không tệp nào quá 1 MB, không liên kết tượng trưng.
 7. **run**: app chạy với migrations và `sample_data.sql`; mỗi màn hình trong đặc tả được mở bằng trình duyệt ở 1280×800 và 390×844, giao diện sáng và tối (thêm `?theme=light` hoặc `?theme=dark`). Không được có lỗi 5xx hay cuộn ngang. Mỗi màn hình trả về 200 với tài khoản trưởng HTX (`manager`) của HTX `TC`.
 
 ## Quy ước của app

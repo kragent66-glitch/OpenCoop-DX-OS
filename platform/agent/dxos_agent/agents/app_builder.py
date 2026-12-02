@@ -211,6 +211,9 @@ def _messages(req: Mapping[str, Any], can_code: bool) -> list[LLMMessage]:
         ],
         "book_templates": req.get("book_templates") or [],
     }
+    enabled = [str(app["name_vi"]) for app in req.get("store_apps") or [] if app.get("enabled") and app.get("name_vi")]
+    if enabled:  # the apps already on tell the model which sector(s) the cooperative works in
+        payload["enabled_apps_vi"] = enabled
     return [
         LLMMessage(role="system", content=system),
         LLMMessage(role="user", content=json.dumps(payload, ensure_ascii=False, sort_keys=True)),

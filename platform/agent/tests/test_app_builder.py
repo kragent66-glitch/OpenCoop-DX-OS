@@ -564,3 +564,18 @@ def test_the_prompt_names_no_sector_and_the_version_is_b4():
 
     assert app_builder.PROMPT_VERSION == "b4-a12-v1"
     assert "chè" not in seen[0] and "hợp tác xã" in seen[0]
+
+
+def test_the_prompt_lists_exactly_the_enabled_store_app_names():
+    seen: list[dict] = []
+
+    def resolver(messages, schema, base_hash):
+        seen.append(json.loads(messages[1].content))
+        return {"spec": SPEC}
+
+    store = STORE + [{"id": "rice", "name_vi": "Sổ lúa", "description_vi": "x", "enabled": True}]
+    run_app_builder(Gateway([request(store_apps=store)]), NOW, [ReplayProvider(resolver=resolver)])
+    run_app_builder(Gateway([request(store_apps=[{**a, "enabled": False} for a in store])]), NOW, [ReplayProvider(resolver=resolver)])
+
+    assert seen[0]["enabled_apps_vi"] == ["Cửa hàng chè", "Sổ lúa"]
+    assert "enabled_apps_vi" not in seen[1]

@@ -40,3 +40,9 @@ def test_the_init_scaffold_recording_passes_the_light_gates(tmp_path):
     entrypoint.materialize_fixture(BUILDER / "replay", "init-scaffold", work)
     results = gates.run_all(work, REQUEST | {"version": "0.1.0"}, tmp_path / "out", CONFIG, only=("manifest", "reuse", "kit", "files"))
     assert {r.name: r.detail_vi for r in results if not r.ok} == {}
+
+
+def test_prompt_rule_six_names_every_extension_and_file_the_reuse_check_wants():
+    from dxos_cli import reuse_check
+    rule = next(line for line in (BUILDER / "prompt.md").read_text(encoding="utf-8").splitlines() if line.startswith("6. "))
+    assert [x for x in sorted(reuse_check.HEADER_EXTENSIONS | reuse_check.HEADER_NAMES) if f"`{x}`" not in rule] == []
