@@ -202,7 +202,8 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
     expect(executeSpy).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ reason_vi: 'Vui lòng ghi rõ 7 ngày cách ly' }),
-      officerTenant
+      officerTenant,
+      { requestedBy: null, proposalId: expect.any(String) }
     )
   })
 

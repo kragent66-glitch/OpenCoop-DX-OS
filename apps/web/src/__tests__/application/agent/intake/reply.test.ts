@@ -95,7 +95,7 @@ describe('DecideProposalUseCase replies and the requester', () => {
   it('executed: tells the sender and hands the requester to the app', async () => {
     const { outcome, exec, replies } = run()
     expect((await outcome).outcome).toBe('executed')
-    expect(exec.mock.calls[0][3]).toEqual({ requestedBy: { sub: 'u-farmer', name: 'Hoa', role: 'farmer', at: '2026-12-01T00:00:00.000Z' } })
+    expect(exec.mock.calls[0][3]).toEqual({ requestedBy: { sub: 'u-farmer', name: 'Hoa', role: 'farmer', at: '2026-12-01T00:00:00.000Z' }, proposalId: base.id })
     expect(replies.notify).toHaveBeenCalledWith(expect.objectContaining({ id: base.id }), 'executed', 'Thông báo nội bộ')
   })
 
@@ -132,7 +132,7 @@ describe('DecideProposalUseCase replies and the requester', () => {
   it('an agent proposal gets no requester context', async () => {
     const { outcome, exec } = run({ proposal: { origin: 'agent', requestedBy: null, requestedByName: null, requestedByRole: null } })
     await outcome
-    expect(exec.mock.calls[0]).toHaveLength(3)
+    expect(exec.mock.calls[0][3]).toEqual({ requestedBy: null, proposalId: base.id })
   })
 })
 

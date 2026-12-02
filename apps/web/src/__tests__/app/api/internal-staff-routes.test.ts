@@ -166,6 +166,12 @@ describe('PUT /api/internal/staff/roster', () => {
     ])
   })
 
+  it('answers 422 for a staff_ref that looks like a web user, and stores nothing', async () => {
+    const res = await putRoster(request(url, 'PUT', { staff: [{ staff_ref: 'user:abc', name: 'Lan', active: true }] }), {} as never)
+    expect(res.status).toBe(422)
+    expect(repo.replaceRoster).not.toHaveBeenCalled()
+  })
+
   it('accepts an empty roster, which deactivates everybody', async () => {
     expect((await putRoster(request(url, 'PUT', { staff: [] }), {} as never)).status).toBe(200)
     expect(repo.replaceRoster).toHaveBeenCalledWith('TC', [])

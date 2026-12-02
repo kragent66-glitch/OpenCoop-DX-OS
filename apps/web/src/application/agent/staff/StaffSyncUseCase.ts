@@ -3,7 +3,8 @@
 
 import { z } from 'zod'
 import type { AckOutcome, StaffSyncRepository } from '@/domain/agent/ports/StaffSyncRepository'
-import { ValidationError } from '@/domain/errors'
+import { isUserAssigneeRef } from '@/domain/agent/staff-assignee'
+import { UnprocessableError, ValidationError } from '@/domain/errors'
 import { isRealDay, vnDayOf } from '../campaign/vn-day'
 
 export const MAX_ROSTER = 500
@@ -74,6 +75,10 @@ export class StaffSyncUseCase {
   }
 
   replaceRoster(htxCode: string, body: z.infer<typeof rosterBodySchema>): Promise<void> {
+    // `user:` marks a web user in an assignee ref, so a staff_ref may not look like one.
+    if (body.staff.some((s) => isUserAssigneeRef(s.staff_ref))) {
+      throw new UnprocessableError('INVALID_STAFF_REF', 'staff_ref must not start with "user:"')
+    }
     return this.repo.replaceRoster(
       htxCode,
       body.staff.map((s) => ({ staffRef: s.staff_ref, name: s.name, department: s.department || null, active: s.active }))

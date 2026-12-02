@@ -15,16 +15,19 @@ const TASK_LIMIT = 200
 /** Persistence for the staff sync routes: raw queries on the platform tables, each scoped by `htx_code`. */
 export class PrismaStaffSyncRepository implements StaffSyncRepository {
   async pendingTasks(htxCode: string): Promise<PendingStaffTask[]> {
+    // The task row is the unit of work; the proposal still decides whether it is current (sent and not expired) and carries the payload.
     const rows = await prisma.$queryRaw<
       { id: string; payload: Record<string, unknown>; decided_by_name: string | null; decided_at: Date | null }[]
     >`
-      SELECT id::text AS id, payload || COALESCE(edited_payload, '{}'::jsonb) AS payload, decided_by_name, decided_at
-      FROM platform.agent_proposals
-      WHERE htx_code = ${htxCode}
-        AND kind = 'staff.task.create'
-        AND status = 'sent_to_staff_app'
-        AND expires_at > now()
-      ORDER BY decided_at ASC, id ASC
+      SELECT p.id::text AS id, p.payload || COALESCE(p.edited_payload, '{}'::jsonb) AS payload, p.decided_by_name, p.decided_at
+      FROM platform.staff_tasks t
+      JOIN platform.agent_proposals p ON p.id = t.proposal_id AND p.htx_code = t.htx_code
+      WHERE t.htx_code = ${htxCode}
+        AND t.assignee_kind = 'roster' AND t.status = 'open' AND t.external_ref IS NULL
+        AND p.kind = 'staff.task.create'
+        AND p.status = 'sent_to_staff_app'
+        AND p.expires_at > now()
+      ORDER BY p.decided_at ASC, p.id ASC
       LIMIT ${TASK_LIMIT}
     `
     return rows.map((r) => ({ proposalId: r.id, payload: r.payload, approvedByName: r.decided_by_name, approvedAt: r.decided_at }))
@@ -45,6 +48,12 @@ export class PrismaStaffSyncRepository implements StaffSyncRepository {
         RETURNING id::text AS id, agent
       `
       if (!rows.length) return false
+      // The row of a task already closed (its chat closed first) stays done; the proposal is still executed.
+      await tx.$executeRaw`
+        UPDATE platform.staff_tasks
+        SET status = 'in_progress', external_ref = ${taskId}, started_at = now(), updated_at = now()
+        WHERE proposal_id = ${proposalId}::uuid AND htx_code = ${htxCode} AND status = 'open'
+      `
       const details = { actor: ACTOR, agent: rows[0].agent, kind: 'staff.task.create', task_id: taskId }
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.executed', ${proposalId}, ${JSON.stringify(details)}::jsonb)

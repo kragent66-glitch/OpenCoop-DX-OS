@@ -8,13 +8,46 @@ import { DomainError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 
 const mockIsActive = jest.fn()
+const mockActiveRoster = jest.fn()
+const mockCreate = jest.fn()
+const mockHandedOff = jest.fn()
+const mockNotify = jest.fn()
+const mockList = jest.fn()
 jest.mock('@/infrastructure/db/agent/PrismaStaffSyncRepository', () => ({
-  PrismaStaffSyncRepository: jest.fn().mockImplementation(() => ({ isActive: (...a: unknown[]) => mockIsActive(...a) })),
+  PrismaStaffSyncRepository: jest.fn().mockImplementation(() => ({
+    isActive: (...a: unknown[]) => mockIsActive(...a),
+    activeRoster: (...a: unknown[]) => mockActiveRoster(...a),
+  })),
 }))
-beforeEach(() => jest.clearAllMocks())
+jest.mock('@/infrastructure/db/agent/PostgresStaffTaskRepository', () => ({
+  PostgresStaffTaskRepository: jest.fn().mockImplementation(() => ({
+    createFromApproval: (...a: unknown[]) => mockCreate(...a),
+    isSourceSessionHandedOff: (...a: unknown[]) => mockHandedOff(...a),
+  })),
+}))
+jest.mock('@/infrastructure/db/notification/prisma-notification-repository', () => ({
+  PrismaNotificationRepository: jest.fn().mockImplementation(() => ({ notifyRecipients: (...a: unknown[]) => mockNotify(...a) })),
+}))
+jest.mock('@/infrastructure/db/auth/keycloak-admin.adapter', () => ({
+  KeycloakAdminAdapter: jest.fn().mockImplementation(() => ({ listUsersByRole: (...a: unknown[]) => mockList(...a) })),
+}))
+jest.mock('@/application/agent/actions/journal-evidence', () => ({ isEvidenceStale: jest.fn(async () => false) }))
+beforeEach(() => {
+  jest.clearAllMocks()
+  for (const m of [mockIsActive, mockActiveRoster, mockCreate, mockHandedOff, mockNotify, mockList]) m.mockReset()
+  mockCreate.mockResolvedValue('created')
+  mockActiveRoster.mockResolvedValue([])
+  mockList.mockImplementation(async (role: string) =>
+    role === 'officer' ? [{ id: 'u1', full_name: 'Cán bộ Lan', is_active: true }, { id: 'u2', full_name: 'Đã khoá', is_active: false }] : []
+  )
+})
 
 const manager: Tenant = { userId: 'mgr-1', role: 'manager', htxCode: 'TC', htxProfileId: 'htx-tc' }
 const base = { title_vi: 'Hái chè thửa P-TC-002', assignee_ref: 'E1', due_date: '2026-11-27', source: { kind: 'harvest.approve', proposal_id: 'p-1' } }
+
+const PROPOSAL = '00000000-0000-4000-8000-0000000000a1'
+const SESSION = '00000000-0000-4000-8000-0000000000b2'
+const ctx = { requestedBy: null, proposalId: PROPOSAL }
 
 describe('staff.task.create (C2)', () => {
   it('is a medium-risk, manager-approved, automatic action for web and Telegram', () => {
@@ -48,13 +81,63 @@ describe('staff.task.create (C2)', () => {
 
   it('reports that it waits for the staff app instead of finishing', async () => {
     mockIsActive.mockResolvedValue(true)
-    await expect(staffTaskCreateAction.execute(base as never, manager)).resolves.toEqual({ state: WAITING_FOR_STAFF_APP })
+    await expect(staffTaskCreateAction.execute(base as never, manager, ctx)).resolves.toEqual({ state: WAITING_FOR_STAFF_APP })
     expect(mockIsActive).toHaveBeenCalledWith('TC', 'E1')
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
+      htxCode: 'TC', proposalId: PROPOSAL, assigneeKind: 'roster', assigneeRef: 'E1', sourceKind: 'harvest.approve', sourceSessionId: null,
+    }))
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+
+  it('gives a web user the task at once and notifies them; a failed notification does not fail the approval', async () => {
+    const payload = { ...base, assignee_ref: 'user:u1', source: { kind: 'care.complaint', session_id: SESSION } }
+    await expect(staffTaskCreateAction.execute(payload as never, manager, ctx)).resolves.toEqual({ assignee: 'user:u1' })
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
+      assigneeKind: 'user', assigneeRef: 'u1', assigneeName: 'Cán bộ Lan', sourceSessionId: SESSION, sourceProposalId: null,
+    }))
+    expect(mockNotify).toHaveBeenCalledWith(['u1'], expect.objectContaining({ title: 'Anh/chị có việc mới: Hái chè thửa P-TC-002' }), { htxCode: 'TC' })
+    mockNotify.mockRejectedValue(new Error('down'))
+    jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    await expect(staffTaskCreateAction.execute(payload as never, manager, ctx)).resolves.toEqual({ assignee: 'user:u1' })
+  })
+
+  it('refuses an inactive or unknown web user, and writes nothing', async () => {
+    for (const ref of ['user:u2', 'user:nobody']) {
+      await expect(staffTaskCreateAction.execute({ ...base, assignee_ref: ref } as never, manager, ctx)).rejects.toThrow(DomainError)
+    }
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
+  it('refuses when the source chat closed before the approval (Review Focus 2)', async () => {
+    mockIsActive.mockResolvedValue(true)
+    mockCreate.mockResolvedValue('source_closed')
+    const payload = { ...base, source: { kind: 'care.handoff', session_id: SESSION } }
+    await expect(staffTaskCreateAction.execute(payload as never, manager, ctx)).rejects.toThrow(
+      new DomainError('Phiên khách đã đóng, không cần giao việc nữa.')
+    )
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+
+  it('is stale when the care source session is no longer handed off', async () => {
+    const payload = { ...base, source: { kind: 'care.handoff', session_id: SESSION } }
+    mockHandedOff.mockResolvedValue(false)
+    await expect(staffTaskCreateAction.isStale(payload as never, {} as never, { htxCode: 'TC' })).resolves.toBe('Phiên khách đã đóng, không cần giao việc nữa.')
+    mockHandedOff.mockResolvedValue(true)
+    await expect(staffTaskCreateAction.isStale(payload as never, {} as never, { htxCode: 'TC' })).resolves.toBe(false)
+  })
+
+  it('rejects a source with both a proposal id and a session id, and takes an optional assignee name', () => {
+    const schema = staffTaskCreateAction.payloadSchema
+    expect(schema.safeParse({ ...base, source: { kind: 'x', proposal_id: 'p-1', session_id: SESSION } }).success).toBe(false)
+    expect(schema.safeParse({ ...base, source: { kind: 'care.complaint', session_id: SESSION } }).success).toBe(true)
+    expect(schema.safeParse({ ...base, source: { kind: 'x', session_id: 'not-a-uuid' } }).success).toBe(false)
+    expect(schema.safeParse({ ...base, assignee_name: 'Lan' }).success).toBe(true)
+    expect(schema.safeParse({ ...base, assignee_name: 'x'.repeat(81) }).success).toBe(false)
   })
 
   it('fails with a message to the manager when the assignee left the roster', async () => {
     mockIsActive.mockResolvedValue(false)
-    await expect(staffTaskCreateAction.execute(base as never, manager)).rejects.toThrow(
+    await expect(staffTaskCreateAction.execute(base as never, manager, ctx)).rejects.toThrow(
       new DomainError('Người nhận việc không còn trong danh sách nhân sự đang làm. Chọn người khác rồi duyệt lại.')
     )
   })
@@ -70,5 +153,6 @@ describe('staff.task.create (C2)', () => {
   it('uses the source proposal as its subject', () => {
     expect(staffTaskCreateAction.subjects(base as never)).toEqual(['p-1'])
     expect(staffTaskCreateAction.subjects({ ...base, source: { kind: 'x' } } as never)).toEqual([])
+    expect(staffTaskCreateAction.subjects({ ...base, source: { kind: 'care.handoff', session_id: SESSION } } as never)).toEqual([`session:${SESSION}`])
   })
 })

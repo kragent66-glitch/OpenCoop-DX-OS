@@ -1,0 +1,147 @@
+/** @jest-environment node */
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+// Runs against a throwaway Postgres with the init scripts and migrations applied, and only when LAYOUT_TEST_DATABASE_URL is set
+// (scripts/db-integration.sh sets it). Cooperatives carry a per-run suffix so the rows of other tests do not matter.
+export {}
+const url = process.env.LAYOUT_TEST_DATABASE_URL
+const maybe = url ? describe : describe.skip
+
+maybe('staff tasks on a real Postgres', () => {
+  let prisma: import('@prisma/client').PrismaClient
+  let sync: import('@/application/agent/staff/StaffSyncUseCase').StaffSyncUseCase
+  let tasks: import('@/infrastructure/db/agent/PostgresStaffTaskRepository').PostgresStaffTaskRepository
+  let sessions: import('@/infrastructure/db/agent/PostgresChatSessionRepository').PostgresChatSessionRepository
+  let syncRepo: import('@/infrastructure/db/agent/PrismaStaffSyncRepository').PrismaStaffSyncRepository
+  const HTX = `ST${String(Date.now()).slice(-5)}`
+  const insertProposal = async (payload: object, status = 'sent_to_staff_app', expiresInHours = 1, edited: object | null = null) => {
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, status, dedupe_key, expires_at, decided_by, decided_by_name, decided_at, edited_payload)
+      VALUES (${HTX}, 'staff', 'staff.task.create', ${JSON.stringify(payload)}::jsonb, 'x', '{"rows":[],"sha256":"e"}'::jsonb, 'medium', ${status},
+        ${`k${Math.random()}`}, now() + ${expiresInHours} * interval '1 hour', 'u1', 'Anh Quản lý', '2026-11-27T01:00:00Z', ${edited ? JSON.stringify(edited) : null}::jsonb)
+      RETURNING id::text AS id`
+    return rows[0].id
+  }
+
+  beforeAll(() => {
+    process.env.DATABASE_URL = url
+    ;({ prisma } = require('@/infrastructure/db/prisma.client'))
+    const { PrismaStaffSyncRepository } = require('@/infrastructure/db/agent/PrismaStaffSyncRepository')
+    const { StaffSyncUseCase } = require('@/application/agent/staff/StaffSyncUseCase')
+    syncRepo = new PrismaStaffSyncRepository()
+    sync = new StaffSyncUseCase(syncRepo, async () => new Map())
+    const { PostgresStaffTaskRepository } = require('@/infrastructure/db/agent/PostgresStaffTaskRepository')
+    const { PostgresChatSessionRepository } = require('@/infrastructure/db/agent/PostgresChatSessionRepository')
+    tasks = new PostgresStaffTaskRepository()
+    sessions = new PostgresChatSessionRepository()
+  })
+  afterAll(async () => {
+    await prisma.$executeRaw`DELETE FROM platform.staff_tasks WHERE htx_code = ${HTX}`
+    await prisma.$executeRaw`DELETE FROM platform.agent_proposals WHERE htx_code = ${HTX}`
+    await prisma.$executeRaw`DELETE FROM platform.chat_sessions WHERE htx_code = ${HTX}`
+    await prisma.$executeRaw`DELETE FROM platform.staff_roster WHERE htx_code = ${HTX}`
+    await prisma.$disconnect()
+  })
+
+  it('GET tasks answers the same JSON for a proposal that was already sent to the staff app', async () => {
+    await prisma.$executeRaw`INSERT INTO platform.staff_roster (htx_code, staff_ref, name) VALUES (${HTX}, 'E1', 'Lan')`
+    const id = await insertProposal(
+      { title_vi: 'Hái chè thửa P-TC-910', due_date: '2026-11-27', assignee_ref: 'E9', source: { kind: 'harvest.approve', proposal_id: 'p-1' } },
+      'sent_to_staff_app', 1, { assignee_ref: 'E1', note_vi: 'Mang găng tay' }
+    )
+    const expired = await insertProposal({ title_vi: 'Hết hạn', due_date: '2026-11-27', assignee_ref: 'E1', source: { kind: 'x' } }, 'sent_to_staff_app', -1)
+    await insertProposal({ title_vi: 'Chưa duyệt', due_date: '2026-11-27', assignee_ref: 'E1', source: { kind: 'x' } }, 'proposed')
+    await backfill()
+    const body = JSON.stringify(await sync.tasks(HTX))
+    expect(body).toBe(
+      `[{"proposal_id":"${id}","title_vi":"Hái chè thửa P-TC-910","note_vi":"Mang găng tay","parcel_code":null,"due_date":"2026-11-27",` +
+        `"assignee_ref":"E1","approved_by_name":"Anh Quản lý","approved_at":"2026-11-27T01:00:00.000Z"}]`
+    )
+    expect(body).not.toContain(expired)
+    // Running the migration again adds nothing.
+    await backfill()
+    expect((await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM platform.staff_tasks WHERE htx_code = ${HTX}`)[0].n).toBe(1)
+  })
+
+  const newTask = (proposalId: string, extra: object = {}) => ({
+    htxCode: HTX, proposalId, titleVi: 'Gọi lại khách', noteVi: null, dueDate: '2026-12-05', assigneeKind: 'roster' as const, assigneeRef: 'E1',
+    assigneeName: 'Tên trong payload', sourceKind: 'care.handoff', sourceSessionId: null, sourceProposalId: null, ...extra,
+  })
+  const sessionRow = async (status = 'handed_off') =>
+    (await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind, status, handed_off_at, last_message_at)
+      VALUES (${HTX}, 'zalo', ${`z-${Math.random()}`}, 'cs', ${status}, now() - interval '3 days', now() - interval '3 days') RETURNING id::text AS id`)[0].id
+  const taskOf = async (proposalId: string) =>
+    (await prisma.$queryRaw<{ status: string; closed_reason: string | null; external_ref: string | null; assignee_name: string }[]>`
+      SELECT status, closed_reason, external_ref, assignee_name FROM platform.staff_tasks WHERE proposal_id = ${proposalId}::uuid`)[0]
+
+  it('ack moves the row to in_progress with the external ref, and the proposal to executed with an audit event', async () => {
+    const id = await insertProposal({ title_vi: 'Ack', due_date: '2026-12-05', assignee_ref: 'E1', source: { kind: 'x' } })
+    expect(await tasks.createFromApproval(newTask(id))).toBe('created')
+    expect((await taskOf(id)).assignee_name).toBe('Lan') // the roster's name wins over the payload's
+    expect(await syncRepo.acknowledge(HTX, id, 'task-77')).toBe('acknowledged')
+    expect(await taskOf(id)).toMatchObject({ status: 'in_progress', external_ref: 'task-77' })
+    const p = await prisma.$queryRaw<{ status: string; external_ref: string }[]>`SELECT status, external_ref FROM platform.agent_proposals WHERE id = ${id}::uuid`
+    expect(p[0]).toEqual({ status: 'executed', external_ref: 'task-77' })
+    const audit = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit.events WHERE op = 'agent.proposal.executed' AND row_id = ${id}`
+    expect(audit[0].n).toBe(1)
+    expect(await syncRepo.acknowledge(HTX, id, 'task-77')).toBe('already')
+    expect(await syncRepo.acknowledge('OTHER', id, 'task-78')).toBe('not_found')
+    expect(JSON.stringify(await sync.tasks(HTX))).not.toContain(id) // no longer pending
+  })
+
+  it('closing the chat closes its tasks with source_closed; an ack after that still answers 200 and the row stays done', async () => {
+    const session = await sessionRow()
+    const id = await insertProposal({ title_vi: 'Đóng', due_date: '2026-12-05', assignee_ref: 'E1', source: { kind: 'care.handoff', session_id: session } })
+    expect(await tasks.createFromApproval(newTask(id, { sourceSessionId: session }))).toBe('created')
+    expect(await sessions.closeCareSession(HTX, session)).not.toBeNull()
+    expect(await taskOf(id)).toMatchObject({ status: 'done', closed_reason: 'source_closed' })
+    expect(await syncRepo.acknowledge(HTX, id, 'task-88')).toBe('acknowledged')
+    expect(await taskOf(id)).toMatchObject({ status: 'done', closed_reason: 'source_closed', external_ref: null })
+    expect(JSON.stringify(await sync.tasks(HTX))).not.toContain(id)
+  })
+
+  it('the idle close of handed-off chats closes their tasks too, only in its own cooperative', async () => {
+    const session = await sessionRow()
+    const id = await insertProposal({ title_vi: 'Hết hạn', due_date: '2026-12-05', assignee_ref: 'E1', source: { kind: 'care.handoff', session_id: session } })
+    await tasks.createFromApproval(newTask(id, { sourceSessionId: session }))
+    expect(await sessions.closeStaleHandedOff(`${HTX}X`, new Date())).toBe(0)
+    expect((await taskOf(id)).status).toBe('open')
+    expect(await sessions.closeStaleHandedOff(HTX, new Date())).toBeGreaterThanOrEqual(1)
+    expect(await taskOf(id)).toMatchObject({ status: 'done', closed_reason: 'source_closed' })
+  })
+
+  it('writes no task for a source session that is already closed (spec 5.5 step 2)', async () => {
+    const session = await sessionRow('closed')
+    const id = await insertProposal({ title_vi: 'Muộn', due_date: '2026-12-05', assignee_ref: 'E1', source: { kind: 'care.handoff', session_id: session } })
+    expect(await tasks.createFromApproval(newTask(id, { sourceSessionId: session }))).toBe('source_closed')
+    expect(await taskOf(id)).toBeUndefined()
+    expect(await tasks.isSourceSessionHandedOff(HTX, session)).toBe(false)
+  })
+
+  it('refuses forbidden transitions in SQL and in the repository, and keeps cooperatives apart', async () => {
+    const id = await insertProposal({ title_vi: 'Chuyển', due_date: '2026-12-05', assignee_ref: 'u1', source: { kind: 'x' } })
+    await tasks.createFromApproval(newTask(id, { assigneeKind: 'user', assigneeRef: 'u1', assigneeName: 'Cán bộ' }))
+    const [row] = await tasks.list(HTX, { assigneeUserId: 'u1', statuses: ['open'] })
+    expect(row).toMatchObject({ titleVi: 'Gọi lại khách', assigneeKind: 'user', status: 'open', dueDate: '2026-12-05' })
+    expect(await tasks.transition('OTHER', row.id, 'in_progress', 'user:x')).toBeNull()
+    expect((await tasks.transition(HTX, row.id, 'in_progress', 'user:u1'))?.status).toBe('in_progress')
+    await expect(tasks.transition(HTX, row.id, 'in_progress', 'user:u1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+    await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET status = 'open' WHERE id = ${row.id}::uuid`).rejects.toThrow()
+    expect((await tasks.reassign(HTX, row.id, { kind: 'roster', ref: 'E1', name: 'Lan' }, 'user:m1'))?.assigneeRef).toBe('E1')
+    expect((await tasks.openCountByAssignee(HTX)).get('roster:E1')).toBeGreaterThanOrEqual(1)
+    expect((await tasks.transition(HTX, row.id, 'done', 'user:m1'))?.status).toBe('done')
+    await expect(tasks.transition(HTX, row.id, 'done', 'user:m1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+    await expect(tasks.reassign(HTX, row.id, { kind: 'roster', ref: 'E1', name: 'Lan' }, 'user:m1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+    await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET status = 'open', closed_reason = NULL WHERE id = ${row.id}::uuid`).rejects.toThrow()
+    expect((await tasks.list(HTX, { statuses: ['done'] })).map((t) => t.id)).toContain(row.id)
+  })
+
+  async function backfill() {
+    const fs = require('fs') as typeof import('fs')
+    const path = require('path') as typeof import('path')
+    const sql = fs.readFileSync(path.join(process.cwd(), 'prisma/migrations/20261202150000_staff_tasks/migration.sql'), 'utf8')
+    await prisma.$executeRawUnsafe(sql)
+  }
+})
