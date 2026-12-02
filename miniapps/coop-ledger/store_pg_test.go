@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"testing"
@@ -162,3 +163,194 @@ func TestPGLedgerSettlementsAndDistribution(t *testing.T) {
 }
 
 func noAudit() error { return nil }
+
+func uniqueHtx(prefix string) string {
+	suffix := time.Now().Format("150405.000")
+	return prefix + suffix[:6] + suffix[7:]
+}
+
+func TestPGEventsReversalsSeasonsAndIssue(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	a, b := uniqueHtx("EA"), uniqueHtx("EB")
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Seasons: no overlap, per cooperative.
+	check(store.AddSeason(ctx, a, Season{Code: "V1", Name: "Vụ 1", StartsOn: day(2026, 1, 1), EndsOn: day(2026, 6, 30)}))
+	check(store.AddSeason(ctx, a, Season{Code: "V2", Name: "Vụ 2", StartsOn: day(2026, 7, 1), EndsOn: day(2026, 12, 31)}))
+	check(store.AddSeason(ctx, b, Season{Code: "V1", Name: "Vụ 1", StartsOn: day(2026, 1, 1), EndsOn: day(2026, 12, 31)})) // another cooperative may overlap
+	if err := store.AddSeason(ctx, a, Season{Code: "V3", Name: "x", StartsOn: day(2026, 6, 30), EndsOn: day(2026, 7, 2)}); !errors.Is(err, errOverlap) {
+		t.Errorf("overlap: %v", err)
+	}
+	if err := store.AddSeason(ctx, a, Season{Code: "V1", Name: "x", StartsOn: day(2030, 1, 1), EndsOn: day(2030, 2, 1)}); !errors.Is(err, errDuplicate) {
+		t.Errorf("duplicate code: %v", err)
+	}
+	if code, _ := store.SeasonOn(ctx, a, day(2026, 7, 1)); code != "V2" {
+		t.Errorf("season on = %q", code)
+	}
+	if code, _ := store.SeasonOn(ctx, a, day(2027, 7, 1)); code != "" {
+		t.Errorf("season outside = %q", code)
+	}
+
+	// A confirmed ticket posts once; the event repeated does nothing; a void reverses once.
+	sale := Posting{PostedOn: day(2026, 3, 1), Kind: "SALE", HouseholdID: "hh1", AmountVND: 5_000_000, SourceApp: "dragon-fruit", SourceRef: "ticket:T1:confirmed", SeasonCode: "V1", CreatedByName: "t"}
+	if ok, err := store.ApplyEvent(ctx, a, 1, "x", Effect{Posting: &sale}); !ok || err != nil {
+		t.Fatalf("apply: %v %v", ok, err)
+	}
+	if ok, _ := store.ApplyEvent(ctx, a, 1, "x", Effect{Posting: &sale}); ok {
+		t.Error("the same event id applied twice")
+	}
+	if ok, _ := store.ApplyEvent(ctx, a, 2, "x", Effect{Posting: &sale}); !ok {
+		t.Error("a new event id for the same source must be recorded")
+	}
+	if seen, _ := store.EventReceived(ctx, b, 1); seen {
+		t.Error("an event of another cooperative counts as received")
+	}
+	void := Void{SourceApp: "dragon-fruit", OriginalRef: "ticket:T1:confirmed", Ref: "ticket:T1:voided"}
+	for id := int64(3); id <= 5; id++ { // three deliveries under three event ids
+		if ok, err := store.ApplyEvent(ctx, a, id, "v", Effect{Void: &void}); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+	}
+	list, _ := store.ListPostings(ctx, a, 2026, 10)
+	if len(list) != 2 {
+		t.Fatalf("postings = %+v", list)
+	}
+	var orig, rev Posting
+	for _, p := range list {
+		if p.ReversesID != "" {
+			rev = p
+		} else {
+			orig = p
+		}
+	}
+	if rev.AmountVND != -5_000_000 || rev.ReversesID != orig.ID || rev.SeasonCode != "V1" || rev.Scope != "INTERNAL" || rev.SourceRef != "ticket:T1:voided" {
+		t.Errorf("reversal = %+v of %+v", rev, orig)
+	}
+	other := Void{SourceApp: "dragon-fruit", OriginalRef: "ticket:NONE:confirmed", Ref: "ticket:NONE:voided"} // a void without its original
+	if ok, err := store.ApplyEvent(ctx, a, 6, "v", Effect{Void: &other}); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if list, _ := store.ListPostings(ctx, a, 2026, 10); len(list) != 2 {
+		t.Errorf("a void without an original wrote %d postings", len(list)-2)
+	}
+	if _, err := store.pool.Exec(ctx, `INSERT INTO postings (htx_code, posted_on, scope, kind, household_id, amount_vnd, created_by_name, reverses_posting_id)
+VALUES ($1, '2026-03-01', 'INTERNAL', 'SALE', 'hh1', -1, 'n', $2::uuid)`, a, orig.ID); err == nil {
+		t.Error("a posting was reversed twice")
+	}
+	if _, err := store.pool.Exec(ctx, `INSERT INTO postings (htx_code, posted_on, scope, kind, household_id, amount_vnd, created_by_name) VALUES ($1, '2026-03-01', 'INTERNAL', 'GIFT', 'hh1', 1, 'n')`, a); err == nil {
+		t.Error("an unknown kind passed the CHECK")
+	}
+
+	// A document without a member waits, then posts under the same source_ref; a void cancels a waiting one.
+	park := Unassigned{SourceApp: "dragon-fruit", SourceRef: "ticket:T9:confirmed", Kind: "SALE", AmountVND: 1_000_000, PostedOn: day(2026, 8, 1), SeasonCode: "V2"}
+	check2 := func(ok bool, err error) {
+		t.Helper()
+		if !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+	}
+	check2(store.ApplyEvent(ctx, a, 7, "x", Effect{Park: &park}))
+	check2(store.ApplyEvent(ctx, a, 8, "x", Effect{Park: &Unassigned{SourceApp: "dragon-fruit", SourceRef: "ticket:T8:confirmed", Kind: "SALE", AmountVND: 2, PostedOn: day(2026, 8, 1)}}))
+	check2(store.ApplyEvent(ctx, a, 9, "v", Effect{Void: &Void{SourceApp: "dragon-fruit", OriginalRef: "ticket:T8:confirmed", Ref: "ticket:T8:voided"}}))
+	waiting, _ := store.ListUnassigned(ctx, a)
+	if len(waiting) != 1 || waiting[0].SourceRef != "ticket:T9:confirmed" {
+		t.Fatalf("waiting = %+v", waiting)
+	}
+	if ok, _ := store.AssignDocument(ctx, b, waiting[0].ID, "hh2", "Hộ Hai", "kt"); ok {
+		t.Error("another cooperative assigned the document")
+	}
+	check2(store.AssignDocument(ctx, a, waiting[0].ID, "hh2", "Hộ Hai", "kt"))
+	if ok, _ := store.AssignDocument(ctx, a, waiting[0].ID, "hh2", "Hộ Hai", "kt"); ok {
+		t.Error("assigned twice")
+	}
+	if list, _ := store.ListPostings(ctx, a, 2026, 10); len(list) != 3 {
+		t.Errorf("postings after assign = %d", len(list))
+	}
+
+	// Debt kinds stay out of the results and the usage.
+	in0, ex0, _ := store.YearResults(ctx, a, 2026)
+	use0, _ := store.YearUsage(ctx, a, 2026)
+	for i, kind := range []string{"ADVANCE", "LOAN_DISBURSEMENT", "LOAN_REPAYMENT", "SETTLEMENT_OFFSET"} {
+		check(store.AddPosting(ctx, a, Posting{PostedOn: day(2026, 5, 1), Scope: "INTERNAL", Kind: kind, HouseholdID: "hh1", AmountVND: -999_000, SourceApp: "x", SourceRef: fmt.Sprint("k", i), CreatedByName: "t"}))
+	}
+	in1, ex1, _ := store.YearResults(ctx, a, 2026)
+	use1, _ := store.YearUsage(ctx, a, 2026)
+	if in0 != in1 || ex0 != ex1 || fmt.Sprint(use0) != fmt.Sprint(use1) {
+		t.Errorf("results moved: %d %d -> %d %d", in0, ex0, in1, ex1)
+	}
+
+	// Candidates need an ended season; the settlement is issued once, with its offsets and event, and rolls back with the audit.
+	check(store.AddPosting(ctx, a, Posting{PostedOn: day(2026, 4, 1), Scope: "INTERNAL", Kind: "SERVICE_FEE", HouseholdID: "hh1", HouseholdName: "Hộ Ba", SeasonCode: "V1", AmountVND: 100, SourceApp: "manual", CreatedByName: "t"}))
+	pairs, err := store.SeasonCandidates(ctx, a, day(2026, 9, 1), 10)
+	if err != nil || len(pairs) != 1 || pairs[0].HouseholdID != "hh1" || pairs[0].SeasonCode != "V1" {
+		t.Fatalf("candidates = %+v %v", pairs, err)
+	}
+	if pairs, _ := store.SeasonCandidates(ctx, a, day(2026, 5, 1), 10); len(pairs) != 0 {
+		t.Errorf("a season that has not ended is a candidate: %+v", pairs)
+	}
+	sp, _ := store.SeasonPostings(ctx, a, "hh1", "V1")
+	if len(sp) != 3 { // sale, reversal, fee
+		t.Errorf("season postings = %+v", sp)
+	}
+	st := Settlement{HouseholdID: "hh1", HouseholdName: "Hộ Ba", SeasonCode: "V1", SalesVND: 0, PrincipalVND: 40, AdvancesVND: 10, InterestVND: 5, ServiceFeeVND: 100, CreatedByName: "ai"}
+	st.NetVND = SettlementNet(st.SalesVND, st.PrincipalVND, st.InterestVND, st.ServiceFeeVND)
+	finish := func(fail bool) func(string) (IssueExtras, error) {
+		return func(id string) (IssueExtras, error) {
+			if fail {
+				return IssueExtras{}, errors.New("audit down")
+			}
+			return issueExtras(id, st, day(2026, 11, 30)), nil
+		}
+	}
+	if _, created, err := store.CreateIssuedSettlement(ctx, a, st, day(2026, 11, 30), finish(true)); created || err == nil {
+		t.Errorf("issued although the audit failed: %v %v", created, err)
+	}
+	if _, found, _ := store.FindSettlement(ctx, a, "hh1", "V1"); found {
+		t.Error("the failed issue was kept")
+	}
+	issued, created, err := store.CreateIssuedSettlement(ctx, a, st, day(2026, 11, 30), finish(false))
+	if err != nil || !created || issued.Status != "ISSUED" || !issued.DueOn.Equal(day(2026, 12, 7)) {
+		t.Fatalf("issue = %+v %v %v", issued, created, err)
+	}
+	if _, created, err := store.CreateIssuedSettlement(ctx, a, st, day(2026, 11, 30), finish(false)); created || err != nil {
+		t.Errorf("second issue: %v %v", created, err)
+	}
+	got, found, _ := store.FindSettlementByID(ctx, a, issued.ID)
+	if !found || got.AdvancesVND != 10 || got.Status != "ISSUED" || got.ChangedAfter {
+		t.Errorf("settlement = %+v", got)
+	}
+	if _, found, _ := store.FindSettlementByID(ctx, b, issued.ID); found {
+		t.Error("another cooperative reads the settlement")
+	}
+	offsets := 0
+	all, _ := store.ListPostings(ctx, a, 2026, 100)
+	for _, p := range all {
+		if p.Kind == "SETTLEMENT_OFFSET" && p.SourceApp == "coop-ledger" {
+			offsets++
+		}
+	}
+	if offsets != 3 {
+		t.Errorf("offset postings = %d", offsets)
+	}
+	events, _ := store.UnsentEvents(ctx, a, 10)
+	if len(events) != 1 || events[0].Topic != "settlement.issued" || events[0].Subject != "settlement:"+issued.ID+":issued" || events[0].Payload["household_id"] != "hh1" {
+		t.Fatalf("events = %+v", events)
+	}
+	check(store.MarkEventSent(ctx, a, events[0].ID, 77))
+	if left, _ := store.UnsentEvents(ctx, a, 10); len(left) != 0 {
+		t.Error("a sent event is still waiting")
+	}
+	// A void after the issue marks the settlement; advances beyond the principal pass no CHECK.
+	late := Posting{PostedOn: day(2026, 3, 2), Kind: "SALE", HouseholdID: "hh1", AmountVND: 7, SourceApp: "dragon-fruit", SourceRef: "ticket:T5:confirmed", SeasonCode: "V1", CreatedByName: "t"}
+	check2(store.ApplyEvent(ctx, a, 20, "x", Effect{Posting: &late}))
+	if got, _, _ := store.FindSettlementByID(ctx, a, issued.ID); !got.ChangedAfter {
+		t.Error("the settlement was not marked as changed after issue")
+	}
+	if _, err := store.pool.Exec(ctx, `UPDATE settlements SET advances_vnd = principal_vnd + 1 WHERE htx_code = $1`, a); err == nil {
+		t.Error("advances above the principal passed the CHECK")
+	}
+}
