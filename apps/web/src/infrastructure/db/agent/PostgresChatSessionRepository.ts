@@ -25,6 +25,7 @@ import type {
 import { ConflictError } from '@/domain/errors'
 import { emitEvent, emitEvents } from '@/infrastructure/db/outbox/emit-event'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { closeTasksForSessions } from './PostgresStaffTaskRepository'
 
 type SessionDbRow = {
   id: string
@@ -204,14 +205,17 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
   }
 
   async closeStaleHandedOff(htxCode: string, cutoff: Date): Promise<number> {
-    const rows = await prisma.$queryRaw<{ id: string }[]>`
-      UPDATE platform.chat_sessions
-      SET status = 'closed', active_flow = NULL, active_step = NULL, updated_at = now()
-      WHERE htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
-        AND status = 'handed_off' AND GREATEST(last_message_at, COALESCE(handed_off_at, last_message_at)) <= ${cutoff}
-      RETURNING id::text AS id
-    `
-    return rows.length
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        UPDATE platform.chat_sessions
+        SET status = 'closed', active_flow = NULL, active_step = NULL, updated_at = now()
+        WHERE htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
+          AND status = 'handed_off' AND GREATEST(last_message_at, COALESCE(handed_off_at, last_message_at)) <= ${cutoff}
+        RETURNING id::text AS id
+      `
+      await closeTasksForSessions(tx, htxCode, rows.map((r) => r.id))
+      return rows.length
+    })
   }
 
   async appendMessage(input: AppendChatMessageInput): Promise<ChatMessage> {
@@ -484,14 +488,17 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
   }
 
   async closeCareSession(htxCode: string, sessionId: string): Promise<ChatSession | null> {
-    const rows = await prisma.$queryRaw<SessionDbRow[]>`
-      UPDATE platform.chat_sessions
-      SET status = 'closed', active_flow = NULL, active_step = NULL, updated_at = now()
-      WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
-        AND status IN ('open', 'handed_off')
-      RETURNING ${SESSION_COLUMNS}
-    `
-    return rows[0] ? mapSession(rows[0]) : null
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<SessionDbRow[]>`
+        UPDATE platform.chat_sessions
+        SET status = 'closed', active_flow = NULL, active_step = NULL, updated_at = now()
+        WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
+          AND status IN ('open', 'handed_off')
+        RETURNING ${SESSION_COLUMNS}
+      `
+      if (rows[0]) await closeTasksForSessions(tx, htxCode, [sessionId])
+      return rows[0] ? mapSession(rows[0]) : null
+    })
   }
 
   async optOutCustomer(htxCode: string, channel: ChatSessionChannel, externalUserId: string): Promise<number> {
