@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Runs against a throwaway PostgreSQL with schema app_coop_finance and migrations/001_init.sql and 002_hold.sql applied, only when
+// Runs against a throwaway PostgreSQL with schema app_coop_finance and migrations/001_init.sql, 002_hold.sql and 003_events_advances.sql applied, only when
 // FINANCE_TEST_DB_URL is set:
 //
 //	FINANCE_TEST_DB_URL=postgresql://user:password@127.0.0.1:5432/db go test -run PG ./...
