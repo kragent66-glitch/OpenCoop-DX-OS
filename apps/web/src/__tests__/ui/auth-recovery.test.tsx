@@ -133,6 +133,31 @@ describe('RegisterForm', () => {
     expect(screen.getByRole('link', { name: /quay về trang đăng nhập/i })).toHaveAttribute('href', '/login')
   })
 
+  it('shows a weak-PIN refusal from the server under the PIN field, not the phone field', async () => {
+    global.fetch = jest.fn(() =>
+      Promise.resolve({ ok: false, json: () => Promise.resolve({ error: { message: 'Mã PIN quá dễ đoán, hãy chọn 6 chữ số khác' } }) })
+    ) as jest.Mock
+    render(<RegisterForm htxList={[{ id: 'HTX-001', name: 'HTX-001' }]} />)
+    fillValidForm()
+    fireEvent.click(getSubmitButton())
+
+    expect(await screen.findByText('Mã PIN quá dễ đoán, hãy chọn 6 chữ số khác')).toBeInTheDocument()
+    expect(screen.getByTestId('error-pin')).toHaveTextContent('Mã PIN quá dễ đoán, hãy chọn 6 chữ số khác')
+    expect(screen.queryByTestId('error-phone')).not.toBeInTheDocument()
+  })
+
+  it('keeps other server errors under the phone field', async () => {
+    global.fetch = jest.fn(() =>
+      Promise.resolve({ ok: false, json: () => Promise.resolve({ error: { message: 'Số điện thoại này đã được đăng ký!' } }) })
+    ) as jest.Mock
+    render(<RegisterForm htxList={[{ id: 'HTX-001', name: 'HTX-001' }]} />)
+    fillValidForm()
+    fireEvent.click(getSubmitButton())
+
+    expect(await screen.findByTestId('error-phone')).toHaveTextContent('Số điện thoại này đã được đăng ký!')
+    expect(screen.queryByTestId('error-pin')).not.toBeInTheDocument()
+  })
+
   it('8.10-UNIT-003: pending state contains applicant name', async () => {
     const mockHtxList = [{ id: 'HTX-001', name: 'HTX-001' }, { id: 'HTX-002', name: 'HTX-002' }];
     render(<RegisterForm htxList={mockHtxList} />)

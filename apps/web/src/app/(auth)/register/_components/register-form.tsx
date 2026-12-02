@@ -88,7 +88,9 @@ export function RegisterForm({ htxList }: { htxList: HtxOption[] }) {
 
       setState('pending-approval')
     } catch (err: any) {
-      setErrors(prev => ({ ...prev, phone: err.message }))
+      // A PIN refusal from the server belongs under the PIN field; other errors stay where they were.
+      const field = String(err.message).startsWith('Mã PIN') ? 'pin' : 'phone'
+      setErrors(prev => ({ ...prev, [field]: err.message }))
       setState('idle')
     }
   }

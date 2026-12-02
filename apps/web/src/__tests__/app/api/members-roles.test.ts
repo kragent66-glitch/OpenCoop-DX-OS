@@ -166,7 +166,7 @@ describe('GET /api/members', () => {
 })
 
 describe('POST /api/members/invite', () => {
-  const base = { fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '123456' }
+  const base = { fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '482915' }
 
   test('a person can be invited with several roles, and a household is created for farmer', async () => {
     const response = await post({ ...base, roles: ['farmer', 'accountant'] })
@@ -192,6 +192,36 @@ describe('POST /api/members/invite', () => {
     expect((await post({ ...base, roles: ['platform_admin'] })).status).toBe(400)
     expect((await post({ ...base, roles: [] })).status).toBe(400)
     expect(kc.registerUser).not.toHaveBeenCalled()
+  })
+
+  test('a farmer with a weak PIN is refused before any Keycloak call', async () => {
+    const response = await post({ ...base, pin: '123456', role: 'farmer' })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error.message).toBe('Mã PIN quá dễ đoán, hãy chọn 6 chữ số khác')
+    expect(kc.registerUser).not.toHaveBeenCalled()
+  })
+
+  test('a farmer PIN must be 6 digits', async () => {
+    const response = await post({ ...base, pin: 'abc123', role: 'farmer' })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error.message).toBe('Mã PIN phải gồm 6 chữ số')
+    expect(kc.registerUser).not.toHaveBeenCalled()
+  })
+
+  test('a farmer invited with several roles is also held to the PIN rule', async () => {
+    expect((await post({ ...base, pin: '111111', roles: ['officer', 'farmer'] })).status).toBe(400)
+    expect(kc.registerUser).not.toHaveBeenCalled()
+  })
+
+  test('an officer keeps the 6-character minimum, so an 8-character password is accepted', async () => {
+    expect((await post({ ...base, pin: 'abcdefgh', role: 'officer' })).status).toBe(201)
+    expect(kc.registerUser).toHaveBeenCalledWith(expect.anything(), ['officer'], true)
+  })
+
+  test('an officer with a 5-character password is still refused with the staff message', async () => {
+    const response = await post({ ...base, pin: 'abcde', role: 'officer' })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error.message).toBe('Mật khẩu phải có ít nhất 6 ký tự')
   })
 
   test('only the manager can invite', async () => {

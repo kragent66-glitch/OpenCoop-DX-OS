@@ -5,6 +5,7 @@
  * A 6-digit PIN that is easy to guess: all digits equal, a run of consecutive
  * digits (ascending or descending, no wrap-around), or one 2-digit pair repeated.
  */
+// Input must already be 6 digits: callers validate the format first.
 export function isWeakPin(pin: string): boolean {
   const digits = pin.split('').map(Number);
   const allEqual = digits.every((d) => d === digits[0]);
