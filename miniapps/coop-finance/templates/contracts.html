@@ -2,7 +2,15 @@
 {{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
 {{define "content"}}<h1>Hợp đồng vay nội bộ</h1>
 <p>Mỗi hộ một hợp đồng mỗi vụ. Dư nợ là số đã giải ngân (phiếu giao xã viên đã xác nhận) trừ số đã trả. Lãi và quyết toán vụ thuộc sổ cái HTX (coop-ledger).</p>
-{{with .Data}}{{if .Rows}}<table>
+{{with .Data}}{{if .Shortfalls}}<div class="notice"><strong>Bù trừ vượt dư nợ, cần hoàn cho thành viên</strong>
+<table>
+<thead><tr><th>Hộ</th><th>Vụ</th><th>Quyết toán trừ</th><th>Nợ thực tế</th><th>Cần hoàn</th><th></th></tr></thead>
+<tbody>
+{{range .Shortfalls}}<tr><td data-label="Hộ">{{if .HouseholdName}}{{.HouseholdName}}{{else}}{{.HouseholdID}}{{end}}</td><td data-label="Vụ">{{.SeasonCode}}</td><td data-label="Quyết toán trừ">{{money .AskedVND}}</td><td data-label="Nợ thực tế">{{money .AppliedVND}}</td><td data-label="Cần hoàn">{{money (sub .AskedVND .AppliedVND)}}</td>
+<td>{{if $.Data.CanEdit}}<form method="post" action="{{$.Action (printf "/shortfalls/%s/resolve" .ID)}}"><button type="submit">Đã hoàn</button></form>{{end}}</td></tr>
+{{end}}</tbody>
+</table></div>
+{{end}}{{if .Rows}}<table>
 <thead><tr><th>Hộ</th><th>Vụ</th><th>Hạn mức</th><th>Lãi / năm</th><th>Hạn trả</th><th>Đã giải ngân</th><th>Chờ nhận</th><th>Đã trả</th><th>Dư nợ</th><th>Giao vật tư</th></tr></thead>
 <tbody>
 {{range .Rows}}<tr>
@@ -46,7 +54,7 @@
 <table>
 <thead><tr><th>Ngày</th><th>Hộ</th><th>Loại</th><th>Số tiền</th><th>Người ghi</th></tr></thead>
 <tbody>
-{{range .Repayments}}<tr><td data-label="Ngày">{{day .PaidOn}}</td><td data-label="Hộ">{{.HouseholdName}}</td><td data-label="Loại">{{index $.Data.Kinds .Kind}}</td><td data-label="Số tiền">{{money .AmountVND}}</td><td data-label="Người ghi">{{.RecordedByName}}</td></tr>
+{{range .Repayments}}<tr><td data-label="Ngày">{{day .PaidOn}}</td><td data-label="Hộ">{{if .HouseholdName}}{{.HouseholdName}}{{else}}{{.HouseholdID}}{{end}}</td><td data-label="Loại">{{index $.Data.Kinds .Kind}}</td><td data-label="Số tiền">{{money .AmountVND}}</td><td data-label="Người ghi">{{.RecordedByName}}</td></tr>
 {{end}}</tbody>
 </table>
 {{end}}{{end}}{{end}}

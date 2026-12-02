@@ -72,7 +72,7 @@ func TestDisbursementAndRepaymentEmitOneEventEachAndOffsetsNone(t *testing.T) {
 	// An offset is written by the receiver and announces nothing.
 	before := len(store.events["ST"])
 	store.ReceiveEvent(context.Background(), "ST", 9, topicSettlementIssued, EventEffect{Offset: &SettlementOffset{SettlementID: "s1", HouseholdID: "hh1", SeasonCode: "V1",
-		IssuedOn: day(2026, 11, 30), Offset: Offset{PrincipalVND: 2_000_000}}}, func(Repayment) error { return nil })
+		IssuedOn: day(2026, 11, 30), Offset: Offset{PrincipalVND: 2_000_000}}}, func(Repayment, Offset) error { return nil })
 	if len(store.events["ST"]) != before {
 		t.Error("an offset announced a loan.repaid")
 	}
@@ -340,11 +340,11 @@ func TestRemindNotifiesTheMemberAndTheOfficersOnceADay(t *testing.T) {
 	if !strings.Contains(core.notices[1].n.Body, "10.000.000") || !strings.Contains(core.notices[1].n.Body, "400.000") || !strings.HasPrefix(core.notices[1].n.Link, "/officer/apps/coop-finance/") {
 		t.Errorf("officer notice = %+v", core.notices[1].n)
 	}
-	if len(core.audits) != 1 || core.audits[0].op != "LOAN_REMINDED" {
-		t.Fatalf("audits = %+v", core.audits)
+	if len(core.audits) != 2 || core.audits[0].op != "LOAN_REMINDED" || core.audits[0].details["audience"] != "member" || core.audits[1].details["audience"] != "officer" {
+		t.Fatalf("audits = %+v (one per audience)", core.audits)
 	}
 	mustStatus(t, act(server, "/agent/actions/loan-remind", body, "manager"), 200) // approved again the same day
-	if len(core.notices) != 2 || len(core.audits) != 1 {
+	if len(core.notices) != 2 || len(core.audits) != 2 {
 		t.Errorf("a second run told again: %d notices, %d audits", len(core.notices), len(core.audits))
 	}
 }

@@ -140,7 +140,7 @@ func TestPGLoanEventsAdvancesOffsetsAndBalances(t *testing.T) {
 		Offset: Offset{InterestVND: 9_999_999, PrincipalVND: 99_000_000, AdvancesVND: 9_999_999}}}
 	recorded := 0
 	apply := func(id int64) bool {
-		ok, err := store.ReceiveEvent(ctx, a, id, topicSettlementIssued, offset, func(r Repayment) error {
+		ok, err := store.ReceiveEvent(ctx, a, id, topicSettlementIssued, offset, func(r Repayment, _ Offset) error {
 			recorded++
 			if r.Kind != kindOffset || r.SourceRef != "settlement:S1:issued" || r.AmountVND != r.PrincipalVND+r.InterestVND+r.AdvancesVND {
 				t.Errorf("offset = %+v", r)
@@ -179,9 +179,17 @@ func TestPGLoanEventsAdvancesOffsetsAndBalances(t *testing.T) {
 	}
 	// A rolled-back event leaves no trace: the event id can still be received.
 	failing := EventEffect{Offset: &SettlementOffset{SettlementID: "S2", HouseholdID: "hh1", SeasonCode: "V1", IssuedOn: day(2026, 4, 2), Offset: Offset{PrincipalVND: 1}}}
-	_, err = store.ReceiveEvent(ctx, a, 12, topicSettlementIssued, failing, func(Repayment) error { return boom })
-	if err != nil {
-		t.Fatal("an offset of nothing owed must write nothing, not fail:", err)
+	shortfallsBefore, _ := store.ListShortfalls(ctx, a)
+	// Asking for money nothing owes is a shortfall to audit; a failing audit rolls the event back, shortfall and all.
+	_, err = store.ReceiveEvent(ctx, a, 12, topicSettlementIssued, failing, func(Repayment, Offset) error { return boom })
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+	if seen, _ := store.Received(ctx, a, 12); seen {
+		t.Error("a rolled-back event was marked received")
+	}
+	if fs, _ := store.ListShortfalls(ctx, a); len(fs) != len(shortfallsBefore) {
+		t.Errorf("a rolled-back shortfall remained: %+v", fs)
 	}
 
 	// Reminders are remembered per key and cooperative.
@@ -192,5 +200,123 @@ func TestPGLoanEventsAdvancesOffsetsAndBalances(t *testing.T) {
 	}
 	if sent, _ := store.ReminderSent(ctx, b, "k"); sent {
 		t.Error("reminder leaked to another cooperative")
+	}
+}
+
+// Review of Task 7: offsets of a household without a contract, clamping against later repayments, the as_of day, the replay guard
+// and the shortfall, on the real SQL.
+func TestPGOffsetsWithoutContractLaterRepaymentsReplayAndShortfall(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	suffix := time.Now().Format("150405.000")
+	a, b := "RA"+suffix[:6]+suffix[7:], "RB"+suffix[:6]+suffix[7:]
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, htx := range []string{a, b} {
+		must(store.SavePool(ctx, htx, Pool{EquityVND: 100_000_000_000, MaxMemberBP: 500, MaxOverdueBP: 500, UpdatedByName: "n"}))
+	}
+	// 1. hh2 has an advance and no contract: the offset is written for the household and pays the advance.
+	_, err := store.ReceiveEvent(ctx, a, 1, topicLightingAdvanced, EventEffect{Advance: &Advance{LightingID: "L1", HouseholdID: "hh2", AmountVND: 400_000, AdvancedOn: day(2026, 3, 1)}}, nil)
+	must(err)
+	var audited []Repayment
+	record := func(r Repayment, _ Offset) error { audited = append(audited, r); return nil }
+	offsetFor := func(id, household string, o Offset, asOf time.Time) EventEffect {
+		return EventEffect{Offset: &SettlementOffset{SettlementID: id, HouseholdID: household, SeasonCode: "V1", IssuedOn: asOf, Offset: o}}
+	}
+	_, err = store.ReceiveEvent(ctx, a, 2, topicSettlementIssued, offsetFor("S1", "hh2", Offset{AdvancesVND: 400_000}, day(2026, 4, 1)), record)
+	must(err)
+	if bal, _ := store.AdvanceBalances(ctx, a); bal["hh2"] != 0 {
+		t.Fatalf("the advance is still owed: %+v", bal)
+	}
+	if bal, _ := store.AdvanceBalances(ctx, b); len(bal) != 0 {
+		t.Errorf("another cooperative: %+v", bal)
+	}
+	rows, _ := store.ListRepayments(ctx, a, 10)
+	if len(rows) != 1 || rows[0].ContractID != "" || rows[0].HouseholdID != "hh2" || rows[0].AdvancesVND != 400_000 || len(audited) != 1 {
+		t.Fatalf("repayments = %+v, audited %d", rows, len(audited))
+	}
+	// A row that names neither or both owners, or a contract-less principal, is refused by the database.
+	if _, err := store.pool.Exec(ctx, `INSERT INTO repayments (htx_code, amount_vnd, paid_on, recorded_by_name, kind, principal_vnd) VALUES ($1, 5, '2026-04-01', 'n', 'SETTLEMENT_OFFSET', 5)`, a); err == nil {
+		t.Error("a repayment of nobody was saved")
+	}
+
+	// 2 and 5. A contract with 10 M disbursed on 1 January; 6 M repaid by hand on 1 May, after the as_of day 1 April.
+	contract, err := store.CreateContract(ctx, a, Contract{HouseholdID: "hh1", HouseholdName: "Hộ Ba", SeasonCode: "V1", LimitVND: 1_000_000_000, InterestBP: 1200, DueOn: day(2027, 3, 31), CreatedByName: "n"})
+	must(err)
+	purchase, _ := store.CreatePurchase(ctx, a, Purchase{ItemName: "Phân", Unit: "bao", CreatedByName: "n"})
+	must(store.AddQuote(ctx, a, Quote{PurchaseID: purchase, SupplierName: "B", UnitPriceVND: 1_000_000, CreatedByName: "n"}))
+	_, quotes, _, _ := store.GetPurchase(ctx, a, purchase)
+	store.AwardPurchase(ctx, a, purchase, quotes[0].ID)
+	d, err := store.CreateDelivery(ctx, a, Delivery{PurchaseID: purchase, ContractID: contract, Quantity: 10, UnitPriceVND: 1_000_000, AmountVND: 10_000_000, CreatedByName: "n"}, func(Pool, []Contract) error { return nil })
+	must(err)
+	must(store.ConfirmDelivery(ctx, a, d, "x", time.Date(2026, 1, 1, 3, 0, 0, 0, time.UTC), func(Pool, []Contract, Delivery) error { return nil }, func(Delivery) error { return nil }))
+	must(store.AddRepayment(ctx, a, Repayment{ContractID: contract, AmountVND: 6_000_000, PaidOn: day(2026, 5, 1), RecordedByName: "n"}, func([]Contract) error { return nil }, func(Repayment) error { return nil }))
+	audited = nil
+	asOf := day(2026, 4, 1)
+	interest := simpleInterest(10_000_000, 1200, 90)
+	ask := Offset{PrincipalVND: 10_000_000, InterestVND: interest}
+	_, err = store.ReceiveEvent(ctx, a, 3, topicSettlementIssued, offsetFor("S2", "hh1", ask, asOf), record)
+	must(err)
+	rows, _ = store.ListRepayments(ctx, a, 10)
+	var offset Repayment
+	for _, r := range rows {
+		if r.SourceRef == "settlement:S2:issued" {
+			offset = r
+		}
+	}
+	if offset.PrincipalVND != 4_000_000 || offset.InterestVND != interest || !offset.PaidOn.Equal(asOf) || offset.ContractID != contract {
+		t.Fatalf("offset = %+v (principal clamped to 4 M by the later repayment, dated the as_of day)", offset)
+	}
+	if len(audited) != 1 {
+		t.Fatalf("audited %d", len(audited))
+	}
+	// The shortfall is kept once, with what was asked and what was applied.
+	fs, _ := store.ListShortfalls(ctx, a)
+	if len(fs) != 1 || fs[0].AskedVND != 10_000_000+interest || fs[0].AppliedVND != 4_000_000+interest || fs[0].HouseholdName != "Hộ Ba" {
+		t.Fatalf("shortfalls = %+v", fs)
+	}
+	if other, _ := store.ListShortfalls(ctx, b); len(other) != 0 {
+		t.Errorf("another cooperative sees %+v", other)
+	}
+	// 5. The same settlement under a new event id changes nothing: no repayment, no shortfall, no audit.
+	for id := int64(4); id <= 5; id++ {
+		_, err = store.ReceiveEvent(ctx, a, id, topicSettlementIssued, offsetFor("S2", "hh1", ask, asOf), record)
+		must(err)
+	}
+	rows2, _ := store.ListRepayments(ctx, a, 10)
+	if len(rows2) != len(rows) || len(audited) != 1 {
+		t.Errorf("replay: %d repayments (was %d), %d audits", len(rows2), len(rows), len(audited))
+	}
+	if fs, _ = store.ListShortfalls(ctx, a); len(fs) != 1 {
+		t.Errorf("replay added a shortfall: %+v", fs)
+	}
+	// An offset smaller than the balance, replayed under a new event id, writes one repayment.
+	small := offsetFor("S3", "hh1", Offset{PrincipalVND: 1_000_000}, day(2026, 6, 1))
+	_, err = store.ReceiveEvent(ctx, a, 6, topicSettlementIssued, small, record)
+	must(err)
+	_, err = store.ReceiveEvent(ctx, a, 7, topicSettlementIssued, small, record)
+	must(err)
+	count := 0
+	rows, _ = store.ListRepayments(ctx, a, 20)
+	for _, r := range rows {
+		if r.SourceRef == "settlement:S3:issued" {
+			count++
+		}
+	}
+	// Principal is all paid by now (6 M + 4 M), so the small one is a pure shortfall and writes no repayment at all.
+	if count != 0 {
+		t.Errorf("an offset of a paid contract wrote %d repayments", count)
+	}
+	if ok, _ := store.ResolveShortfall(ctx, b, fs[0].ID, "x"); ok {
+		t.Error("another cooperative resolved a shortfall")
+	}
+	if ok, _ := store.ResolveShortfall(ctx, a, fs[0].ID, "Kế toán"); !ok {
+		t.Error("resolve")
+	}
+	if ok, _ := store.ResolveShortfall(ctx, a, fs[0].ID, "Kế toán"); ok {
+		t.Error("resolved twice")
 	}
 }

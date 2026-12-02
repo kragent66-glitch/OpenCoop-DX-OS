@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"slices"
 	"sort"
@@ -175,7 +176,7 @@ func riskSuggestions(contracts []Contract, pool Pool, hasPool bool, owed map[str
 				}
 			}
 		}
-		if e := exposure(contracts, today); e.Outstanding > 0 && e.Overdue*10000*100 >= e.Outstanding*int64(pool.MaxOverdueBP)*nearCapPercent {
+		if e := exposure(contracts, today); e.Outstanding > 0 && overdueNearCap(e, pool.MaxOverdueBP) {
 			var worst Contract
 			for _, ct := range contracts {
 				if ct.Overdue(today) && ct.Outstanding() > worst.Outstanding() {
@@ -229,6 +230,17 @@ func riskSuggestions(contracts []Contract, pool Pool, hasPool bool, owed map[str
 		out = append(out, item.sug)
 	}
 	return out
+}
+
+// overdueNearCap: overdue debt is at least 80 % of the overdue cap, that is Overdue/Outstanding >= MaxOverdueBP x 80 / 10000 / 100.
+// big.Int, since Outstanding x basis points x 80 passes int64 for a debt of a few 10^15 dong.
+func overdueNearCap(e Exposure, maxOverdueBP int) bool {
+	if e.Outstanding <= 0 {
+		return false
+	}
+	left := new(big.Int).Mul(big.NewInt(e.Overdue), big.NewInt(10000*100))
+	right := new(big.Int).Mul(big.NewInt(e.Outstanding), big.NewInt(int64(maxOverdueBP)*nearCapPercent))
+	return left.Cmp(right) >= 0
 }
 
 // contractLabels fills the preview of an action; debt 0 means the contract's own principal.

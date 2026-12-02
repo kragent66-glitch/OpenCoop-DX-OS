@@ -76,6 +76,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /contracts", s.protected(money, s.addContract))
 	mux.HandleFunc("POST /contracts/{id}/release", s.protected(money, s.releaseContract))
 	mux.HandleFunc("POST /repayments", s.protected(money, s.addRepayment))
+	mux.HandleFunc("POST /shortfalls/{id}/resolve", s.protected(money, s.resolveShortfall))
 	mux.HandleFunc("GET /purchases", s.protected(office, s.listPurchases))
 	mux.HandleFunc("POST /purchases", s.protected(office, s.addPurchase))
 	mux.HandleFunc("GET /purchases/{id}", s.protected(office, s.showPurchase))
@@ -319,6 +320,7 @@ var templateFuncs = template.FuncMap{
 	"money": moneyText,
 	"bp":    bpText,
 	"num":   func(n int64) string { return grouped(n) },
+	"sub":   func(a, b int64) int64 { return a - b },
 	"bpnum": func(bp int) string { return strings.TrimSuffix(bpText(bp), " %") }, // the value of a percentage input
 }
 

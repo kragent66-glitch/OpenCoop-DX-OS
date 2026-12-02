@@ -32,6 +32,7 @@ type fakeStore struct {
 	reminders  map[string]map[string]bool
 	events     map[string][]OutEvent
 	sentEvents map[string]bool
+	shortfalls map[string][]Shortfall
 	nextID     int
 }
 
@@ -39,7 +40,7 @@ func newFakeStore() *fakeStore {
 	return &fakeStore{pools: map[string]Pool{}, contracts: map[string][]Contract{}, purchases: map[string][]Purchase{},
 		quotes: map[string][]Quote{}, deliveries: map[string][]Delivery{}, repayments: map[string][]Repayment{},
 		advances: map[string][]Advance{}, received: map[string]map[int64]bool{}, reminders: map[string]map[string]bool{}, events: map[string][]OutEvent{},
-		sentEvents: map[string]bool{}}
+		sentEvents: map[string]bool{}, shortfalls: map[string][]Shortfall{}}
 }
 
 func (s *fakeStore) id() string {
@@ -288,6 +289,9 @@ func (s *fakeStore) AddRepayment(ctx context.Context, htx string, r Repayment, c
 
 func (s *fakeStore) fillRepayment(htx string, r Repayment) Repayment {
 	r = r.normalized()
+	if r.ContractID == "" {
+		return r // an offset of a household without a contract keeps its own household
+	}
 	for _, c := range s.contracts[htx] {
 		if c.ID == r.ContractID {
 			r.HouseholdName, r.HouseholdID, r.SeasonCode = c.HouseholdName, c.HouseholdID, c.SeasonCode
@@ -373,7 +377,7 @@ func (s *fakeStore) Received(_ context.Context, htx string, eventID int64) (bool
 	return s.received[htx][eventID], nil
 }
 
-func (s *fakeStore) ReceiveEvent(ctx context.Context, htx string, eventID int64, topic string, effect EventEffect, record func(Repayment) error) (bool, error) {
+func (s *fakeStore) ReceiveEvent(ctx context.Context, htx string, eventID int64, topic string, effect EventEffect, record func(Repayment, Offset) error) (bool, error) {
 	if s.received[htx][eventID] {
 		return false, nil
 	}
@@ -387,18 +391,34 @@ func (s *fakeStore) ReceiveEvent(ctx context.Context, htx string, eventID int64,
 		}
 	}
 	if o := effect.Offset; o != nil {
-		contractID, book, _ := s.LoanBook(ctx, htx, o.HouseholdID, o.SeasonCode)
-		if r, ok := offsetRepayment(contractID, book, *o); ok {
-			for _, other := range s.repayments[htx] {
-				if other.SourceRef == r.SourceRef {
-					ok = false
+		seen := false
+		for _, other := range s.repayments[htx] {
+			seen = seen || other.SourceRef == offsetRef(o.SettlementID) // the source_ref guard, as the unique index does
+		}
+		if !seen {
+			contractID, book, _ := s.LoanBook(ctx, htx, o.HouseholdID, o.SeasonCode)
+			r, applied, write := planOffset(contractID, book, *o)
+			if write {
+				r.ID = s.id()
+			}
+			newShortfall := false
+			if short := o.Offset.Total() - applied.Total(); short > 0 {
+				dup := false
+				for _, f := range s.shortfalls[htx] {
+					dup = dup || f.SourceRef == r.SourceRef
+				}
+				if !dup {
+					s.shortfalls[htx] = append(s.shortfalls[htx], Shortfall{ID: s.id(), SourceRef: r.SourceRef, HouseholdID: o.HouseholdID, SeasonCode: o.SeasonCode,
+						AskedVND: o.Offset.Total(), AppliedVND: applied.Total()})
+					newShortfall = true
 				}
 			}
-			if ok {
-				r.ID = s.id()
-				if err := record(r); err != nil {
+			if r.ID != "" || newShortfall {
+				if err := record(r, o.Offset); err != nil {
 					return false, err
 				}
+			}
+			if write {
 				s.repayments[htx] = append(s.repayments[htx], r)
 			}
 		}
@@ -408,6 +428,20 @@ func (s *fakeStore) ReceiveEvent(ctx context.Context, htx string, eventID int64,
 	}
 	s.received[htx][eventID] = true
 	return true, nil
+}
+
+func (s *fakeStore) ListShortfalls(_ context.Context, htx string) ([]Shortfall, error) {
+	return append([]Shortfall(nil), s.shortfalls[htx]...), nil
+}
+
+func (s *fakeStore) ResolveShortfall(_ context.Context, htx, id, by string) (bool, error) {
+	for i, f := range s.shortfalls[htx] {
+		if f.ID == id {
+			s.shortfalls[htx] = append(s.shortfalls[htx][:i], s.shortfalls[htx][i+1:]...)
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (s *fakeStore) ReminderSent(_ context.Context, htx, key string) (bool, error) {

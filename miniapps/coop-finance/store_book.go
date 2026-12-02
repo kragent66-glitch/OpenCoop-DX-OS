@@ -116,7 +116,7 @@ func (s *PgStore) Received(ctx context.Context, htx string, eventID int64) (bool
 	return seen, err
 }
 
-func (s *PgStore) ReceiveEvent(ctx context.Context, htx string, eventID int64, topic string, effect EventEffect, record func(Repayment) error) (bool, error) {
+func (s *PgStore) ReceiveEvent(ctx context.Context, htx string, eventID int64, topic string, effect EventEffect, record func(Repayment, Offset) error) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -139,16 +139,32 @@ func (s *PgStore) ReceiveEvent(ctx context.Context, htx string, eventID int64, t
 		if _, _, err := scanPool(tx.QueryRow(ctx, sqlLockPool, htx)); err != nil {
 			return false, err
 		}
-		contractID, book, err := loadBook(ctx, tx, htx, o.HouseholdID, o.SeasonCode)
-		if err != nil {
+		var seen bool
+		if err := tx.QueryRow(ctx, sqlOffsetSeen, htx, offsetRef(o.SettlementID)).Scan(&seen); err != nil {
 			return false, err
 		}
-		if r, ok := offsetRepayment(contractID, book, *o); ok {
-			if err := insertRepayment(ctx, tx, htx, &r); err != nil {
+		if !seen { // a settlement is offset once, whatever event id carries it
+			contractID, book, err := loadBook(ctx, tx, htx, o.HouseholdID, o.SeasonCode)
+			if err != nil {
 				return false, err
 			}
-			if r.ID != "" {
-				if err := record(r); err != nil {
+			r, applied, write := planOffset(contractID, book, *o)
+			if write {
+				if err := insertRepayment(ctx, tx, htx, &r); err != nil {
+					return false, err
+				}
+			}
+			short := o.Offset.Total() - applied.Total()
+			newShortfall := false
+			if short > 0 {
+				tag, err := tx.Exec(ctx, sqlInsertShortfall, htx, r.SourceRef, o.HouseholdID, o.SeasonCode, o.Offset.Total(), applied.Total())
+				if err != nil {
+					return false, err
+				}
+				newShortfall = tag.RowsAffected() == 1
+			}
+			if r.ID != "" || newShortfall {
+				if err := record(r, o.Offset); err != nil {
 					return false, err
 				}
 			}
@@ -157,18 +173,37 @@ func (s *PgStore) ReceiveEvent(ctx context.Context, htx string, eventID int64, t
 	return true, tx.Commit(ctx)
 }
 
-// offsetRepayment is the repayment a settlement offset writes on the household's contract of the season, clamped to what is owed on the
-// day it was issued; false when there is no contract or nothing is owed.
-func offsetRepayment(contractID string, book loanBook, o SettlementOffset) (Repayment, bool) {
-	if contractID == "" {
-		return Repayment{}, false
+func offsetRef(settlementID string) string { return "settlement:" + settlementID + ":issued" }
+
+// planOffset is the repayment a settlement offset writes, what it applied, and whether there is anything to write. Principal and
+// advances are clamped against the balance with every repayment to date (a hand repayment dated after the as_of day counts);
+// interest is the figure of the as_of day, the day the ledger computed it. Without a contract only advances can be paid, and the
+// repayment belongs to the household.
+func planOffset(contractID string, book loanBook, o SettlementOffset) (Repayment, Offset, bool) {
+	all := computeBalance(book, farFuture)
+	owed := Balance{InterestVND: computeBalance(book, o.IssuedOn).InterestVND, PrincipalVND: all.PrincipalVND, AdvancesVND: all.AdvancesVND}
+	applied := clampOffset(owed, o.Offset)
+	r := Repayment{ContractID: contractID, HouseholdID: o.HouseholdID, SeasonCode: o.SeasonCode, AmountVND: applied.Total(), PaidOn: o.IssuedOn,
+		RecordedByName: "Quyết toán vụ", Kind: kindOffset, PrincipalVND: applied.PrincipalVND, InterestVND: applied.InterestVND,
+		AdvancesVND: applied.AdvancesVND, SourceRef: offsetRef(o.SettlementID)}
+	return r, applied, applied.Total() > 0
+}
+
+func (s *PgStore) ListShortfalls(ctx context.Context, htx string) ([]Shortfall, error) {
+	rows, err := s.pool.Query(ctx, sqlListShortfalls, htx)
+	if err != nil {
+		return nil, err
 	}
-	got := clampOffset(computeBalance(book, o.IssuedOn), o.Offset)
-	if got.Total() == 0 {
-		return Repayment{}, false
-	}
-	return Repayment{ContractID: contractID, AmountVND: got.Total(), PaidOn: o.IssuedOn, RecordedByName: "Quyết toán vụ", Kind: kindOffset,
-		PrincipalVND: got.PrincipalVND, InterestVND: got.InterestVND, AdvancesVND: got.AdvancesVND, SourceRef: "settlement:" + o.SettlementID + ":issued"}, true
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Shortfall, error) {
+		var f Shortfall
+		err := row.Scan(&f.ID, &f.SourceRef, &f.HouseholdID, &f.HouseholdName, &f.SeasonCode, &f.AskedVND, &f.AppliedVND, &f.CreatedAt)
+		return f, err
+	})
+}
+
+func (s *PgStore) ResolveShortfall(ctx context.Context, htx, id, by string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, sqlResolveShortfall, htx, id, by)
+	return tag.RowsAffected() == 1, err
 }
 
 func (s *PgStore) ReminderSent(ctx context.Context, htx, key string) (bool, error) {

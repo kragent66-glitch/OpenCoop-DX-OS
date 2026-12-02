@@ -23,7 +23,7 @@ miniapps/coop-finance/
 ├── finance.go          # các trang
 ├── money.go            # tiền (đồng, số nguyên), phần trăm (phần vạn)
 ├── templates/*.html
-├── migrations/001_init.sql, 002_hold.sql, 003_events_advances.sql
+├── migrations/001_init.sql, 002_hold.sql, 003_events_advances.sql, 004_offset_without_contract.sql
 └── *_test.go
 ```
 
@@ -63,7 +63,7 @@ Ngoài ra: không giao thêm trên hợp đồng đã quá hạn (hoặc đang t
 
 **Nhận sự kiện** (`events.receive`, qua web của lõi; ghi `received_events` cùng giao dịch với tác động nên giao lặp không đổi gì; nguồn đã mất thì trả 2xx và bỏ qua; lõi của nguồn lỗi thì trả 502 để outbox thử lại):
 - `dragon-fruit-lighting` (`app.dragon-fruit.lighting.advanced`): đọc `dragon-fruit/lighting-cost`, ghi một khoản ứng vào `advances` (chỉ khi `advanced_by_htx`). Tạm ứng không tính lãi.
-- `ledger-settlement` (`app.coop-ledger.settlement.issued`): đọc `coop-ledger/settlement-offset`, ghi một khoản trả loại `SETTLEMENT_OFFSET` (`source_ref` `settlement:<id>:issued`, duy nhất) lên hợp đồng của hộ trong vụ, kẹp theo số còn nợ ngày phát hành, lấy lãi trước, rồi gốc, rồi tạm ứng; ghi `LOAN_OFFSET` vào chuỗi kiểm toán.
+- `ledger-settlement` (`app.coop-ledger.settlement.issued`): đọc `coop-ledger/settlement-offset`, ghi một khoản trả loại `SETTLEMENT_OFFSET` (`source_ref` `settlement:<id>:issued`, duy nhất) lên hợp đồng của hộ trong vụ, kẹp theo số còn nợ (gốc và tạm ứng tính cả khoản trả tay sau ngày `as_of`; lãi tính tới `as_of`, ngày sổ cái tính lãi, cũng là ngày của khoản trả; thiếu `as_of` thì dùng `issued_on`), lấy lãi trước, rồi gốc, rồi tạm ứng. Hộ không có hợp đồng trong vụ vẫn được trừ tạm ứng (khoản trả gắn với hộ, không gắn hợp đồng). Mỗi quyết toán chỉ bù trừ một lần dù sự kiện giao lại dưới mã khác. Ghi `LOAN_OFFSET` kèm số đề nghị (`asked_vnd`), số áp dụng (`applied_vnd`) và phần thiếu; phần thiếu (thành viên bị trừ quá số nợ) hiện ở trang Hợp đồng vay là "Bù trừ vượt dư nợ, cần hoàn cho thành viên" cho tới khi kế toán bấm "Đã hoàn".
 
 **Route đọc** (`reads.provide`, chỉ qua lõi, mọi truy vấn theo `X-Dxos-Htx`, không có tên người):
 
@@ -85,7 +85,7 @@ Ngoài ra: không giao thêm trên hợp đồng đã quá hạn (hoặc đang t
 
 Nhiều tín hiệu cùng một hợp đồng gộp thành một gợi ý nhắc nợ. Cả hai hành động `money: true`, `approver_roles: [accountant, manager]`, kế toán hoặc trưởng HTX duyệt từng việc.
 
-`POST /agent/actions/loan-remind` (rủi ro `low`): payload chỉ có `{contract_id}`; app tính lại dư nợ (gốc, lãi, tạm ứng) và trả 409 nếu hộ không còn nợ gốc hay tạm ứng. Gửi hai thông báo qua dịch vụ `notify` (lõi chỉ nhận vai hoặc người, không cả hai): một tới tài khoản xã viên của hợp đồng (nếu có `member_user_id`), một tới vai `officer`. Mỗi thông báo có khoá chống lặp theo ngày (`sent_reminders`), nên duyệt lại cùng ngày hoặc thử lại sau lỗi giữa chừng không báo ai hai lần (lõi giới hạn 30 thông báo một giờ cho mỗi app và HTX). Ghi `LOAN_REMINDED` vào chuỗi kiểm toán.
+`POST /agent/actions/loan-remind` (rủi ro `low`): payload chỉ có `{contract_id}`; app tính lại dư nợ (gốc, lãi, tạm ứng) và trả 409 nếu hộ không còn nợ gốc hay tạm ứng. Gửi hai thông báo qua dịch vụ `notify` (lõi chỉ nhận vai hoặc người, không cả hai): một tới tài khoản xã viên của hợp đồng (nếu có `member_user_id`), một tới vai `officer`. Mỗi thông báo có khoá chống lặp theo ngày (`sent_reminders`), nên duyệt lại cùng ngày hoặc thử lại sau lỗi giữa chừng không báo ai hai lần (lõi giới hạn 30 thông báo một giờ cho mỗi app và HTX). Mỗi lần gửi được ghi `LOAN_REMINDED` ngay sau khi gửi (một dòng cho mỗi đối tượng); lần duyệt sau chỉ gửi đối tượng chưa được báo trong ngày và nói đã báo ai trước đó.
 
 `POST /agent/actions/loan-hold` chỉ chạy sau khi có người duyệt (token `dxos-apps-actor`, vai kế toán hoặc trưởng HTX). Payload chỉ có `{contract_id}`; app không tin gì khác. Lúc chạy app kiểm lại dưới khoá quỹ: hợp đồng thuộc HTX của người duyệt, còn dư nợ và còn trong khung 14 ngày, nếu không thì trả 409 kèm lý do tiếng Việt (ví dụ hộ đã trả đủ giữa lúc gợi ý và lúc duyệt). Đặt `held_at`, `held_by` và ghi `LOAN_HELD` vào chuỗi kiểm toán trong cùng giao dịch; chạy lại lần hai không đổi gì.
 

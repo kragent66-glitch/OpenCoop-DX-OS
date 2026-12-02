@@ -162,7 +162,8 @@ type ContractsPage struct {
 	CanEdit    bool
 	Repayments []Repayment
 	Today      time.Time
-	Seasons    []Season // from the ledger's calendar; empty when the ledger is not installed, then the code is typed
+	Shortfalls []Shortfall // offsets that paid more than the member owed, for the accountant to refund
+	Seasons    []Season    // from the ledger's calendar; empty when the ledger is not installed, then the code is typed
 	Kinds      map[string]string
 }
 
@@ -186,7 +187,12 @@ func (s *Server) contractsPage(w http.ResponseWriter, r *http.Request, c Claims,
 		return
 	}
 	today := vietnamDay(s.cfg.Now())
-	page := ContractsPage{CanEdit: c.Has("manager") || c.Has("accountant"), Repayments: repayments, Today: today, Kinds: repaymentKinds}
+	shortfalls, err := s.store.ListShortfalls(r.Context(), c.Htx)
+	if err != nil {
+		s.serverError(w, "list shortfalls", err)
+		return
+	}
+	page := ContractsPage{Shortfalls: shortfalls, CanEdit: c.Has("manager") || c.Has("accountant"), Repayments: repayments, Today: today, Kinds: repaymentKinds}
 	for _, ct := range contracts {
 		page.Rows = append(page.Rows, ContractRow{Contract: ct, Outstanding: ct.Outstanding(), Overdue: ct.Overdue(today)})
 	}
@@ -707,4 +713,23 @@ func (s *Server) advancesPage(w http.ResponseWriter, r *http.Request, c Claims) 
 	}
 	sort.Slice(page.Owing, func(i, j int) bool { return page.Owing[i].OwedVND > page.Owing[j].OwedVND })
 	s.render(w, r, http.StatusOK, "advances", "Tạm ứng điện", "", "", page)
+}
+
+// resolveShortfall marks an over-offset as refunded to the member; the accountant or the manager, once.
+func (s *Server) resolveShortfall(w http.ResponseWriter, r *http.Request, c Claims) {
+	id := r.PathValue("id")
+	if !uuidPattern.MatchString(id) {
+		http.NotFound(w, r)
+		return
+	}
+	done, err := s.store.ResolveShortfall(r.Context(), c.Htx, id, c.Name)
+	if err != nil {
+		s.serverError(w, "resolve shortfall", err)
+		return
+	}
+	if !done {
+		http.NotFound(w, r)
+		return
+	}
+	s.redirect(w, r, "/contracts")
 }
