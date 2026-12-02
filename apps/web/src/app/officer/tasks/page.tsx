@@ -17,7 +17,7 @@ export default async function OfficerTasksPage() {
   return (
     <div>
       <PageHeader icon={<ListChecks size={28} />} title="Việc của tôi" description="Việc được giao từ hội thoại khách, khiếu nại và đề xuất của AI." />
-      <StaffTaskPanel role="officer" />
+      <StaffTaskPanel role="officer" viewerId={session.user.id ?? ''} />
     </div>
   )
 }

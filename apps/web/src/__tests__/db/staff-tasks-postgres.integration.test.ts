@@ -177,11 +177,14 @@ maybe('staff tasks on a real Postgres', () => {
     const id = await insertProposal({ title_vi: 'Guard', due_date: '2026-12-05', assignee_ref: 'u1', source: { kind: 'x' } })
     await tasks.createFromApproval(newTask(id, { assigneeKind: 'user', assigneeRef: 'u1', assigneeName: 'Cán bộ' }))
     const row = { id: await rowIdOf(id) }
+    expect(await tasks.openCountForUser(HTX, 'u1')).toBeGreaterThanOrEqual(1)
+    expect(await tasks.openCountForUser(HTX, 'nobody')).toBe(0)
     await tasks.reassign(HTX, row.id, { kind: 'user', ref: 'u2', name: 'Bình' }, 'user:m1') // changed hands after the caller looked
     await expect(tasks.transition(HTX, row.id, 'in_progress', 'user:u1', 'u1')).rejects.toMatchObject({ name: 'ForbiddenError' })
     await expect(tasks.transition(HTX, row.id, 'done', 'user:u1', 'u1')).rejects.toMatchObject({ name: 'ForbiddenError' })
     expect(await tasks.find(HTX, row.id)).toMatchObject({ status: 'open', assigneeRef: 'u2' })
     expect((await tasks.transition(HTX, row.id, 'in_progress', 'user:u2', 'u2'))?.status).toBe('in_progress')
+    expect(await tasks.openCountForUser(HTX, 'u2')).toBe(0) // in progress is not open
     await expect(tasks.transition(HTX, row.id, 'in_progress', 'user:u2', 'u2')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
   })
 

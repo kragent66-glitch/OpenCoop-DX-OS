@@ -11,13 +11,14 @@ import FarmerLayout from '@/app/farmer/layout'
 import { logger } from '@/lib/logger'
 
 const list = jest.fn()
+const openCountForUser = jest.fn()
 
 jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('next/navigation', () => ({ redirect: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: {} }))
 jest.mock('@/infrastructure/db/agent/PostgresStaffTaskRepository', () => ({
-  PostgresStaffTaskRepository: jest.fn().mockImplementation(() => ({ openCountByAssignee: jest.fn().mockResolvedValue(new Map()) })),
+  PostgresStaffTaskRepository: jest.fn().mockImplementation(() => ({ openCountForUser: (...a: unknown[]) => openCountForUser(...a) })),
 }))
 jest.mock('@/infrastructure/db/agent/PrismaProposalRepository', () => ({
   PrismaProposalRepository: jest.fn().mockImplementation(() => ({ countOpen: jest.fn().mockResolvedValue(0) })),
@@ -63,7 +64,10 @@ describe.each([
     render(await Layout({ children: <p>page</p> }))
   }
 
-  beforeEach(() => list.mockReset())
+  beforeEach(() => {
+    list.mockReset()
+    openCountForUser.mockReset().mockResolvedValue(0)
+  })
 
   test('appends the installed apps to the menu', async () => {
     list.mockResolvedValue([hello])
@@ -97,6 +101,23 @@ describe.each([
     expect(logError).toHaveBeenCalled()
     logError.mockRestore()
   })
+})
+
+test.each([
+  ['manager', ManagerLayout],
+  ['officer', OfficerLayout],
+])('the %s menu shows the own open task count, and keeps rendering when the count fails', async (role, Layout) => {
+  ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'u1', role, name: 'A', htxCode: 'TC' } })
+  list.mockResolvedValue([])
+  openCountForUser.mockResolvedValue(4)
+  await Layout({ children: <p>page</p> })
+  expect(openCountForUser).toHaveBeenCalledWith('TC', 'u1')
+  const logError = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
+  openCountForUser.mockRejectedValue(new Error('no table'))
+  render(await Layout({ children: <p>page</p> }))
+  expect(screen.getByText('Việc của tôi')).toBeInTheDocument()
+  expect(logError).toHaveBeenCalled()
+  logError.mockRestore()
 })
 
 test('the manager menu links the App Store', async () => {

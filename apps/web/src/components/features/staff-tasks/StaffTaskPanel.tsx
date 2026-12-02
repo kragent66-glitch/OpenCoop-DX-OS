@@ -4,7 +4,7 @@
 'use client'
 
 import Link from 'next/link'
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { SegmentedFilter } from '@/components/ui/SegmentedFilter'
 import kit from '@/components/features/farmer-web/kit.module.css'
@@ -32,7 +32,7 @@ async function errorMessage(response: Response): Promise<string> {
 }
 
 /** The tasks of the signed-in officer or manager (a manager can also look at the whole cooperative). */
-export function StaffTaskPanel({ role }: { role: 'manager' | 'officer' }) {
+export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'; viewerId: string }) {
   const [scope, setScope] = useState<Scope>('mine')
   const [view, setView] = useState<View>('active')
   const [tasks, setTasks] = useState<StaffTaskItem[] | null>(null)
@@ -40,6 +40,8 @@ export function StaffTaskPanel({ role }: { role: 'manager' | 'officer' }) {
   const [retryKey, setRetryKey] = useState(0)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null)
+  const [notice, setNotice] = useState('')
+  const latest = useRef(0)
   const [reassigning, setReassigning] = useState<StaffTaskItem | null>(null)
   const isManager = role === 'manager'
   const today = localToday()
@@ -49,35 +51,45 @@ export function StaffTaskPanel({ role }: { role: 'manager' | 'officer' }) {
     return fetchJson<{ tasks: StaffTaskItem[] }>(`/api/staff-tasks?scope=${scope}&status=${status}`)
   }, [scope, view])
 
+  // Only the newest request may change the list: a slower answer for an earlier scope or status is dropped.
   useEffect(() => {
-    let active = true
+    const mine = ++latest.current
     setTasks(null)
     setLoadError(false)
+    setNotice('')
+    setRowError(null)
     load()
-      .then((body) => active && setTasks(body.tasks))
-      .catch(() => active && setLoadError(true))
-    return () => {
-      active = false
-    }
+      .then((body) => latest.current === mine && setTasks(body.tasks))
+      .catch(() => latest.current === mine && setLoadError(true))
   }, [load, retryKey])
 
-  async function refresh() {
+  /** The fresh list, or null when it failed: then the panel shows the error box alone, never the old list next to it. */
+  async function refresh(): Promise<StaffTaskItem[] | null> {
+    const mine = ++latest.current
     try {
-      setTasks((await load()).tasks)
+      const body = await load()
+      if (latest.current !== mine) return null
+      setTasks(body.tasks)
+      setLoadError(false)
+      return body.tasks
     } catch {
-      setLoadError(true)
+      if (latest.current === mine) setLoadError(true)
+      return null
     }
   }
 
   async function act(task: StaffTaskItem, action: 'start' | 'done') {
     setBusyId(task.id)
     setRowError(null)
+    setNotice('')
     try {
       const response = await fetch(`/api/staff-tasks/${task.id}/${action}`, { method: 'POST' })
       if (response.ok) await refresh()
       else if (response.status === 409) {
-        setRowError({ id: task.id, message: STALE_MESSAGE })
-        await refresh()
+        const fresh = await refresh()
+        // A task that left the list takes its row, and the row's message, with it: say it for the whole panel.
+        if (fresh && !fresh.some((t) => t.id === task.id)) setNotice(STALE_MESSAGE)
+        else if (fresh) setRowError({ id: task.id, message: STALE_MESSAGE })
       } else setRowError({ id: task.id, message: await errorMessage(response) })
     } catch {
       setRowError({ id: task.id, message: ACTION_FAILED })
@@ -134,8 +146,9 @@ export function StaffTaskPanel({ role }: { role: 'manager' | 'officer' }) {
         </div>
       )}
       {!loadError && tasks === null && <p role="status" className={styles.empty}>Đang tải việc...</p>}
-      {tasks?.length === 0 && <p className={styles.empty}>{emptyText}</p>}
-      {tasks && tasks.length > 0 && (
+      {notice && <p role="alert" className={`${styles.error} ${styles.stateBox}`}>{notice}</p>}
+      {!loadError && tasks?.length === 0 && <p className={styles.empty}>{emptyText}</p>}
+      {!loadError && tasks && tasks.length > 0 && (
         <ul className={styles.rows}>
           {tasks.map((task) => {
             const busy = busyId === task.id
@@ -155,7 +168,7 @@ export function StaffTaskPanel({ role }: { role: 'manager' | 'officer' }) {
                 </div>
                 <div className={styles.rowSide}>
                   <span className={`${styles.pill} ${PILL_CLASS[task.status]}`}>{STATUS_LABEL[task.status]}</span>
-                  {task.status === 'open' && (
+                  {task.status === 'open' && task.assignee_ref === `user:${viewerId}` && (
                     <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(task, 'start')}>Bắt đầu</Button>
                   )}
                   {task.status !== 'done' && (

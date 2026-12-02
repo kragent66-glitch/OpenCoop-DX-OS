@@ -8,10 +8,10 @@ import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
 
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
-import { PostgresStaffTaskRepository } from '@/infrastructure/db/agent/PostgresStaffTaskRepository'
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { menuFor } from '@/lib/navigation/role-menus'
+import { openTaskBadge } from '@/lib/navigation/open-task-badge'
 import { toNavItems } from '@/lib/navigation/nav-items'
 import { redirectIfPackMissing } from '@/lib/navigation/pack-guard'
 import { loadAppNavItems } from '@/lib/apps/app-nav'
@@ -30,9 +30,7 @@ export default async function ManagerLayout({ children }: { children: React.Reac
 
   const openProposals = session.user.htxCode ? await new PrismaProposalRepository().countOpen(session.user.htxCode) : 0
 
-  const openTasks = session.user.htxCode && session.user.id
-    ? ((await new PostgresStaffTaskRepository().openCountByAssignee(session.user.htxCode)).get(`user:${session.user.id}`) ?? 0)
-    : 0
+  const openTasks = await openTaskBadge(session.user.htxCode, session.user.id)
 
   const navItems = [
     ...toNavItems(menuFor('manager', packs), { '/manager/ai': openProposals, '/manager/tasks': openTasks }),

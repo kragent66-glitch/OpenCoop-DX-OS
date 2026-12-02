@@ -100,6 +100,14 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
     return new Map(rows.map((r) => [`${r.kind}:${r.ref}`, r.n]))
   }
 
+  async openCountForUser(htxCode: string, userId: string): Promise<number> {
+    const rows = await prisma.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM platform.staff_tasks
+      WHERE htx_code = ${htxCode} AND status = 'open' AND assignee_kind = 'user' AND assignee_ref = ${userId}
+    `
+    return rows[0]?.n ?? 0
+  }
+
   async list(htxCode: string, filter: StaffTaskFilter): Promise<StaffTask[]> {
     const limit = Math.min(filter.limit ?? LIST_LIMIT, LIST_LIMIT)
     const rows = await prisma.$queryRaw<TaskRow[]>`

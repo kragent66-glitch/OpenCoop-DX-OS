@@ -51,6 +51,8 @@ export interface StaffTaskRepository {
   isSourceSessionHandedOff(htxCode: string, sessionId: string): Promise<boolean>
   /** Open and in-progress tasks per assignee, keyed `<kind>:<ref>` in the column form. */
   openCountByAssignee(htxCode: string): Promise<Map<string, number>>
+  /** The web user's own tasks that are still `open` (the menu badge). */
+  openCountForUser(htxCode: string, userId: string): Promise<number>
   list(htxCode: string, filter: StaffTaskFilter): Promise<StaffTask[]>
   /** One task of this cooperative, or null. */
   find(htxCode: string, id: string): Promise<StaffTask | null>
