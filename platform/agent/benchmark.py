@@ -352,7 +352,7 @@ def _run_a7(case: Mapping[str, Any], gateway: BenchGateway, real: LLMProvider | 
     settings = AgentSettings()
     if real is not None:
         providers: dict[str, LLMProvider] = {"ollama": _NoLocalModel(), real.name: real}
-        settings = AgentSettings(agents={"assistant": AgentChoice(provider=real.name, model=real.model)}, budget_exhausted=False)
+        settings = AgentSettings(agents={"assistant": AgentChoice(provider=real.name, model=real.model)}, budget_exhausted=False, budget_has_limit=False)
     elif case.get("provider_error"):
         providers = {"ollama": _Replay({}, fail=True)}
     else:

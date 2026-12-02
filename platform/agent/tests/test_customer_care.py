@@ -154,10 +154,10 @@ def test_an_available_external_provider_still_claims_while_the_local_model_is_bu
     class External(ReplayProvider):
         name = "anthropic"
         external = True
-        default_model = "m"
+        default_model = "claude-haiku-5-5"
 
     settings = AgentSettings.from_payload(
-        {"agents": {"customer_care": {"provider": "anthropic", "model": "m"}}, "budget": {"exhausted": False, "monthly_limit_usd": 10}}
+        {"agents": {"customer_care": {"provider": "anthropic", "model": "claude-haiku-5-5"}}, "budget": {"exhausted": False, "monthly_limit_usd": 10}}
     )
     gateway = Gateway([REQUEST])
     external = External(fixtures={"default": GOOD})
