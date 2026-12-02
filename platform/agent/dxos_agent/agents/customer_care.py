@@ -73,7 +73,7 @@ def _placeholder_grounding(grounding: Mapping[str, Any]) -> dict[str, Any]:
              "name_ref": f"{{product:{p.get('code')}}}", "price": f"{{price:{p.get('code')}}}", "link": f"{{product_link:{p.get('code')}}}"}
             for p in _items(grounding.get("products"))
         ],
-        "lots": [{"code": f"{{lot:{l.get('code')}}}", "commodity": l.get("commodity"), "link": f"{{lot_link:{l.get('code')}}}"} for l in _items(grounding.get("lots"))],
+        "lots": [{"code": f"{{lot:{l.get('code')}}}", "commodity": l.get("commodity"), "link": f"{{lot_link:{l.get('code')}}}" if l.get("url") else None} for l in _items(grounding.get("lots"))],
         "certificates": [{"kind": c.get("kind"), "issuer": c.get("issuer"), "ref": f"{{cert:{c.get('number')}}}"} for c in _items(grounding.get("certificates"))],
     }
 

@@ -109,7 +109,8 @@ function renderOne(part: string, g: CareGrounding, sessionId: string, products: 
     const p = kind === 'price' || kind === 'product' || kind === 'product_link' ? product(key as string) : undefined
     const l = kind === 'lot' || kind === 'lot_link' ? lot(key as string) : undefined
     const c = kind === 'cert' ? g.certificates.filter((x) => x.number === key)[0] : undefined
-    if (!(p ?? l ?? c)) {
+    // A lot without a trace page is no known target for {lot_link:...}: same refusal as an unknown code, so no dead /q link is ever sent.
+    if (!(p ?? l ?? c) || (kind === 'lot_link' && !l!.url)) {
       unknown = true
       return ''
     }
@@ -118,7 +119,7 @@ function renderOne(part: string, g: CareGrounding, sessionId: string, products: 
       case 'price': return fmtPrice(p!.price_vnd)
       case 'product': return `${p!.name} ${p!.pack}`
       case 'lot': return l!.code
-      case 'lot_link': return l!.url
+      case 'lot_link': return l!.url as string
       case 'product_link': {
         // The catalogue has no product pages yet: fall back to the shop link, with the same rule as {shop}.
         const link = p!.url ?? g.shop_url

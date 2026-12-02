@@ -5,7 +5,7 @@ import { CareGroundingBuilder, safePluginUrl, type CareGroundingSource } from '@
 
 const source = (over: Partial<CareGroundingSource> = {}): CareGroundingSource => ({
   profile: async () => ({ name: 'HTX Thử', address: 'Thái Nguyên', phone: '0900', email: null }),
-  lots: async () => [{ code: 'TC-CHE-20261110-001', commodity: 'Chè' }],
+  lots: async () => [{ code: 'TC-CHE-20261110-001', commodity: 'Chè', status: 'QR_EXPORTED' }],
   certificates: async () => [{ kind: 'VIETGAP', number: 'VG-1', issuer: 'Sở', expires_on: '2027-01-01' }],
   catalog: async () => ({ shop_url: '/apps/tea-shop/public/TC', products: [{ code: 'P1', name: 'Chè', pack: '100g', price_vnd: 1000, in_stock: true }] }),
   ...over,
@@ -18,6 +18,17 @@ describe('CareGroundingBuilder', () => {
     expect(g.lots[0].url).toBe('https://x.test/q/TC-CHE-20261110-001')
     expect(g.certificates).toHaveLength(1)
     expect(g.contact.address).toBe('Thái Nguyên')
+  })
+  it('gives a trace link to a QR_EXPORTED lot only, a READY lot stays in the list without one', async () => {
+    const lots = async () => [
+      { code: 'TC-CHE-1', commodity: 'Chè', status: 'READY' },
+      { code: 'TC-CHE-2', commodity: 'Chè', status: 'QR_EXPORTED' },
+    ]
+    const g = await new CareGroundingBuilder(source({ lots }), 'https://x.test', () => '2026-12-02').build('TC')
+    expect(g.lots).toEqual([
+      { code: 'TC-CHE-1', commodity: 'Chè', url: null },
+      { code: 'TC-CHE-2', commodity: 'Chè', url: 'https://x.test/q/TC-CHE-2' },
+    ])
   })
   it('makes a shop path absolute with the public origin', async () => {
     expect((await new CareGroundingBuilder(source(), 'https://x.test', () => '2026-12-02').build('TC')).shop_url).toBe('https://x.test/apps/tea-shop/public/TC')

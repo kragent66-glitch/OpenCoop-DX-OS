@@ -30,8 +30,8 @@ export interface CareProduct {
 export interface CareLot {
   code: string
   commodity: string
-  /** The public trace page, `/q/<code>`. */
-  url: string
+  /** The public trace page `/q/<code>`, only for a `QR_EXPORTED` lot (the page answers not found otherwise); null for a lot that is only in stock. */
+  url: string | null
 }
 
 export interface CareCertificate {
