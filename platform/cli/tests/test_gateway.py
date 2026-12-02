@@ -640,3 +640,74 @@ def test_sync_refuses_a_workflow_core_route_that_rewrites_to_another_app(tmp_pat
     write_fragment(repo, "tea-tour", routes)
     with pytest.raises(GatewayError, match="tea-tour"):
         sync_gateway(repo)
+
+
+# --- event and read routes (v2.5 batch 3, spec 4.2 and 5) -------------------------------------------------------------------
+
+@pytest.fixture
+def plugin_manifest(manifest):
+    manifest["id"] = "coop-ledger"
+    manifest["requires"] = {"core": ">=1.44.0", "services": ["events"]}
+    manifest["events"] = {"receive": [{"name": "intake", "on": ["a.b.c"], "path": "/events/intake"},
+                                      {"name": "lighting", "on": ["a.b.d"], "path": "/events/lighting"}]}
+    manifest["reads"] = {"provide": [{"name": "seasons", "path": "/internal/reads/seasons"}]}
+    return manifest
+
+
+def test_each_receiver_gets_an_internal_post_route_for_the_actor_only(plugin_manifest, base_text):
+    routes = merged_routes(base_text, {"coop-ledger": app_routes(plugin_manifest, SECRET)})
+    assert sorted(i for i in routes if "-event-" in i) == ["app-coop-ledger-event-1", "app-coop-ledger-event-2"]
+    route = routes["app-coop-ledger-event-2"]
+    assert route["uri"] == "/apps/coop-ledger/events/lighting"
+    assert route["methods"] == ["POST"] and route["priority"] == 100 and route["vars"] == [["server_port", "==", "9081"]]
+    oidc = route["plugins"]["openid-connect"]
+    assert oidc["claim_schema"]["required"] == ["aud", "azp"]
+    assert oidc["claim_schema"]["properties"]["azp"] == {"enum": ["dxos-apps-actor"]} and oidc["claim_schema"]["properties"]["aud"] == AUD
+    assert "realm_access" not in oidc["claim_schema"]["properties"]
+    assert route["plugins"]["proxy-rewrite"]["regex_uri"] == ["^/apps/coop-ledger(/.*)?$", "$1"]
+
+
+def test_each_provided_read_gets_an_internal_get_route_for_the_actor_only(plugin_manifest, base_text):
+    route = merged_routes(base_text, {"coop-ledger": app_routes(plugin_manifest, SECRET)})["app-coop-ledger-read-1"]
+    assert route["uri"] == "/apps/coop-ledger/internal/reads/seasons"
+    assert route["methods"] == ["GET"] and route["priority"] == 100 and route["vars"] == [["server_port", "==", "9081"]]
+    assert route["plugins"]["openid-connect"]["claim_schema"]["properties"]["azp"] == {"enum": ["dxos-apps-actor"]}
+
+
+def test_event_and_read_routes_set_the_app_secret_and_strip_the_acting_headers(plugin_manifest):
+    routes = by_id(app_routes(plugin_manifest, SECRET))
+    for route_id in ("app-coop-ledger-event-1", "app-coop-ledger-event-2", "app-coop-ledger-read-1"):
+        assert routes[route_id]["plugins"]["proxy-rewrite"]["headers"] == {"set": GATEWAY, "remove": ACTING}, route_id
+
+
+def test_no_receiver_and_no_read_means_no_such_route(manifest):
+    assert not [i for i in by_id(app_routes(manifest, SECRET)) if "-event-" in i or "-read-" in i]
+
+
+def test_sync_accepts_event_and_read_routes_and_strips_an_old_fragment(tmp_path, plugin_manifest):
+    repo = make_repo(tmp_path)
+    routes = app_routes(plugin_manifest, SECRET)
+    for route in routes:
+        route["plugins"]["proxy-rewrite"].pop("headers", None)
+    write_fragment(repo, "coop-ledger", routes)
+    sync_gateway(repo)
+    text = (repo / "docker" / "runtime" / "gateway" / "apisix.yaml").read_text(encoding="utf-8")
+    merged = by_id(yaml.safe_load(text)["routes"])
+    for route_id in ("app-coop-ledger-event-1", "app-coop-ledger-read-1"):
+        headers = merged[route_id]["plugins"]["proxy-rewrite"]["headers"]
+        assert headers["remove"] == ACTING and GATEWAY_HEADER_NAME in headers["set"]
+
+
+GATEWAY_HEADER_NAME = "X-Dxos-App-Gateway"
+
+
+@pytest.mark.parametrize("field,value", [("uri", "/apps/tea-tour/events/x"), ("uri", "/api/data/graphql"), ("id", "app-tea-tour-event-1"),
+                                         ("vars", [["server_port", "==", "9080"]])])
+@pytest.mark.parametrize("kind", ["event", "read"])
+def test_sync_rejects_an_event_or_read_route_naming_another_app(tmp_path, plugin_manifest, kind, field, value):
+    repo = make_repo(tmp_path)
+    routes = [r for r in app_routes(plugin_manifest, SECRET) if f"-{kind}-" in r["id"]]
+    routes[0][field] = value
+    write_fragment(repo, "coop-ledger", routes)
+    with pytest.raises(GatewayError, match="coop-ledger"):
+        sync_gateway(repo)

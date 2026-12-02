@@ -952,3 +952,164 @@ def test_an_app_generated_by_the_ai_may_not_declare_ops(valid):
 def test_a_bare_on_key_of_a_workflow_is_read_as_on(tmp_path):
     (tmp_path / "app.yaml").write_text("workflows:\n  - { name: care-idle, file: workflows/care-idle.json, on: chat.session.idle }\n", encoding="utf-8")
     assert load_manifest(tmp_path)["workflows"] == [{"name": "care-idle", "file": "workflows/care-idle.json", "on": "chat.session.idle"}]
+
+
+# --- events.receive and reads (v2.5 batch 3, spec 4 and 5) -----------------------------------------------------------------
+
+RECV_FLOOR = "1.44.0"
+
+
+def with_plugin_keys(valid, core=f">={RECV_FLOOR}", services=("events",), **keys):
+    data = copy.deepcopy(valid)
+    data["id"] = "coop-ledger"
+    data["requires"] = {"core": core, "services": list(services)}
+    data["routes"] = {"public": ["/public/"], "protected": {"/": ["manager", "accountant"]}}
+    data.update(keys)
+    return data
+
+
+RECEIVE = {"receive": [{"name": "dragon-fruit-intake", "on": ["app.dragon-fruit.intake.confirmed", "app.dragon-fruit.intake.voided"],
+                        "path": "/events/dragon-fruit-intake"}]}
+READS = {"provide": [{"name": "seasons", "path": "/internal/reads/seasons"}], "use": [{"app": "dragon-fruit", "name": "ticket-amount"}]}
+
+
+def test_a_correct_receiver_and_reads_are_accepted(valid):
+    assert errors(with_plugin_keys(valid, events=RECEIVE, reads=READS), core=RECV_FLOOR) == []
+
+
+def test_receiver_on_may_use_a_prefix_and_the_apps_own_topic(valid):
+    data = with_plugin_keys(valid, events={"receive": [{"name": "own", "on": ["app.coop-ledger.*"], "path": "/events/own"}]})
+    assert errors(data, core=RECV_FLOOR) == []
+
+
+@pytest.mark.parametrize("key", ["events", "reads"])
+def test_the_new_keys_need_core_1_44_0(valid, key):
+    data = with_plugin_keys(valid, core=">=1.43.0", **{key: RECEIVE if key == "events" else READS})
+    errs = errors(data, core=RECV_FLOOR)
+    assert len(errs) == 1 and "requires.core" in errs[0] and "1.44.0" in errs[0]
+
+
+def test_a_receiver_needs_the_events_service(valid):
+    errs = errors(with_plugin_keys(valid, services=("audit",), events=RECEIVE), core=RECV_FLOOR)
+    assert any("events.receive" in e and "events" in e and "requires.services" in e for e in errs)
+
+
+@pytest.mark.parametrize("key", ["events", "reads"])
+def test_an_app_generated_by_the_ai_may_not_use_the_new_keys(valid, key):
+    data = with_plugin_keys(valid, **{key: RECEIVE if key == "events" else READS})
+    data["id"], data["generated"] = "gen-ledger", True
+    assert any("generated" in e and key in e for e in errors(data, core=RECV_FLOOR))
+
+
+def receive(**item):
+    return {"receive": [{**RECEIVE["receive"][0], **item}]}
+
+
+@pytest.mark.parametrize("item", [{"name": "Bad"}, {"name": "a"}, {"on": []}, {"on": "app.x.y"}, {"on": ["Bad.Topic"]}, {"on": ["a.b"] * 2},
+                                  {"on": ["a.b", "a.c", "a.d", "a.e", "a.f", "a.g"]}, {"path": "events/x"}, {"path": "/Bad"}, {"extra": 1}])
+def test_a_malformed_receiver_is_refused(valid, item):
+    assert errors(with_plugin_keys(valid, events=receive(**item)), core=RECV_FLOOR) != []
+
+
+def test_at_most_five_receivers_and_unique_names(valid):
+    many = {"receive": [{"name": f"r{n}x", "on": ["a.b"], "path": f"/events/r{n}"} for n in range(6)]}
+    assert errors(with_plugin_keys(valid, events=many), core=RECV_FLOOR) != []
+    twice = {"receive": [RECEIVE["receive"][0], {**RECEIVE["receive"][0], "path": "/events/other"}]}
+    assert any("dragon-fruit-intake" in e and "hai lần" in e for e in errors(with_plugin_keys(valid, events=twice), core=RECV_FLOOR))
+
+
+def test_a_receiver_path_may_not_be_public_or_repeat_another_path(valid):
+    assert any("công khai" in e for e in errors(with_plugin_keys(valid, events=receive(path="/public/x")), core=RECV_FLOOR))
+    agent = {"suggestions": "/agent/suggestions", "checks_path": "/agent/checks", "workers": [{"name": "w", "path": "/agent/w", "every_minutes": 30}],
+             "actions": [{**FEED_ACTION, "path": "/agent/act", "guardrails": {"checks": ["c1"]}}]}
+    for path in ("/agent/suggestions", "/agent/w", "/agent/act", "/agent/checks", "/agent/checks/c1"):
+        data = with_plugin_keys(valid, events=receive(path=path), agent=copy.deepcopy(agent))
+        assert any(path in e and "trùng" in e for e in errors(data, core=RECV_FLOOR)), path
+    twin = {"receive": [RECEIVE["receive"][0], {**RECEIVE["receive"][0], "name": "second"}]}
+    assert any("trùng" in e for e in errors(with_plugin_keys(valid, events=twin), core=RECV_FLOOR))
+    clash = with_plugin_keys(valid, events=receive(path="/internal/reads/seasons"), reads=READS)
+    assert any("trùng" in e for e in errors(clash, core=RECV_FLOOR))
+
+
+def test_a_receiver_subscription_name_must_fit_the_event_box(valid):
+    long_name = "x" * 30
+    data = with_plugin_keys(valid, events=receive(name=long_name))
+    data["id"] = "coop-ledger-long-id"
+    assert any("app-coop-ledger-long-id-recv-" in e and "41" in e for e in errors(data, core=RECV_FLOOR))
+
+
+def test_the_topics_of_one_receiver_need_one_shared_first_segment(valid):
+    assert any("chung" in e for e in errors(with_plugin_keys(valid, events=receive(on=["a.b", "c.d"])), core=RECV_FLOOR))
+    assert errors(with_plugin_keys(valid, events=receive(on=["a.b", "a.b.c"])), core=RECV_FLOOR) == []
+
+
+@pytest.mark.parametrize("on,pattern", [(["a.b.c"], "a.b.c"), (["a.b.*"], "a.b.*"), (["a.b.c", "a.b.d"], "a.b.*"),
+                                        (["a.b.c", "a.d"], "a.*"), (["a.b", "a.b.c"], "a.*"), (["a.b.*", "a.b.c.d"], "a.b.*")])
+def test_the_subscription_pattern_covers_every_topic_of_the_receiver(on, pattern):
+    from dxos_cli.manifest import receiver_pattern
+    assert receiver_pattern(on) == pattern
+
+
+@pytest.mark.parametrize("item", [{"name": "Bad", "path": "/internal/x"}, {"name": "ab", "path": "internal/x"}, {"name": "ab"}, {"name": "ab", "path": "/x", "x": 1}])
+def test_a_malformed_provided_read_is_refused(valid, item):
+    assert errors(with_plugin_keys(valid, reads={"provide": [item]}), core=RECV_FLOOR) != []
+
+
+@pytest.mark.parametrize("item", [{"app": "Bad", "name": "ab"}, {"app": "dragon-fruit"}, {"name": "ab"}, {"app": "dragon-fruit", "name": "ab", "x": 1}])
+def test_a_malformed_used_read_is_refused(valid, item):
+    assert errors(with_plugin_keys(valid, reads={"use": [item]}), core=RECV_FLOOR) != []
+
+
+def test_a_provided_read_is_not_public_and_not_repeated(valid):
+    assert any("công khai" in e for e in errors(with_plugin_keys(valid, reads={"provide": [{"name": "ab", "path": "/public/x"}]}), core=RECV_FLOOR))
+    twice = {"provide": [{"name": "ab", "path": "/r/a"}, {"name": "ab", "path": "/r/b"}]}
+    assert any("ab" in e and "hai lần" in e for e in errors(with_plugin_keys(valid, reads=twice), core=RECV_FLOOR))
+    same_path = {"provide": [{"name": "ab", "path": "/r/a"}, {"name": "cd", "path": "/r/a"}]}
+    assert any("trùng" in e for e in errors(with_plugin_keys(valid, reads=same_path), core=RECV_FLOOR))
+    uses = {"use": [{"app": "dragon-fruit", "name": "ab"}, {"app": "dragon-fruit", "name": "ab"}]}
+    assert any("hai lần" in e for e in errors(with_plugin_keys(valid, reads=uses), core=RECV_FLOOR))
+
+
+def test_a_bare_on_key_of_a_receiver_is_read_as_on(tmp_path):
+    (tmp_path / "app.yaml").write_text("events:\n  receive:\n    - name: ab\n      on: [a.b]\n      path: /events/ab\n", encoding="utf-8")
+    assert load_manifest(tmp_path)["events"]["receive"][0]["on"] == ["a.b"]
+
+
+# --- review fixes: strict patterns, name collisions, app.* ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("path", ["/events/x\n", "/a//b", "/a/../b", "/a?x", "/a.b", "/a b", "/" + "a" * 120])
+def test_a_receiver_or_read_path_must_fully_match_the_route_pattern(valid, path):
+    assert errors(with_plugin_keys(valid, events=receive(path=path)), core=RECV_FLOOR) != []
+    assert errors(with_plugin_keys(valid, reads={"provide": [{"name": "ab", "path": path}]}), core=RECV_FLOOR) != []
+
+
+@pytest.mark.parametrize("bad", ["ab\n", "a b"])
+def test_names_and_topics_with_whitespace_are_refused(valid, bad):
+    assert errors(with_plugin_keys(valid, events=receive(name=bad)), core=RECV_FLOOR) != []
+    assert errors(with_plugin_keys(valid, events=receive(on=["a.b\n"])), core=RECV_FLOOR) != []
+    assert errors(with_plugin_keys(valid, reads={"use": [{"app": "dragon-fruit\n", "name": "ab"}]}), core=RECV_FLOOR) != []
+    assert errors(with_plugin_keys(valid, reads={"use": [{"app": "dragon-fruit", "name": "ab\n"}]}), core=RECV_FLOOR) != []
+
+
+def test_a_receiver_may_not_share_its_subscription_name_with_a_workflow(valid):
+    data = with_plugin_keys(valid, events=receive(name="pay"))
+    data["workflows"] = [{"name": "recv-pay", "file": "workflows/x.json", "on": "a.b.c"}]
+    assert any("app-coop-ledger-recv-pay" in e and "trùng" in e for e in errors(data, core=RECV_FLOOR))
+    data["workflows"] = [{"name": "recv-pay", "file": "workflows/x.json"}]  # no `on`, no subscription: no clash
+    assert not any("app-coop-ledger-recv-pay" in e for e in errors(data, core=RECV_FLOOR))
+
+
+def test_the_subscription_name_may_be_41_characters_and_not_42(valid):
+    assert len("app-coop-ledger-recv-" + "x" * 20) == 41
+    assert errors(with_plugin_keys(valid, events=receive(name="x" * 20)), core=RECV_FLOOR) == []
+    assert any("42" in e for e in errors(with_plugin_keys(valid, events=receive(name="x" * 21)), core=RECV_FLOOR))
+
+
+def test_a_receiver_never_subscribes_to_all_apps(valid):
+    from dxos_cli.manifest import receiver_pattern
+    assert receiver_pattern(["app.x.a", "app.y.a"]) == ""
+    assert receiver_pattern(["app.*"]) == ""
+    assert receiver_pattern(["app.x.a", "app.x.b"]) == "app.x.*"
+    for on in (["app.x.a", "app.y.a"], ["app.*"]):
+        assert any("app." in e for e in errors(with_plugin_keys(valid, events=receive(on=on)), core=RECV_FLOOR))
+    assert errors(with_plugin_keys(valid, events=receive(on=["app.x.a", "app.x.b"])), core=RECV_FLOOR) == []
