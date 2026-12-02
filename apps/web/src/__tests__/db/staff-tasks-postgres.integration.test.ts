@@ -24,6 +24,9 @@ maybe('staff tasks on a real Postgres', () => {
     return rows[0].id
   }
 
+  const rowIdOf = async (proposalId: string) =>
+    (await prisma.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM platform.staff_tasks WHERE proposal_id = ${proposalId}::uuid`)[0].id
+
   beforeAll(() => {
     process.env.DATABASE_URL = url
     ;({ prisma } = require('@/infrastructure/db/prisma.client'))
@@ -141,7 +144,7 @@ maybe('staff tasks on a real Postgres', () => {
   it('records one audit event per successful action and none for a refused one; find is per cooperative', async () => {
     const id = await insertProposal({ title_vi: 'Nhật ký', due_date: '2026-12-05', assignee_ref: 'u1', source: { kind: 'x' } })
     await tasks.createFromApproval(newTask(id, { assigneeKind: 'user', assigneeRef: 'u1', assigneeName: 'Cán bộ' }))
-    const [row] = (await tasks.list(HTX, { assigneeUserId: 'u1', statuses: ['open'] })).filter((t) => t.titleVi === 'Gọi lại khách' && t.sourceKind !== undefined).slice(-1)
+    const row = { id: await rowIdOf(id) }
     expect(await tasks.find(HTX, row.id)).toMatchObject({ id: row.id, assigneeRef: 'u1' })
     expect(await tasks.find('OTHER', row.id)).toBeNull()
     await tasks.transition(HTX, row.id, 'in_progress', 'user:u1')
@@ -163,11 +166,23 @@ maybe('staff tasks on a real Postgres', () => {
     const id = await insertProposal({ title_vi: 'Giao lại', due_date: '2026-12-06', assignee_ref: 'E2', source: { kind: 'x' } })
     expect(await tasks.createFromApproval(newTask(id, { assigneeKind: 'roster', assigneeRef: 'E2', assigneeName: 'Mai' }))).toBe('created')
     expect(JSON.stringify(await sync.tasks(HTX))).toContain(id)
-    const [row] = await tasks.list(HTX, { statuses: ['open'] }).then((all) => all.filter((t) => t.assigneeRef === 'E2'))
+    const row = { id: await rowIdOf(id) }
     await tasks.reassign(HTX, row.id, { kind: 'user', ref: 'u5', name: 'Hà' }, 'user:m1')
     expect(JSON.stringify(await sync.tasks(HTX))).not.toContain(id)
     await syncRepo.acknowledge(HTX, id, 'task-88')
     expect(await taskOf(id)).toMatchObject({ status: 'open', external_ref: null })
+  })
+
+  it('the owner guard sits in the UPDATE: a row that is not the web user\'s gives 403, never success', async () => {
+    const id = await insertProposal({ title_vi: 'Guard', due_date: '2026-12-05', assignee_ref: 'u1', source: { kind: 'x' } })
+    await tasks.createFromApproval(newTask(id, { assigneeKind: 'user', assigneeRef: 'u1', assigneeName: 'Cán bộ' }))
+    const row = { id: await rowIdOf(id) }
+    await tasks.reassign(HTX, row.id, { kind: 'user', ref: 'u2', name: 'Bình' }, 'user:m1') // changed hands after the caller looked
+    await expect(tasks.transition(HTX, row.id, 'in_progress', 'user:u1', 'u1')).rejects.toMatchObject({ name: 'ForbiddenError' })
+    await expect(tasks.transition(HTX, row.id, 'done', 'user:u1', 'u1')).rejects.toMatchObject({ name: 'ForbiddenError' })
+    expect(await tasks.find(HTX, row.id)).toMatchObject({ status: 'open', assigneeRef: 'u2' })
+    expect((await tasks.transition(HTX, row.id, 'in_progress', 'user:u2', 'u2'))?.status).toBe('in_progress')
+    await expect(tasks.transition(HTX, row.id, 'in_progress', 'user:u2', 'u2')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
   })
 
   async function backfill() {

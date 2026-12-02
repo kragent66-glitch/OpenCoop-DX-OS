@@ -10,7 +10,7 @@ import type {
   StaffTaskRepository,
   StaffTaskStatus,
 } from '@/domain/agent/ports/StaffTaskRepository'
-import { ConflictError } from '@/domain/errors'
+import { ConflictError, ForbiddenError } from '@/domain/errors'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import type { AssigneeKind } from '@/domain/agent/staff-assignee'
 
@@ -117,8 +117,9 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
     return rows[0] ? toTask(rows[0]) : null
   }
 
-  async transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string): Promise<StaffTask | null> {
+  async transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string, onlyAssignee?: string): Promise<StaffTask | null> {
     const from = to === 'done' ? ['open', 'in_progress'] : ['open']
+    const owner = onlyAssignee ?? null
     return this.write(htxCode, id, actor, to === 'done' ? 'staff.task.done' : 'staff.task.started', async (tx) => {
       const set =
         to === 'done'
@@ -127,9 +128,10 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
       return tx.$queryRaw<TaskRow[]>`
         UPDATE platform.staff_tasks SET ${set}, updated_at = now()
         WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = ANY(${from}::text[])
+          AND (${owner}::text IS NULL OR (assignee_kind = 'user' AND assignee_ref = ${owner}))
         RETURNING ${COLUMNS}
       `
-    })
+    }, owner)
   }
 
   async reassign(htxCode: string, id: string, to: { kind: AssigneeKind; ref: string; name: string }, actor: string): Promise<StaffTask | null> {
@@ -144,7 +146,7 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
   }
 
   /** Runs one guarded UPDATE and its audit event; no row means the task is of another cooperative (null) or the move is forbidden (409). */
-  private async write(htxCode: string, id: string, actor: string, auditAction: string, update: (tx: Prisma.TransactionClient) => Promise<TaskRow[]>): Promise<StaffTask | null> {
+  private async write(htxCode: string, id: string, actor: string, auditAction: string, update: (tx: Prisma.TransactionClient) => Promise<TaskRow[]>, owner: string | null = null): Promise<StaffTask | null> {
     try {
       const updated = await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
@@ -157,10 +159,11 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
     } catch (e) {
       if (!isGuardError(e)) throw e
     }
-    const found = await prisma.$queryRaw<{ ok: boolean }[]>`
-      SELECT EXISTS (SELECT 1 FROM platform.staff_tasks WHERE id = ${id}::uuid AND htx_code = ${htxCode}) AS ok
+    const found = await prisma.$queryRaw<{ mine: boolean }[]>`
+      SELECT (assignee_kind = 'user' AND assignee_ref = ${owner}::text) AS mine FROM platform.staff_tasks WHERE id = ${id}::uuid AND htx_code = ${htxCode}
     `
-    if (!found[0]?.ok) return null
+    if (!found[0]) return null
+    if (owner !== null && !found[0].mine) throw new ForbiddenError('Việc này không còn là việc của bạn.')
     throw new ConflictError('STAFF_TASK_TRANSITION', 'Việc này không chuyển được sang trạng thái đó.')
   }
 }

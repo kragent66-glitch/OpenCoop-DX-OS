@@ -74,7 +74,7 @@ describe('staff tasks API', () => {
     expect((await res.json()).task.status).toBe('in_progress')
     repo.transition.mockResolvedValue(row({ status: 'done' }))
     expect((await done(req('/x', {}), ctx)).status).toBe(200)
-    expect(repo.transition).toHaveBeenLastCalledWith('TC', ID, 'done', 'user:u1')
+    expect(repo.transition).toHaveBeenLastCalledWith('TC', ID, 'done', 'user:u1', 'u1')
   })
 
   test('a task id of another cooperative is 404 and the lookup used the caller cooperative', async () => {
@@ -97,6 +97,13 @@ describe('staff tasks API', () => {
     const res = await start(req('/x', {}), ctx)
     expect(res.status).toBe(409)
     expect((await res.json()).error.code).toBe('STAFF_TASK_TRANSITION')
+  })
+
+  test('a manager starting a roster task gets 403 and nothing changes', async () => {
+    as('manager', 'm1')
+    repo.find.mockResolvedValue(row({ assigneeKind: 'roster', assigneeRef: 'R1' }))
+    expect((await start(req('/x', {}), ctx)).status).toBe(403)
+    expect(repo.transition).not.toHaveBeenCalled()
   })
 
   test('a malformed task id is 400', async () => {

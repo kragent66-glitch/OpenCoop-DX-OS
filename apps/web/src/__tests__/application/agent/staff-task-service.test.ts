@@ -60,10 +60,30 @@ describe('StaffTaskService', () => {
     repo.find.mockResolvedValue(task())
     repo.transition.mockResolvedValue(task({ status: 'in_progress' }))
     await service.act(officer, 't1', 'start')
-    expect(repo.transition).toHaveBeenLastCalledWith('TC', 't1', 'in_progress', 'user:u1')
+    expect(repo.transition).toHaveBeenLastCalledWith('TC', 't1', 'in_progress', 'user:u1', 'u1')
     repo.find.mockResolvedValue(task({ assigneeKind: 'roster', assigneeRef: 'R1' }))
     await service.act(manager, 't1', 'done')
-    expect(repo.transition).toHaveBeenLastCalledWith('TC', 't1', 'done', 'user:m1')
+    expect(repo.transition).toHaveBeenLastCalledWith('TC', 't1', 'done', 'user:m1', undefined)
+  })
+
+  test('Bắt đầu is for the assignee alone: a manager cannot start a roster task or another person task', async () => {
+    const { repo, service } = build()
+    repo.find.mockResolvedValueOnce(task({ assigneeKind: 'roster', assigneeRef: 'R1' })).mockResolvedValueOnce(task({ assigneeRef: 'u9' }))
+    await expect(service.act(manager, 't1', 'start')).rejects.toBeInstanceOf(ForbiddenError)
+    await expect(service.act(manager, 't1', 'start')).rejects.toBeInstanceOf(ForbiddenError)
+    expect(repo.transition).not.toHaveBeenCalled()
+    repo.find.mockResolvedValue(task({ assigneeRef: 'm1' }))
+    repo.transition.mockResolvedValue(task({ status: 'in_progress' }))
+    await service.act(manager, 't1', 'start')
+    expect(repo.transition).toHaveBeenLastCalledWith('TC', 't1', 'in_progress', 'user:m1', 'm1')
+  })
+
+  test('an officer done passes the owner guard to the update, so a task that changed hands cannot succeed', async () => {
+    const { repo, service } = build()
+    repo.find.mockResolvedValue(task())
+    repo.transition.mockRejectedValue(new ForbiddenError('x'))
+    await expect(service.act(officer, 't1', 'done')).rejects.toBeInstanceOf(ForbiddenError)
+    expect(repo.transition).toHaveBeenCalledWith('TC', 't1', 'done', 'user:u1', 'u1')
   })
 
   test('a forbidden transition surfaces as the repository conflict', async () => {

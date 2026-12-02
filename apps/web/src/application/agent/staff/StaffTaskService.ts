@@ -46,10 +46,11 @@ export class StaffTaskService {
   async act(viewer: TaskViewer, id: string, action: 'start' | 'done'): Promise<StaffTaskView> {
     const task = await this.tasks.find(viewer.htxCode, id)
     if (!task) throw new NotFoundError('Không tìm thấy việc này.')
-    if (viewer.role !== 'manager' && !(task.assigneeKind === 'user' && task.assigneeRef === viewer.userId)) {
-      throw new ForbiddenError('Đây không phải việc của bạn.')
-    }
-    const moved = await this.tasks.transition(viewer.htxCode, id, action === 'start' ? 'in_progress' : 'done', `user:${viewer.userId}`)
+    const own = task.assigneeKind === 'user' && task.assigneeRef === viewer.userId
+    // Start is for the assignee alone, managers included: a started roster task would drop out of the staff app's list.
+    const ownerOnly = action === 'start' || viewer.role !== 'manager'
+    if (ownerOnly && !own) throw new ForbiddenError(action === 'start' ? 'Chỉ người được giao mới bắt đầu được việc này.' : 'Đây không phải việc của bạn.')
+    const moved = await this.tasks.transition(viewer.htxCode, id, action === 'start' ? 'in_progress' : 'done', `user:${viewer.userId}`, ownerOnly ? viewer.userId : undefined)
     if (!moved) throw new NotFoundError('Không tìm thấy việc này.')
     return this.view(viewer, moved)
   }

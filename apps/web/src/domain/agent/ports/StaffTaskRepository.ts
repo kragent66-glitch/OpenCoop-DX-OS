@@ -54,8 +54,8 @@ export interface StaffTaskRepository {
   list(htxCode: string, filter: StaffTaskFilter): Promise<StaffTask[]>
   /** One task of this cooperative, or null. */
   find(htxCode: string, id: string): Promise<StaffTask | null>
-  /** Moves to `in_progress` or `done`; null when the task is not of this cooperative, and a ConflictError for a forbidden move. */
-  transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string): Promise<StaffTask | null>
+  /** Moves to `in_progress` or `done`; null when the task is not of this cooperative, and a ConflictError for a forbidden move. `onlyAssignee` puts the owner check in the UPDATE itself (a ForbiddenError when the row is not that web user's, even if it changed hands after the caller looked). */
+  transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string, onlyAssignee?: string): Promise<StaffTask | null>
   /** Gives a task that is not done to another assignee; same null and ConflictError as `transition`. */
   reassign(htxCode: string, id: string, to: { kind: AssigneeKind; ref: string; name: string }, actor: string): Promise<StaffTask | null>
 }
