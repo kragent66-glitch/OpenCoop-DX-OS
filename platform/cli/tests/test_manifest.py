@@ -319,6 +319,14 @@ def test_agent_action_refuses(valid, action):
     assert errors(with_agent(valid, action), core="1.8.0")
 
 
+def test_accountant_may_approve_money_actions_only(valid):
+    ok = action_with(approver_roles=["accountant", "manager"], money=True)
+    assert errors(with_agent(valid, ok), core="1.8.0") == []
+    bad = action_with(approver_roles=["accountant", "manager"], money=False)
+    msgs = errors(with_agent(valid, bad), core="1.8.0")
+    assert any("accountant" in m and "money" in m for m in msgs)
+
+
 def test_agent_block_refuses_unknown_key_and_too_many_actions(valid):
     assert errors(with_agent(valid, extra=1), core="1.8.0")
     many = [action_with(name=f"act.n{n}", path=f"/agent/actions/a{n}") for n in range(11)]

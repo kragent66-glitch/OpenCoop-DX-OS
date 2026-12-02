@@ -10,7 +10,7 @@
     "route": { "type": "string", "pattern": "^/([a-z0-9_-]+(/[a-z0-9_-]+)*/?)?$" },
     "role": { "enum": ["farmer", "officer", "accountant", "manager"] },
     "fieldName": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}$" },
-    "agentRole": { "enum": ["officer", "manager"] },
+    "agentRole": { "enum": ["officer", "manager", "accountant"] },
     "payloadField": {
       "type": "object",
       "additionalProperties": false,
