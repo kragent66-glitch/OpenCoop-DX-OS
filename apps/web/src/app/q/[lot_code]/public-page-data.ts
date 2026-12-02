@@ -47,7 +47,7 @@ const verificationLines = unstable_cache(
   { revalidate: 300 },
 )
 
-/** The one data step of the public QR page; null when the lot does not exist. */
+/** The one data step of the public QR page; null when the lot does not exist or its QR was not exported (same rule as the certificate and GS1 routes, and no existence oracle). */
 export async function loadPublicPageData(code: string): Promise<PublicPageData | null> {
   let trace: LotTraceData
   try {
@@ -56,6 +56,7 @@ export async function loadPublicPageData(code: string): Promise<PublicPageData |
     if (e instanceof NotFoundError) return null
     throw e
   }
+  if (trace.status !== 'QR_EXPORTED') return null
   const { showNames, htxCode } = await htxOf(code)
   return {
     trace: publicView(trace, showNames),
