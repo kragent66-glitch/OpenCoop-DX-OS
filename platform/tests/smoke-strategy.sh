@@ -178,20 +178,28 @@ fetch("http://apisix:9081" + path, {
   psql_app "delete from app_shrimp_farm.harvests where htx_code='ST' and lot_code='$M11_ST_LOT'" >/dev/null
   psql_app "insert into app_shrimp_farm.harvests (htx_code, lot_code, pond_code, harvested_on, weight_kg, size_per_kg)
     values ('ST', '$M11_ST_LOT', '$M11_ST_POND', ($M11_LY_START_SQL + interval '10 days')::date, 1000, 60)" >/dev/null
+  # A11 may have drafted ST's plan already (it runs on start): drop only drafts of this season and their open adopt proposals,
+  # never an adopted plan, so the POST below answers 201 with the shrimp goal.
+  M11_ST_DRAFT_ROWS="select proposal_id from platform.strategy_plans where htx_code='ST' and season='$M11_ST_SEASON' and status='draft' and proposal_id is not null"
+  psql_app "delete from platform.telegram_outbox where proposal_id in ($M11_ST_DRAFT_ROWS)" >/dev/null
+  psql_app "delete from platform.telegram_conversations where proposal_id in ($M11_ST_DRAFT_ROWS)" >/dev/null
+  psql_app "delete from platform.agent_proposals where id in ($M11_ST_DRAFT_ROWS)" >/dev/null
+  psql_app "delete from platform.strategy_plans where htx_code='ST' and season='$M11_ST_SEASON' and status='draft'" >/dev/null
   M11_ST_IN="$(m11_st_call GET "/api/internal/agent/strategy/inputs?season=$M11_ST_SEASON")"
   assert_eq "${M11_ST_IN%% *}" "200" "ST reads its strategy inputs"
   M11_ST_IN="${M11_ST_IN#* }"
   assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '[.data.goals[].key] | index("shrimp-farm.harvest_kg") != null')" "true" \
     "ST (no tea) is offered the plugin goal shrimp-farm.harvest_kg"
-  assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '[.data.goals[].key | select(. == "yield_kg" or . == "journal_on_time_rate")] | length')" "0" \
+  assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '[.data.goals[].key | select(. == "yield_kg" or . == "diseased_parcel_rate" or . == "shop_revenue_vnd")] | length')" "0" \
     "ST is offered no tea goal (the tea pack is off)"
+  assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '[.data.goals[].key] | index("journal_on_time_rate") != null')" "true" \
+    "ST is still offered the core goal journal_on_time_rate"
   assert_eq "$(printf '%s' "$M11_ST_IN" | jq -r '(.data.last_year["shrimp-farm.harvest_kg"] // 0) >= 1000')" "true" \
     "last year's shrimp harvest figure includes the seeded lot"
   M11_ST_PLAN="$(m11_st_call POST /api/internal/agent/strategy/plans \
     "$(jq -nc --arg season "$M11_ST_SEASON" '{season: $season, goals: [{key: "shrimp-farm.harvest_kg", target: 1200}], priorities: ["Kiểm thử HTX không chè"], initiatives: [], run_id: null}')")"
-  # 200 means A11 of ST had already drafted this quarter's plan (an existing draft answers 200).
   case "${M11_ST_PLAN%% *}" in
-    200|201) pass "ST's plan with shrimp-farm.harvest_kg is accepted" ;;
+    201) pass "ST's plan with shrimp-farm.harvest_kg is accepted" ;;
     *) fail "ST's plan with shrimp-farm.harvest_kg was refused: ${M11_ST_PLAN:0:200}" ;;
   esac
   assert_eq "$(psql_app "select count(*) >= 1 from platform.strategy_plans p, jsonb_array_elements(p.goals) g where p.htx_code='ST' and p.season='$M11_ST_SEASON' and g->>'key'='shrimp-farm.harvest_kg'")" "t" \
