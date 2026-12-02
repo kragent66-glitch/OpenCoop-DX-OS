@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { renderCareReply, renderQuickReplies } from '@/application/care/guard'
+import { isHealthQuestion, renderCareReply, renderQuickReplies } from '@/application/care/guard'
 import type { CareGrounding } from '@/domain/care/grounding'
 
 const G: CareGrounding = {
@@ -132,4 +132,38 @@ describe('quick replies follow the same rules and are rendered the same way', ()
   it('renders the good ones and drops the rest', () => {
     expect(renderQuickReplies(['Báo giá {product:P1}', 'Giá 10k nhé', 'Cảm ơn', 'evil.com', '{price:P9}', '{price:P1}'], G, SID)).toEqual(['Báo giá Chè Shan 100g', 'Cảm ơn', '120.000đ'])
   })
+})
+
+describe('care reply rendering: a product name and pack from the catalogue are words, not amounts', () => {
+  const C: CareGrounding = { ...G, products: [{ code: 'P5', name: 'Chè Tân Cương loại 1', pack: 'Hộp 500g', price_vnd: 320000, in_stock: true, url: null }, { code: 'P6', name: 'Chè', pack: '1', price_vnd: 1, in_stock: true, url: null }] }
+  const renderC = (...parts: string[]) => renderCareReply(parts, C, SID)
+  it('passes the exact name and pack in any case', () => {
+    expect(renderC('Dạ, hộp 500g chè tân cương loại 1 còn hàng ạ, giá {price:P5}.')).toEqual({ ok: true, parts: ['Dạ, hộp 500g chè tân cương loại 1 còn hàng ạ, giá 320.000đ.'], products: ['P5'] })
+  })
+  it('still refuses any other number next to them', () => {
+    expect(renderC('Hộp 500g giá mười lăm k ạ.')).toEqual({ ok: false, reason: 'forbidden_text' })
+    expect(renderC('Đặt 5 gói Hộp 500g nhé.')).toEqual({ ok: false, reason: 'forbidden_text' })
+    expect(renderC('Hộp 5000g ạ.')).toEqual({ ok: false, reason: 'forbidden_text' })
+  })
+  it('does not treat a pack of only digits or under three characters as a word', () => {
+    expect(renderC('Còn 1 hộp ạ.')).toEqual({ ok: false, reason: 'forbidden_text' })
+  })
+})
+
+describe('isHealthQuestion: a health, pregnancy or food-safety question goes to a person', () => {
+  it.each([
+    'Bà bầu uống chè này có sao không?',
+    'ba bau uong che nay duoc khong',
+    'Người bị bệnh dạ dày có uống được không?',
+    'Chè có dư lượng thuốc không?',
+    'Trẻ em uống chè được không shop',
+    'Mình bị tiểu đường, huyết áp cao',
+    'Cho con bú uống chè có ảnh hưởng gì',
+  ])('%s', (text) => expect(isHealthQuestion(text)).toBe(true))
+  it.each([
+    'Lô này thuộc HTX nào?',
+    'Chè Thái Nguyên giá bao nhiêu?',
+    'Chưa có hàng à shop?',
+    'Hộp đã đầy chưa, ship về Sài Gòn mất mấy ngày?',
+  ])('%s', (text) => expect(isHealthQuestion(text)).toBe(false))
 })
