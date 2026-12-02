@@ -79,8 +79,8 @@ function signInAs(role: string, htxCode: string | null = 'TC') {
   ;(auth as jest.Mock).mockResolvedValue({ user: { id: `${role}-tc`, role, htxCode } })
 }
 
-const registerData = { fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '123456', htxId: 'htx-tc', htxCode: 'TC' }
-const inviteRequest = { fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '123456' }
+const registerData = { fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '482915', htxId: 'htx-tc', htxCode: 'TC' }
+const inviteRequest = { fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '482915' }
 
 describe('account creation', () => {
   test('registerUser writes the htx_code attribute and keeps htxId', async () => {
@@ -144,7 +144,7 @@ describe('account creation', () => {
       new Request('http://localhost/api/register', {
         method: 'POST',
         headers: { 'x-forwarded-for': nextClientIp() },
-        body: JSON.stringify({ fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '123456', htxId: 'htx-tc' }),
+        body: JSON.stringify({ fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '482915', htxId: 'htx-tc' }),
       }),
       {}
     )
@@ -167,7 +167,7 @@ describe('account creation', () => {
         new Request('http://localhost/api/register', {
           method: 'POST',
           headers: { 'x-forwarded-for': nextClientIp() },
-          body: JSON.stringify({ fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '123456', htxId: 'htx-tc' }),
+          body: JSON.stringify({ fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '482915', htxId: 'htx-tc' }),
         }),
         {}
       )
@@ -238,7 +238,7 @@ describe('account creation', () => {
       new Request('http://localhost/api/register', {
         method: 'POST',
         headers: { 'x-forwarded-for': nextClientIp() },
-        body: JSON.stringify({ fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '123456', htxId: 'missing' }),
+        body: JSON.stringify({ fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '482915', htxId: 'missing' }),
       }),
       {}
     )
