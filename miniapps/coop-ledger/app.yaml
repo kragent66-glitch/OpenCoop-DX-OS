@@ -7,7 +7,7 @@ description: Sổ cái tách giao dịch nội bộ và bên ngoài, quyết to�
 version: 0.1.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.38.0", services: [audit] }
+requires: { core: ">=1.44.0", services: [audit, events] }
 runtime:
   build: .
   port: 8080
@@ -23,28 +23,49 @@ routes:
     /distributions: [manager, accountant, officer, farmer]
     /mine: [farmer]
     /agent: [accountant, manager]
+    /seasons: [manager, accountant]
+    /unassigned: [manager, accountant]
 agent:
   suggestions: /agent/suggestions
   actions:
-    - name: settlement.draft
-      title_vi: Soạn bản nháp quyết toán vụ
-      risk: medium
+    - name: settlement.issue
+      title_vi: Phát hành quyết toán vụ
+      risk: high
       money: true
       approver_roles: [accountant, manager]
-      path: /agent/actions/settlement-draft
-      editable: [principal_vnd]
+      path: /agent/actions/settlement-issue
+      editable: [service_fee_vnd]
       payload:
         type: object
-        required: [household_id, season_code, principal_vnd]
+        required: [household_id, season_code, service_fee_vnd, basis_digest, as_of]
         additionalProperties: false
         properties:
           household_id: { type: string, minLength: 1, maxLength: 80 }
           season_code: { type: string, minLength: 1, maxLength: 20 }
-          principal_vnd: { type: integer, minimum: 0, maximum: 10000000000 }
-      preview_vi: "Soạn nháp quyết toán {household_name}, vụ {season_code}: bán {sales_vnd}, lãi {interest_vnd}, phí {service_fee_vnd}, nợ gốc {principal_vnd}; {principal_note}"
+          service_fee_vnd: { type: integer, minimum: 0, maximum: 10000000000 }
+          basis_digest: { type: string, minLength: 64, maxLength: 64 }
+          as_of: { type: string, minLength: 10, maxLength: 10 }
+      preview_vi: "Phát hành quyết toán {household_name}, vụ {season_code}: bán {sales_vnd}, nợ {principal_vnd}, lãi {interest_vnd}, phí {service_fee_vnd}, thực lĩnh {net_vnd}"
+events:
+  receive:
+    - { name: dragon-fruit-intake, on: [app.dragon-fruit.intake.confirmed, app.dragon-fruit.intake.voided], path: /events/dragon-fruit-intake }
+    - { name: dragon-fruit-lighting, on: [app.dragon-fruit.lighting.advanced], path: /events/dragon-fruit-lighting }
+    - { name: finance-loans, on: ["app.coop-finance.loan.*"], path: /events/finance-loans }
+reads:
+  provide:
+    - { name: settlement-offset, path: /internal/reads/settlement-offset }
+    - { name: seasons, path: /internal/reads/seasons }
+  use:
+    - { app: dragon-fruit, name: ticket-amount }
+    - { app: dragon-fruit, name: lighting-cost }
+    - { app: coop-finance, name: disbursement }
+    - { app: coop-finance, name: repayment }
+    - { app: coop-finance, name: loan-balance }
 menu:
   - { label: Sổ cái HTX, path: /postings, roles: [manager, accountant] }
   - { label: Quyết toán vụ, path: /settlements, roles: [manager, accountant] }
+  - { label: Lịch vụ, path: /seasons, roles: [manager, accountant] }
+  - { label: Chứng từ chưa gán hộ, path: /unassigned, roles: [manager, accountant] }
   - { label: Phân phối thu nhập, path: /distributions, roles: [manager, accountant] }
   - { label: Ban kiểm soát, path: /supervisors, roles: [manager] }
   - { label: Quyết toán và lợi ích, path: /mine, roles: [farmer] }
@@ -58,13 +79,16 @@ store:
 
     Phân phối thu nhập cuối năm (Điều 86 Luật HTX 2023 theo cách đặc tả đọc, chưa được xác nhận): trích quỹ từ kết quả nội bộ, chia phần còn lại theo mức độ sử dụng dịch vụ, khớp đến từng đồng; kết quả bên ngoài không chia. Ban kiểm soát kiểm tra (không phải người lập, không phải trưởng HTX), trưởng HTX ghi số biên bản Đại hội duyệt; thành viên xem phiếu lợi ích của hộ mình.
 
-    Hiện số liệu ghi tay; khi lõi có hàng đợi sự kiện, lô bán chung và khoản giải ngân sẽ tự vào sổ.
+    Phiếu cân, tạm ứng điện (dragon-fruit) và giải ngân, trả nợ (coop-finance) tự vào sổ qua sự kiện của lõi; huỷ phiếu cân là bút toán đảo. Chứng từ chưa có hộ chờ kế toán gán. Vụ do kế toán khai trong Lịch vụ. Cuối vụ, trợ lý AI đề xuất phát hành quyết toán; kế toán hoặc trưởng HTX duyệt từng bảng, có thể sửa phí dịch vụ. Phát hành xong, bút toán bù trừ nợ được ghi và coop-finance ghi trả nợ bù trừ.
   data:
     - Sổ cái (ngày, nội bộ hay bên ngoài, loại, thành viên, số tiền, giá trị sử dụng dịch vụ, chứng từ)
     - Quyết toán vụ (thành viên, vụ, tiền bán, nợ gốc, lãi, phí, thực lĩnh, hạn trả)
+    - Lịch vụ (mã, tên, ngày bắt đầu và kết thúc), chứng từ chưa gán hộ (mã chứng từ, số tiền, ngày)
     - Ban kiểm soát (thành viên được chỉ định)
     - Phân phối thu nhập (năm, kết quả, trích quỹ, phần chia từng thành viên, người kiểm tra, biên bản Đại hội)
   personal_data: Tên thành viên trên bút toán, bảng quyết toán và phiếu lợi ích; mã tài khoản của thành viên Ban kiểm soát; tên người lập và người kiểm tra. Thành viên chỉ xem quyết toán và phiếu lợi ích của hộ mình.
   core_reads:
     - Danh sách nông hộ của HTX qua Hasura, bằng token của người dùng
+    - Đọc phiếu cân, chi phí điện, khoản giải ngân, trả nợ và dư nợ từ các ứng dụng khác qua route đọc nội bộ của lõi
+    - Nhận sự kiện phiếu cân, tạm ứng điện, giải ngân và trả nợ; phát sự kiện settlement.issued
     - Ghi sự kiện phát hành quyết toán và Đại hội duyệt phân phối vào chuỗi kiểm toán

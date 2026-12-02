@@ -28,11 +28,26 @@ type fakeStore struct {
 	distributions map[string][]Distribution
 	lines         map[string][]Line
 	nextID        int
+	seasons       map[string][]Season
+	received      map[string]map[int64]bool
+	unassigned    map[string][]*fakeUnassigned
+	events        map[string][]*fakeEvent
+}
+
+type fakeUnassigned struct {
+	Unassigned
+	assigned, voided bool
+}
+
+type fakeEvent struct {
+	OutEvent
+	sent bool
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{postings: map[string][]Posting{}, settlements: map[string][]Settlement{}, supervisors: map[string][]Supervisor{},
-		distributions: map[string][]Distribution{}, lines: map[string][]Line{}}
+		distributions: map[string][]Distribution{}, lines: map[string][]Line{}, seasons: map[string][]Season{},
+		received: map[string]map[int64]bool{}, unassigned: map[string][]*fakeUnassigned{}, events: map[string][]*fakeEvent{}}
 }
 
 func (s *fakeStore) id() string {
@@ -64,7 +79,7 @@ func (s *fakeStore) ListPostings(_ context.Context, htx string, year, limit int)
 func (s *fakeStore) YearResults(_ context.Context, htx string, year int) (int64, int64, error) {
 	var in, ex int64
 	for _, p := range s.postings[htx] {
-		if p.PostedOn.Year() != year {
+		if p.PostedOn.Year() != year || debtKindLabels[p.Kind] != "" {
 			continue
 		}
 		if p.Scope == "INTERNAL" {
@@ -80,7 +95,7 @@ func (s *fakeStore) YearUsage(_ context.Context, htx string, year int) ([]Usage,
 	by := map[string]*Usage{}
 	var ids []string
 	for _, p := range s.postings[htx] {
-		if p.PostedOn.Year() != year || p.Scope != "INTERNAL" || p.HouseholdID == "" {
+		if p.PostedOn.Year() != year || p.Scope != "INTERNAL" || p.HouseholdID == "" || debtKindLabels[p.Kind] != "" {
 			continue
 		}
 		if by[p.HouseholdID] == nil {
@@ -108,37 +123,32 @@ func (s *fakeStore) FindSettlement(_ context.Context, htx, household, season str
 	return Settlement{}, false, nil
 }
 
-// seasonTotals follows the SQL: internal postings of the pair, by kind, a negative total counts 0.
-func (s *fakeStore) seasonTotals(htx, household, season string) (SeasonTotals, bool) {
-	t, found := SeasonTotals{HouseholdID: household, SeasonCode: season}, false
-	sums := map[string]int64{}
+func (s *fakeStore) SeasonPostings(_ context.Context, htx, household, season string) ([]Posting, error) {
+	var out []Posting
 	for _, p := range s.postings[htx] {
-		if p.Scope == "INTERNAL" && p.HouseholdID == household && p.SeasonCode == season && season != "" {
-			found, t.HouseholdName = true, p.HouseholdName
-			sums[p.Kind] += p.AmountVND
+		if p.Scope == "INTERNAL" && p.HouseholdID == household && p.SeasonCode == season && (p.Kind == "SALE" || p.Kind == "SERVICE_FEE") {
+			out = append(out, p)
 		}
 	}
-	t.SalesVND, t.InterestVND, t.ServiceFeeVND = max(sums["SALE"], 0), max(sums["INTEREST"], 0), max(sums["SERVICE_FEE"], 0)
-	return t, found
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
 }
 
-func (s *fakeStore) SeasonTotals(_ context.Context, htx, household, season string) (SeasonTotals, bool, error) {
-	t, found := s.seasonTotals(htx, household, season)
-	return t, found, nil
-}
-
-func (s *fakeStore) SeasonCandidates(ctx context.Context, htx string, limit int) ([]SeasonTotals, error) {
+func (s *fakeStore) SeasonCandidates(ctx context.Context, htx string, before time.Time, limit int) ([]SeasonPair, error) {
 	seen := map[[2]string]bool{}
-	var out []SeasonTotals
+	var out []SeasonPair
 	for _, p := range s.postings[htx] {
 		pair := [2]string{p.SeasonCode, p.HouseholdID}
-		if p.Scope != "INTERNAL" || p.SeasonCode == "" || seen[pair] {
+		if p.Scope != "INTERNAL" || p.SeasonCode == "" || p.HouseholdID == "" || seen[pair] {
 			continue
 		}
+		ended := false
+		for _, se := range s.seasons[htx] {
+			ended = ended || (se.Code == p.SeasonCode && se.EndsOn.Before(before))
+		}
 		seen[pair] = true
-		if _, exists, _ := s.FindSettlement(ctx, htx, p.HouseholdID, p.SeasonCode); !exists {
-			t, _ := s.seasonTotals(htx, p.HouseholdID, p.SeasonCode)
-			out = append(out, t)
+		if _, exists, _ := s.FindSettlement(ctx, htx, p.HouseholdID, p.SeasonCode); !exists && ended {
+			out = append(out, SeasonPair{HouseholdID: p.HouseholdID, HouseholdName: p.HouseholdName, SeasonCode: p.SeasonCode})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -148,6 +158,193 @@ func (s *fakeStore) SeasonCandidates(ctx context.Context, htx string, limit int)
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+func (s *fakeStore) FindSettlementByID(_ context.Context, htx, id string) (Settlement, bool, error) {
+	for _, o := range s.settlements[htx] {
+		if o.ID == id {
+			return o, true, nil
+		}
+	}
+	return Settlement{}, false, nil
+}
+
+// CreateIssuedSettlement follows the SQL: nothing is kept when finish fails or the member has a row for the season.
+func (s *fakeStore) CreateIssuedSettlement(_ context.Context, htx string, st Settlement, on time.Time, finish func(id string) (IssueExtras, error)) (Settlement, bool, error) {
+	for _, o := range s.settlements[htx] {
+		if o.HouseholdID == st.HouseholdID && o.SeasonCode == st.SeasonCode {
+			return Settlement{}, false, nil
+		}
+	}
+	id := s.id()
+	extras, err := finish(id)
+	if err != nil {
+		return Settlement{}, false, err
+	}
+	due := on.AddDate(0, 0, 7)
+	st.ID, st.Status, st.IssuedOn, st.DueOn = id, "ISSUED", &on, &due
+	s.settlements[htx] = append(s.settlements[htx], st)
+	for _, p := range extras.Offsets {
+		s.insert(htx, p)
+	}
+	s.events[htx] = append(s.events[htx], &fakeEvent{OutEvent: extras.Event})
+	return st, true, nil
+}
+
+// insert is insertPosting: a source already posted or a posting already reversed is left alone; a new posting marks an issued settlement.
+func (s *fakeStore) insert(htx string, p Posting) bool {
+	for _, o := range s.postings[htx] {
+		if (p.SourceRef != "" && o.SourceApp == p.SourceApp && o.SourceRef == p.SourceRef) || (p.ReversesID != "" && o.ReversesID == p.ReversesID) {
+			return false
+		}
+	}
+	p.ID, p.Scope = s.id(), "INTERNAL"
+	if p.HouseholdName == "" {
+		for _, o := range s.postings[htx] {
+			if o.HouseholdID == p.HouseholdID && o.HouseholdName != "" {
+				p.HouseholdName = o.HouseholdName
+			}
+		}
+	}
+	s.postings[htx] = append(s.postings[htx], p)
+	if p.SeasonCode != "" && p.SourceApp != "coop-ledger" {
+		for i, st := range s.settlements[htx] {
+			if st.HouseholdID == p.HouseholdID && st.SeasonCode == p.SeasonCode && (st.Status == "ISSUED" || st.Status == "PAID") {
+				s.settlements[htx][i].ChangedAfter = true
+			}
+		}
+	}
+	return true
+}
+
+func (s *fakeStore) EventReceived(_ context.Context, htx string, id int64) (bool, error) {
+	return s.received[htx][id], nil
+}
+
+func (s *fakeStore) ApplyEvent(_ context.Context, htx string, id int64, topic string, eff Effect) (bool, error) {
+	if s.received[htx] == nil {
+		s.received[htx] = map[int64]bool{}
+	}
+	if s.received[htx][id] {
+		return false, nil
+	}
+	s.received[htx][id] = true
+	switch {
+	case eff.Posting != nil:
+		s.insert(htx, *eff.Posting)
+	case eff.Park != nil:
+		for _, u := range s.unassigned[htx] {
+			if u.SourceApp == eff.Park.SourceApp && u.SourceRef == eff.Park.SourceRef {
+				return true, nil
+			}
+		}
+		u := *eff.Park
+		u.ID, u.Topic = s.id(), topic
+		s.unassigned[htx] = append(s.unassigned[htx], &fakeUnassigned{Unassigned: u})
+	case eff.Void != nil:
+		for _, o := range s.postings[htx] {
+			if o.SourceApp == eff.Void.SourceApp && o.SourceRef == eff.Void.OriginalRef && o.HouseholdID != "" {
+				s.insert(htx, reversalOf(o, *eff.Void))
+				return true, nil
+			}
+		}
+		for _, u := range s.unassigned[htx] {
+			if u.SourceApp == eff.Void.SourceApp && u.SourceRef == eff.Void.OriginalRef && !u.assigned {
+				u.voided = true
+			}
+		}
+	}
+	return true, nil
+}
+
+func (s *fakeStore) SeasonOn(_ context.Context, htx string, day time.Time) (string, error) {
+	for _, se := range s.seasons[htx] {
+		if !day.Before(se.StartsOn) && !day.After(se.EndsOn) {
+			return se.Code, nil
+		}
+	}
+	return "", nil
+}
+
+func (s *fakeStore) ListSeasons(_ context.Context, htx string) ([]Season, error) {
+	return append([]Season(nil), s.seasons[htx]...), nil
+}
+
+func (s *fakeStore) AddSeason(_ context.Context, htx string, se Season) error {
+	for _, o := range s.seasons[htx] {
+		if o.Code == se.Code {
+			return errDuplicate
+		}
+		if !o.StartsOn.After(se.EndsOn) && !o.EndsOn.Before(se.StartsOn) {
+			return errOverlap
+		}
+	}
+	s.seasons[htx] = append(s.seasons[htx], se)
+	return nil
+}
+
+func (s *fakeStore) DeleteSeason(_ context.Context, htx, code string) error {
+	var keep []Season
+	for _, o := range s.seasons[htx] {
+		if o.Code != code {
+			keep = append(keep, o)
+		}
+	}
+	s.seasons[htx] = keep
+	return nil
+}
+
+func (s *fakeStore) ListUnassigned(_ context.Context, htx string) ([]Unassigned, error) {
+	var out []Unassigned
+	for _, u := range s.unassigned[htx] {
+		if !u.assigned && !u.voided {
+			out = append(out, u.Unassigned)
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) AssignDocument(ctx context.Context, htx, id, household, name, by string) (bool, error) {
+	for _, u := range s.unassigned[htx] {
+		if u.ID == id && !u.assigned && !u.voided {
+			u.assigned = true
+			if u.SeasonCode == "" {
+				u.SeasonCode, _ = s.SeasonOn(ctx, htx, u.PostedOn)
+			}
+			s.insert(htx, assignedPosting(u.Unassigned, household, name, by))
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *fakeStore) UnsentEvents(_ context.Context, htx string, limit int) ([]OutEvent, error) {
+	var out []OutEvent
+	for _, e := range s.events[htx] {
+		if !e.sent && len(out) < limit {
+			e.OutEvent.ID = e.Subject
+			out = append(out, e.OutEvent)
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) MarkEventSent(_ context.Context, htx, id string, _ int64) error {
+	for _, e := range s.events[htx] {
+		if e.Subject == id {
+			e.sent = true
+		}
+	}
+	return nil
+}
+
+func (s *fakeStore) MarkEventFailed(_ context.Context, htx, id, _ string) error {
+	for _, e := range s.events[htx] {
+		if e.Subject == id {
+			e.Attempts++
+		}
+	}
+	return nil
 }
 
 func (s *fakeStore) CreateSettlement(_ context.Context, htx string, st Settlement) (string, error) {
@@ -332,6 +529,31 @@ type fakeCore struct {
 	failHouseholds error
 	audits         []fakeAudit
 	failAudit      error
+	reads          map[string]map[string]any // "provider/name?query" to the answer
+	readErrs       map[string]error
+	readCalls      []string
+	emitted        []string // topic and subject of each event sent
+	failEmit       error
+}
+
+func (c *fakeCore) Read(_ context.Context, htx, provider, name string, query url.Values) (map[string]any, error) {
+	key := provider + "/" + name + "?" + query.Encode()
+	c.readCalls = append(c.readCalls, htx+" "+key)
+	if err := c.readErrs[key]; err != nil {
+		return nil, err
+	}
+	if answer, ok := c.reads[key]; ok {
+		return answer, nil
+	}
+	return nil, &CoreError{Status: 404, Code: "not_found"}
+}
+
+func (c *fakeCore) Emit(_ context.Context, _ Caller, topic, subject string, _ map[string]any) (int64, error) {
+	if c.failEmit != nil {
+		return 0, c.failEmit
+	}
+	c.emitted = append(c.emitted, topic+" "+subject)
+	return int64(len(c.emitted)), nil
 }
 
 func (c *fakeCore) RecordAudit(_ context.Context, who Caller, op, subject string, details map[string]any) error {
