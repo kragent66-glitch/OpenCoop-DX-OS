@@ -201,6 +201,11 @@ assert_eq "$(psql_app "select status from platform.app_build_requests where id='
 echo "[builder: build]"
 n=$(stub_calls | python3 -c 'import json,sys; print(sum(1 for c in json.load(sys.stdin) if c["method"] == "sendMediaGroup"))')
 DXOS_BUILDER_TOOL="$BUILDER_TOOL" ./dxos builder --once >>"$WORKER_OUT" 2>&1 || { tail -n 40 "$WORKER_OUT" >&2; fail "./dxos builder --once failed"; }
+if [ "$(psql_app "select status from platform.app_builds where request_id='$REQ'")" != passed ]; then  # say why before failing
+  psql_app "select error_vi from platform.app_build_requests where id='$REQ'" >&2
+  psql_app "select g->>'name' || ': ' || left(g->>'detail_vi', 400) from platform.app_builds b, jsonb_array_elements(b.gates) g where b.request_id='$REQ' and (g->>'ok')::boolean is not true" >&2
+  tail -n 40 "$WORKER_OUT" >&2
+fi
 assert_eq "$(psql_app "select status from platform.app_builds where request_id='$REQ'")" "passed" "the build passed"
 assert_eq "$(psql_app "select (jsonb_array_length(gates) >= 7 and not exists (select 1 from jsonb_array_elements(gates) g where g->>'ok' <> 'true'))::text from platform.app_builds where request_id='$REQ'")" \
   "true" "every gate is green (at least seven)"
