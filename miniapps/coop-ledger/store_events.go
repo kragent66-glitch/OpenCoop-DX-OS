@@ -31,19 +31,23 @@ WHERE htx_code = $1 AND source_app = $2 AND source_ref = $3 AND household_id IS 
 	sqlVoidParked   = `UPDATE unassigned_documents SET voided_at = now() WHERE htx_code = $1 AND source_app = $2 AND source_ref = $3 AND assigned_at IS NULL AND voided_at IS NULL`
 	sqlParkDocument = `INSERT INTO unassigned_documents (htx_code, source_app, source_ref, topic, kind, amount_vnd, posted_on, season_code)
 VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8) ON CONFLICT DO NOTHING`
-	sqlMarkChanged    = `UPDATE settlements SET changed_after_issue = true WHERE htx_code = $1 AND household_id = $2 AND season_code = $3 AND status IN ('ISSUED', 'PAID')`
-	sqlSeasonOn       = `SELECT code FROM seasons WHERE htx_code = $1 AND $2::date BETWEEN starts_on AND ends_on`
-	sqlListSeasons    = `SELECT code, name, starts_on, ends_on FROM seasons WHERE htx_code = $1 ORDER BY starts_on DESC`
-	sqlSeasonLock     = `SELECT pg_advisory_xact_lock(hashtext($1))`
-	sqlSeasonClash    = `SELECT EXISTS (SELECT 1 FROM seasons WHERE htx_code = $1 AND starts_on <= $3::date AND ends_on >= $2::date)`
-	sqlAddSeason      = `INSERT INTO seasons (htx_code, code, name, starts_on, ends_on) VALUES ($1, $2, $3, $4::date, $5::date)`
+	sqlMarkChanged = `UPDATE settlements SET changed_after_issue = true WHERE htx_code = $1 AND household_id = $2 AND season_code = $3 AND status IN ('ISSUED', 'PAID')`
+	sqlSeasonOn    = `SELECT code FROM seasons WHERE htx_code = $1 AND $2::date BETWEEN starts_on AND ends_on`
+	sqlListSeasons = `SELECT code, name, starts_on, ends_on FROM seasons WHERE htx_code = $1 ORDER BY starts_on DESC`
+	sqlSeasonLock  = `SELECT pg_advisory_xact_lock(hashtext($1))`
+	sqlSeasonClash = `SELECT EXISTS (SELECT 1 FROM seasons WHERE htx_code = $1 AND starts_on <= $3::date AND ends_on >= $2::date)`
+	sqlAddSeason   = `INSERT INTO seasons (htx_code, code, name, starts_on, ends_on) VALUES ($1, $2, $3, $4::date, $5::date)`
+	sqlSeasonInUse = `SELECT EXISTS (SELECT 1 FROM postings WHERE htx_code = $1 AND season_code = $2) OR EXISTS (SELECT 1 FROM settlements WHERE htx_code = $1 AND season_code = $2)`
+	// sqlMemberLock serialises everything that writes the postings of one member: a posting and an issued settlement never
+	// interleave. Like sqlSeasonLock it reads no table, so it is not in allSQL.
+	sqlMemberLock     = `SELECT pg_advisory_xact_lock(hashtext($1::text || '|' || $2::text))`
 	sqlDeleteSeason   = `DELETE FROM seasons WHERE htx_code = $1 AND code = $2`
 	sqlListUnassigned = `SELECT id::text, source_app, source_ref, topic, kind, amount_vnd, posted_on, season_code FROM unassigned_documents
 WHERE htx_code = $1 AND assigned_at IS NULL AND voided_at IS NULL ORDER BY created_at, id`
 	sqlAssignDocument = `UPDATE unassigned_documents SET assigned_at = now() WHERE htx_code = $1 AND id = $2::uuid AND assigned_at IS NULL AND voided_at IS NULL
 RETURNING source_app, source_ref, topic, kind, amount_vnd, posted_on, season_code`
-	sqlInsertIssued = `INSERT INTO settlements (htx_code, household_id, household_name, season_code, sales_vnd, principal_vnd, interest_vnd, service_fee_vnd, net_vnd, created_by_name, advances_vnd, status, issued_on, due_on)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'ISSUED', $12::date, $12::date + 7) ON CONFLICT (htx_code, household_id, season_code) DO NOTHING RETURNING id::text`
+	sqlInsertIssued = `INSERT INTO settlements (htx_code, household_id, household_name, season_code, sales_vnd, principal_vnd, interest_vnd, service_fee_vnd, net_vnd, created_by_name, advances_vnd, status, issued_on, due_on, basis_as_of)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'ISSUED', $12::date, $12::date + 7, $13::date) ON CONFLICT (htx_code, household_id, season_code) DO NOTHING RETURNING id::text`
 	sqlEnqueueEvent = `INSERT INTO pending_events (htx_code, topic, subject, payload) VALUES ($1, $2, $3, $4::jsonb) ON CONFLICT (htx_code, topic, subject) DO NOTHING`
 	sqlUnsentEvents = `SELECT id::text, topic, subject, payload, attempts FROM pending_events
 WHERE htx_code = $1 AND sent_at IS NULL AND attempts < $2 ORDER BY created_at, id LIMIT $3`
@@ -53,7 +57,7 @@ WHERE htx_code = $1 AND sent_at IS NULL AND attempts < $2 ORDER BY created_at, i
 
 func init() {
 	allSQL = append(allSQL, sqlEventReceived, sqlRecordEvent, sqlInsertEventPosting, sqlOriginalPosting, sqlVoidParked, sqlParkDocument, sqlMarkChanged,
-		sqlSeasonOn, sqlListSeasons, sqlSeasonClash, sqlAddSeason, sqlDeleteSeason, sqlListUnassigned, sqlAssignDocument, sqlInsertIssued,
+		sqlSeasonOn, sqlListSeasons, sqlSeasonClash, sqlSeasonInUse, sqlAddSeason, sqlDeleteSeason, sqlListUnassigned, sqlAssignDocument, sqlInsertIssued,
 		sqlEnqueueEvent, sqlUnsentEvents, sqlMarkEventSent, sqlMarkEventFailed)
 }
 
@@ -66,6 +70,11 @@ func (s *PgStore) EventReceived(ctx context.Context, htx string, eventID int64) 
 // insertPosting writes one posting of a document inside tx; a source already posted is left alone. It marks the member's
 // settlement of the season "changed after issue" when the posting is new and the settlement was already issued.
 func insertPosting(ctx context.Context, tx pgx.Tx, htx string, p Posting) error {
+	if p.HouseholdID != "" { // the same lock as the issue of a settlement: no posting slips in between its check and its write
+		if _, err := tx.Exec(ctx, sqlMemberLock, htx, p.HouseholdID); err != nil {
+			return err
+		}
+	}
 	tag, err := tx.Exec(ctx, sqlInsertEventPosting, htx, p.PostedOn.Format(dateLayout), p.Kind, p.HouseholdID, p.HouseholdName, p.AmountVND,
 		p.SourceApp, p.SourceRef, p.Note, p.CreatedByName, p.SeasonCode, p.ReversesID)
 	if err != nil || tag.RowsAffected() == 0 || p.SeasonCode == "" || p.SourceApp == "coop-ledger" {
@@ -103,16 +112,31 @@ func (s *PgStore) ApplyEvent(ctx context.Context, htx string, eventID int64, top
 // voidDocument reverses the posting the void names, once: the same amount with the opposite sign, the same member, day
 // and season. A document still waiting for a member is cancelled. A document the ledger never saw leaves nothing.
 func voidDocument(ctx context.Context, tx pgx.Tx, htx string, v Void) error {
-	var o Posting
-	err := tx.QueryRow(ctx, sqlOriginalPosting, htx, v.SourceApp, v.OriginalRef).Scan(&o.ID, &o.PostedOn, &o.Kind, &o.HouseholdID, &o.HouseholdName, &o.AmountVND, &o.SeasonCode)
-	if errors.Is(err, pgx.ErrNoRows) {
-		_, err = tx.Exec(ctx, sqlVoidParked, htx, v.SourceApp, v.OriginalRef)
-		return err
-	}
+	o, found, err := originalPosting(ctx, tx, htx, v)
 	if err != nil {
 		return err
 	}
+	if !found {
+		// The UPDATE waits for an assignment that holds the parked row; when it finds the row taken (0 rows), the posting
+		// of that assignment is committed and is looked up again, so the void never misses it.
+		tag, err := tx.Exec(ctx, sqlVoidParked, htx, v.SourceApp, v.OriginalRef)
+		if err != nil || tag.RowsAffected() > 0 {
+			return err
+		}
+		if o, found, err = originalPosting(ctx, tx, htx, v); err != nil || !found {
+			return err
+		}
+	}
 	return insertPosting(ctx, tx, htx, reversalOf(o, v))
+}
+
+func originalPosting(ctx context.Context, tx pgx.Tx, htx string, v Void) (Posting, bool, error) {
+	var o Posting
+	err := tx.QueryRow(ctx, sqlOriginalPosting, htx, v.SourceApp, v.OriginalRef).Scan(&o.ID, &o.PostedOn, &o.Kind, &o.HouseholdID, &o.HouseholdName, &o.AmountVND, &o.SeasonCode)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Posting{}, false, nil
+	}
+	return o, err == nil, err
 }
 
 func (s *PgStore) SeasonOn(ctx context.Context, htx string, day time.Time) (string, error) {
@@ -162,6 +186,13 @@ func (s *PgStore) AddSeason(ctx context.Context, htx string, se Season) error {
 }
 
 func (s *PgStore) DeleteSeason(ctx context.Context, htx, code string) error {
+	var used bool
+	if err := s.pool.QueryRow(ctx, sqlSeasonInUse, htx, code).Scan(&used); err != nil {
+		return err
+	}
+	if used {
+		return errInUse
+	}
 	_, err := s.pool.Exec(ctx, sqlDeleteSeason, htx, code)
 	return err
 }
@@ -203,25 +234,32 @@ func (s *PgStore) AssignDocument(ctx context.Context, htx, id, household, name, 
 	return true, tx.Commit(ctx)
 }
 
-func (s *PgStore) CreateIssuedSettlement(ctx context.Context, htx string, st Settlement, on time.Time, finish func(id string) (IssueExtras, error)) (Settlement, bool, error) {
+func (s *PgStore) CreateIssuedSettlement(ctx context.Context, htx string, st Settlement, on time.Time, basisIDs []string, build func(id string) IssueExtras, record func(id string) error) (Settlement, bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Settlement{}, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, sqlMemberLock, htx, st.HouseholdID); err != nil {
+		return Settlement{}, false, err
+	}
+	current, err := seasonPostings(ctx, tx, htx, st.HouseholdID, st.SeasonCode)
+	if err != nil {
+		return Settlement{}, false, err
+	}
+	if !sameIDs(current, basisIDs) {
+		return Settlement{}, false, errBasisChanged
+	}
 	var id string
 	err = tx.QueryRow(ctx, sqlInsertIssued, htx, st.HouseholdID, st.HouseholdName, st.SeasonCode, st.SalesVND, st.PrincipalVND, st.InterestVND,
-		st.ServiceFeeVND, st.NetVND, st.CreatedByName, st.AdvancesVND, on.Format(dateLayout)).Scan(&id)
+		st.ServiceFeeVND, st.NetVND, st.CreatedByName, st.AdvancesVND, on.Format(dateLayout), st.BasisAsOf.Format(dateLayout)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Settlement{}, false, nil // the member has a settlement for the season already
 	}
 	if err != nil {
 		return Settlement{}, false, err
 	}
-	extras, err := finish(id)
-	if err != nil {
-		return Settlement{}, false, err
-	}
+	extras := build(id)
 	for _, p := range extras.Offsets {
 		if err := insertPosting(ctx, tx, htx, p); err != nil {
 			return Settlement{}, false, err
@@ -234,6 +272,9 @@ func (s *PgStore) CreateIssuedSettlement(ctx context.Context, htx string, st Set
 	if _, err := tx.Exec(ctx, sqlEnqueueEvent, htx, extras.Event.Topic, extras.Event.Subject, string(raw)); err != nil {
 		return Settlement{}, false, err
 	}
+	if err := record(id); err != nil { // the audit event goes last, so nothing waits on the core while rows are locked longer than needed
+		return Settlement{}, false, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Settlement{}, false, err
 	}
@@ -241,6 +282,23 @@ func (s *PgStore) CreateIssuedSettlement(ctx context.Context, htx string, st Set
 	due := on.AddDate(0, 0, 7)
 	st.DueOn = &due
 	return st, true, nil
+}
+
+// sameIDs says whether the postings are exactly the ids (the approver's basis).
+func sameIDs(postings []Posting, ids []string) bool {
+	if len(postings) != len(ids) {
+		return false
+	}
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	for _, p := range postings {
+		if !want[p.ID] {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *PgStore) UnsentEvents(ctx context.Context, htx string, limit int) ([]OutEvent, error) {

@@ -123,10 +123,23 @@ func (s *fakeStore) FindSettlement(_ context.Context, htx, household, season str
 	return Settlement{}, false, nil
 }
 
+// inSeason follows the SQL: the posting names the season, or names none and its day falls in the season's days.
+func (s *fakeStore) inSeason(htx string, p Posting, season string) bool {
+	if p.SeasonCode == season {
+		return true
+	}
+	for _, se := range s.seasons[htx] {
+		if p.SeasonCode == "" && se.Code == season && !p.PostedOn.Before(se.StartsOn) && !p.PostedOn.After(se.EndsOn) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *fakeStore) SeasonPostings(_ context.Context, htx, household, season string) ([]Posting, error) {
 	var out []Posting
 	for _, p := range s.postings[htx] {
-		if p.Scope == "INTERNAL" && p.HouseholdID == household && p.SeasonCode == season && (p.Kind == "SALE" || p.Kind == "SERVICE_FEE") {
+		if p.Scope == "INTERNAL" && p.HouseholdID == household && s.inSeason(htx, p, season) {
 			out = append(out, p)
 		}
 	}
@@ -135,20 +148,20 @@ func (s *fakeStore) SeasonPostings(_ context.Context, htx, household, season str
 }
 
 func (s *fakeStore) SeasonCandidates(ctx context.Context, htx string, before time.Time, limit int) ([]SeasonPair, error) {
-	seen := map[[2]string]bool{}
 	var out []SeasonPair
-	for _, p := range s.postings[htx] {
-		pair := [2]string{p.SeasonCode, p.HouseholdID}
-		if p.Scope != "INTERNAL" || p.SeasonCode == "" || p.HouseholdID == "" || seen[pair] {
+	for _, se := range s.seasons[htx] {
+		if !se.EndsOn.Before(before) {
 			continue
 		}
-		ended := false
-		for _, se := range s.seasons[htx] {
-			ended = ended || (se.Code == p.SeasonCode && se.EndsOn.Before(before))
-		}
-		seen[pair] = true
-		if _, exists, _ := s.FindSettlement(ctx, htx, p.HouseholdID, p.SeasonCode); !exists && ended {
-			out = append(out, SeasonPair{HouseholdID: p.HouseholdID, HouseholdName: p.HouseholdName, SeasonCode: p.SeasonCode})
+		seen := map[string]bool{}
+		for _, p := range s.postings[htx] {
+			if p.Scope != "INTERNAL" || p.HouseholdID == "" || seen[p.HouseholdID] || !s.inSeason(htx, p, se.Code) {
+				continue
+			}
+			seen[p.HouseholdID] = true
+			if _, exists, _ := s.FindSettlement(ctx, htx, p.HouseholdID, se.Code); !exists {
+				out = append(out, SeasonPair{HouseholdID: p.HouseholdID, HouseholdName: p.HouseholdName, SeasonCode: se.Code})
+			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -169,16 +182,20 @@ func (s *fakeStore) FindSettlementByID(_ context.Context, htx, id string) (Settl
 	return Settlement{}, false, nil
 }
 
-// CreateIssuedSettlement follows the SQL: nothing is kept when finish fails or the member has a row for the season.
-func (s *fakeStore) CreateIssuedSettlement(_ context.Context, htx string, st Settlement, on time.Time, finish func(id string) (IssueExtras, error)) (Settlement, bool, error) {
+// CreateIssuedSettlement follows the SQL: nothing is kept when the basis moved, record fails or the member has a row for the season.
+func (s *fakeStore) CreateIssuedSettlement(ctx context.Context, htx string, st Settlement, on time.Time, basisIDs []string, build func(id string) IssueExtras, record func(id string) error) (Settlement, bool, error) {
+	current, _ := s.SeasonPostings(ctx, htx, st.HouseholdID, st.SeasonCode)
+	if !sameIDs(current, basisIDs) {
+		return Settlement{}, false, errBasisChanged
+	}
 	for _, o := range s.settlements[htx] {
 		if o.HouseholdID == st.HouseholdID && o.SeasonCode == st.SeasonCode {
 			return Settlement{}, false, nil
 		}
 	}
 	id := s.id()
-	extras, err := finish(id)
-	if err != nil {
+	extras := build(id)
+	if err := record(id); err != nil {
 		return Settlement{}, false, err
 	}
 	due := on.AddDate(0, 0, 7)
@@ -284,6 +301,16 @@ func (s *fakeStore) AddSeason(_ context.Context, htx string, se Season) error {
 }
 
 func (s *fakeStore) DeleteSeason(_ context.Context, htx, code string) error {
+	for _, p := range s.postings[htx] {
+		if p.SeasonCode == code {
+			return errInUse
+		}
+	}
+	for _, st := range s.settlements[htx] {
+		if st.SeasonCode == code {
+			return errInUse
+		}
+	}
 	var keep []Season
 	for _, o := range s.seasons[htx] {
 		if o.Code != code {

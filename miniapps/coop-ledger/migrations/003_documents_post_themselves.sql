@@ -78,3 +78,5 @@ CREATE INDEX pending_events_unsent ON pending_events (htx_code, created_at) WHER
 ALTER TABLE settlements ADD COLUMN advances_vnd bigint NOT NULL DEFAULT 0;
 ALTER TABLE settlements ADD CONSTRAINT settlements_advances_check CHECK (advances_vnd >= 0 AND advances_vnd <= principal_vnd);
 ALTER TABLE settlements ADD COLUMN changed_after_issue boolean NOT NULL DEFAULT false;
+-- The day the loan balance of an AI-issued settlement was read: coop-finance dates its offset repayment at that day.
+ALTER TABLE settlements ADD COLUMN basis_as_of date NULL;
