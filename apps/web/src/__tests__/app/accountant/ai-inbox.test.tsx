@@ -20,8 +20,8 @@ const moneyItem = makeItem({
   titleVi: 'Soạn quyết toán cho hộ Lan',
   risk: 'medium',
   money: true,
-  editableFields: ['principal_vnd'],
-  payload: { principal_vnd: '1000000' },
+  editableFields: ['service_fee_vnd'],
+  payload: { service_fee_vnd: '1000000' },
 })
 
 const asAccountant = () => (auth as jest.Mock).mockResolvedValue({ user: { id: 'u1', role: 'accountant', htxCode: 'TC' } })
@@ -54,7 +54,7 @@ describe('accountant AI inbox', () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/api/agent/campaigns'))).toBe(false)
   })
 
-  test('the accountant can edit the principal and approve', async () => {
+  test('the accountant can edit the service fee and approve', async () => {
     let body: unknown
     mockApi((url, init) => {
       if (init?.method === 'POST') {
@@ -65,7 +65,7 @@ describe('accountant AI inbox', () => {
     })
     render(await AccountantAiInboxPage({}))
     fireEvent.click(await screen.findByRole('button', { name: 'Sửa rồi duyệt' }))
-    fireEvent.change(screen.getByLabelText('Số tiền gốc (VND)'), { target: { value: '1500000' } })
+    fireEvent.change(screen.getByLabelText('Phí dịch vụ (VND)'), { target: { value: '1500000' } })
     fireEvent.click(screen.getByRole('button', { name: 'Duyệt bản đã sửa' }))
     await waitFor(() => expect(body).toBeDefined())
     expect(JSON.stringify(body)).toContain('1500000')

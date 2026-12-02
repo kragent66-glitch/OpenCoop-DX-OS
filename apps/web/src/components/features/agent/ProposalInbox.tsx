@@ -26,6 +26,7 @@ import { ScheduledRunsContext } from './AutoLane'
 import { EvidencePhoto } from './EvidencePhoto'
 import { PolicyChips } from './PolicyChips'
 import { ProposalLanes, RISK_LABEL } from './ProposalLanes'
+import { LOAN_KINDS, LoanFigures, SETTLEMENT_KIND, SettlementFigures } from './MoneyFigures'
 import styles from './ProposalInbox.module.css'
 
 export interface ProposalInboxItem {
@@ -136,7 +137,7 @@ const FIELD_LABEL: Record<string, string> = {
   reason_vi: 'Nội dung lý do gửi nông hộ',
   note_vi: 'Lời nhắn thêm cho nông hộ',
   bulletin_vi: 'Nội dung bản tin',
-  principal_vnd: 'Số tiền gốc (VND)',
+  service_fee_vnd: 'Phí dịch vụ (VND)',
 }
 
 /** Labels that differ for one kind: `note_vi` is a note to households elsewhere and to staff here. */
@@ -774,9 +775,24 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
           </div>
         )}
 
+        {item.kind === SETTLEMENT_KIND && (
+          <div className={styles.section}>
+            <SettlementFigures payload={item.payload} />
+          </div>
+        )}
+        {LOAN_KINDS.includes(item.kind) && (
+          <div className={styles.section}>
+            <LoanFigures payload={item.payload} reasonVi={item.reasonVi} />
+          </div>
+        )}
+
         <div className={styles.section}>
           <h3 className={styles.sectionTitle}>Bằng chứng</h3>
-          <ul className={styles.evidenceList}>
+          <ul
+            className={`${styles.evidenceList} ${item.money ? styles.evidenceScroll : ''}`}
+            aria-label={item.money ? 'Bút toán và chứng từ' : undefined}
+            tabIndex={item.money ? 0 : undefined}
+          >
             {(item.evidence?.rows ?? []).map((row, idx) => {
               if (row.table === 'file') {
                 return (
