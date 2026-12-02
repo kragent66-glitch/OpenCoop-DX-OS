@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Agent A11 (strategy): drafts the cooperative's season plan at the start of a quarter (contract C5 of M11).
 
-The rules set each goal's target from last year's same quarter: up goals grow by 5%, down goals shrink by 10%, and a goal
+The goals are the cooperative's own list from the web (contract C6); with none plannable the run is skipped. The rules set each goal's target from last year's same quarter: up goals grow by 5%, down goals shrink by 10%, and a goal
 with no figure for last year is left out. The LLM only words the priorities and the initiatives; any provider error gives
 one priority per goal, so a plan is never held back by the model. The web stores the draft and opens its `strategy.adopt`
 proposal. A11 never scores itself: reports compare actual figures with last year, not with these targets.
@@ -23,20 +23,13 @@ from .common import RULES_MODEL, RULES_PROVIDER, vn_day
 log = logging.getLogger("dxos_agent")
 
 AGENT_NAME = "strategy"
-PROMPT_VERSION = "m11-a11-v1"
+PROMPT_VERSION = "b4-a11-v1"
 MAX_LISTED = 5
 TEXT_MAX = 160
 REFUSAL_STATUSES = (400, 409, 422)  # the web refused the plan body; the quarter's run is over and nothing is retried
 INITIATIVE_KINDS = ("miniapp", "training", "partner", "expand", "outside")
 GROWTH = 1.05  # up goals: last year's value plus 5%
 CUT = 0.9  # down goals: last year's value minus 10%
-# Mirrors the goal table of the web (contract C2 of M11): key, label_vi, unit_vi, direction, in the order a plan lists them.
-GOALS = (
-    ("yield_kg", "Sản lượng", "kg", "up"),
-    ("journal_on_time_rate", "Nhật ký đúng hạn", "%", "up"),
-    ("diseased_parcel_rate", "Thửa có bệnh", "%", "down"),
-    ("shop_revenue_vnd", "Doanh thu cửa hàng", "đồng", "up"),
-)
 PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "required": ["priorities", "initiatives"],
@@ -55,7 +48,7 @@ PLAN_SCHEMA: dict[str, Any] = {
     },
 }
 SYSTEM_PROMPT = (
-    "Bạn là trợ lý lập kế hoạch mùa vụ cho HTX chè. Dựa trên các mục tiêu và số liệu được cung cấp, nêu tối đa năm ưu tiên "
+    "Bạn là trợ lý lập kế hoạch mùa vụ cho hợp tác xã. Dựa trên các chỉ tiêu (gọi theo nhãn trong dữ liệu) và số liệu được cung cấp, nêu tối đa năm ưu tiên "
     "và tối đa năm sáng kiến phát triển bằng tiếng Việt có dấu, mỗi mục ngắn gọn; không nêu con số nào không có trong dữ liệu. "
     "Loại sáng kiến: miniapp, training, partner, expand, outside (outside là việc ngoài hệ thống như vay vốn, hợp đồng, "
     'quyết định của đại hội xã viên). Trả lời bằng một đối tượng JSON có khóa priorities (danh sách chuỗi) và '
@@ -83,16 +76,20 @@ def _half_up(value: float, digits: int = 0) -> int | float:
     return int(rounded) if digits == 0 else rounded
 
 
-def plan_goals(last_year: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The C5 targets: a goal with no figure for last year is left out, never invented."""
-    goals: list[dict[str, Any]] = []
-    for key, label, unit, direction in GOALS:
-        baseline = last_year.get(key)
+def plan_goals(goals: Sequence[Mapping[str, Any]], last_year: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The targets for the cooperative's own goals (contract C6): a goal with no figure for last year is left out, never invented."""
+    planned: list[dict[str, Any]] = []
+    for goal in goals:
+        baseline = last_year.get(goal["key"])
         if isinstance(baseline, bool) or not isinstance(baseline, (int, float)):
             continue
-        target = _half_up(baseline * GROWTH) if direction == "up" else _half_up(baseline * CUT, 1)
-        goals.append({"key": key, "label_vi": label, "unit_vi": unit, "baseline": baseline, "target": target, "direction": direction})
-    return goals
+        up = goal["direction"] == "up"
+        target = _half_up(baseline * GROWTH) if up else _half_up(baseline * CUT, 1)
+        planned.append({
+            "key": goal["key"], "label_vi": goal["label_vi"], "unit_vi": goal["unit_vi"], "direction": goal["direction"],
+            "cumulative": bool(goal.get("cumulative")), "baseline": baseline, "target": target,
+        })
+    return planned
 
 
 def fallback_priorities(goals: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -111,11 +108,16 @@ def _clean(data: Mapping[str, Any]) -> tuple[list[str], list[dict[str, str]]]:
 
 
 def _messages(season: str, goals: Sequence[Mapping[str, Any]], inputs: Mapping[str, Any]) -> list[LLMMessage]:
-    payload = {
+    payload: dict[str, Any] = {
         "season": season,
         "goals": list(goals),
         "figures": {name: inputs.get(name) for name in ("current", "last_year", "previous")},
     }
+    demand = inputs.get("demand") or {}
+    if demand.get("sessions", 0) > 0:  # customer demand is only worth a section when customers actually chatted this quarter
+        payload["Nhu cầu khách"] = {
+            key: demand.get(key) for key in ("sessions", "complaints", "top_products", "top_intents", "requests_vi")
+        }
     return [
         LLMMessage(role="system", content=SYSTEM_PROMPT),
         LLMMessage(role="user", content=json.dumps(payload, ensure_ascii=False, sort_keys=True)),
@@ -164,9 +166,10 @@ def run_strategy(gateway: CoreGatewayClient, now: datetime, providers: Sequence[
     adopted = inputs.get("adopted") or {}
     if inputs.get("draft_exists") or adopted.get("season") == season:  # no run row and no LLM call, as A9 does for an empty campaign
         return StrategyOutcome(status="skipped", run_id="", plan_id=None)
-    goals = plan_goals(inputs.get("last_year") or {})
-    if not goals and not providers:
-        return StrategyOutcome(status="empty", run_id="", plan_id=None)
+    goals = plan_goals(inputs.get("goals") or [], inputs.get("last_year") or {})
+    if not goals:  # chưa có chỉ tiêu: nothing to plan, so no run row and no LLM call
+        log.info("A11 skipped %s: chưa có chỉ tiêu", season)
+        return StrategyOutcome(status="skipped", run_id="", plan_id=None)
     primary = providers[0] if providers else None
     run_id = gateway.start_run(
         agent=AGENT_NAME,
@@ -177,9 +180,6 @@ def run_strategy(gateway: CoreGatewayClient, now: datetime, providers: Sequence[
         input_hash=sha256_hex(canonical_json({"season": season, "last_year": inputs.get("last_year") or {}})),
     )
     priorities, initiatives, usage = _word(providers, season, goals, inputs)
-    if not goals and not priorities and not initiatives:  # a new cooperative whose model said nothing: no empty plan
-        gateway.finish_run(run_id, status="ok", **usage)
-        return StrategyOutcome(status="empty", run_id=run_id, plan_id=None)
     body = {"season": season, "goals": goals, "priorities": priorities, "initiatives": initiatives, "run_id": run_id}
     try:
         res = gateway.post_strategy_plan(body)
@@ -189,4 +189,6 @@ def run_strategy(gateway: CoreGatewayClient, now: datetime, providers: Sequence[
             return StrategyOutcome(status="refused", run_id=run_id, plan_id=None)
         raise  # 401, 403, 5xx and network errors: the next cycle retries
     gateway.finish_run(run_id, status="ok", **usage)
+    if res.get("dropped"):
+        log.info("A11 %s: goals left out for lack of a baseline: %s", season, ", ".join(map(str, res["dropped"])))
     return StrategyOutcome(status="existing" if res.get("existing") else "posted", run_id=run_id, plan_id=res.get("id"))
