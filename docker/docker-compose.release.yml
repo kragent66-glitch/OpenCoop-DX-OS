@@ -126,7 +126,6 @@ services:
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?Set KEYCLOAK_CLIENT_SECRET in docker/.env.local to a long random value}
       AUTH_URL: ${AUTH_URL:?Set AUTH_URL in docker/.env.local to the public URL of the web app}
       KC_HTTP_ENABLED: "true"
-      KC_PROXY_HEADERS: xforwarded
     command: ["start", "--import-realm"]
     volumes:
       - ./keycloak/production:/opt/keycloak/data/import
