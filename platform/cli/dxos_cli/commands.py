@@ -418,13 +418,14 @@ def _sync_subscriptions(conn: psycopg.Connection, old: dict | None, new: dict | 
     """Make the event box match the manifest: subscribe what `new` declares, drop what only `old` had. Reuses ./dxos events."""
     wanted, had = _subscriptions(new), _subscriptions(old)
     try:
+        # Subscribe first: a failure here leaves every old subscription and cursor in place.
+        for name, (pattern, url) in wanted.items():
+            outbox.subscribe(conn, name, pattern, url)
         for name in had.keys() - wanted.keys():
             try:
                 outbox.unsubscribe(conn, name)
             except outbox.OutboxError:
                 pass  # already gone: remove and upgrade must be safe to run again
-        for name, (pattern, url) in wanted.items():
-            outbox.subscribe(conn, name, pattern, url)
     except (outbox.OutboxError, psycopg.Error) as exc:
         raise InstallError(f"Không đăng ký được workflow hay bên nhận với hộp sự kiện: {exc}") from exc
 

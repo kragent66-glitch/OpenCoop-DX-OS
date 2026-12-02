@@ -31,6 +31,11 @@ WORKFLOW_CORE = (1, 43, 0)
 INTAKE_CORE = (1, 36, 0)
 # The core that relays events to plugin receivers (events.receive) and reads between plugins (reads).
 RECEIVE_CORE = (1, 44, 0)
+# The schema patterns end in `$`, which also matches before a trailing newline; these are checked again with fullmatch.
+_PLUGIN_NAME_RE = re.compile(r"[a-z][a-z0-9-]{1,30}")
+_PLUGIN_PATH_RE = re.compile(r"/([a-z0-9_-]+(/[a-z0-9_-]+)*/?)?")
+_PLUGIN_TOPIC_RE = re.compile(r"[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*){1,3}|[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*){0,2}\.\*")
+PLUGIN_PATH_MAX = 120
 SUBSCRIPTION_NAME_MAX = 41  # outbox.NAME_RE: the receiver's subscription is app-<id>-recv-<name>
 _ACTION_KEY_FLOORS = {"editable": GUARD_CORE, "food_safety": GUARD_CORE, "origins": INTAKE_CORE, "starters": INTAKE_CORE,
                       "intake": INTAKE_CORE, "photo": INTAKE_CORE, "guardrails": GUARD_CORE}
@@ -340,13 +345,14 @@ def receiver_pattern(on: list[str]) -> str:
     """
     parts = [t.removesuffix(".*").split(".") for t in on]
     if len(on) == 1:
-        return on[0]
+        return "" if on[0] == "app.*" else on[0]
     shared = 0
     while all(len(p) > shared for p in parts) and len({p[shared] for p in parts}) == 1:
         shared += 1
     # An exact topic that is itself the shared prefix would not match `<prefix>.*`, so stop one segment earlier.
     shared = min([shared] + [len(p) - 1 for p, t in zip(parts, on) if not t.endswith(".*")])
-    return ".".join(parts[0][:shared]) + ".*" if shared > 0 else ""
+    pattern = ".".join(parts[0][:shared]) + ".*" if shared > 0 else ""
+    return "" if pattern == "app.*" else pattern  # never every app's topics: `app.` needs one app id after it
 
 
 def _plugin_path_errors(data: dict, routes: dict) -> list[str]:
@@ -382,13 +388,25 @@ def _plugin_path_errors(data: dict, routes: dict) -> list[str]:
             if ident in seen:
                 out.append(f"'{key}': {label} '{ident if isinstance(ident, str) else '/'.join(map(str, ident))}' bị khai hai lần")
             seen.add(ident)
+    for where, value, pattern in (
+            [(f"events.receive.{n}.name", r.get("name"), _PLUGIN_NAME_RE) for n, r in enumerate(receivers)]
+            + [(f"events.receive.{n}.on", t, _PLUGIN_TOPIC_RE) for n, r in enumerate(receivers) for t in (r.get("on") if isinstance(r.get("on"), list) else [])]
+            + [(f"reads.provide.{n}.name", r.get("name"), _PLUGIN_NAME_RE) for n, r in enumerate(provided)]
+            + [(f"reads.use.{n}.{k}", r.get(k), _PLUGIN_NAME_RE) for n, r in enumerate(used) for k in ("app", "name")]
+            + [(entry_where, path, _PLUGIN_PATH_RE) for entry_where, path in entries]):
+        if isinstance(value, str) and (not pattern.fullmatch(value) or (pattern is _PLUGIN_PATH_RE and len(value) > PLUGIN_PATH_MAX)):
+            out.append(f"'{where}': giá trị {value!r} sai khuôn (chỉ chữ thường, số, '-', '_' và không có khoảng trắng hay xuống dòng; đường dẫn tối đa {PLUGIN_PATH_MAX} ký tự)")
+    # A workflow with `on` is subscribed as app-<id>-<workflow>; a receiver's app-<id>-recv-<name> must not be that name.
+    workflow_subs = {f"app-{data.get('id')}-{w.get('name')}" for w in data.get("workflows", []) if isinstance(w, dict) and w.get("on")} if isinstance(data.get("workflows"), list) else set()
     for n, receiver in enumerate(receivers):
         name, on = receiver.get("name"), receiver.get("on")
+        if f"app-{data.get('id')}-recv-{name}" in workflow_subs:
+            out.append(f"'events.receive.{n}.name': tên đăng ký 'app-{data.get('id')}-recv-{name}' trùng với đăng ký của một workflow có 'on'")
         sub = f"app-{data.get('id')}-recv-{name}"
         if isinstance(data.get("id"), str) and isinstance(name, str) and len(sub) > SUBSCRIPTION_NAME_MAX:
             out.append(f"'events.receive.{n}.name': tên đăng ký '{sub}' dài {len(sub)} ký tự, giới hạn là {SUBSCRIPTION_NAME_MAX}; rút ngắn id của app hoặc tên bên nhận")
         if isinstance(on, list) and on and all(isinstance(t, str) for t in on) and not receiver_pattern(on):
-            out.append(f"'events.receive.{n}.on': các chủ đề của một bên nhận phải có chung đoạn đầu (một đăng ký chỉ có một mẫu), tách thành hai bên nhận")
+            out.append(f"'events.receive.{n}.on': các chủ đề của một bên nhận phải có chung ít nhất một đoạn (với 'app.' thì chung cả 'app.<id app>.'; một đăng ký chỉ có một mẫu và không bao giờ là 'app.*'), tách thành các bên nhận riêng")
     return out
 
 

@@ -1073,3 +1073,43 @@ def test_a_provided_read_is_not_public_and_not_repeated(valid):
 def test_a_bare_on_key_of_a_receiver_is_read_as_on(tmp_path):
     (tmp_path / "app.yaml").write_text("events:\n  receive:\n    - name: ab\n      on: [a.b]\n      path: /events/ab\n", encoding="utf-8")
     assert load_manifest(tmp_path)["events"]["receive"][0]["on"] == ["a.b"]
+
+
+# --- review fixes: strict patterns, name collisions, app.* ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("path", ["/events/x\n", "/a//b", "/a/../b", "/a?x", "/a.b", "/a b", "/" + "a" * 120])
+def test_a_receiver_or_read_path_must_fully_match_the_route_pattern(valid, path):
+    assert errors(with_plugin_keys(valid, events=receive(path=path)), core=RECV_FLOOR) != []
+    assert errors(with_plugin_keys(valid, reads={"provide": [{"name": "ab", "path": path}]}), core=RECV_FLOOR) != []
+
+
+@pytest.mark.parametrize("bad", ["ab\n", "a b"])
+def test_names_and_topics_with_whitespace_are_refused(valid, bad):
+    assert errors(with_plugin_keys(valid, events=receive(name=bad)), core=RECV_FLOOR) != []
+    assert errors(with_plugin_keys(valid, events=receive(on=["a.b\n"])), core=RECV_FLOOR) != []
+    assert errors(with_plugin_keys(valid, reads={"use": [{"app": "dragon-fruit\n", "name": "ab"}]}), core=RECV_FLOOR) != []
+    assert errors(with_plugin_keys(valid, reads={"use": [{"app": "dragon-fruit", "name": "ab\n"}]}), core=RECV_FLOOR) != []
+
+
+def test_a_receiver_may_not_share_its_subscription_name_with_a_workflow(valid):
+    data = with_plugin_keys(valid, events=receive(name="pay"))
+    data["workflows"] = [{"name": "recv-pay", "file": "workflows/x.json", "on": "a.b.c"}]
+    assert any("app-coop-ledger-recv-pay" in e and "trùng" in e for e in errors(data, core=RECV_FLOOR))
+    data["workflows"] = [{"name": "recv-pay", "file": "workflows/x.json"}]  # no `on`, no subscription: no clash
+    assert not any("app-coop-ledger-recv-pay" in e for e in errors(data, core=RECV_FLOOR))
+
+
+def test_the_subscription_name_may_be_41_characters_and_not_42(valid):
+    assert len("app-coop-ledger-recv-" + "x" * 20) == 41
+    assert errors(with_plugin_keys(valid, events=receive(name="x" * 20)), core=RECV_FLOOR) == []
+    assert any("42" in e for e in errors(with_plugin_keys(valid, events=receive(name="x" * 21)), core=RECV_FLOOR))
+
+
+def test_a_receiver_never_subscribes_to_all_apps(valid):
+    from dxos_cli.manifest import receiver_pattern
+    assert receiver_pattern(["app.x.a", "app.y.a"]) == ""
+    assert receiver_pattern(["app.*"]) == ""
+    assert receiver_pattern(["app.x.a", "app.x.b"]) == "app.x.*"
+    for on in (["app.x.a", "app.y.a"], ["app.*"]):
+        assert any("app." in e for e in errors(with_plugin_keys(valid, events=receive(on=on)), core=RECV_FLOOR))
+    assert errors(with_plugin_keys(valid, events=receive(on=["app.x.a", "app.x.b"])), core=RECV_FLOOR) == []
