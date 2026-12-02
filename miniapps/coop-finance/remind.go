@@ -75,11 +75,13 @@ func (s *Server) remindContract(w http.ResponseWriter, r *http.Request, c Claims
 			}
 			messageVI(w, status, msg)
 		}
-		if sent, err := s.store.ReminderSent(ctx, c.Htx, base); err != nil {
-			s.serverError(w, "check reminder", err)
+		// The key is claimed before the send: of two runs at once only one sends, and a failed send gives the claim back.
+		if claimed, err := s.store.ClaimReminder(ctx, c.Htx, base); err != nil {
+			s.serverError(w, "claim reminder", err)
 			return
-		} else if !sent {
+		} else if claimed {
 			if err := s.core.Notify(ctx, Caller{Htx: c.Htx}, a.note); err != nil {
+				_ = s.store.ReleaseReminder(ctx, c.Htx, base)
 				s.logf("reminder to %s not sent: %v", a.key, err)
 				var failure *CoreError
 				if errors.As(err, &failure) && failure.Status == http.StatusTooManyRequests {
@@ -89,23 +91,16 @@ func (s *Server) remindContract(w http.ResponseWriter, r *http.Request, c Claims
 				}
 				return
 			}
-			if err := s.store.MarkReminderSent(ctx, c.Htx, base); err != nil {
-				s.serverError(w, "mark reminder", err)
-				return
-			}
 		}
-		if done, err := s.store.ReminderSent(ctx, c.Htx, base+":audit"); err != nil {
-			s.serverError(w, "check reminder audit", err)
+		if claimed, err := s.store.ClaimReminder(ctx, c.Htx, base+":audit"); err != nil {
+			s.serverError(w, "claim reminder audit", err)
 			return
-		} else if !done {
+		} else if claimed {
 			if err := s.core.RecordAudit(ctx, Caller{Htx: c.Htx}, auditOpReminded, "loan:"+ct.ID,
 				map[string]any{"approved_by_sub": c.Sub, "audience": a.key, "principal_vnd": owed.PrincipalVND, "advances_vnd": owed.AdvancesVND}); err != nil {
+				_ = s.store.ReleaseReminder(ctx, c.Htx, base+":audit")
 				s.logf("reminder to %s not recorded: %v", a.key, err)
 				fail(http.StatusBadGateway, "Đã gửi thông báo tới "+audienceNames([]string{a.key})[0]+" nhưng chưa ghi được vào chuỗi kiểm toán. Thử lại sau.")
-				return
-			}
-			if err := s.store.MarkReminderSent(ctx, c.Htx, base+":audit"); err != nil {
-				s.serverError(w, "mark reminder audit", err)
 				return
 			}
 		}

@@ -6,6 +6,9 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -193,13 +196,14 @@ func TestPGLoanEventsAdvancesOffsetsAndBalances(t *testing.T) {
 	}
 
 	// Reminders are remembered per key and cooperative.
-	must(store.MarkReminderSent(ctx, a, "k"))
-	must(store.MarkReminderSent(ctx, a, "k"))
-	if sent, _ := store.ReminderSent(ctx, a, "k"); !sent {
-		t.Error("reminder not remembered")
+	if claimed, err := store.ClaimReminder(ctx, a, "k"); err != nil || !claimed {
+		t.Fatalf("claim: %v %v", claimed, err)
 	}
-	if sent, _ := store.ReminderSent(ctx, b, "k"); sent {
-		t.Error("reminder leaked to another cooperative")
+	if claimed, _ := store.ClaimReminder(ctx, a, "k"); claimed {
+		t.Error("claimed twice")
+	}
+	if claimed, _ := store.ClaimReminder(ctx, b, "k"); !claimed {
+		t.Error("a claim of another cooperative blocked this one")
 	}
 }
 
@@ -293,7 +297,7 @@ func TestPGOffsetsWithoutContractLaterRepaymentsReplayAndShortfall(t *testing.T)
 	if fs, _ = store.ListShortfalls(ctx, a); len(fs) != 1 {
 		t.Errorf("replay added a shortfall: %+v", fs)
 	}
-	// An offset smaller than the balance, replayed under a new event id, writes one repayment.
+	// The contract is fully paid by now, so a further offset is a pure shortfall: it writes no repayment even under a new event id.
 	small := offsetFor("S3", "hh1", Offset{PrincipalVND: 1_000_000}, day(2026, 6, 1))
 	_, err = store.ReceiveEvent(ctx, a, 6, topicSettlementIssued, small, record)
 	must(err)
@@ -306,7 +310,6 @@ func TestPGOffsetsWithoutContractLaterRepaymentsReplayAndShortfall(t *testing.T)
 			count++
 		}
 	}
-	// Principal is all paid by now (6 M + 4 M), so the small one is a pure shortfall and writes no repayment at all.
 	if count != 0 {
 		t.Errorf("an offset of a paid contract wrote %d repayments", count)
 	}
@@ -320,3 +323,163 @@ func TestPGOffsetsWithoutContractLaterRepaymentsReplayAndShortfall(t *testing.T)
 		t.Error("resolved twice")
 	}
 }
+
+// pgLoanWorld is a cooperative with a pool and a contract of 10 M disbursed on 1 January 2026 at 12 %, for household hh1.
+func pgLoanWorld(t *testing.T, store *PgStore, prefix string, member string) (string, string) {
+	t.Helper()
+	ctx := context.Background()
+	suffix := time.Now().Format("150405.000")
+	htx := prefix + suffix[:6] + suffix[7:]
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(store.SavePool(ctx, htx, Pool{EquityVND: 100_000_000_000, MaxMemberBP: 500, MaxOverdueBP: 500, UpdatedByName: "n"}))
+	contract, err := store.CreateContract(ctx, htx, Contract{HouseholdID: "hh1", HouseholdName: "Hộ Ba", SeasonCode: "V1", LimitVND: 1_000_000_000, InterestBP: 1200,
+		DueOn: day(2027, 3, 31), CreatedByName: "n", MemberUserID: member})
+	must(err)
+	purchase, _ := store.CreatePurchase(ctx, htx, Purchase{ItemName: "Phân", Unit: "bao", CreatedByName: "n"})
+	must(store.AddQuote(ctx, htx, Quote{PurchaseID: purchase, SupplierName: "B", UnitPriceVND: 1_000_000, CreatedByName: "n"}))
+	_, quotes, _, _ := store.GetPurchase(ctx, htx, purchase)
+	store.AwardPurchase(ctx, htx, purchase, quotes[0].ID)
+	d, err := store.CreateDelivery(ctx, htx, Delivery{PurchaseID: purchase, ContractID: contract, Quantity: 10, UnitPriceVND: 1_000_000, AmountVND: 10_000_000, CreatedByName: "n"}, func(Pool, []Contract) error { return nil })
+	must(err)
+	must(store.ConfirmDelivery(ctx, htx, d, "x", time.Date(2026, 1, 1, 3, 0, 0, 0, time.UTC), func(Pool, []Contract, Delivery) error { return nil }, func(Delivery) error { return nil }))
+	return htx, contract
+}
+
+// A settlement is offset once whatever event id carries it: a partial offset that applied money, and a settlement that was only a
+// shortfall (nothing owed then), which a later advance must never turn into a payment.
+func TestPGReplayOfAnOffsetNeverAppliesItTwice(t *testing.T) {
+	store, ctx := pgStore(t), context.Background()
+	htx, contract := pgLoanWorld(t, store, "RP", "")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	record := func(Repayment, Offset) error { return nil }
+	offsetFor := func(id, household string, o Offset) EventEffect {
+		return EventEffect{Offset: &SettlementOffset{SettlementID: id, HouseholdID: household, SeasonCode: "V1", IssuedOn: day(2026, 4, 1), Offset: o}}
+	}
+	count := func(ref string) (n int) {
+		rows, _ := store.ListRepayments(ctx, htx, 50)
+		for _, r := range rows {
+			if r.SourceRef == ref {
+				n++
+			}
+		}
+		return n
+	}
+	// Partial: asks 2 M of the 10 M owed, applied in full, replayed under two new event ids.
+	for id := int64(1); id <= 3; id++ {
+		_, err := store.ReceiveEvent(ctx, htx, id, topicSettlementIssued, offsetFor("S1", "hh1", Offset{PrincipalVND: 2_000_000}), record)
+		must(err)
+	}
+	if n := count("settlement:S1:issued"); n != 1 {
+		t.Fatalf("a partial offset replayed under new event ids wrote %d repayments, want 1", n)
+	}
+	_, book, _ := store.LoanBook(ctx, htx, "hh1", "V1")
+	if p := computeBalance(book, day(2026, 4, 1)).PrincipalVND; p != 8_000_000 {
+		t.Errorf("principal = %d, want 8 M", p)
+	}
+	// Pure shortfall: hh2 owes nothing, so S9 leaves a shortfall row and no repayment ...
+	_, err := store.ReceiveEvent(ctx, htx, 10, topicSettlementIssued, offsetFor("S9", "hh2", Offset{AdvancesVND: 400_000}), record)
+	must(err)
+	if fs, _ := store.ListShortfalls(ctx, htx); len(fs) != 1 || count("settlement:S9:issued") != 0 {
+		t.Fatalf("shortfalls %+v", fs)
+	}
+	// ... and a new advance followed by the same settlement under a new event id applies nothing.
+	_, err = store.ReceiveEvent(ctx, htx, 11, topicLightingAdvanced, EventEffect{Advance: &Advance{LightingID: "L2", HouseholdID: "hh2", AmountVND: 300_000, AdvancedOn: day(2026, 5, 1)}}, nil)
+	must(err)
+	_, err = store.ReceiveEvent(ctx, htx, 12, topicSettlementIssued, offsetFor("S9", "hh2", Offset{AdvancesVND: 400_000}), record)
+	must(err)
+	if bal, _ := store.AdvanceBalances(ctx, htx); bal["hh2"] != 300_000 || count("settlement:S9:issued") != 0 {
+		t.Errorf("the replay of a pure-shortfall settlement applied money: %+v", bal)
+	}
+	_ = contract
+}
+
+// lockedCore makes the fake core safe for goroutines and slow enough that two runs overlap.
+type lockedCore struct {
+	*fakeCore
+	mu sync.Mutex
+}
+
+func (c *lockedCore) Notify(ctx context.Context, who Caller, n Notification) error {
+	time.Sleep(60 * time.Millisecond)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fakeCore.Notify(ctx, who, n)
+}
+
+func (c *lockedCore) RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fakeCore.RecordAudit(ctx, who, op, subject, details)
+}
+
+func TestPGTwoConcurrentRemindersSendOncePerAudience(t *testing.T) {
+	store := pgStore(t)
+	htx, contract := pgLoanWorld(t, store, "RM", "kc-ba")
+	core := &lockedCore{fakeCore: &fakeCore{}}
+	server := NewServer(store, core, Config{Secret: testSecret, Now: func() time.Time { return testNow }})
+	body := `{"contract_id":"` + contract + `"}`
+	call := func() int {
+		req := httptest.NewRequest("POST", "/agent/actions/loan-remind", strings.NewReader(body))
+		req.Header.Set("X-Dxos-App-Gateway", testSecret)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", actorToken())
+		req.Header.Set("X-Dxos-Acting-Sub", "approver-1")
+		req.Header.Set("X-Dxos-Acting-Role", "accountant")
+		req.Header.Set("X-Dxos-Acting-Htx", htx)
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	var wait sync.WaitGroup
+	codes := make([]int, 4)
+	for i := range codes {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			codes[i] = call()
+		}()
+	}
+	wait.Wait()
+	for _, code := range codes {
+		if code != 200 {
+			t.Fatalf("codes = %v", codes)
+		}
+	}
+	members, officers := 0, 0
+	for _, n := range core.notices {
+		if len(n.n.Users) > 0 {
+			members++
+		}
+		if len(n.n.Roles) > 0 {
+			officers++
+		}
+	}
+	if members != 1 || officers != 1 || len(core.audits) != 2 {
+		t.Fatalf("%d member, %d officer notices, %d audits from 4 concurrent runs", members, officers, len(core.audits))
+	}
+	// A send that fails releases its claim, so the next approval sends it.
+	if claimed, _ := store.ClaimReminder(ctx0, htx, "k"); !claimed {
+		t.Fatal("first claim")
+	}
+	if claimed, _ := store.ClaimReminder(ctx0, htx, "k"); claimed {
+		t.Error("claimed twice")
+	}
+	if err := store.ReleaseReminder(ctx0, htx, "k"); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, _ := store.ClaimReminder(ctx0, htx, "k"); !claimed {
+		t.Error("a released claim cannot be taken again")
+	}
+}
+
+var ctx0 = context.Background()

@@ -221,9 +221,10 @@ type Store interface {
 	ResolveShortfall(ctx context.Context, htx, id, by string) (bool, error)
 	Received(ctx context.Context, htx string, eventID int64) (bool, error)
 
-	// ReminderSent and MarkReminderSent make loan.remind tell each person once a day.
-	ReminderSent(ctx context.Context, htx, key string) (bool, error)
-	MarkReminderSent(ctx context.Context, htx, key string) error
+	// ClaimReminder takes a key before the send it stands for: true for the one caller that got it, false when it is taken, so two
+	// runs of loan.remind never both notify. ReleaseReminder gives it back when the send failed.
+	ClaimReminder(ctx context.Context, htx, key string) (bool, error)
+	ReleaseReminder(ctx context.Context, htx, key string) error
 }
 
 // The SQL. Every statement is parameterised and $1 is always the cooperative (store_test.go checks it).
@@ -289,15 +290,15 @@ FROM advances a WHERE a.htx_code = $1 GROUP BY a.htx_code, a.household_id`
 	sqlInsertReceived = `INSERT INTO received_events (htx_code, event_id, topic) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`
 	sqlInsertAdvance  = `INSERT INTO advances (htx_code, household_id, lighting_id, amount_vnd, advanced_on) VALUES ($1, $2, $3, $4, $5::date)
 ON CONFLICT (htx_code, lighting_id) DO NOTHING`
-	sqlOffsetSeen      = `SELECT EXISTS (SELECT 1 FROM repayments WHERE htx_code = $1 AND source_ref = $2)`
+	sqlOffsetSeen      = `SELECT EXISTS (SELECT 1 FROM repayments WHERE htx_code = $1 AND source_ref = $2) OR EXISTS (SELECT 1 FROM offset_shortfalls WHERE htx_code = $1 AND source_ref = $2)`
 	sqlInsertShortfall = `INSERT INTO offset_shortfalls (htx_code, source_ref, household_id, season_code, asked_vnd, applied_vnd) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (htx_code, source_ref) DO NOTHING`
 	sqlListShortfalls = `SELECT s.id::text, s.source_ref, s.household_id,
 COALESCE((SELECT c.household_name FROM loan_contracts c WHERE c.htx_code = s.htx_code AND c.household_id = s.household_id LIMIT 1), ''),
 s.season_code, s.asked_vnd, s.applied_vnd, s.created_at FROM offset_shortfalls s WHERE s.htx_code = $1 AND s.resolved_at IS NULL ORDER BY s.created_at`
 	sqlResolveShortfall = `UPDATE offset_shortfalls SET resolved_at = now(), resolved_by_name = $3 WHERE htx_code = $1 AND id = $2::uuid AND resolved_at IS NULL`
-	sqlReminderSent     = `SELECT EXISTS (SELECT 1 FROM sent_reminders WHERE htx_code = $1 AND dedupe_key = $2)`
-	sqlMarkReminder     = `INSERT INTO sent_reminders (htx_code, dedupe_key) VALUES ($1, $2) ON CONFLICT DO NOTHING`
+	sqlClaimReminder    = `INSERT INTO sent_reminders (htx_code, dedupe_key) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING dedupe_key`
+	sqlReleaseReminder  = `DELETE FROM sent_reminders WHERE htx_code = $1 AND dedupe_key = $2`
 )
 
 var allSQL = []string{
@@ -305,7 +306,7 @@ var allSQL = []string{
 	sqlCreatePurchase, sqlAddQuote, sqlAwardPurchase, sqlListDeliveries, sqlGetDelivery, sqlAddDelivery, sqlConfirmDelivery,
 	sqlVoidDelivery, sqlAddRepayment, sqlListRepayments, sqlHoldContract, sqlReleaseContract,
 	sqlGetRepayment, sqlBookContract, sqlBookDeliveries, sqlBookRepayments, sqlBookAdvances, sqlBookAdvancePaid, sqlAdvanceBalances, sqlListAdvances,
-	sqlReceived, sqlInsertReceived, sqlInsertAdvance, sqlReminderSent, sqlMarkReminder,
+	sqlReceived, sqlInsertReceived, sqlInsertAdvance, sqlClaimReminder, sqlReleaseReminder,
 	sqlEnqueueEvent, sqlUnsentEvents, sqlMarkEventSent, sqlMarkEventFailed,
 	sqlOffsetSeen, sqlInsertShortfall, sqlListShortfalls, sqlResolveShortfall,
 }

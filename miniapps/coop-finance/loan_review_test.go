@@ -173,3 +173,18 @@ func TestRemindAuditsEachSendAndResumesAfterATooManyRequests(t *testing.T) {
 		t.Errorf("resume: %d notices, audits %+v", len(core.notices), core.audits)
 	}
 }
+
+func TestAPureShortfallSettlementIsNeverAppliedLater(t *testing.T) {
+	server, store, core := newTestServer(t)
+	offsetReads(core, map[string]any{"household_id": "hh2", "season_code": "V1", "principal_vnd": 0, "interest_vnd": 0, "advances_vnd": 400_000, "as_of": "2026-04-01"})
+	settle(t, server, 21, "S9") // hh2 owes nothing: a shortfall row only
+	if len(store.repayments["ST"]) != 0 || len(store.shortfalls["ST"]) != 1 {
+		t.Fatalf("repayments %+v, shortfalls %+v", store.repayments["ST"], store.shortfalls["ST"])
+	}
+	// A new advance arrives afterwards, then the same settlement is delivered again under a new event id.
+	store.advances["ST"] = []Advance{{LightingID: "L2", HouseholdID: "hh2", AmountVND: 300_000, AdvancedOn: day(2026, 5, 1)}}
+	settle(t, server, 22, "S9")
+	if len(store.repayments["ST"]) != 0 || len(store.shortfalls["ST"]) != 1 {
+		t.Errorf("the replay applied the settlement: repayments %+v", store.repayments["ST"])
+	}
+}

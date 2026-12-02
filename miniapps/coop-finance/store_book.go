@@ -206,13 +206,16 @@ func (s *PgStore) ResolveShortfall(ctx context.Context, htx, id, by string) (boo
 	return tag.RowsAffected() == 1, err
 }
 
-func (s *PgStore) ReminderSent(ctx context.Context, htx, key string) (bool, error) {
-	var sent bool
-	err := s.pool.QueryRow(ctx, sqlReminderSent, htx, key).Scan(&sent)
-	return sent, err
+func (s *PgStore) ClaimReminder(ctx context.Context, htx, key string) (bool, error) {
+	var got string
+	err := s.pool.QueryRow(ctx, sqlClaimReminder, htx, key).Scan(&got)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
-func (s *PgStore) MarkReminderSent(ctx context.Context, htx, key string) error {
-	_, err := s.pool.Exec(ctx, sqlMarkReminder, htx, key)
+func (s *PgStore) ReleaseReminder(ctx context.Context, htx, key string) error {
+	_, err := s.pool.Exec(ctx, sqlReleaseReminder, htx, key)
 	return err
 }

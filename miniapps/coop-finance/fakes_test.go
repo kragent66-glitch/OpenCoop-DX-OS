@@ -393,7 +393,10 @@ func (s *fakeStore) ReceiveEvent(ctx context.Context, htx string, eventID int64,
 	if o := effect.Offset; o != nil {
 		seen := false
 		for _, other := range s.repayments[htx] {
-			seen = seen || other.SourceRef == offsetRef(o.SettlementID) // the source_ref guard, as the unique index does
+			seen = seen || other.SourceRef == offsetRef(o.SettlementID) // the guard of the store: a repayment or a shortfall of this settlement
+		}
+		for _, other := range s.shortfalls[htx] {
+			seen = seen || other.SourceRef == offsetRef(o.SettlementID)
 		}
 		if !seen {
 			contractID, book, _ := s.LoanBook(ctx, htx, o.HouseholdID, o.SeasonCode)
@@ -444,15 +447,19 @@ func (s *fakeStore) ResolveShortfall(_ context.Context, htx, id, by string) (boo
 	return false, nil
 }
 
-func (s *fakeStore) ReminderSent(_ context.Context, htx, key string) (bool, error) {
-	return s.reminders[htx][key], nil
-}
-
-func (s *fakeStore) MarkReminderSent(_ context.Context, htx, key string) error {
+func (s *fakeStore) ClaimReminder(_ context.Context, htx, key string) (bool, error) {
+	if s.reminders[htx][key] {
+		return false, nil
+	}
 	if s.reminders[htx] == nil {
 		s.reminders[htx] = map[string]bool{}
 	}
 	s.reminders[htx][key] = true
+	return true, nil
+}
+
+func (s *fakeStore) ReleaseReminder(_ context.Context, htx, key string) error {
+	delete(s.reminders[htx], key)
 	return nil
 }
 
