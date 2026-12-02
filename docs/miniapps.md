@@ -413,6 +413,7 @@ Hợp đồng phản hồi (chốt ngay để plugin không phải sửa khi gia
 Khai báo để agent chiến lược (A11) lập kế hoạch quý cho cả ngành của app, không chỉ ngành chè. `./dxos validate` kiểm khai báo. Cần `requires.core: ">=1.45.0"` và app phải cung cấp một route đọc trong `reads.provide`.
 
 ```yaml
+requires: { core: ">=1.45.0" }
 reads:
   provide:
     - { name: quarter-figures, path: /internal/reads/quarter-figures }
