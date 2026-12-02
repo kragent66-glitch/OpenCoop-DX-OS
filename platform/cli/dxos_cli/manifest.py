@@ -29,6 +29,9 @@ EVENT_KEYS_CORE = (1, 35, 0)
 # The core that serves /workflow-core/<id>/<op> and subscribes workflows to the event box (workflows[].on and .ops).
 WORKFLOW_CORE = (1, 43, 0)
 INTAKE_CORE = (1, 36, 0)
+# The core that relays events to plugin receivers (events.receive) and reads between plugins (reads).
+RECEIVE_CORE = (1, 44, 0)
+SUBSCRIPTION_NAME_MAX = 41  # outbox.NAME_RE: the receiver's subscription is app-<id>-recv-<name>
 _ACTION_KEY_FLOORS = {"editable": GUARD_CORE, "food_safety": GUARD_CORE, "origins": INTAKE_CORE, "starters": INTAKE_CORE,
                       "intake": INTAKE_CORE, "photo": INTAKE_CORE, "guardrails": GUARD_CORE}
 THRESHOLD_TOPIC = "telemetry.reading.threshold_crossed"
@@ -80,7 +83,9 @@ def load_manifest(app_dir: Path) -> dict:
         raise ManifestError(f"{path} phải là một đối tượng YAML")
     agent = data.get("agent")
     workers = agent.get("workers") if isinstance(agent, dict) and isinstance(agent.get("workers"), list) else []
-    for item in workers + (data["workflows"] if isinstance(data.get("workflows"), list) else []):
+    events = data.get("events")
+    receivers = events.get("receive") if isinstance(events, dict) and isinstance(events.get("receive"), list) else []
+    for item in workers + receivers + (data["workflows"] if isinstance(data.get("workflows"), list) else []):
         if isinstance(item, dict) and True in item and "on" not in item:
             item["on"] = item.pop(True)  # YAML 1.1 reads a bare `on:` key as the boolean True
     return data
@@ -327,6 +332,66 @@ def _workflow_errors(data: dict) -> list[str]:
     return out
 
 
+def receiver_pattern(on: list[str]) -> str:
+    """The one topic pattern of a receiver's subscription: the topic itself, or the longest shared prefix of all its topics.
+
+    The event box matches one pattern per subscription, and one receiver is one cursor so its topics stay in order; the web
+    checks each event against the exact `on` list. '' when the topics share no first segment (the validator refuses that).
+    """
+    parts = [t.removesuffix(".*").split(".") for t in on]
+    if len(on) == 1:
+        return on[0]
+    shared = 0
+    while all(len(p) > shared for p in parts) and len({p[shared] for p in parts}) == 1:
+        shared += 1
+    # An exact topic that is itself the shared prefix would not match `<prefix>.*`, so stop one segment earlier.
+    shared = min([shared] + [len(p) - 1 for p, t in zip(parts, on) if not t.endswith(".*")])
+    return ".".join(parts[0][:shared]) + ".*" if shared > 0 else ""
+
+
+def _plugin_path_errors(data: dict, routes: dict) -> list[str]:
+    """events.receive and reads.provide: what the schema cannot say (unique names and paths, nothing public, one covering pattern)."""
+    events, reads = data.get("events"), data.get("reads")
+    receivers = [r for r in events.get("receive", []) if isinstance(r, dict)] if isinstance(events, dict) and isinstance(events.get("receive"), list) else []
+    provided = [r for r in reads.get("provide", []) if isinstance(r, dict)] if isinstance(reads, dict) and isinstance(reads.get("provide"), list) else []
+    used = [r for r in reads.get("use", []) if isinstance(r, dict)] if isinstance(reads, dict) and isinstance(reads.get("use"), list) else []
+    out = []
+    requires = data.get("requires") if isinstance(data.get("requires"), dict) else {}
+    if receivers and "events" not in (requires.get("services") if isinstance(requires.get("services"), list) else []):
+        out.append("'events.receive': app nhận sự kiện phải khai 'events' trong 'requires.services'")
+    public = [p for p in routes.get("public", []) if isinstance(p, str)] if isinstance(routes.get("public"), list) else []
+    agent = data.get("agent") if isinstance(data.get("agent"), dict) else {}
+    taken = {agent.get("suggestions")} | {w.get("path") for w in agent.get("workers", []) if isinstance(w, dict)} if isinstance(agent.get("workers"), list) else {agent.get("suggestions")}
+    taken |= {a.get("path") for a in agent.get("actions", []) if isinstance(a, dict)} if isinstance(agent.get("actions"), list) else set()
+    checks = agent.get("checks_path") if isinstance(agent.get("checks_path"), str) else None
+    entries = [(f"events.receive.{n}.path", r.get("path")) for n, r in enumerate(receivers)] + [
+        (f"reads.provide.{n}.path", r.get("path")) for n, r in enumerate(provided)]
+    for where, path in entries:
+        if not isinstance(path, str) or not path.startswith("/"):
+            continue
+        if any(covers(p, path) for p in public):
+            out.append(f"'{where}': đường dẫn '{path}' không được nằm dưới một đường dẫn công khai")
+        # The check routes are `<checks_path>/<name>`, so anything at or under checks_path may collide with one.
+        if path in taken or (checks and covers(checks.rstrip("/") + "/", path.rstrip("/") + "/")):
+            out.append(f"'{where}': đường dẫn '{path}' trùng với 'suggestions', một hành động, một worker hoặc một đường kiểm tra của agent")
+        taken.add(path)
+    for key, items, label in (("events.receive", receivers, "bên nhận"), ("reads.provide", provided, "route đọc"), ("reads.use", used, "route dùng")):
+        seen = set()
+        for item in items:
+            ident = (item.get("app"), item.get("name")) if key == "reads.use" else item.get("name")
+            if ident in seen:
+                out.append(f"'{key}': {label} '{ident if isinstance(ident, str) else '/'.join(map(str, ident))}' bị khai hai lần")
+            seen.add(ident)
+    for n, receiver in enumerate(receivers):
+        name, on = receiver.get("name"), receiver.get("on")
+        sub = f"app-{data.get('id')}-recv-{name}"
+        if isinstance(data.get("id"), str) and isinstance(name, str) and len(sub) > SUBSCRIPTION_NAME_MAX:
+            out.append(f"'events.receive.{n}.name': tên đăng ký '{sub}' dài {len(sub)} ký tự, giới hạn là {SUBSCRIPTION_NAME_MAX}; rút ngắn id của app hoặc tên bên nhận")
+        if isinstance(on, list) and on and all(isinstance(t, str) for t in on) and not receiver_pattern(on):
+            out.append(f"'events.receive.{n}.on': các chủ đề của một bên nhận phải có chung đoạn đầu (một đăng ký chỉ có một mẫu), tách thành hai bên nhận")
+    return out
+
+
 def _dashboard_errors(data: dict, routes: dict) -> list[str]:
     """What the schema cannot say: each id once, and every role of a dashboard may enter the prefix its path falls under."""
     items = data.get("dashboards")
@@ -368,6 +433,7 @@ def _new_key_errors(data: dict) -> list[str]:
     v2_keys += [(key, floor) for key, present, floor in (
         ("agent.checks_path", "checks_path" in agent, GUARD_CORE), ("agent.workers.on", any("on" in w for w in workers), EVENT_KEYS_CORE),
         ("telemetry.asset_types.sensors.alert", any("alert" in s for s in sensors), EVENT_KEYS_CORE)) if present]
+    v2_keys += [(key, RECEIVE_CORE) for key in ("events", "reads") if key in data]
     used = [(key, floor) for key, present, floor in (
         ("requires.services", "services" in requires, NEW_KEYS_CORE), ("telemetry", "telemetry" in data, NEW_KEYS_CORE),
         ("workflows", "workflows" in data, NEW_KEYS_CORE), ("agent.workers", "workers" in agent, NEW_KEYS_CORE),
@@ -418,7 +484,7 @@ def validate_manifest(data: dict, core_version: str, installed_ids: set[str]) ->
                 isinstance(p, str) and covered.startswith(p.rstrip("/") + "/") for p in protected):
             errors.append(f"'feed': đường dẫn '{feed}' phải nằm dưới một tiền tố cần đăng nhập trong 'routes.protected'")
     if isinstance(routes, dict):
-        errors += _agent_errors(data, routes) + _guardrail_errors(data, routes) + _dashboard_errors(data, routes)
+        errors += _agent_errors(data, routes) + _guardrail_errors(data, routes) + _dashboard_errors(data, routes) + _plugin_path_errors(data, routes)
     # The id decides the app's private network, so the flag and the prefix must agree (M13).
     is_gen_id = isinstance(app_id, str) and app_id.startswith("gen-")
     if data.get("generated") is True and not (isinstance(app_id, str) and GENERATED_ID_RE.match(app_id)):

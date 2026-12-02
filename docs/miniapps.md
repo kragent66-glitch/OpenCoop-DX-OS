@@ -257,11 +257,41 @@ Content-Type: application/json
 - `subject` (tuỳ chọn, 1-200 ký tự): mã đối tượng của sự kiện, ví dụ `pond:T1`. `payload` (tuỳ chọn, một đối tượng JSON): tối đa 4096 byte, tính trên văn bản JSON mà Postgres lưu (dài hơn thân gửi một chút vì có dấu cách sau `:` và `,`). Chỉ để mã định danh và trường phân loại; không tên người, số điện thoại, địa chỉ hay số tiền, vì mọi nơi đăng ký nhận chủ đề đó đều thấy.
 - `htx_code` không bao giờ lấy từ thân: HTX là của ngữ cảnh (token người dùng, hoặc `X-Dxos-Htx` đã được bật cho plugin). Agent của một HTX chỉ đọc sự kiện của chính HTX đó (con trỏ và bộ lọc theo `htx_code` nằm ở máy chủ).
 - Tối đa 300 sự kiện trong 60 phút gần nhất cho mỗi cặp (plugin, HTX), đếm ngay trên `core.outbox` dưới khoá advisory; vượt: 429 `RATE_LIMITED`. HTX khác và plugin khác không bị ảnh hưởng. Lỗi khác: 400 `VALIDATION_ERROR` (nêu trường: `topic`, `subject`, `payload`), 403 `SERVICE_NOT_DECLARED`, `APP_NOT_ENABLED`, `HTX_MISMATCH`.
-- **Plugin phát được, nhưng không tự đăng ký nhận được.** `dxos-outbox` chỉ giao tới các đích do người vận hành đăng ký bằng `./dxos events subscribe <tên> <mẫu chủ đề> <url>`: n8n và web, trong một danh sách cho phép; plugin không có API để đăng ký nhận chủ đề nào. Một đích webhook nhận sự kiện của **mọi** HTX mà mẫu chủ đề của nó khớp, mỗi sự kiện mang `htx_code` của nó (đích tự lọc nếu cần); riêng agent của một HTX chỉ đọc sự kiện của HTX mình.
+- **Plugin phát được và, từ v1.44.0, tự khai bên nhận.** Ngoài các đích do người vận hành đăng ký bằng `./dxos events subscribe <tên> <mẫu chủ đề> <url>` (n8n và web, trong một danh sách cho phép), plugin khai `events.receive` trong manifest để nhận sự kiện của plugin khác (xem mục "Nhận sự kiện của plugin khác" dưới đây). Một đích webhook do người vận hành đăng ký nhận sự kiện của **mọi** HTX mà mẫu chủ đề của nó khớp, mỗi sự kiện mang `htx_code` của nó (đích tự lọc nếu cần); riêng agent của một HTX chỉ đọc sự kiện của HTX mình.
 - **Đăng ký nhận (người vận hành, không phải plugin):** `./dxos events subscribe pond-alerts "app.shrimp-ponds.*" http://n8n:5678/webhook/pond-alerts` (tên `[a-z][a-z0-9-]{1,40}`, mẫu là một chủ đề đủ hoặc tiền tố kết thúc bằng `.*`, đích nằm trong danh sách cho phép; chạy lại là cập nhật, giữ con trỏ), `./dxos events list` xem vị trí con trỏ và số lần thử, `./dxos events unsubscribe pond-alerts` gỡ cả con trỏ. Hướng dẫn cài đặt: [dev-setup.md](./dev-setup.md), mục "Hộp sự kiện".
 - **Cách giao.** Mỗi đăng ký có con trỏ riêng và nhận sự kiện theo thứ tự `(txid, id)` (thứ tự giao dịch bắt đầu, rồi thứ tự dòng trong giao dịch; không phải thứ tự `id` thuần, để không bỏ sót sự kiện của giao dịch commit muộn), **ít nhất một lần**: nhận được 2xx thì con trỏ mới đi tiếp, nên một sự kiện có thể tới hai lần (sau khi dịch vụ khởi động lại giữa lúc gửi và lúc ghi con trỏ); đích dùng tiêu đề `X-Dxos-Event-Id` để bỏ trùng. Thân yêu cầu là `{id, occurred_at, htx_code, topic, subject, payload}`, `Content-Type: application/json`, thời hạn 10 giây, không theo chuyển hướng (3xx tính là lỗi vĩnh viễn). Lỗi tạm thời (lỗi mạng, hết giờ, mọi `5xx`, `408`, `429`): thử lại sau 5 giây rồi gấp đôi đến tối đa 5 phút, tối đa 12 lần. Lỗi vĩnh viễn (mọi `4xx` khác, ví dụ `400`, `401`, `403`, `404`, `410`, `422`): thử lại hai lần cách nhau 2 giây. Hết lượt thì trong một giao dịch: ghi `core.outbox_failures` (mã trạng thái và loại lỗi), ghi một dòng `platform.system_alerts` (nguồn `outbox`, báo cho quản lý) và đẩy con trỏ qua sự kiện đó. Một sự kiện hỏng vĩnh viễn của HTX này chỉ giữ sự kiện của HTX khác tối đa bốn giây; một đích tạm thời không nhận được (ví dụ đang tắt) giữ đăng ký đó tới khoảng 30 phút cho mỗi sự kiện. Đăng ký mới bắt đầu sau sự kiện mới nhất, không phát lại lịch sử.
 - **Giới hạn đã biết.** `core.outbox` chưa có đường xoá hay giữ hạn: bảng chỉ lớn lên (chỉ ghi thêm, trigger từ chối `DELETE`). Một giao dịch nghiệp vụ còn mở làm chậm việc giao mọi sự kiện sau nó cho tới khi nó kết thúc (không sự kiện nào bị mất).
 - Giao ít nhất một lần và đúng thứ tự trong từng nơi nhận; nơi nhận phải chịu được sự kiện lặp (dùng `id`). Hộp chỉ ghi thêm: không sửa hay xoá được sự kiện đã ghi.
+
+**Nhận sự kiện của plugin khác (từ v1.44.0, cần `requires.core: ">=1.44.0"` và `events` trong `requires.services`).**
+
+```yaml
+events:
+  receive:                        # 1-5 bên nhận
+    - name: dragon-fruit-intake   # ^[a-z][a-z0-9-]{1,30}$, duy nhất trong app
+      on: [app.dragon-fruit.intake.confirmed, app.dragon-fruit.intake.voided]   # 1-5 chủ đề đủ hoặc tiền tố ".*"
+      path: /events/dragon-fruit-intake   # POST, không công khai, không trùng đường dẫn agent, kiểm tra, worker hay hành động
+```
+
+- **Đăng ký.** `./dxos install`, `upgrade` và `remove` ghi, cập nhật và xoá mỗi bên nhận thành một đăng ký `app-<id>-recv-<tên>` (tối đa 41 ký tự) trỏ tới `http://web:3000/api/internal/app-events/<id>/<tên>`. Một đăng ký chỉ có một mẫu chủ đề, nên mẫu là chủ đề đó (khi `on` chỉ có một chủ đề) hoặc tiền tố chung dài nhất của các chủ đề (`a.b.c` và `a.b.d` cho `a.b.*`); các chủ đề của một bên nhận phải có chung đoạn đầu, nếu không thì tách thành hai bên nhận. Web vẫn kiểm từng sự kiện với đúng danh sách `on`. Danh sách cho phép của outbox không đổi.
+- **Cách giao.** `dxos-outbox` gửi tới web kèm `X-Dxos-Outbox-Secret`; web đọc lại sự kiện theo `id`, kiểm chủ đề, `htx_code` và việc app đang bật cho HTX đó, rồi gọi app qua cổng `:9081` bằng token `dxos-apps-actor` với `X-Dxos-Event-Id` và `X-Dxos-Htx`; thân là dòng outbox chuẩn. Route cổng loại `event` chỉ nhận POST từ token đó và xoá các header `X-DXOS-Acting-*` từ ngoài.
+- **Việc của app.** Giao ít nhất một lần: ghi `received_events(event_id PRIMARY KEY, ...)` cùng giao dịch với tác động, gặp lại thì trả 2xx và không làm gì. Trả 5xx, 408 hoặc 429 là lỗi tạm (outbox thử lại), 4xx khác là lỗi vĩnh viễn. Sự kiện chỉ mang mã và đại lượng vật lý, không bao giờ mang số tiền hay thông tin cá nhân: muốn số tiền thì đọc qua `reads`.
+- **Cấm.** App `generated: true` không được khai `events.receive`.
+
+**Đọc số liệu của plugin khác (từ v1.44.0, `requires.core: ">=1.44.0"`).**
+
+```yaml
+reads:
+  provide:                        # app cung cấp (1-10)
+    - { name: ticket-amount, path: /internal/reads/ticket-amount }   # GET, tham số qua query, không công khai
+  use:                            # app dùng (1-10)
+    - { app: dragon-fruit, name: ticket-amount }
+```
+
+- **Gọi.** App dùng gọi `GET /core/reads/<app cung cấp>/<tên>?<query>` trên route `app-core` sẵn có (xác thực bằng `X-Dxos-App-Gateway` của chính nó, HTX lấy từ `X-Dxos-Htx`). Web kiểm app dùng đã khai `use`, app cung cấp đã khai `provide`, cả hai đang bật cho HTX, rồi gọi app cung cấp qua route cổng loại `read` (GET, `:9081`, token `dxos-apps-actor`, `X-Dxos-Htx`).
+- **Giới hạn.** Chờ tối đa 5 giây, thân tối đa 64 KB, 600 lần mỗi phút cho mỗi cặp (app dùng, app cung cấp, HTX). Mã trạng thái của app cung cấp được chuyển nguyên; quá giờ hoặc thân quá lớn trả 502.
+- **App cung cấp** chỉ trả dữ liệu của HTX trong `X-Dxos-Htx`, chỉ các trường đã nêu trong README của nó, không có thông tin cá nhân.
+- **Cấm.** App `generated: true` không được khai `reads`.
 
 **Chủ đề của lõi và gói chè (từ v1.32.0, tên cố định; do web phát, đích nhận do người vận hành đăng ký như trên):**
 

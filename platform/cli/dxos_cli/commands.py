@@ -17,7 +17,7 @@ import yaml
 from dxos_cli import appenv, database, outbox, registry, telemetry, workflows
 from dxos_cli.compose import render_app_compose
 from dxos_cli.gateway import app_routes, sync_gateway
-from dxos_cli.manifest import load_manifest, read_core_version, validate_manifest
+from dxos_cli.manifest import load_manifest, read_core_version, receiver_pattern, validate_manifest
 from dxos_cli.steps import InstallError, read_journal, run_steps, undo_from_journal, write_journal
 
 # Same pattern as "id" in manifest.schema.json; checked before an id becomes part of a file path.
@@ -397,13 +397,21 @@ def upgrade_prepare(root: Path, app_dir: Path) -> str:
 
 
 N8N_WEBHOOK = "http://n8n:5678/webhook/app-{app_id}/{name}"
+# Plugins receive events through the web (the outbox only reaches n8n and web); the web re-reads the event and calls the app.
+WEB_RECEIVER = "http://web:3000/api/internal/app-events/{app_id}/{name}"
 
 
 def _subscriptions(manifest: dict | None) -> dict[str, tuple[str, str]]:
-    """Event box subscriptions of the workflows that declared `on`: {subscription name: (topic pattern, n8n webhook url)}."""
+    """Event box subscriptions of the manifest: the workflows that declared `on` (n8n webhook) and each `events.receive` (web relay).
+
+    {subscription name: (topic pattern, url)}.
+    """
     app_id = (manifest or {}).get("id")
-    return {workflows.workflow_id(app_id, w["name"]): (w["on"], N8N_WEBHOOK.format(app_id=app_id, name=w["name"]))
-            for w in ((manifest or {}).get("workflows") or []) if w.get("on")}
+    out = {workflows.workflow_id(app_id, w["name"]): (w["on"], N8N_WEBHOOK.format(app_id=app_id, name=w["name"]))
+           for w in ((manifest or {}).get("workflows") or []) if w.get("on")}
+    for r in ((manifest or {}).get("events") or {}).get("receive", []):
+        out[f"app-{app_id}-recv-{r['name']}"] = (receiver_pattern(r["on"]), WEB_RECEIVER.format(app_id=app_id, name=r["name"]))
+    return out
 
 
 def _sync_subscriptions(conn: psycopg.Connection, old: dict | None, new: dict | None) -> None:
@@ -418,7 +426,7 @@ def _sync_subscriptions(conn: psycopg.Connection, old: dict | None, new: dict | 
         for name, (pattern, url) in wanted.items():
             outbox.subscribe(conn, name, pattern, url)
     except (outbox.OutboxError, psycopg.Error) as exc:
-        raise InstallError(f"Không đăng ký được workflow với hộp sự kiện: {exc}") from exc
+        raise InstallError(f"Không đăng ký được workflow hay bên nhận với hộp sự kiện: {exc}") from exc
 
 
 def upgrade_commit(root: Path, app_id: str) -> None:
