@@ -143,7 +143,7 @@ Decisions (Tech Lead):
 
 **Files:**
 - Modify: `platform/agent/dxos_agent/agents/strategy.py:118,129`, `platform/agent/dxos_agent/agents/session_summarizer.py:121-124`
-- Create: `platform/agent/dxos_agent/fence.py` with `fenced_json(value: Any) -> str` (json.dumps with `ensure_ascii=False, sort_keys=True`, then replace `<` with `<` and `>` with `>`)
+- Create: `platform/agent/dxos_agent/fence.py` with `fenced_json(value: Any) -> str` (json.dumps with `ensure_ascii=False, sort_keys=True`, then replace `<` with the JSON escape `\u003c` and `>` with `\u003e`)
 - Test: `platform/agent/tests/test_fence.py` plus one case each in the strategy and summarizer tests
 
 **Interfaces:**
