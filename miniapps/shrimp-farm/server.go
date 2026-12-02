@@ -139,6 +139,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /agent/actions/notify-pond-reminder", s.protected(actorRoute, office, s.notifyPondReminder))
 	mux.HandleFunc("POST /agent/actions/record-feeding", s.protected(actorRoute, office, s.recordFeeding))
 	mux.HandleFunc("GET /agent/checks/pond_active", s.protected(checkRoute, append(farm, "accountant"), s.checkPondActive))
+	mux.HandleFunc("GET /internal/reads/quarter-figures", s.protected(readRoute, []string{"system"}, s.readQuarterFigures))
 	mux.HandleFunc("GET /public/{htx}/lot/{code}", s.traceLot) // a visitor: no token, no cooperative but the path's
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -259,6 +260,13 @@ func readClaims(authorization string, header http.Header, kind routeKind) (Claim
 		return Claims{}, false
 	}
 	if payload.Azp == actorClient {
+		if kind == readRoute { // another plugin asking through the core: no person, the HTX is the one the web relays
+			htx := header.Get("X-Dxos-Htx")
+			if !htxPattern.MatchString(htx) {
+				return Claims{}, false
+			}
+			return Claims{Sub: payload.Sub, Htx: htx, Roles: []string{"system"}, Actor: true}, true
+		}
 		sub, role, htx := header.Get("X-Dxos-Acting-Sub"), header.Get("X-Dxos-Acting-Role"), header.Get("X-Dxos-Acting-Htx")
 		if sub == "" || len(sub) > 128 || !htxPattern.MatchString(htx) || !(role == "manager" || role == "officer" || (kind == checkRoute && knownStarter(role))) {
 			return Claims{}, false
@@ -292,6 +300,7 @@ const (
 	agentRoute                  // the cooperative's agent (the worker)
 	actorRoute                  // the web's executor of an approved proposal
 	checkRoute                  // the web's executor asking a read-only check: the actor's token, any starter role
+	readRoute                   // the web relaying another plugin's read: the actor token and X-Dxos-Htx
 )
 
 // protected checks the token and the role before the handler runs; the gateway checked them too, this is the second lock.
@@ -304,7 +313,7 @@ func (s *Server) protected(kind routeKind, roles []string, handler func(http.Res
 		}
 		if (kind == userRoute && (claims.Actor || claims.Has("agent"))) ||
 			(kind == agentRoute && (claims.Actor || !claims.Agent)) ||
-			((kind == actorRoute || kind == checkRoute) && !claims.Actor) {
+			((kind == actorRoute || kind == checkRoute || kind == readRoute) && !claims.Actor) {
 			if kind == actorRoute || kind == checkRoute {
 				messageVI(w, http.StatusForbidden, "Hành động này chỉ chạy sau khi có người duyệt đề xuất.") // the web shows this text on the proposal
 				return
