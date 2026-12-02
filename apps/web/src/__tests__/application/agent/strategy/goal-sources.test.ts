@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { goalDefs, parseStrategy, seasonFigures, type GoalSourceDeps, type StrategyApp } from '@/application/agent/strategy/goal-sources'
+import { goalContext, goalDefs, parseStrategy, seasonFigures, type GoalSourceDeps, type StrategyApp } from '@/application/agent/strategy/goal-sources'
 import { AppReadFailedError } from '@/application/agent/app-actions/apps-actor-client'
 
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: {} }))
@@ -72,6 +72,55 @@ describe('seasonFigures', () => {
     expect(out.figures['rice-coop.harvest_kg']).toBe(9)
     expect(out.figures.journal_on_time_rate).toBe(90)
     expect(out.warnings).toEqual(['shrimp-farm: không đọc được số liệu'])
+  })
+
+  it('a plugin read that never answers degrades at the 5 s deadline, and the timer is cleared on a fast read', async () => {
+    jest.useFakeTimers()
+    try {
+      const hang = deps({ readApp: jest.fn(() => new Promise<never>(() => undefined)) })
+      const pending = seasonFigures('TC', '2026-Q4', hang)
+      await jest.advanceTimersByTimeAsync(4_999)
+      let settled = false
+      void pending.then(() => { settled = true })
+      await jest.advanceTimersByTimeAsync(0)
+      expect(settled).toBe(false)
+      await jest.advanceTimersByTimeAsync(1)
+      expect(await pending).toEqual({
+        figures: { journal_on_time_rate: 90, 'shrimp-farm.harvest_kg': null },
+        warnings: ['shrimp-farm: không đọc được số liệu'],
+      })
+      expect(jest.getTimerCount()).toBe(0)
+      await seasonFigures('TC', '2026-Q4', deps())
+      expect(jest.getTimerCount()).toBe(0)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('reads a key only when the plugin sent it itself: constructor and toString are not figures', async () => {
+    const hostile: StrategyApp = {
+      appId: 'shrimp-farm',
+      figuresPath: '/p',
+      goals: [
+        { key: 'shrimp-farm.constructor', labelVi: 'x', unitVi: 'kg', direction: 'up', cumulative: false },
+        { key: 'shrimp-farm.toString', labelVi: 'y', unitVi: 'kg', direction: 'up', cumulative: false },
+      ],
+    }
+    const out = await seasonFigures('TC', '2026-Q4', deps({ strategyApps: async () => [hostile], readApp: jest.fn(async () => ({ status: 200, body: { figures: {} } })) }))
+    expect(out.figures).toMatchObject({ 'shrimp-farm.constructor': null, 'shrimp-farm.toString': null })
+    expect(out.warnings).toEqual([])
+  })
+
+  it('a context resolves the tea pack and the apps once for any number of seasons, and tea-off skips the tea figures', async () => {
+    const d = deps()
+    const hasTeaPack = jest.spyOn(d, 'hasTeaPack')
+    const strategyApps = jest.spyOn(d, 'strategyApps')
+    const ctx = await goalContext('TC', d)
+    await goalDefs('TC', d, ctx)
+    for (const season of ['2026-Q4', '2025-Q4', '2026-Q3']) await seasonFigures('TC', season, d, ctx)
+    expect(hasTeaPack).toHaveBeenCalledTimes(1)
+    expect(strategyApps).toHaveBeenCalledTimes(1)
+    expect(d.coreFigures).toHaveBeenCalledWith('TC', '2026-Q4', false)
   })
 
   it('drops unknown keys the plugin sends', async () => {

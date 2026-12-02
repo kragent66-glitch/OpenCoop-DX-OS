@@ -37,6 +37,15 @@ export const CAMPAIGN_GOAL_OF_SEASON_GOAL: Readonly<Record<string, string | unde
 
 export type Figures = Record<GoalKey, number | null>
 
+/** A quarter of customer demand from the sales and cs chats (contract C6); no phone number, id number or email in it. */
+export interface DemandSignalRows {
+  sessions: number
+  complaints: number
+  top_products: { name: string; count: number }[]
+  top_intents: { intent: string; count: number }[]
+  requests_vi: string[]
+}
+
 export const INITIATIVE_KINDS = ['miniapp', 'training', 'partner', 'expand', 'outside'] as const
 export type InitiativeKind = (typeof INITIATIVE_KINDS)[number]
 

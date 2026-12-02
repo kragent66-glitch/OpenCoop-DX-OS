@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { StrategyPlanRepository } from '@/domain/agent/ports/StrategyPlanRepository'
-import { previousSeason, quarterRange, sameQuarterLastYear, type Figures, type GoalDef } from '@/domain/agent/strategy'
-import type { DemandSignals } from '@/infrastructure/db/workflow-core/demand-signals'
+import { previousSeason, quarterRange, sameQuarterLastYear, type DemandSignalRows, type Figures, type GoalDef } from '@/domain/agent/strategy'
 
 export interface StrategyInputs {
   season: string
@@ -11,7 +10,7 @@ export interface StrategyInputs {
   current: Figures
   last_year: Figures
   previous: Figures
-  demand: DemandSignals
+  demand: DemandSignalRows
   /** One per plugin whose figures could not be read; its goals are null. */
   warnings: string[]
   adopted: { id: string; season: string } | null
@@ -22,7 +21,7 @@ export interface StrategyInputsDeps {
   plans: Pick<StrategyPlanRepository, 'adoptedFor' | 'draftExists'>
   goals(htxCode: string): Promise<GoalDef[]>
   figures(htxCode: string, season: string): Promise<{ figures: Figures; warnings: string[] }>
-  demand(htxCode: string, from: Date, to: Date): Promise<DemandSignals>
+  demand(htxCode: string, from: Date, to: Date): Promise<DemandSignalRows>
 }
 
 /** The figures A11 reads before it drafts a season (contract C3). */

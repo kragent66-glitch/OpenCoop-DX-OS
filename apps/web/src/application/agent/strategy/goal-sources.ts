@@ -22,8 +22,17 @@ export interface GoalSourceDeps {
   hasTeaPack(htxCode: string): Promise<boolean>
   strategyApps(htxCode: string): Promise<StrategyApp[]>
   readApp(call: AppReadCall): Promise<{ status: number; body: unknown }>
-  coreFigures(htxCode: string, season: string): Promise<Figures>
+  /** `tea` false skips the tea-pack queries. */
+  coreFigures(htxCode: string, season: string, tea: boolean): Promise<Figures>
 }
+
+/** What a request resolves once about a cooperative: the tea pack and the strategy plugins. */
+export interface GoalContext {
+  tea: boolean
+  apps: StrategyApp[]
+}
+
+const READ_DEADLINE_MS = 5_000
 
 const installedApps = new PrismaInstalledAppRepository()
 const actor = new AppsActorClient()
@@ -61,27 +70,41 @@ export const defaultGoalSourceDeps: GoalSourceDeps = {
     return found.filter((app): app is StrategyApp => app !== null)
   },
   readApp: (call) => actor.read(call),
-  coreFigures: (htxCode, season) => coreSeasonFigures(htxCode, season),
+  coreFigures: (htxCode, season, tea) => coreSeasonFigures(htxCode, season, undefined, tea),
 }
 
 /** The goals the cooperative can plan on: core, the tea pack if enabled, then each enabled plugin that declares `strategy:`. */
-export async function goalDefs(htxCode: string, deps: GoalSourceDeps = defaultGoalSourceDeps): Promise<GoalDef[]> {
-  const [tea, apps] = await Promise.all([deps.hasTeaPack(htxCode), deps.strategyApps(htxCode)])
+export async function goalDefs(htxCode: string, deps: GoalSourceDeps = defaultGoalSourceDeps, context?: GoalContext): Promise<GoalDef[]> {
+  const { tea, apps } = context ?? (await goalContext(htxCode, deps))
   return [...CORE_GOAL_DEFS, ...(tea ? TEA_GOAL_DEFS : []), ...apps.flatMap((app) => app.goals)]
+}
+
+/** Resolve once per request and pass to `goalDefs` and every `seasonFigures`, so three quarters do not ask three times. */
+export async function goalContext(htxCode: string, deps: GoalSourceDeps = defaultGoalSourceDeps): Promise<GoalContext> {
+  const [tea, apps] = await Promise.all([deps.hasTeaPack(htxCode), deps.strategyApps(htxCode)])
+  return { tea, apps }
 }
 
 const warningOf = (appId: string) => `${appId}: không đọc được số liệu`
 
 async function pluginFigures(deps: GoalSourceDeps, htxCode: string, season: string, app: StrategyApp): Promise<{ figures: Figures; warning: string | null }> {
   const figures: Figures = Object.fromEntries(app.goals.map((g) => [g.key, null]))
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const { status, body } = await deps.readApp({ appId: app.appId, path: app.figuresPath, query: `season=${season}`, htxCode })
+    // One deadline for the whole read, the token fetch included.
+    const pending = deps.readApp({ appId: app.appId, path: app.figuresPath, query: `season=${season}`, htxCode })
+    pending.catch(() => undefined)
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('The plugin read ran past its deadline')), READ_DEADLINE_MS)
+    })
+    const { status, body } = await Promise.race([pending, deadline])
     const raw = (body as { figures?: unknown } | null)?.figures
     // Any non-200, and any body that is not `{figures: {...}}`, is a failed read: the provider's own 401 or 403 is not told apart.
     if (status !== 200 || typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { figures, warning: warningOf(app.appId) }
     const read: Figures = {}
     for (const goal of app.goals) {
-      const value = (raw as Record<string, unknown>)[goal.key.slice(app.appId.length + 1)] ?? null
+      const own = goal.key.slice(app.appId.length + 1)
+      const value = Object.hasOwn(raw, own) ? ((raw as Record<string, unknown>)[own] ?? null) : null
       // A declared key that is neither a finite number nor null spoils the whole read; keys it did not declare are never looked at.
       if (value !== null && !(typeof value === 'number' && Number.isFinite(value))) return { figures, warning: warningOf(app.appId) }
       read[goal.key] = value
@@ -89,6 +112,8 @@ async function pluginFigures(deps: GoalSourceDeps, htxCode: string, season: stri
     return { figures: read, warning: null }
   } catch {
     return { figures, warning: warningOf(app.appId) }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -96,9 +121,11 @@ async function pluginFigures(deps: GoalSourceDeps, htxCode: string, season: stri
 export async function seasonFigures(
   htxCode: string,
   season: string,
-  deps: GoalSourceDeps = defaultGoalSourceDeps
+  deps: GoalSourceDeps = defaultGoalSourceDeps,
+  context?: GoalContext
 ): Promise<{ figures: Figures; warnings: string[] }> {
-  const [tea, apps, core] = await Promise.all([deps.hasTeaPack(htxCode), deps.strategyApps(htxCode), deps.coreFigures(htxCode, season)])
+  const { tea, apps } = context ?? (await goalContext(htxCode, deps))
+  const core = await deps.coreFigures(htxCode, season, tea)
   const keys = [...CORE_GOAL_DEFS, ...(tea ? TEA_GOAL_DEFS : [])].map((g) => g.key)
   const figures: Figures = Object.fromEntries(keys.map((key) => [key, core[key] ?? null]))
   const warnings: string[] = []

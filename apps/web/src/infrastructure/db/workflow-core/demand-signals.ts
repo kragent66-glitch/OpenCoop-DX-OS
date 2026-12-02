@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import type { DemandSignalRows } from '@/domain/agent/strategy'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 const TOP = 5
@@ -12,14 +13,6 @@ const UNKNOWN_PRODUCT = 'sản phẩm không rõ'
 export interface DemandCounts {
   products: { name: string; count: number }[]
   intents: { name: string; count: number }[]
-}
-
-export interface DemandSignals {
-  sessions: number
-  complaints: number
-  top_products: { name: string; count: number }[]
-  top_intents: { intent: string; count: number }[]
-  requests_vi: string[]
 }
 
 /** G8: no phone number, id number or email leaves the core. A run of 6+ digits (spaces, dots and dashes between them included) and any email become `***`. */
@@ -65,7 +58,7 @@ export async function demandCounts(htxCode: string, from: Date, to: Date): Promi
 }
 
 /** A11's customer demand for a quarter (contract C6): the counts above plus the session totals and masked requests. */
-export async function demandSignals(htxCode: string, from: Date, to: Date): Promise<DemandSignals> {
+export async function demandSignals(htxCode: string, from: Date, to: Date): Promise<DemandSignalRows> {
   const { products, intents } = await demandCounts(htxCode, from, to)
   const totals = await prisma.$queryRaw<{ sessions: number; complaints: number }[]>`
     SELECT count(*)::int AS sessions, count(*) FILTER (WHERE handoff_reason = 'complaint')::int AS complaints
