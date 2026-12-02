@@ -50,7 +50,7 @@ type LightingLog struct {
 	PillarsLit    int
 	KWh           float64
 	CostVND       int64
-	AdvancedByHTX bool // the cooperative paid the electricity in advance
+	AdvancedByHTX bool   // the cooperative paid the electricity in advance
 	HouseholdID   string // the orchard's household, for the event of an advance; not a column of the log
 	RecordedBySub string
 	CreatedAt     time.Time
@@ -77,6 +77,7 @@ type OrchardStore interface {
 
 	ListLighting(ctx context.Context, htx, orchardID string, limit int) ([]LightingLog, error)
 	AddLighting(ctx context.Context, htx string, log LightingLog) error
+	GetLighting(ctx context.Context, htx, id string) (LightingLog, bool, error) // with the household of its orchard
 
 	Totals(ctx context.Context, htx string) (OrchardTotals, error)
 }
@@ -109,13 +110,16 @@ WHERE l.htx_code = $1 AND l.orchard_id = $2::uuid ORDER BY l.started_on DESC, l.
 	sqlAddLighting = `INSERT INTO lighting_logs (htx_code, orchard_id, cycle_id, started_on, nights, pillars_lit, kwh_consumed,
 electricity_cost_vnd, advanced_by_htx, recorded_by_sub) VALUES ($1, $2::uuid, $3::uuid, $4::date, $5, $6, $7, $8, $9, $10) RETURNING id::text`
 
+	sqlGetLighting = `SELECT l.id::text, l.orchard_id::text, l.started_on, l.kwh_consumed, l.electricity_cost_vnd, l.advanced_by_htx, o.household_id
+FROM lighting_logs l JOIN orchards o ON o.htx_code = l.htx_code AND o.id = l.orchard_id WHERE l.htx_code = $1 AND l.id = $2::uuid`
+
 	sqlOrchardTotals = `SELECT (SELECT count(*) FROM orchards WHERE htx_code = $1 AND active),
 (SELECT COALESCE(sum(pillar_count), 0) FROM orchards WHERE htx_code = $1 AND active),
 (SELECT count(*) FROM flowering_cycles WHERE htx_code = $1 AND status <> 'CLOSED')`
 )
 
 var _ = register(sqlListOrchards, sqlGetOrchard, sqlSaveOrchard, sqlDeactivateOrchard, sqlSetOrchardVietGAP,
-	sqlListCycles, sqlAddCycle, sqlSetCycleStatus, sqlListLighting, sqlAddLighting, sqlOrchardTotals)
+	sqlListCycles, sqlAddCycle, sqlSetCycleStatus, sqlListLighting, sqlAddLighting, sqlGetLighting, sqlOrchardTotals)
 
 func scanOrchard(row pgx.Row) (Orchard, error) {
 	var o Orchard
@@ -208,11 +212,21 @@ func (s *PgStore) AddLighting(ctx context.Context, htx string, l LightingLog) er
 		return err
 	}
 	if l.AdvancedByHTX {
-		if err := enqueueEvent(ctx, tx, htx, topicLightingAdvanced, "lighting:"+l.ID, lightingAdvancedPayload(l)); err != nil {
+		if err := enqueueEvent(ctx, tx, htx, topicLightingAdvanced, "lighting:"+l.ID+":advanced", lightingAdvancedPayload(l)); err != nil {
 			return err
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+// GetLighting reads one log with the household of its orchard (the log has none of its own).
+func (s *PgStore) GetLighting(ctx context.Context, htx, id string) (LightingLog, bool, error) {
+	var l LightingLog
+	err := s.pool.QueryRow(ctx, sqlGetLighting, htx, id).Scan(&l.ID, &l.OrchardID, &l.StartedOn, &l.KWh, &l.CostVND, &l.AdvancedByHTX, &l.HouseholdID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LightingLog{}, false, nil
+	}
+	return l, err == nil, err
 }
 
 func (s *PgStore) Totals(ctx context.Context, htx string) (OrchardTotals, error) {

@@ -17,7 +17,7 @@ func TestTicketAndVoidAreAnnouncedOnce(t *testing.T) {
 	core := server.core.(*fakeCore)
 	mustStatus(t, do(server, "POST", "/intake/tickets", officer, ticketForm("VN")), http.StatusSeeOther)
 	ticket := store.intake().tickets["BT"][0]
-	if len(core.emitted) != 1 || core.emitted[0].topic != topicIntakeConfirmed || core.emitted[0].subject != "ticket:"+ticket.ID ||
+	if len(core.emitted) != 1 || core.emitted[0].topic != topicIntakeConfirmed || core.emitted[0].subject != "ticket:"+ticket.ID+":confirmed" ||
 		core.emitted[0].who.Htx != "BT" || core.emitted[0].who.Authorization != "" {
 		t.Fatalf("emitted = %+v (one event, in app mode)", core.emitted)
 	}
@@ -31,7 +31,7 @@ func TestTicketAndVoidAreAnnouncedOnce(t *testing.T) {
 		}
 	}
 	mustStatus(t, do(server, "POST", "/intake/tickets/"+ticket.ID+"/void", officer, url.Values{"reason": {"Cân nhầm"}}), http.StatusSeeOther)
-	if len(core.emitted) != 2 || core.emitted[1].topic != topicIntakeVoided || core.emitted[1].subject != "ticket:"+ticket.ID+":void" {
+	if len(core.emitted) != 2 || core.emitted[1].topic != topicIntakeVoided || core.emitted[1].subject != "ticket:"+ticket.ID+":voided" {
 		t.Errorf("emitted = %+v", core.emitted)
 	}
 	// A refused ticket (PHI gate, no price) announces nothing.
@@ -53,7 +53,7 @@ func TestOnlyAnAdvanceOfTheCooperativeIsAnnounced(t *testing.T) {
 		t.Fatalf("a lighting the farmer paid was announced: %+v", core.emitted)
 	}
 	mustStatus(t, do(server, "POST", "/field/orchards/A/lighting", officer, lightingForm("D2")), http.StatusSeeOther)
-	if len(core.emitted) != 1 || core.emitted[0].topic != topicLightingAdvanced {
+	if len(core.emitted) != 1 || core.emitted[0].topic != topicLightingAdvanced || core.emitted[0].subject != "lighting:"+store.lighting["BT"][1].ID+":advanced" {
 		t.Fatalf("emitted = %+v", core.emitted)
 	}
 	p := core.emitted[0].payload
@@ -73,7 +73,7 @@ func TestEventsTheCoreDidNotTakeAreSentByTheWorkerInOrder(t *testing.T) {
 	}
 	core.failEmit = nil
 	mustStatus(t, do(server, "GET", "/agent/orchard-and-cold-watch", agentToken, nil), http.StatusOK)
-	if len(core.emitted) != 2 || core.emitted[0].subject != "ticket:"+store.intake().tickets["BT"][0].ID {
+	if len(core.emitted) != 2 || core.emitted[0].subject != "ticket:"+store.intake().tickets["BT"][0].ID+":confirmed" {
 		t.Fatalf("the worker sent %+v, want both, oldest first", core.emitted)
 	}
 	// Sent events are not sent again.
@@ -95,7 +95,7 @@ func TestRateLimitStopsTheFlushAndARefusedEventDoesNotBlockTheRest(t *testing.T)
 	if store.events[0].Attempts != 3 || store.events[1].Attempts != 0 || store.events[2].Attempts != 0 {
 		t.Errorf("attempts = %d, %d, %d", store.events[0].Attempts, store.events[1].Attempts, store.events[2].Attempts)
 	}
-	bad := "ticket:" + tickets[0].ID
+	bad := "ticket:" + tickets[0].ID + ":confirmed"
 	core.failEmit = func(subject string) error {
 		if subject == bad {
 			return &CoreError{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR"}

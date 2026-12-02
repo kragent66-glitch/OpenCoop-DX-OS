@@ -251,7 +251,7 @@ func (s *fakeStore) AddLighting(_ context.Context, htx string, l LightingLog) er
 	l.ID = s.id()
 	s.lighting[htx] = append(s.lighting[htx], l)
 	if l.AdvancedByHTX {
-		s.enqueue(htx, topicLightingAdvanced, "lighting:"+l.ID, lightingAdvancedPayload(l))
+		s.enqueue(htx, topicLightingAdvanced, "lighting:"+l.ID+":advanced", lightingAdvancedPayload(l))
 	}
 	return nil
 }
@@ -486,4 +486,18 @@ func (c *fakeCore) AuditEvents(_ context.Context, who Caller, subject string) (A
 func (c *fakeCore) Notify(_ context.Context, who Caller, n Notification) error {
 	c.notified = append(c.notified, fakeNotice{who, n})
 	return c.failNotify
+}
+
+func (s *fakeStore) GetLighting(_ context.Context, htx, id string) (LightingLog, bool, error) {
+	for _, l := range s.lighting[htx] {
+		if l.ID == id {
+			for _, o := range s.orchards[htx] {
+				if o.ID == l.OrchardID {
+					l.HouseholdID = o.HouseholdID
+				}
+			}
+			return l, true, nil
+		}
+	}
+	return LightingLog{}, false, nil
 }

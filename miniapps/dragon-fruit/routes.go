@@ -12,10 +12,11 @@ var pageNames = []string{"message", "markets", "codes", "orchards", "orchard", "
 // routes registers every route of the app. The prefixes follow the roles of app.yaml: /manage for the manager and
 // the officer, /field for them and the farmer, /intake for the weighing desk (manager and officer), /dashboards for
 // the overview cards, /agent for the worker (the agent's token) and the approved actions (the actor's token), /public for
-// visitors.
+// visitors, /internal/reads for the reads other plugins make through the core (the actor token).
 func (s *Server) routes(mux *http.ServeMux) {
 	office := []string{"manager", "officer"}
 	farm := []string{"manager", "officer", "farmer"}
+	system := []string{"system"} // the web relaying a read of another plugin
 
 	mux.HandleFunc("GET /manage/markets", s.protected(userRoute, office, s.listMarkets))
 	mux.HandleFunc("POST /manage/markets", s.protected(userRoute, office, s.saveMarket))
@@ -69,6 +70,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /agent/actions/notify-cold-room", s.protected(actorRoute, office, s.notifyColdRoom))
 	mux.HandleFunc("POST /agent/actions/notify-harvest-ready", s.protected(actorRoute, office, s.notifyHarvestReady))
 	mux.HandleFunc("POST /agent/actions/notify-code-expiry", s.protected(actorRoute, office, s.notifyCodeExpiry))
+
+	mux.HandleFunc("GET /internal/reads/ticket-amount", s.protected(readRoute, system, s.readTicketAmount))
+	mux.HandleFunc("GET /internal/reads/lighting-cost", s.protected(readRoute, system, s.readLightingCost))
 
 	mux.HandleFunc("GET /dashboards/overview", s.protected(userRoute, office, s.dashboard))
 }

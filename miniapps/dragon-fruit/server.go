@@ -32,7 +32,7 @@ var templateFiles embed.FS
 
 var (
 	htxPattern  = regexp.MustCompile(`^[A-Z0-9_-]{1,20}$`) // the core's rule for X-Dxos-Htx
-	knownRoles  = []string{"farmer", "officer", "accountant", "manager", "agent"}
+	knownRoles  = []string{"farmer", "officer", "accountant", "manager", "agent", "system"}
 	actorClient = "dxos-apps-actor" // the web's executor of an approved proposal
 )
 
@@ -154,7 +154,7 @@ func (c Claims) Office() bool { return c.Has("manager") || c.Has("officer") }
 // readClaims decodes the bearer token (APISIX already verified it; the signature is not checked here). A token of the
 // actor client carries no person: the approver comes from the three X-Dxos-Acting-* headers, which are ignored next to
 // every other token. A token with odd claims, or a cooperative that is not a cooperative code, gives no claims.
-func readClaims(authorization string, header http.Header) (Claims, bool) {
+func readClaims(authorization string, header http.Header, kind routeKind) (Claims, bool) {
 	token, found := strings.CutPrefix(authorization, "Bearer ")
 	parts := strings.Split(token, ".")
 	if !found || len(parts) < 2 {
@@ -178,6 +178,13 @@ func readClaims(authorization string, header http.Header) (Claims, bool) {
 		return Claims{}, false
 	}
 	if payload.Azp == actorClient {
+		if kind == readRoute { // another plugin asking through the core: no person, the HTX is the one the web relays
+			htx := header.Get("X-Dxos-Htx")
+			if !htxPattern.MatchString(htx) {
+				return Claims{}, false
+			}
+			return Claims{Sub: payload.Sub, Htx: htx, Roles: []string{"system"}, Actor: true}, true
+		}
 		sub, role, htx := header.Get("X-Dxos-Acting-Sub"), header.Get("X-Dxos-Acting-Role"), header.Get("X-Dxos-Acting-Htx")
 		if sub == "" || len(sub) > 128 || (role != "manager" && role != "officer") || !htxPattern.MatchString(htx) {
 			return Claims{}, false
@@ -210,19 +217,20 @@ const (
 	userRoute  routeKind = iota // a signed-in person: neither the agent's nor the actor's token
 	agentRoute                  // the cooperative's agent (the worker)
 	actorRoute                  // the web's executor of an approved proposal
+	readRoute                   // the web relaying another plugin's read: the actor token and X-Dxos-Htx
 )
 
 // protected checks the token and the role before the handler runs; the gateway checked them too, this is the second lock.
 func (s *Server) protected(kind routeKind, roles []string, handler func(http.ResponseWriter, *http.Request, Claims)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		claims, ok := readClaims(r.Header.Get("Authorization"), r.Header)
+		claims, ok := readClaims(r.Header.Get("Authorization"), r.Header, kind)
 		if !ok {
 			http.Error(w, "Cần đăng nhập", http.StatusUnauthorized)
 			return
 		}
 		if (kind == userRoute && (claims.Actor || claims.Has("agent"))) ||
 			(kind == agentRoute && (claims.Actor || !claims.Agent)) ||
-			(kind == actorRoute && !claims.Actor) {
+			((kind == actorRoute || kind == readRoute) && !claims.Actor) {
 			if kind == actorRoute {
 				messageVI(w, http.StatusForbidden, "Hành động này chỉ chạy sau khi có người duyệt đề xuất.") // the web shows this text on the proposal
 				return

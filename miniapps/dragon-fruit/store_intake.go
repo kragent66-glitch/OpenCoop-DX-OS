@@ -348,7 +348,7 @@ func (s *PgStore) CreateTicket(ctx context.Context, htx string, t Ticket, gate f
 	if err != nil {
 		return Ticket{}, err
 	}
-	if err := enqueueEvent(ctx, tx, htx, topicIntakeConfirmed, "ticket:"+t.ID, intakeConfirmedPayload(t)); err != nil {
+	if err := enqueueEvent(ctx, tx, htx, topicIntakeConfirmed, "ticket:"+t.ID+":confirmed", intakeConfirmedPayload(t)); err != nil {
 		return Ticket{}, err // the ticket and its event are saved together, or neither is
 	}
 	return t, tx.Commit(ctx)
@@ -392,7 +392,7 @@ func (s *PgStore) VoidTicket(ctx context.Context, htx, id, reason string) (bool,
 	if err != nil || tag.RowsAffected() != 1 {
 		return false, err
 	}
-	if err := enqueueEvent(ctx, tx, htx, topicIntakeVoided, "ticket:"+id+":void", map[string]any{"ticket_id": id}); err != nil {
+	if err := enqueueEvent(ctx, tx, htx, topicIntakeVoided, "ticket:"+id+":voided", map[string]any{"ticket_id": id}); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)

@@ -202,7 +202,7 @@ func (s *fakeStore) CreateTicket(_ context.Context, htx string, t Ticket, gate f
 	t.AmountVND = amountOf(t.WeightKg, t.UnitPriceVND)
 	t.PHIVerifiedAt, t.CreatedAt = testNow, testNow
 	in.tickets[htx] = append(in.tickets[htx], t)
-	s.enqueue(htx, topicIntakeConfirmed, "ticket:"+t.ID, intakeConfirmedPayload(t))
+	s.enqueue(htx, topicIntakeConfirmed, "ticket:"+t.ID+":confirmed", intakeConfirmedPayload(t))
 	return t, s.fail("CreateTicket")
 }
 
@@ -232,7 +232,7 @@ func (s *fakeStore) VoidTicket(_ context.Context, htx, id, reason string) (bool,
 		}
 		if t.ID == id && !t.Voided {
 			s.in.tickets[htx][i].Voided, s.in.tickets[htx][i].VoidReason = true, reason
-			s.enqueue(htx, topicIntakeVoided, "ticket:"+id+":void", map[string]any{"ticket_id": id})
+			s.enqueue(htx, topicIntakeVoided, "ticket:"+id+":voided", map[string]any{"ticket_id": id})
 			return true, nil
 		}
 	}
