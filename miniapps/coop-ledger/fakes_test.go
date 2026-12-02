@@ -99,6 +99,57 @@ func (s *fakeStore) YearUsage(_ context.Context, htx string, year int) ([]Usage,
 	return out, nil
 }
 
+func (s *fakeStore) FindSettlement(_ context.Context, htx, household, season string) (Settlement, bool, error) {
+	for _, o := range s.settlements[htx] {
+		if o.HouseholdID == household && o.SeasonCode == season {
+			return o, true, nil
+		}
+	}
+	return Settlement{}, false, nil
+}
+
+// seasonTotals follows the SQL: internal postings of the pair, by kind, a negative total counts 0.
+func (s *fakeStore) seasonTotals(htx, household, season string) (SeasonTotals, bool) {
+	t, found := SeasonTotals{HouseholdID: household, SeasonCode: season}, false
+	sums := map[string]int64{}
+	for _, p := range s.postings[htx] {
+		if p.Scope == "INTERNAL" && p.HouseholdID == household && p.SeasonCode == season && season != "" {
+			found, t.HouseholdName = true, p.HouseholdName
+			sums[p.Kind] += p.AmountVND
+		}
+	}
+	t.SalesVND, t.InterestVND, t.ServiceFeeVND = max(sums["SALE"], 0), max(sums["INTEREST"], 0), max(sums["SERVICE_FEE"], 0)
+	return t, found
+}
+
+func (s *fakeStore) SeasonTotals(_ context.Context, htx, household, season string) (SeasonTotals, bool, error) {
+	t, found := s.seasonTotals(htx, household, season)
+	return t, found, nil
+}
+
+func (s *fakeStore) SeasonCandidates(ctx context.Context, htx string, limit int) ([]SeasonTotals, error) {
+	seen := map[[2]string]bool{}
+	var out []SeasonTotals
+	for _, p := range s.postings[htx] {
+		pair := [2]string{p.SeasonCode, p.HouseholdID}
+		if p.Scope != "INTERNAL" || p.SeasonCode == "" || seen[pair] {
+			continue
+		}
+		seen[pair] = true
+		if _, exists, _ := s.FindSettlement(ctx, htx, p.HouseholdID, p.SeasonCode); !exists {
+			t, _ := s.seasonTotals(htx, p.HouseholdID, p.SeasonCode)
+			out = append(out, t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].SeasonCode < out[j].SeasonCode || (out[i].SeasonCode == out[j].SeasonCode && out[i].HouseholdID < out[j].HouseholdID)
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 func (s *fakeStore) CreateSettlement(_ context.Context, htx string, st Settlement) (string, error) {
 	for _, o := range s.settlements[htx] {
 		if o.HouseholdID == st.HouseholdID && o.SeasonCode == st.SeasonCode {

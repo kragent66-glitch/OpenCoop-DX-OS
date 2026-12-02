@@ -22,6 +22,24 @@ routes:
     /supervisors: [manager]
     /distributions: [manager, accountant, officer, farmer]
     /mine: [farmer]
+    /agent: [accountant, manager]
+agent:
+  suggestions: /agent/suggestions
+  actions:
+    - name: settlement.draft
+      title_vi: Soạn bản nháp quyết toán vụ
+      risk: medium
+      money: true
+      approver_roles: [accountant, manager]
+      path: /agent/actions/settlement-draft
+      payload:
+        type: object
+        required: [household_id, season_code]
+        additionalProperties: false
+        properties:
+          household_id: { type: string, minLength: 1, maxLength: 80 }
+          season_code: { type: string, minLength: 1, maxLength: 20 }
+      preview_vi: "Soạn nháp quyết toán {household_name}, vụ {season_code}: thực lĩnh dự kiến {net_vnd} đồng"
 menu:
   - { label: Sổ cái HTX, path: /postings, roles: [manager, accountant] }
   - { label: Quyết toán vụ, path: /settlements, roles: [manager, accountant] }

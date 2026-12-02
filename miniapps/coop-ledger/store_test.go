@@ -12,7 +12,7 @@ import (
 )
 
 func TestEveryStatementIsParameterisedAndFilteredByCooperative(t *testing.T) {
-	if len(allSQL) != 21 {
+	if len(allSQL) != 24 {
 		t.Fatalf("allSQL lists %d statements; add every new statement to it", len(allSQL))
 	}
 	bound := regexp.MustCompile(`(?i)\bhtx_code = \$1\b`)

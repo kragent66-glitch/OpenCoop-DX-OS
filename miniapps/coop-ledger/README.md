@@ -13,7 +13,8 @@ miniapps/coop-ledger/
 ├── ledger.go      # thực lĩnh, phần đem chia, chia theo mức sử dụng (hàm thuần)
 ├── pages.go       # các trang
 ├── templates/*.html
-├── migrations/001_init.sql
+├── agent.go       # gợi ý và hành động soạn nháp quyết toán cho trợ lý AI
+├── migrations/001_init.sql, 002_posting_season.sql
 └── *_test.go
 ```
 
@@ -26,6 +27,22 @@ miniapps/coop-ledger/
 | `/supervisors` | trưởng HTX | Chỉ định thành viên Ban kiểm soát (phải có tài khoản; trưởng HTX không tự chỉ định mình) |
 | `/distributions`, `/distributions/<id>` | trưởng HTX, kế toán; thành viên Ban kiểm soát | Phân phối thu nhập năm: kết quả nội bộ, kết quả bên ngoài, % trích quỹ; phần đem chia = kết quả nội bộ × (1 − % quỹ), làm tròn xuống; lỗ không chia. Chia cho thành viên theo giá trị sử dụng dịch vụ trong năm, phương pháp phần dư lớn nhất: **tổng các phần đúng bằng phần đem chia, đến từng đồng**. Ba bước: nháp (huỷ được để tính lại) → **Ban kiểm soát kiểm tra** (người được chỉ định, không phải người lập, không phải trưởng HTX; CSDL cũng chặn người lập) → **trưởng HTX ghi Đại hội duyệt** (số biên bản và ngày; ghi chuỗi kiểm toán `DISTRIBUTION_APPROVED` trong cùng giao dịch: lõi không nhận sự kiện thì không ghi duyệt, trang báo 502). Sau khi duyệt không đổi được gì |
 | `/mine` | nông hộ | Bảng quyết toán đã phát hành và phiếu lợi ích đã được Đại hội duyệt của hộ mình; thành viên Ban kiểm soát có đường vào bảng phân phối |
+
+## Quyết toán do AI soạn (0.2.0)
+
+Bút toán có thêm mã vụ tuỳ chọn (`season_code`, migration 002; bút toán cũ không có vụ). Mỗi 30 phút trợ lý (`GET /agent/suggestions`, token agent của HTX) gợi ý tối đa 10 cặp (thành viên, vụ) có bút toán **nội bộ** gắn mã vụ mà chưa có bảng quyết toán. Hành động `settlement.draft` (`money: true`, rủi ro `medium`, kế toán hoặc trưởng HTX duyệt từng việc) chỉ nhận `household_id` và `season_code`: lúc chạy app **tính lại từ sổ cái của HTX trong token**, bỏ qua mọi số tiền gửi kèm, rồi tạo bảng `DRAFT`. Đã có bảng của cặp đó ở bất kỳ trạng thái nào thì trả bảng cũ, không tạo thêm, không ghi đè. Phát hành vẫn là bước tay.
+
+Loại bút toán nội bộ của cặp (thành viên, vụ) vào cột quyết toán, tổng âm tính 0:
+
+| Loại bút toán | Cột quyết toán |
+| --- | --- |
+| `SALE` | `sales_vnd` (tiền bán) |
+| `INTEREST` | `interest_vnd` (lãi) |
+| `SERVICE_FEE` | `service_fee_vnd` (phí dịch vụ) |
+| `PURCHASE`, `OTHER_INCOME`, `OTHER_COST` | không vào bảng quyết toán |
+| (không có loại nào) | `principal_vnd` = 0: nợ gốc không phải bút toán sổ cái, kế toán kiểm lại với `coop-finance` trước khi phát hành |
+
+Thực lĩnh = bán − 0 − lãi − phí. Bản nháp chưa sửa được số; nếu nợ gốc khác 0 thì huỷ nháp (nút huỷ có sẵn) và nhập tay như trước.
 
 ## Còn tạm thời
 

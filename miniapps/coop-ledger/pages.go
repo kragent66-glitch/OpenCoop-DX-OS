@@ -130,7 +130,7 @@ func (s *Server) listPostings(w http.ResponseWriter, r *http.Request, c Claims) 
 func (s *Server) addPosting(w http.ResponseWriter, r *http.Request, c Claims) {
 	bad := func(status int, msg string) { s.postingsPage(w, r, c, status, msg) }
 	p := Posting{Scope: r.Form.Get("scope"), Kind: r.Form.Get("kind"), HouseholdID: r.Form.Get("household_id"),
-		Note: strings.TrimSpace(r.Form.Get("note")), SourceApp: "manual", SourceRef: strings.TrimSpace(r.Form.Get("source_ref")), CreatedByName: c.Name}
+		Note: strings.TrimSpace(r.Form.Get("note")), SeasonCode: strings.TrimSpace(r.Form.Get("season_code")), SourceApp: "manual", SourceRef: strings.TrimSpace(r.Form.Get("source_ref")), CreatedByName: c.Name}
 	on, okOn := parseDay(r.Form.Get("posted_on"))
 	amount, okAmount := parseMoney(r.Form.Get("amount_vnd"))
 	usage, okUsage := int64(0), true
@@ -156,6 +156,9 @@ func (s *Server) addPosting(w http.ResponseWriter, r *http.Request, c Claims) {
 		return
 	case utf8.RuneCountInString(p.Note) > maxNoteChars || utf8.RuneCountInString(p.SourceRef) > maxRefChars:
 		bad(http.StatusUnprocessableEntity, "Ghi chú tối đa 200 ký tự, số chứng từ tối đa 80 ký tự.")
+		return
+	case p.SeasonCode != "" && !seasonPattern.MatchString(p.SeasonCode):
+		bad(http.StatusUnprocessableEntity, `Mã vụ gồm chữ, số, "-" hoặc "_", tối đa 20 ký tự.`)
 		return
 	case p.Scope == "INTERNAL" && p.HouseholdID == "":
 		bad(http.StatusUnprocessableEntity, "Giao dịch nội bộ phải gắn với một thành viên.")
