@@ -22,6 +22,8 @@ type GateError struct{ Msg string }
 
 func (e *GateError) Error() string { return e.Msg }
 
+const heldText = "Hợp đồng đang tạm dừng giao vật tư vì có nguy cơ trả chậm. Kế toán hoặc trưởng HTX bỏ tạm dừng ở trang Hợp đồng vay trước."
+
 func refuse(msg string) error { return &GateError{Msg: msg} }
 
 // MemberCap is the most principal one household may owe: equity times max_member_bp, rounded down.
@@ -76,6 +78,9 @@ func checkNewDelivery(p Pool, contracts []Contract, contractID string, amount in
 	if !ok {
 		return refuse("Không có hợp đồng vay này.")
 	}
+	if c.HeldAt != nil {
+		return refuse(heldText)
+	}
 	if today.After(c.DueOn) {
 		return refuse("Hợp đồng đã quá hạn trả, không giao thêm vật tư trên hợp đồng này.")
 	}
@@ -98,6 +103,9 @@ func checkConfirm(p Pool, contracts []Contract, d Delivery, today time.Time) err
 	c, ok := findContract(contracts, d.ContractID)
 	if !ok {
 		return refuse("Không có hợp đồng vay này.")
+	}
+	if c.HeldAt != nil {
+		return refuse(heldText)
 	}
 	if cap := MemberCap(p); committed(contracts, c.HouseholdID) > cap {
 		return refuse("Vượt trần cho vay mỗi thành viên (" + moneyText(cap) + "), nên chưa giải ngân được phiếu giao này.")

@@ -4,10 +4,10 @@ apiVersion: dxos/v1
 id: coop-finance
 name: Mua chung và cho vay nội bộ
 description: Mua chung vật tư có so giá và cho vay nội bộ thành viên theo trần của Luật Hợp tác xã 2023 và Nghị định 113/2024; dùng cho mọi HTX.
-version: 0.1.0
+version: 0.2.0
 license: MIT
 publisher: OpenTea Developers
-requires: { core: ">=1.38.0", services: [audit] }
+requires: { core: ">=1.44.0", services: [audit, events, notify] }
 runtime:
   build: .
   port: 8080
@@ -23,11 +23,60 @@ routes:
     /purchases: [manager, accountant, officer]
     /deliveries: [manager, accountant, officer, farmer]
     /mine: [farmer]
+    /advances: [manager, accountant, officer]
+    /agent: [manager, accountant]
+events:
+  receive:
+    - name: dragon-fruit-lighting
+      on: [app.dragon-fruit.lighting.advanced]
+      path: /events/dragon-fruit-lighting
+    - name: ledger-settlement
+      on: [app.coop-ledger.settlement.issued]
+      path: /events/ledger-settlement
+reads:
+  provide:
+    - { name: loan-balance, path: /internal/reads/loan-balance }
+    - { name: disbursement, path: /internal/reads/disbursement }
+    - { name: repayment, path: /internal/reads/repayment }
+  use:
+    - { app: dragon-fruit, name: lighting-cost }
+    - { app: coop-ledger, name: settlement-offset }
+    - { app: coop-ledger, name: seasons }
+agent:
+  suggestions: /agent/suggestions
+  actions:
+    - name: loan.remind
+      title_vi: Nhắc thu hồi nợ
+      risk: low
+      money: true
+      approver_roles: [accountant, manager]
+      path: /agent/actions/loan-remind
+      payload:
+        type: object
+        required: [contract_id]
+        additionalProperties: false
+        properties:
+          contract_id: { type: string, minLength: 36, maxLength: 36 }
+      preview_vi: "Nhắc thu hồi nợ của hộ {household_name} (vụ {season_code}): còn nợ {outstanding_vnd} đ, hạn trả {due_on}. Báo cho xã viên (nếu có tài khoản) và cán bộ"
+    - name: loan.hold
+      title_vi: Tạm dừng giao vật tư trả chậm
+      risk: medium
+      money: true
+      approver_roles: [accountant, manager]
+      path: /agent/actions/loan-hold
+      payload:
+        type: object
+        required: [contract_id]
+        additionalProperties: false
+        properties:
+          contract_id: { type: string, minLength: 36, maxLength: 36 }
+      preview_vi: "Tạm dừng giao thêm vật tư chịu cho hộ {household_name} (vụ {season_code}): còn nợ {outstanding_vnd} đ, hạn trả {due_on}"
 menu:
   - { label: Quỹ cho vay, path: /pool, roles: [manager, accountant, officer] }
   - { label: Hợp đồng vay, path: /contracts, roles: [manager, accountant, officer] }
   - { label: Mua chung vật tư, path: /purchases, roles: [manager, accountant, officer] }
   - { label: Phiếu giao vật tư, path: /deliveries, roles: [manager, accountant, officer] }
+  - { label: Tạm ứng điện, path: /advances, roles: [manager, accountant, officer] }
   - { label: Vay và nhận vật tư, path: /mine, roles: [farmer] }
 store:
   category: members
@@ -37,14 +86,20 @@ store:
 
     Phiếu giao chỉ thành khoản giải ngân khi chính xã viên bấm "đã nhận đủ hàng"; khoản giải ngân và khoản trả được ghi vào chuỗi kiểm toán của lõi. Ba chốt chặn: dư nợ và phần chờ nhận của một hộ không vượt trần mỗi thành viên (mặc định 5 % vốn cho vay, không ai vượt được, kể cả trưởng HTX); khi nợ quá hạn vượt trần nợ quá hạn (mặc định 5 % tổng dư nợ) thì khoá mọi khoản giải ngân mới; phiếu chưa xác nhận không tính là nợ. Hai trần không đặt được quá 5 %.
 
-    Lãi và quyết toán vụ thuộc ứng dụng sổ cái HTX (coop-ledger).
+    Lãi tính theo lãi đơn theo ngày (dư nợ x lãi suất năm x số ngày thực / 365, làm tròn xuống đồng từng khoản, tạm ứng điện không tính lãi). Quyết toán vụ thuộc ứng dụng sổ cái HTX (coop-ledger): khoản nợ đã trừ khi quyết toán được ghi trả ở đây, không thu hai lần.
+
+    Nhận sự kiện từ: dragon-fruit (lần chong đèn do HTX ứng tiền điện) và coop-ledger (quyết toán đã phát hành). Phát sự kiện giải ngân và trả nợ (chỉ mã và số lượng, không có tiền) cho coop-ledger ghi sổ.
   data:
     - Quỹ cho vay nội bộ (vốn, hai trần)
     - Hợp đồng vay (hộ, vụ, hạn mức, lãi suất, hạn trả)
     - Đợt mua chung và báo giá của nhà cung cấp
     - Phiếu giao vật tư (hợp đồng, số lượng, đơn giá, thành tiền, người xác nhận)
-    - Khoản trả nợ gốc (hợp đồng, số tiền, ngày, người ghi)
-  personal_data: Tên hộ vay (chép từ lõi khi lập hợp đồng), tên người lập phiếu, người xác nhận nhận hàng và người ghi khoản trả. Chỉ người có quyền trong HTX xem được; xã viên chỉ thấy hợp đồng và phiếu giao của hộ mình.
+    - Khoản trả nợ (hợp đồng, số tiền, loại, ngày, người ghi)
+    - Tạm ứng điện của hộ (mã nhật ký, số tiền, ngày)
+  personal_data: Tên hộ vay (chép từ lõi khi lập hợp đồng), tên người lập phiếu, người xác nhận nhận hàng, người ghi khoản trả và mã tài khoản của xã viên (để nhắc nợ). Chỉ người có quyền trong HTX xem được; xã viên chỉ thấy hợp đồng và phiếu giao của hộ mình.
   core_reads:
     - Danh sách nông hộ của HTX qua Hasura, bằng token của người dùng
-    - Ghi sự kiện giải ngân và trả nợ vào chuỗi kiểm toán
+    - Ghi sự kiện giải ngân, trả nợ, nhắc nợ và bù trừ quyết toán vào chuỗi kiểm toán
+    - Số tiền điện của một lần chong đèn (dragon-fruit) và phần nợ đã trừ khi quyết toán (coop-ledger), qua route đọc của lõi
+    - Danh sách vụ của sổ cái, để lập hợp đồng
+    - Gửi thông báo nhắc nợ tới xã viên và cán bộ

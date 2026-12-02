@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -43,6 +44,12 @@ func (e *CoreError) Error() string {
 // Core is what the plugin uses of the core; tests replace it with a fake.
 type Core interface {
 	RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error
+	// Emit sends one event to the core's event box (POST /events); the core stores it as app.coop-finance.<topic>.
+	Emit(ctx context.Context, who Caller, topic, subject string, payload map[string]any) (int64, error)
+	// Notify sends an in-app notification (and Telegram) to roles or to named users of the cooperative.
+	Notify(ctx context.Context, who Caller, n Notification) error
+	// Read asks another app for an amount through the core (GET /reads/<provider>/<name>) and decodes its JSON answer into out.
+	Read(ctx context.Context, who Caller, provider, name string, query url.Values, out any) error
 	// Households reads the households the signed-in user may see, through Hasura with the user's own token and role.
 	Households(ctx context.Context, authorization, role string) ([]Household, error)
 }
@@ -191,4 +198,46 @@ func (c *CoreClient) Households(ctx context.Context, authorization, role string)
 		return nil, errors.New("the data route refused the households query") // Hasura answers 200 with "errors"
 	}
 	return answer.Data.Households, nil
+}
+
+// Emit sends one event to the core's event box (POST /events, core >= 1.32.0); the core stores it as
+// app.coop-finance.<topic> for the cooperative of the call and answers its id.
+func (c *CoreClient) Emit(ctx context.Context, who Caller, topic, subject string, payload map[string]any) (int64, error) {
+	var answer struct {
+		ID int64 `json:"id"`
+	}
+	err := c.do(ctx, who, http.MethodPost, "/events", map[string]any{"topic": topic, "subject": subject, "payload": payload}, &answer)
+	return answer.ID, err
+}
+
+// Notification is the body of POST /notifications. The core takes either roles or users, never both, so one value names one audience.
+type Notification struct {
+	Roles []string
+	Users []string
+	Title string
+	Body  string
+	Link  string // inside /<role>/apps/coop-finance/..., no query string
+}
+
+// Notify sends an in-app notification and a Telegram message where the person linked one.
+func (c *CoreClient) Notify(ctx context.Context, who Caller, n Notification) error {
+	audience := map[string]any{"roles": n.Roles}
+	if len(n.Users) > 0 {
+		audience = map[string]any{"users": n.Users}
+	}
+	body := map[string]any{"audience": audience, "title_vi": n.Title, "body_vi": n.Body, "channels": []string{"in_app", "telegram"}}
+	if n.Link != "" {
+		body["link"] = n.Link
+	}
+	return c.do(ctx, who, http.MethodPost, "/notifications", body, nil)
+}
+
+// Read is a read of another app's amount through the core (app-core route /core/reads/<provider>/<name>): the core checks that
+// this app declared the read and that both apps are on for the cooperative, then asks the provider. The answer is the provider's JSON.
+func (c *CoreClient) Read(ctx context.Context, who Caller, provider, name string, query url.Values, out any) error {
+	path := "/reads/" + url.PathEscape(provider) + "/" + url.PathEscape(name)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.do(ctx, who, http.MethodGet, path, nil, out)
 }
