@@ -113,6 +113,18 @@ describe('CreateStrategyPlanUseCase (contract C6)', () => {
     )
   })
 
+  it('when every goal is dropped it answers 422 NO_USABLE_GOALS with the keys and stores nothing', async () => {
+    const { uc, plans, proposals } = build()
+    const noPlugin = jest.fn(async () => ({ ...lastYear, 'shrimp-farm.harvest_kg': null }))
+    const flaky = new CreateStrategyPlanUseCase({ ...(uc as never as { deps: object }).deps, figures: noPlugin } as never)
+    await expect(flaky.execute('TC', createStrategyPlanSchema.parse(body({ goals: [{ key: 'shrimp-farm.harvest_kg', target: 600 }] })))).rejects.toMatchObject({
+      code: 'NO_USABLE_GOALS',
+      details: { dropped: ['shrimp-farm.harvest_kg'] },
+    })
+    expect(plans.insertDraftIfNone).not.toHaveBeenCalled()
+    expect(proposals.create).not.toHaveBeenCalled()
+  })
+
   it('refuses a goal with no figure for last year: missing data is not a target', async () => {
     const { uc, plans } = build()
     await expect(uc.execute('TC', createStrategyPlanSchema.parse(body({ goals: [{ key: 'shop_revenue_vnd', target: 100 }] })))).rejects.toThrow(ValidationError)

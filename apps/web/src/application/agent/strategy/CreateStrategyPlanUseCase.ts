@@ -77,7 +77,7 @@ export class CreateStrategyPlanUseCase {
       if (!def) throw new UnprocessableError('UNKNOWN_GOAL', `Chỉ tiêu ${goal.key} không có ở hợp tác xã này`)
       const baseline = lastYear[goal.key] ?? null
       if (baseline === null) {
-        // A plugin (`<app_id>.<key>`) can be down or slow; that must not sink the plan. Core and tea goals keep the strict rule.
+        // A null baseline of a plugin goal (`<app_id>.<key>`) means the plugin was unreadable or has no figure for last year; that must not sink the plan. Core and tea goals keep the strict rule.
         if (goal.key.includes('.')) {
           dropped.push(goal.key)
           continue
@@ -85,6 +85,10 @@ export class CreateStrategyPlanUseCase {
         throw new ValidationError('INVALID_GOAL')
       }
       goals.push({ key: goal.key, label_vi: def.labelVi, unit_vi: def.unitVi, baseline, target: goal.target, direction: def.direction, cumulative: def.cumulative })
+    }
+    // Every submitted goal dropped: an empty draft would block the quarter's later plans, so refuse before storing.
+    if (dropped.length > 0 && goals.length === 0) {
+      throw new UnprocessableError('NO_USABLE_GOALS', 'Không đọc được số liệu năm trước của các chỉ tiêu đã chọn', { dropped })
     }
 
     const stored = await this.deps.plans.insertDraftIfNone({
