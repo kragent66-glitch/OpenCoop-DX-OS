@@ -61,7 +61,7 @@ describe('accountant inbox money cards', () => {
     expect(f.getByText('Phí dịch vụ').nextSibling).toHaveTextContent('400.000 đ')
     expect(f.getByText('Thực lĩnh').nextSibling).toHaveTextContent('14.300.000 đ')
     expect(f.getByText('Vụ').nextSibling).toHaveTextContent('2026-1')
-    expect(f.getByText('Tính đến ngày').nextSibling).toHaveTextContent('30/11/2026')
+    expect(screen.getByText('Số liệu tính đến 30/11/2026')).toBeInTheDocument()
     expect(screen.queryByText('Thành viên còn nợ')).not.toBeInTheDocument()
   })
 
@@ -78,6 +78,17 @@ describe('accountant inbox money cards', () => {
     const list = await screen.findByRole('list', { name: 'Bút toán và chứng từ' })
     expect(within(list).getByText(/PB-0001/)).toBeInTheDocument()
     expect(within(list).getByText(/CT-77/)).toBeInTheDocument()
+  })
+
+  test('evidence_refs replaces the generic rows, one row per ref with its kind', async () => {
+    const refs = ['ticket:123:confirmed', 'ticket:5:voided', 'lighting:7:advanced', 'delivery:9:confirmed', 'repayment:4', 'manual-77', '… và 12 chứng từ khác'].join('\n')
+    mockApi((url) => baseRoute(url, [settlement({ evidence_refs: refs })]) ?? ok(null))
+    render(await AccountantAiInboxPage({}))
+    const rows = within(await screen.findByRole('list', { name: 'Bút toán và chứng từ' })).getAllByRole('listitem')
+    expect(rows.map((r) => r.textContent)).toEqual([
+      'Phiếu cân 123', 'Huỷ phiếu cân 5', 'Tạm ứng điện 7', 'Giải ngân vật tư 9', 'Trả nợ 4', 'Bút toán manual-77', '… và 12 chứng từ khác',
+    ])
+    expect(screen.queryByText(/PB-0001/)).not.toBeInTheDocument()
   })
 
   test('the fee edit goes with the approval', async () => {

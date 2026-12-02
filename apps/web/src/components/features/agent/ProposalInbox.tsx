@@ -26,7 +26,7 @@ import { ScheduledRunsContext } from './AutoLane'
 import { EvidencePhoto } from './EvidencePhoto'
 import { PolicyChips } from './PolicyChips'
 import { ProposalLanes, RISK_LABEL } from './ProposalLanes'
-import { LOAN_KINDS, LoanFigures, SETTLEMENT_KIND, SettlementFigures } from './MoneyFigures'
+import { AsOfLine, EvidenceRefs, labelsOf, LOAN_KINDS, LoanFigures, SETTLEMENT_KIND, SettlementFigures } from './MoneyFigures'
 import styles from './ProposalInbox.module.css'
 
 export interface ProposalInboxItem {
@@ -778,6 +778,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
         {item.kind === SETTLEMENT_KIND && (
           <div className={styles.section}>
             <SettlementFigures payload={item.payload} />
+            <AsOfLine payload={item.payload} />
           </div>
         )}
         {LOAN_KINDS.includes(item.kind) && (
@@ -788,6 +789,9 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
 
         <div className={styles.section}>
           <h3 className={styles.sectionTitle}>Bằng chứng</h3>
+          {item.kind === SETTLEMENT_KIND && labelsOf(item.payload).evidence_refs ? (
+            <EvidenceRefs refs={labelsOf(item.payload).evidence_refs} className={`${styles.evidenceList} ${styles.evidenceScroll}`} />
+          ) : (
           <ul
             className={`${styles.evidenceList} ${item.money ? styles.evidenceScroll : ''}`}
             aria-label={item.money ? 'Bút toán và chứng từ' : undefined}
@@ -832,6 +836,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
               )
             })}
           </ul>
+          )}
           {notice && (
             <Link href={notice.href} className={styles.inlineLink}>
               {notice.label}
