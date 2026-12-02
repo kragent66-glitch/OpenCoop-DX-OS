@@ -58,8 +58,8 @@ export class CareService {
     try {
       if (!(await this.deps.requests.isCareEnabled(htxCode))) return null
       if (isHealthQuestion(text)) {
-        // Never to the LLM: the note goes while the session is still open, then a person takes it.
-        await this.deps.replies.send({ htxCode, sessionId, parts: [HANDOFF_PART] })
+        // Never to the LLM: the note goes while the session is still open, then a person takes it; a failed note never blocks the handoff.
+        await this.deps.replies.send({ htxCode, sessionId, parts: [HANDOFF_PART] }).catch((err) => logger.error('Care: could not send the handoff note', { err }))
         await this.handOff(htxCode, sessionId)
         return null
       }

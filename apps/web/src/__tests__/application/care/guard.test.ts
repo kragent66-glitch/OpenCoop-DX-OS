@@ -148,6 +148,13 @@ describe('care reply rendering: a product name and pack from the catalogue are w
   it('does not treat a pack of only digits or under three characters as a word', () => {
     expect(renderC('Còn 1 hộp ạ.')).toEqual({ ok: false, reason: 'forbidden_text' })
   })
+  it('never turns a catalogue word into a free domain, handle or scheme label', () => {
+    const O: CareGrounding = { ...G, products: [{ code: 'P7', name: 'Oolong', pack: 'Gói lớn', price_vnd: 1, in_stock: true, url: null }] }
+    for (const text of ['Xem tai oolong.vn nhe', 'Vao www.Oolong.vn', 'oolong:evil', 'Ghé oolong.com/ref ạ', 'Nhắn oolong@zalo ạ']) {
+      expect(renderCareReply([text], O, SID)).toEqual({ ok: false, reason: 'forbidden_text' })
+    }
+    expect(renderCareReply(['Dạ, oolong còn hàng ạ.'], O, SID)).toMatchObject({ ok: true })
+  })
 })
 
 describe('isHealthQuestion: a health, pregnancy or food-safety question goes to a person', () => {
@@ -159,11 +166,17 @@ describe('isHealthQuestion: a health, pregnancy or food-safety question goes to 
     'Trẻ em uống chè được không shop',
     'Mình bị tiểu đường, huyết áp cao',
     'Cho con bú uống chè có ảnh hưởng gì',
+    'tre em uong duoc khong',
+    'che nay co an toan thuc pham khong',
+    'thai ky uong duoc khong',
+    'bi tim mach, mat ngu thi sao',
   ])('%s', (text) => expect(isHealthQuestion(text)).toBe(true))
   it.each([
     'Lô này thuộc HTX nào?',
     'Chè Thái Nguyên giá bao nhiêu?',
     'Chưa có hàng à shop?',
     'Hộp đã đầy chưa, ship về Sài Gòn mất mấy ngày?',
+    'Mua đủ lượng thì có hai hộp tặng không?',
+    'mua du luong thi co hai hop tang khong',
   ])('%s', (text) => expect(isHealthQuestion(text)).toBe(false))
 })
