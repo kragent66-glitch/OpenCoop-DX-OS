@@ -363,8 +363,9 @@ class Builder:
 
 
 def spec_markdown(spec: dict) -> str:
-    """The approved spec as the one input of the coding step (spec 12.3)."""
-    lines = [f"# {spec.get('name_vi', '')}", "", spec.get("summary_vi", ""), "", "## Vai trò"]
+    """The approved spec as the one input of the coding step (spec 12.3). It sits in the workspace, so it carries SPDX for `reuse`."""
+    lines = ["<!--", "SPDX-License-Identifier: MIT", "SPDX-FileCopyrightText: 2026 OpenTea Developers", "-->",
+             f"# {spec.get('name_vi', '')}", "", spec.get("summary_vi", ""), "", "## Vai trò"]
     lines += [f"- {r['role']}: {r['can_vi']}" for r in spec.get("roles", [])]
     lines += ["", "## Màn hình"] + [f"- `{s['path']}` {s['title_vi']}: {s['purpose_vi']}" for s in spec.get("screens", [])]
     lines += ["", "## Dữ liệu"]

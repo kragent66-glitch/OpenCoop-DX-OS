@@ -287,4 +287,10 @@ def test_sanitize_removes_nested_repositories_and_attribute_files(tmp_path):
 
 def test_the_spec_becomes_the_markdown_the_coding_step_reads():
     text = loop.spec_markdown(SPEC)
-    assert text.startswith("# Kho phân bón") and "`/` Tồn: Xem" in text and "manager: Ghi" in text
+    assert "# Kho phân bón" in text and "`/` Tồn: Xem" in text and "manager: Ghi" in text
+
+
+def test_the_spec_carries_spdx_so_the_reuse_gate_passes():
+    """SPEC.md is written into the workspace by the host, so it must pass `dxos reuse` like every app file."""
+    text = loop.spec_markdown(SPEC)
+    assert text.startswith("<!--\nSPDX-License-Identifier: MIT\nSPDX-FileCopyrightText: 2026 OpenTea Developers\n-->\n# Kho phân bón")
