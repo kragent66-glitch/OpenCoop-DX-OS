@@ -104,6 +104,15 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
     executeSpy = jest.fn(async () => ({ entry_id: entry.id, status: 'REQUEST_CHANGES' }))
   })
 
+  test('forbids an accountant on a kind that does not list accountant (review focus 1)', async () => {
+    const useCase = new DecideProposalUseCase(repo, loaders, executeSpy)
+    await expect(
+      useCase.execute({ proposalId: proposal.id, tenant: { ...officerTenant, role: 'accountant' }, userName: 'Kế toán', decision: 'approve', channel: 'web' })
+    ).rejects.toThrow(ForbiddenError)
+    expect(repo.claim).not.toHaveBeenCalled()
+    expect(executeSpy).not.toHaveBeenCalled()
+  })
+
   test('forbids farmer without approver role before mutating state', async () => {
     const useCase = new DecideProposalUseCase(repo, loaders, executeSpy)
     await expect(

@@ -47,6 +47,23 @@ describe('Agent proposals HTTP routes', () => {
     expect(res.status).toBe(403)
   })
 
+  test('GET /api/agent/proposals lets an accountant in and asks for the accountant view', async () => {
+    ;(requireTenant as jest.Mock).mockResolvedValueOnce({ userId: 'a1', role: 'accountant', htxCode: 'TC', htxProfileId: 'htx-tc' })
+    listExecute.mockResolvedValueOnce([])
+    findManyScoped.mockResolvedValueOnce([])
+    const res = await listProposals(new Request('http://web/api/agent/proposals?view=open'), undefined)
+    expect(res.status).toBe(200)
+    expect(listExecute).toHaveBeenCalledWith('TC', expect.objectContaining({ role: 'accountant' }))
+  })
+
+  test('POST decision reaches the use case for an accountant (it answers 403 for kinds not listing accountant)', async () => {
+    ;(requireTenant as jest.Mock).mockResolvedValueOnce({ userId: 'a1', role: 'accountant', htxCode: 'TC', htxProfileId: 'htx-tc' })
+    decideExecute.mockRejectedValueOnce(new ForbiddenError('Bạn không có quyền duyệt loại đề xuất này'))
+    const res = await decideProposal(new Request('http://web/x', { method: 'POST', body: JSON.stringify({ decision: 'approve' }) }), { params: { id: VALID_ID } })
+    expect(decideExecute).toHaveBeenCalled()
+    expect(res.status).toBe(403)
+  })
+
   test('GET /api/agent/proposals enriches titleVi, preview, canDecide and subjects', async () => {
     listExecute.mockResolvedValueOnce([
       {

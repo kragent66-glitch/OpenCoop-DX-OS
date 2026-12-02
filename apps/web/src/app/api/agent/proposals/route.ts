@@ -3,7 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
-import { ensureAppActions } from '@/application/agent/action-catalog'
+import { ensureAppActions, isApproverRole } from '@/application/agent/action-catalog'
 import { ListProposalsUseCase } from '@/application/agent/ListProposalsUseCase'
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
 import { loadJournalSubjects } from '@/application/agent/journal-subjects'
@@ -18,7 +18,7 @@ async function getAgentProposals(request: Request) {
     return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } }, { status: 401 })
   }
   const tenant = await requireTenant()
-  if (tenant.role !== 'manager' && tenant.role !== 'officer') {
+  if (!isApproverRole(tenant.role)) {
     return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 })
   }
 
@@ -31,6 +31,7 @@ async function getAgentProposals(request: Request) {
   const proposals = await new ListProposalsUseCase(new PrismaProposalRepository()).execute(tenant.htxCode, {
     view,
     kind,
+    role: tenant.role,
   })
 
   if (proposals.some((p) => p.kind.startsWith('app.'))) await ensureAppActions()

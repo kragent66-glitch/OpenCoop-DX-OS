@@ -792,7 +792,7 @@ Only reachable through the APISIX internal listener (`apisix:9081`, unreachable 
 | 404 | NOT_FOUND | Run `id` does not exist for the caller's HTX |
 
 ### `GET /api/agent/proposals`
-List agent proposals for the caller's HTX (`manager` or `officer` only; `farmer` returns 403).
+List agent proposals for the caller's HTX (`manager`, `officer` or `accountant`; `farmer` returns 403). From 1.44.0 an `accountant` gets only the proposals whose action lists `accountant` in `approverRoles` (money actions of plugins), in the same response shape.
 
 - **Query:** `?view=open|history&kind=<optional>` (default `open`, limit 100).
 - **open** lists only `proposed` rows that have not passed `expires_at`. Each request first fails `approved` rows with no `executed_at` that were decided more than 10 minutes ago, with error `interrupted` and an audit event.
@@ -800,14 +800,14 @@ List agent proposals for the caller's HTX (`manager` or `officer` only; `farmer`
 - **Policy fields (1.34.0):** each item also carries `policy` (`{ verdicts: [{ rule, outcome, reason_vi }], evaluated_at, digest } | null`: the verdicts stored at creation, never re-evaluated here; `null` for a proposal made before 1.34.0), `batchEligible` (the `isBatchEligible` answer, the same rule as `POST /batch-decision` and "Duyệt cả chiến dịch"), `foodSafety`, `money`, `requestedByName`, `requestedByRole` (`farmer|officer|manager|accountant|null`), `replyChannel` (`telegram|zalo|null`) and `runAt` (ISO or `null`).
 
 ### `GET /api/agent/proposals/[id]` (1.34.0)
-One proposal in the same item shape: `{ "data": ProposalInboxItem }` (`manager` or `officer`). `400 VALIDATION_ERROR` for an id that is not a UUID; `404 NOT_FOUND` for an id of another cooperative (the read is scoped by `htx_code`); `403` for other roles.
+One proposal in the same item shape: `{ "data": ProposalInboxItem }` (`manager`, `officer` or `accountant`; an accountant gets `404` for a kind that does not list `accountant`). `400 VALIDATION_ERROR` for an id that is not a UUID; `404 NOT_FOUND` for an id of another cooperative (the read is scoped by `htx_code`); `403` for other roles.
 
 ### `GET /api/agent/proposals/[id]/evidence-file?key=<khoá>` (1.36.0)
 
-Ảnh của một bản nháp `origin = user` (dòng bằng chứng bảng `file`). Chỉ trưởng HTX và cán bộ (vai khác `403`, chưa đăng nhập `401`); thiếu `key` hoặc id không phải uuid `400`. `404 NOT_FOUND` khi đề xuất không thuộc HTX của người gọi, khi `key` không phải một dòng `file` của chính đề xuất đó, hoặc khi `key` không mang `intake/<mã HTX của người gọi>/`. Theo kết quả quét của `dxos-scanner` (cùng luật với `scanStatus` của kho tệp app): sạch thì `302` tới đường dẫn ký có hiệu lực 60 giây; chưa quét xong thì `409 FILE_PENDING_SCAN`; đã bị cách ly thì `410 FILE_QUARANTINED`.
+Ảnh của một bản nháp `origin = user` (dòng bằng chứng bảng `file`). Chỉ trưởng HTX, cán bộ và kế toán (kế toán chỉ với đề xuất của hành động có `accountant`, nếu không `404`; vai khác `403`, chưa đăng nhập `401`); thiếu `key` hoặc id không phải uuid `400`. `404 NOT_FOUND` khi đề xuất không thuộc HTX của người gọi, khi `key` không phải một dòng `file` của chính đề xuất đó, hoặc khi `key` không mang `intake/<mã HTX của người gọi>/`. Theo kết quả quét của `dxos-scanner` (cùng luật với `scanStatus` của kho tệp app): sạch thì `302` tới đường dẫn ký có hiệu lực 60 giây; chưa quét xong thì `409 FILE_PENDING_SCAN`; đã bị cách ly thì `410 FILE_QUARANTINED`.
 
 ### `POST /api/agent/proposals/batch-decision` (1.34.0)
-Decide several proposals of one kind in a row (`manager` or `officer`; channel `web`).
+Decide several proposals of one kind in a row (`manager`, `officer` or `accountant`; channel `web`; `money` kinds stay `not_eligible`).
 
 - **Request:** `{ "ids": uuid[] (1–50, unique), "decision": "approve" | "reject", "note"?: string (1–500, required for reject, one note for the whole batch) }`.
 - **200** `{ "data": { "results": [{ "id": string, "outcome": BatchOutcome, "message_vi"?: string }] } }`, one result per id in request order. `BatchOutcome` is one of `executed`, `failed`, `rejected`, `stale`, `expired`, `already_decided`, `not_found` (an id of another cooperative or none), `not_eligible` (`high`, `money`, `food_safety` or a stored `require_human` verdict, or an approver role the action does not allow), `policy_blocked`, `self_approval`, `check_unavailable`, `not_processed` (the 25 s budget was spent; send those ids again). `message_vi` carries the Vietnamese reason of `failed`, `stale`, `policy_blocked` and `not_eligible`.
@@ -815,7 +815,7 @@ Decide several proposals of one kind in a row (`manager` or `officer`; channel `
 - **400** `VALIDATION_ERROR` (empty, over 50, duplicate or non-UUID ids, reject without a note) | `BATCH_MIXED_KINDS` (the found rows differ in kind; nothing is decided) · **401** · **403**.
 
 ### `POST /api/agent/proposals/[id]/decision`
-Approve or reject an open proposal (`manager` or `officer` with matching `approverRoles`).
+Approve or reject an open proposal (`manager`, `officer` or `accountant` with matching `approverRoles`; an accountant is `403` on any kind that does not list `accountant`).
 
 - **Request:** `{ "decision": "approve" | "reject", "note"?: string (1–500 required for reject), "edited_payload"?: Record<string, unknown> }` (approve only; edits restricted to `editableFields`).
 - **200** `{ "data": { "outcome": "executed" | "rejected" | "failed" | "stale" | "expired" | "already_decided", ... } }`. `failed` carries `error`: the domain message when the action raised one, otherwise a generic Vietnamese message (the detail is logged). `executed` is answered even when recording the execution fails afterwards (logged).

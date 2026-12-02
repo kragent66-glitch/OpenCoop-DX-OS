@@ -23,7 +23,12 @@ import { strategyAdoptAction } from './actions/strategy-adopt.action'
 import type { EvidenceLoaders } from './actions/journal-evidence'
 import type { JournalSubject } from './actions/journal-labels'
 
-export type ApproverRole = 'manager' | 'officer'
+export type ApproverRole = 'manager' | 'officer' | 'accountant'
+export const APPROVER_ROLES: readonly ApproverRole[] = ['manager', 'officer', 'accountant']
+export const isApproverRole = (role: string): role is ApproverRole => (APPROVER_ROLES as readonly string[]).includes(role)
+/** An accountant sees and decides only the actions that list `accountant`; every other role keeps the whole inbox. */
+export const canSeeKind = (def: { approverRoles: readonly ApproverRole[] } | undefined, role: string): boolean =>
+  role !== 'accountant' || Boolean(def?.approverRoles.includes('accountant'))
 export type AutonomyMode = 'auto' | 'unlockable' | 'never'
 
 export type StarterRole = 'farmer' | 'officer' | 'manager' | 'accountant'

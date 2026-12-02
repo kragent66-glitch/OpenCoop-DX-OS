@@ -4,7 +4,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
-import { ensureAppActions } from '@/application/agent/action-catalog'
+import { canSeeKind, ensureAppActions, getAction, isApproverRole } from '@/application/agent/action-catalog'
 import { loadJournalSubjects } from '@/application/agent/journal-subjects'
 import { proposalItem } from '@/application/agent/proposal-item'
 import { touchManagerActivity } from '@/application/agent/autopilot/manager-activity'
@@ -21,7 +21,7 @@ async function getAgentProposal(_request: Request, context: unknown) {
     return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } }, { status: 401 })
   }
   const tenant = await requireTenant()
-  if (tenant.role !== 'manager' && tenant.role !== 'officer') {
+  if (!isApproverRole(tenant.role)) {
     return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 })
   }
   await touchManagerActivity(tenant.htxCode, tenant.role)
@@ -37,6 +37,7 @@ async function getAgentProposal(_request: Request, context: unknown) {
   if (!proposal) throw new NotFoundError('Không tìm thấy đề xuất')
 
   await ensureAppActions(proposal.kind)
+  if (!canSeeKind(getAction(proposal.kind, tenant.htxCode), tenant.role)) throw new NotFoundError('Không tìm thấy đề xuất')
   const labels = await loadJournalSubjects([proposal], tenant.htxProfileId)
   return NextResponse.json({ data: proposalItem(proposal, tenant, labels) })
 }

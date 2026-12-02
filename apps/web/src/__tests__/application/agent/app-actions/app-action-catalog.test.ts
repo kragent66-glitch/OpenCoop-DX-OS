@@ -125,6 +125,15 @@ describe('AppActionCatalog', () => {
     expect(autoEligibility(proposal, money, { unlockedKinds: [money.kind] }).eligible).toBe(false)
   })
 
+  it('lets an accountant approve a money action and refuses accountant on a non-money action (G2)', async () => {
+    const act = (name: string, money: boolean) => ({ name, title_vi: 'Việc', risk: 'medium' as const, approver_roles: ['accountant' as const, 'manager' as const], money, path: '/a', payload: { type: 'object', properties: {} } })
+    const ledger: AgentAppRecord = { ...teaShop, appId: 'ledger', agent: { actions: [act('settlement.draft', true), act('note.add', false)] } }
+    const { catalog } = setup([ledger])
+    await catalog.ensure()
+    expect(catalog.find('app.ledger.settlement.draft', 'TC')!.approverRoles).toEqual(['accountant', 'manager'])
+    expect(catalog.find('app.ledger.note.add', 'TC')).toBeUndefined()
+  })
+
   it('makes a food_safety action never autonomous, even at medium risk (G3)', async () => {
     const food: AgentAppRecord = {
       ...teaShop,
