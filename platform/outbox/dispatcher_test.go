@@ -421,3 +421,36 @@ func TestRunStartsStopsAndRestartsSubscriptions(t *testing.T) {
 		t.Fatalf("a removed subscription still delivers: %d", len(second.seen()))
 	}
 }
+
+type headerCatcher struct{ got http.Header }
+
+func (c *headerCatcher) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.got = r.Header.Clone()
+	return &http.Response{StatusCode: 204, Body: http.NoBody, Request: r}, nil
+}
+
+func TestSendOutboxSecretOnlyToWeb(t *testing.T) {
+	cases := []struct {
+		name, url, secret, want string
+	}{
+		{"web gets it", "http://web:3000/api/internal/x", "s3cret", "s3cret"},
+		{"n8n never", "http://n8n:5678/webhook/x", "s3cret", ""},
+		{"lookalike host never", "http://web.evil:3000/x", "s3cret", ""},
+		{"empty secret sends nothing", "http://web:3000/x", "", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			catcher := &headerCatcher{}
+			d := NewDispatcher(nil, realClock{}, ParseAllowedHosts("n8n,web"))
+			d.Client = &http.Client{Transport: catcher}
+			d.Secret = c.secret
+			if _, err := d.send(context.Background(), Subscription{TargetURL: c.url}, Event{ID: 1}); err != nil {
+				t.Fatal(err)
+			}
+			vals := catcher.got.Values("X-Dxos-Outbox-Secret")
+			if c.want == "" && len(vals) != 0 || c.want != "" && (len(vals) != 1 || vals[0] != c.want) {
+				t.Fatalf("header = %v, want %q", vals, c.want)
+			}
+		})
+	}
+}
