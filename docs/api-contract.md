@@ -1802,6 +1802,22 @@ Không có route mới cho Telegram: bot nhận `/start shop_<HTX>` từ ngườ
 
 Cần dịch vụ `events` đã khai (cùng cách xác thực như `POST /events`: chế độ app với `X-Dxos-Htx`, hoặc token người dùng). Trả `200 { url }` với `url` là `https://t.me/<bot>?start=shop_<HTX>` khi HTX bật tư vấn và đã đặt `TELEGRAM_BOT_USERNAME`, ngược lại `null`. Chỉ tên bot công khai, không bao giờ có token. Trang công khai của plugin dùng để hiện nút "Hỏi HTX qua Telegram"; trang `/htx/[htx_code]` và `/q/[lot_code]` của web đọc cùng giá trị ở phía máy chủ.
 
+### `POST /api/internal/app-events/[appId]/[name]` (v2.5 Đợt 3)
+
+Cửa nhận sự kiện liên-plugin: chỉ `dxos-outbox` gọi, trực tiếp tới `web:3000` (không qua cổng). Header `X-Dxos-Outbox-Secret` phải bằng `DXOS_OUTBOX_SECRET` (so sánh hằng thời gian; biến rỗng thì từ chối mọi yêu cầu), sai thì `401`. Body `{ "id": <số> }` (các trường khác bị bỏ qua); web **đọc lại** dòng `core.outbox` theo `id`, nên yêu cầu giả không làm web gọi app nào. Dòng không có, không có `htx_code`, app chưa cài hay chưa khai bên nhận `<name>` (`events.receive`), chủ đề không khớp `on`, hoặc app chưa bật cho HTX của dòng: `200 { skipped: true, reason }` (outbox coi là đã giao). Ngược lại web gọi `POST {CORE_GATEWAY_URL}/apps/<id><path>` (10 giây) bằng token `dxos-apps-actor`, với `X-Dxos-Event-Id`, `X-Dxos-Htx`, `X-DXOS-Acting-Role: system`, `X-DXOS-Acting-Htx`, thân là dòng chuẩn `{ id, occurred_at, htx_code, topic, subject, payload }`.
+
+| Web trả | Khi nào |
+|---|---|
+| `200 { delivered: true }` | app trả 2xx |
+| `200 { skipped, reason }` | sự kiện không dành cho app hay HTX này |
+| `503` | app trả 5xx, 408, 429 hoặc mất kết nối (outbox thử lại) |
+| `422` | app trả 4xx khác (lỗi vĩnh viễn); thân hay `name` sai cũng `422` |
+| `401` | bí mật sai |
+
+### `GET /api/internal/app-core/[appId]/reads/[provider]/[name]` (v2.5 Đợt 3)
+
+App này đọc số của app khác qua lõi, bằng route `app-core` như các dịch vụ khác (cổng gắn `X-Dxos-Gateway`; HTX lấy từ `X-Dxos-Htx` ở chế độ app, không bao giờ từ query). Cần `reads.use` có đúng cặp `{ app: <provider>, name }` ở app gọi, `reads.provide` có `name` ở app cung cấp, và cả hai app bật cho HTX đó; không thì `403 READ_NOT_DECLARED` hoặc `APP_NOT_ENABLED`. Web gọi `GET {CORE_GATEWAY_URL}/apps/<provider><path>?<query>` (5 giây) bằng token `dxos-apps-actor`, `X-Dxos-Htx` và `X-DXOS-Acting-Role: system`, rồi trả nguyên mã và JSON của app cung cấp. Thời gian chờ, thân quá 64 KB hoặc không phải JSON: `502 PROVIDER_FAILED`. Quá 600 lần mỗi phút cho mỗi bộ (app gọi, app cung cấp, HTX): `429 RATE_LIMITED`.
+
 ### `POST /api/internal/agent/care/claim` (v2.5 Đợt 2, A13)
 
 Yêu cầu token nội bộ `agent`. Body `{ "limit": 1..5 }` (mặc định 3). Trước hết các yêu cầu của HTX đó quá 60 giây được cho hết hạn (phiên của chúng giao người thật), rồi nhận các yêu cầu `pending` cũ nhất (`FOR UPDATE SKIP LOCKED`). Yêu cầu của phiên không còn `open` (đã giao người thật, đã đóng) được kết thúc ngay và không có trong kết quả, nên AI im lặng. Trả `200 { requests: [{ id, text, htx_name, grounding, recent_turns: [{ role, text }] }] }`. `grounding` là căn cứ web dựng lúc xếp hàng: `htx_name`, `contact { address, phone, email }`, `shop_url`, `htx_url`, `products [{ code, name, pack, price_vnd, in_stock, url }]` (từ `GET /public/{htx}/catalog.json` của `tea-shop`, tối đa 256 KB, nhớ đệm 60 giây; rỗng khi ứng dụng chưa cài hay chưa bật cho HTX; `url` của plugin chỉ giữ khi là http(s) tới chính địa chỉ công khai của nền tảng dưới `/apps/`), `lots [{ code, commodity, url }]` (lô `READY`/`QR_EXPORTED`, `url` là `/q/<mã lô>`), `certificates [{ kind, number, issuer, expires_on }]` (còn hạn, chưa thu hồi).

@@ -8,7 +8,7 @@ import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/p
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
 import { requireGateway } from './internal-gateway-auth'
 
-export type AppService = 'audit' | 'events' | 'files' | 'notify' | 'telemetry'
+export type AppService = 'audit' | 'events' | 'files' | 'notify' | 'reads' | 'telemetry'
 
 export interface AppCallerContext {
   appId: string
@@ -47,6 +47,10 @@ function declares(manifest: Record<string, unknown>, service: AppService): boole
   if (service === 'telemetry') {
     const telemetry = manifest.telemetry as { asset_types?: unknown } | undefined
     return telemetry?.asset_types !== undefined && telemetry.asset_types !== null
+  }
+  if (service === 'reads') {
+    const use = (manifest.reads as { use?: unknown } | undefined)?.use
+    return Array.isArray(use) && use.length > 0
   }
   const services = (manifest.requires as { services?: unknown } | undefined)?.services
   return Array.isArray(services) && services.includes(service)
