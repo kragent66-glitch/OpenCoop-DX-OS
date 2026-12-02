@@ -266,3 +266,56 @@ def test_gateway_guard_sees_the_health_path_under_a_root_path(monkeypatch):
     client = TestClient(app, root_path="/apps/x")
     assert client.get("/healthz").status_code == 200
     assert client.get("/").status_code == 403
+
+
+def _internal_app(monkeypatch):
+    monkeypatch.setenv("DXOS_APP_GATEWAY_SECRET", "s3cret")
+    from fastapi import FastAPI
+
+    seen = []
+    app = FastAPI()
+    appkit.require_gateway(app)
+
+    def on_event(request, htx_code, event_id):
+        seen.append((htx_code, event_id))
+        return {"ok": True}
+
+    async def on_read(request, htx_code):
+        return {"htx": htx_code, "q": request.query_params.get("q")}
+
+    app.post("/events/x")(appkit.receive_event(on_event))
+    app.get("/internal/reads/y")(appkit.serve_read(on_read))
+    return app, seen
+
+
+GATE = {"X-Dxos-App-Gateway": "s3cret"}
+
+
+def test_receive_event_checks_the_caller_and_passes_htx_and_event_id(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    app, seen = _internal_app(monkeypatch)
+    client = TestClient(app)
+    actor = {"Authorization": _bearer(sub="svc", azp="dxos-apps-actor"), "X-Dxos-Htx": "TC", "X-Dxos-Event-Id": "ev-1", **GATE}
+    ok = client.post("/events/x", headers=actor, json={})
+    assert (ok.status_code, ok.json()) == (200, {"ok": True})
+    assert seen == [("TC", "ev-1")]
+    user = {**actor, "Authorization": _bearer(**USER)}
+    assert client.post("/events/x", headers=user).status_code == 403  # a person's token is not the actor's
+    assert client.post("/events/x", headers={**actor, "Authorization": _bearer(sub="s", azp="other")}).status_code == 403
+    for missing in ("X-Dxos-Htx", "X-Dxos-Event-Id", "Authorization"):
+        assert client.post("/events/x", headers={k: v for k, v in actor.items() if k != missing}).status_code == 401
+    assert client.post("/events/x", headers={**actor, "X-Dxos-Htx": "a b"}).status_code == 401
+    assert client.post("/events/x", headers={k: v for k, v in actor.items() if k != "X-Dxos-App-Gateway"}).status_code == 403
+    assert seen == [("TC", "ev-1")]
+
+
+def test_serve_read_needs_no_event_id(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    app, _ = _internal_app(monkeypatch)
+    client = TestClient(app)
+    actor = {"Authorization": _bearer(sub="svc", azp="dxos-apps-actor"), "X-Dxos-Htx": "LB", **GATE}
+    assert client.get("/internal/reads/y?q=1", headers=actor).json() == {"htx": "LB", "q": "1"}
+    assert client.get("/internal/reads/y", headers={**actor, "Authorization": _bearer(**USER)}).status_code == 403
+    assert client.get("/internal/reads/y", headers={k: v for k, v in actor.items() if k != "X-Dxos-Htx"}).status_code == 401
