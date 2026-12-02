@@ -2,11 +2,11 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Rolling Vietnamese conversation summarizer (v2.5 Wave 1)."""
 from datetime import datetime, timedelta, timezone
-import json
 import logging
 from typing import Any, Mapping
 
 from ..client import CoreGatewayClient
+from ..fence import fenced_json
 from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, compute_input_hash
 from ..providers.pricing import estimate_cost_usd
 from ..schedule import DailySchedule, IntervalSchedule
@@ -118,7 +118,7 @@ def _summarize_one(
     payload = _sanitize_slice(item)
     care = payload["workflow_kind"] in CARE_KINDS
     schema = CARE_SUMMARY_SCHEMA if care else SUMMARY_SCHEMA
-    serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    serialized = fenced_json(payload)
     messages = [
         LLMMessage(role="system", content=CARE_SYSTEM_PROMPT if care else SYSTEM_PROMPT),
         LLMMessage(role="user", content=f"<<TRANSCRIPT_JSON>>\n{serialized}\n<<END_TRANSCRIPT_JSON>>"),
