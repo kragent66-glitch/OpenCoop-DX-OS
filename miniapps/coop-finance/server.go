@@ -90,7 +90,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /agent/suggestions", s.protectedAs(agentRoute, []string{"agent"}, s.suggestions))
 	mux.HandleFunc("POST /agent/actions/loan-hold", s.protectedAs(actorRoute, money, s.holdContract))
 	mux.HandleFunc("POST /agent/actions/loan-remind", s.protectedAs(actorRoute, money, s.remindContract))
-	mux.HandleFunc("POST /events/dragon-fruit-lighting", s.protectedAs(eventRoute, []string{"system"}, s.receiveLighting))
+	mux.HandleFunc("POST /events/df-lighting", s.protectedAs(eventRoute, []string{"system"}, s.receiveLighting))
 	mux.HandleFunc("POST /events/ledger-settlement", s.protectedAs(eventRoute, []string{"system"}, s.receiveSettlement))
 	mux.HandleFunc("GET /internal/reads/loan-balance", s.protectedAs(readRoute, []string{"system"}, s.readLoanBalance))
 	mux.HandleFunc("GET /internal/reads/disbursement", s.protectedAs(readRoute, []string{"system"}, s.readDisbursement))

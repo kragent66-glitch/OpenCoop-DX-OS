@@ -131,7 +131,7 @@ func TestIgnoredEventsLogAWarningAndNegativePartsAreRefused(t *testing.T) {
 	core.reads = map[string]func(url.Values) (any, error){"dragon-fruit/lighting-cost": func(url.Values) (any, error) {
 		return map[string]any{"household_id": "", "started_on": "2026-11-20", "cost_vnd": 450_000, "advanced_by_htx": true}, nil
 	}}
-	mustStatus(t, relay(server, "POST", "/events/dragon-fruit-lighting", "ST", "30", eventBody(30, "ST", topicLightingAdvanced, map[string]any{"lighting_id": "L1"})), 200)
+	mustStatus(t, relay(server, "POST", "/events/df-lighting", "ST", "30", eventBody(30, "ST", topicLightingAdvanced, map[string]any{"lighting_id": "L1"})), 200)
 	if !strings.Contains(logs.String(), "event 30") || !strings.Contains(logs.String(), "household") {
 		t.Errorf("no warning for the lighting event: %q", logs.String())
 	}

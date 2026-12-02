@@ -100,7 +100,7 @@ func TestLightingReceiverWritesOneAdvanceAndIsIdempotent(t *testing.T) {
 	}}
 	body := eventBody(7, "ST", topicLightingAdvanced, map[string]any{"lighting_id": "L1"})
 	for i := 0; i < 2; i++ {
-		mustStatus(t, relay(server, "POST", "/events/dragon-fruit-lighting", "ST", "7", body), 200)
+		mustStatus(t, relay(server, "POST", "/events/df-lighting", "ST", "7", body), 200)
 	}
 	if len(store.advances["ST"]) != 1 || store.advances["ST"][0].AmountVND != 450_000 || store.advances["ST"][0].HouseholdID != "hh1" {
 		t.Fatalf("advances = %+v", store.advances)
@@ -112,15 +112,15 @@ func TestLightingReceiverWritesOneAdvanceAndIsIdempotent(t *testing.T) {
 	core.reads["dragon-fruit/lighting-cost"] = func(q url.Values) (any, error) {
 		return map[string]any{"household_id": "hh1", "started_on": "2026-11-20", "cost_vnd": 1, "advanced_by_htx": false}, nil
 	}
-	mustStatus(t, relay(server, "POST", "/events/dragon-fruit-lighting", "ST", "8", eventBody(8, "ST", topicLightingAdvanced, map[string]any{"lighting_id": "L2"})), 200)
+	mustStatus(t, relay(server, "POST", "/events/df-lighting", "ST", "8", eventBody(8, "ST", topicLightingAdvanced, map[string]any{"lighting_id": "L2"})), 200)
 	core.reads["dragon-fruit/lighting-cost"] = func(q url.Values) (any, error) { return nil, &CoreError{Status: 404} }
-	mustStatus(t, relay(server, "POST", "/events/dragon-fruit-lighting", "ST", "9", eventBody(9, "ST", topicLightingAdvanced, map[string]any{"lighting_id": "L3"})), 200)
+	mustStatus(t, relay(server, "POST", "/events/df-lighting", "ST", "9", eventBody(9, "ST", topicLightingAdvanced, map[string]any{"lighting_id": "L3"})), 200)
 	if len(store.advances["ST"]) != 1 {
 		t.Errorf("advances = %+v", store.advances)
 	}
 	// The provider failing is the outbox's cue to try again, and the event is not marked received.
 	core.reads["dragon-fruit/lighting-cost"] = func(q url.Values) (any, error) { return nil, &CoreError{Status: 502} }
-	mustStatus(t, relay(server, "POST", "/events/dragon-fruit-lighting", "ST", "10", eventBody(10, "ST", topicLightingAdvanced, map[string]any{"lighting_id": "L4"})), 502)
+	mustStatus(t, relay(server, "POST", "/events/df-lighting", "ST", "10", eventBody(10, "ST", topicLightingAdvanced, map[string]any{"lighting_id": "L4"})), 502)
 	if store.received["ST"][10] {
 		t.Error("a failed read marked the event received")
 	}
@@ -130,13 +130,13 @@ func TestReceiversRefuseForgedAndMismatchedCalls(t *testing.T) {
 	server, store, core := newTestServer(t)
 	core.reads = map[string]func(url.Values) (any, error){}
 	good := eventBody(7, "ST", topicLightingAdvanced, map[string]any{"lighting_id": "L1"})
-	mustStatus(t, do(server, "POST", "/events/dragon-fruit-lighting", managerST, nil), 403)                                   // a person
-	mustStatus(t, do(server, "POST", "/events/dragon-fruit-lighting", agentToken("ST"), nil), 403)                            // the agent
-	mustStatus(t, relay(server, "POST", "/events/dragon-fruit-lighting", "ST", "", good), 403)                                // no event id
-	mustStatus(t, relay(server, "POST", "/events/dragon-fruit-lighting", "ST", "8", good), 400)                               // header and body differ
-	mustStatus(t, relay(server, "POST", "/events/dragon-fruit-lighting", "OTHER", "7", good), 400)                            // another cooperative
-	mustStatus(t, relay(server, "POST", "/events/dragon-fruit-lighting", "ST", "7", eventBody(7, "ST", "app.x.y", nil)), 400) // wrong topic
-	mustStatus(t, act(server, "/events/dragon-fruit-lighting", good, "manager"), 403)                                         // an approver is not the relay
+	mustStatus(t, do(server, "POST", "/events/df-lighting", managerST, nil), 403)                                   // a person
+	mustStatus(t, do(server, "POST", "/events/df-lighting", agentToken("ST"), nil), 403)                            // the agent
+	mustStatus(t, relay(server, "POST", "/events/df-lighting", "ST", "", good), 403)                                // no event id
+	mustStatus(t, relay(server, "POST", "/events/df-lighting", "ST", "8", good), 400)                               // header and body differ
+	mustStatus(t, relay(server, "POST", "/events/df-lighting", "OTHER", "7", good), 400)                            // another cooperative
+	mustStatus(t, relay(server, "POST", "/events/df-lighting", "ST", "7", eventBody(7, "ST", "app.x.y", nil)), 400) // wrong topic
+	mustStatus(t, act(server, "/events/df-lighting", good, "manager"), 403)                                         // an approver is not the relay
 	if len(core.readCalls) != 0 || len(store.received["ST"]) != 0 {
 		t.Error("a refused call read or wrote")
 	}

@@ -27,9 +27,9 @@ routes:
     /agent: [manager, accountant]
 events:
   receive:
-    - name: dragon-fruit-lighting
+    - name: df-lighting
       on: [app.dragon-fruit.lighting.advanced]
-      path: /events/dragon-fruit-lighting
+      path: /events/df-lighting
     - name: ledger-settlement
       on: [app.coop-ledger.settlement.issued]
       path: /events/ledger-settlement
