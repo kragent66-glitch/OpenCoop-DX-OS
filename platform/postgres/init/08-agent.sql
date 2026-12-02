@@ -420,3 +420,8 @@ CREATE INDEX IF NOT EXISTS workflow_core_runs_subject ON platform.workflow_core_
 
 -- A customer who told the shop to stop (the /dung command): no proactive message (care.feedback_request) reaches them again.
 ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS care_opt_out boolean NOT NULL DEFAULT false;
+-- Why a care chat went to a person (v2.5 Batch 4); written with status='handed_off', cleared by release.
+ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS handoff_reason text NULL;
+ALTER TABLE platform.chat_sessions DROP CONSTRAINT IF EXISTS chat_sessions_handoff_reason_check;
+ALTER TABLE platform.chat_sessions ADD CONSTRAINT chat_sessions_handoff_reason_check
+  CHECK (handoff_reason IS NULL OR handoff_reason IN ('complaint', 'health', 'needs_human', 'timeout', 'guard_refused', 'send_failed', 'staff_takeover'));

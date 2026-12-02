@@ -20,7 +20,7 @@ function service(over: Partial<Record<keyof ChatSessionRepository, jest.Mock>> =
 
 describe('care session transitions', () => {
   it.each([
-    ['takeOver', 'handOff', ['TC', 's-1', 'u-9']],
+    ['takeOver', 'handOff', ['TC', 's-1', 'u-9', 'staff_takeover']],
     ['release', 'release', ['TC', 's-1']],
     ['close', 'closeCareSession', ['TC', 's-1']],
   ] as const)('%s returns the session when SQL allows it', async (method, repoMethod, args) => {
@@ -41,8 +41,8 @@ describe('care session transitions', () => {
   it('a takeover needs a person: an automatic hand-off is a separate call', async () => {
     const { repo, svc } = service({ handOff: jest.fn().mockResolvedValue(session) })
     await expect(svc.takeOver('TC', 's-1', '  ')).rejects.toBeInstanceOf(ValidationError)
-    await svc.handOffAutomatically('TC', 's-1')
-    expect(repo.handOff).toHaveBeenCalledWith('TC', 's-1', null)
+    await svc.handOffAutomatically('TC', 's-1', 'complaint')
+    expect(repo.handOff).toHaveBeenCalledWith('TC', 's-1', null, 'complaint')
   })
 })
 

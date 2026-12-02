@@ -8,6 +8,7 @@ import type {
   ChatSession,
   ChatSessionChannel,
   ChatSessionStatus,
+  HandoffReason,
   SummaryParts,
   ChatWorkflowKind,
   CareSessionDetail,
@@ -44,6 +45,7 @@ type SessionDbRow = {
   updated_at: Date
   assigned_to: string | null
   handed_off_at: Date | null
+  handoff_reason: HandoffReason | null
   summary_parts: Record<string, unknown> | null
   last_customer_at: Date | null
   idle_notified_at: Date | null
@@ -79,6 +81,7 @@ const SESSION_COLUMNS = Prisma.raw(`
   updated_at,
   assigned_to,
   handed_off_at,
+  handoff_reason,
   summary_parts,
   last_customer_at,
   idle_notified_at
@@ -107,6 +110,7 @@ function mapSession(row: SessionDbRow): ChatSession {
     updatedAt: row.updated_at,
     assignedTo: row.assigned_to,
     handedOffAt: row.handed_off_at,
+    handoffReason: row.handoff_reason,
     summaryParts: row.summary_parts,
     lastCustomerAt: row.last_customer_at,
     idleNotifiedAt: row.idle_notified_at,
@@ -442,11 +446,12 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
     return { session: mapSession(sessions[0]), messages: rows.reverse().map(mapMessage) }
   }
 
-  async handOff(htxCode: string, sessionId: string, assignedTo: string | null): Promise<ChatSession | null> {
+  async handOff(htxCode: string, sessionId: string, assignedTo: string | null, reason: HandoffReason): Promise<ChatSession | null> {
     return prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<SessionDbRow[]>`
         UPDATE platform.chat_sessions
-        SET status = 'handed_off', assigned_to = ${assignedTo}, handed_off_at = now(), updated_at = now()
+        SET status = 'handed_off', assigned_to = ${assignedTo}, handed_off_at = now(), updated_at = now(),
+          handoff_reason = CASE WHEN status = 'open' THEN ${reason} ELSE handoff_reason END
         WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode} AND workflow_kind IN (${CARE_KINDS_SQL})
           AND (status = 'open' OR (status = 'handed_off' AND assigned_to IS NULL AND ${assignedTo}::text IS NOT NULL))
         RETURNING ${SESSION_COLUMNS}
@@ -456,7 +461,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         topic: 'chat.session.handed_off',
         htxCode,
         subject: sessionId,
-        payload: { session_id: sessionId, assigned_to: assignedTo },
+        payload: { session_id: sessionId, assigned_to: assignedTo, reason: rows[0].handoff_reason },
       })
       return mapSession(rows[0])
     })
@@ -465,7 +470,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
   async release(htxCode: string, sessionId: string): Promise<ChatSession | null> {
     const rows = await prisma.$queryRaw<SessionDbRow[]>`
       UPDATE platform.chat_sessions s
-      SET status = 'open', assigned_to = NULL, handed_off_at = NULL, updated_at = now()
+      SET status = 'open', assigned_to = NULL, handed_off_at = NULL, handoff_reason = NULL, updated_at = now()
       WHERE s.id = ${sessionId}::uuid AND s.htx_code = ${htxCode} AND s.workflow_kind IN (${CARE_KINDS_SQL})
         AND s.status = 'handed_off'
         AND NOT EXISTS (

@@ -179,7 +179,8 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
       await expect(service.takeOver('OTHER', first.sessionId, 'user-2')).rejects.toThrow(/Không tìm thấy/)
       const handedOff = (await events('chat.session.handed_off')).filter((e) => e.subject === first.sessionId)
       expect(handedOff).toHaveLength(1)
-      expect(handedOff[0].payload).toEqual({ session_id: first.sessionId, assigned_to: 'user-1' })
+      expect(handedOff[0].payload).toEqual({ session_id: first.sessionId, assigned_to: 'user-1', reason: 'staff_takeover' })
+      expect(taken.handoffReason).toBe('staff_takeover')
 
       await service.recordStaffTurn(careHtx, first.sessionId, 'Em chào anh, em là nhân viên HTX')
       await expect(service.recordAssistantTurn(careHtx, first.sessionId, 'x', null, 'open')).rejects.toMatchObject({ code: 'chat_session_status' })
@@ -194,7 +195,7 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
       expect((await service.getCare(careHtx, first.sessionId)).session.status).toBe('handed_off')
       expect((await service.getCare(careHtx, first.sessionId)).messages.map((m) => m.content)).toContain('tin mới')
       const released = await service.release(careHtx, first.sessionId)
-      expect(released).toMatchObject({ status: 'open', assignedTo: null, handedOffAt: null })
+      expect(released).toMatchObject({ status: 'open', assignedTo: null, handedOffAt: null, handoffReason: null })
       await service.recordAssistantTurn(careHtx, first.sessionId, 'Dạ', null, 'open')
       expect((await service.close(careHtx, first.sessionId)).status).toBe('closed')
       await expect(service.close(careHtx, first.sessionId)).rejects.toMatchObject({ code: 'care_session_transition' })
@@ -202,8 +203,11 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
 
     it('an automatic hand-off has no assignee and a person can then take it over', async () => {
       const first = await open('c-5')
-      expect(await service.handOffAutomatically(careHtx, first.sessionId)).toMatchObject({ status: 'handed_off', assignedTo: null })
-      expect(await service.takeOver(careHtx, first.sessionId, 'user-3')).toMatchObject({ assignedTo: 'user-3' })
+      expect(await service.handOffAutomatically(careHtx, first.sessionId, 'complaint')).toMatchObject({ status: 'handed_off', assignedTo: null, handoffReason: 'complaint' })
+      // A person taking over keeps the automatic reason, in the row and in the event.
+      expect(await service.takeOver(careHtx, first.sessionId, 'user-3')).toMatchObject({ assignedTo: 'user-3', handoffReason: 'complaint' })
+      const events5 = (await events('chat.session.handed_off')).filter((e) => e.subject === first.sessionId)
+      expect(events5.map((e) => (e.payload as { reason: string }).reason)).toEqual(['complaint', 'complaint'])
     })
 
     it('a customer entering two cooperatives is routed to the one entered last; a handed-off session silent for 7 days closes', async () => {
@@ -213,7 +217,7 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
       expect((await service.openCareSession(careHtx, 'telegram', 'c-9')).id).toBe(a.id)
       expect((await service.findLiveCareSession('telegram', 'c-9'))?.id).toBe(a.id)
 
-      await service.handOffAutomatically(careHtx, a.id)
+      await service.handOffAutomatically(careHtx, a.id, 'timeout')
       expect((await service.openCareSession(careHtx, 'telegram', 'c-9')).id).toBe(a.id) // resumed, not a second open session
       expect(await service.closeStaleHandedOff(careHtx, new Date())).toBe(0)
       await prisma.$executeRaw`UPDATE platform.chat_sessions SET last_message_at = now() - interval '8 days', handed_off_at = now() - interval '8 days' WHERE id = ${a.id}::uuid`
@@ -228,7 +232,7 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
       await expect(
         prisma.$executeRaw`INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind, status) VALUES (${careHtx}, 'telegram', 'c-10', 'sales', 'handed_off')`
       ).rejects.toThrow()
-      await service.handOffAutomatically(careHtx, a.id)
+      await service.handOffAutomatically(careHtx, a.id, 'timeout')
       await expect(
         prisma.$executeRaw`INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind) VALUES (${careHtx}, 'telegram', 'c-10', 'sales')`
       ).rejects.toThrow() // an open row next to the handed_off one: refused

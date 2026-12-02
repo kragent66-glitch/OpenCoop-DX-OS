@@ -63,11 +63,13 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
     return this.transition(htxCode, sessionId, actor, 'care.session.takeover', async (tx, s) => {
       if (s.status === 'closed') return 'conflict'
       if (s.status === 'handed_off' && s.assigned_to !== null && (s.assigned_to === actor.id || actor.role !== 'manager')) return 'conflict'
+      // A reason set by an automatic handoff stays; a takeover from `open` is `staff_takeover`.
+      const reason = s.status === 'open' ? 'staff_takeover' : s.handoff_reason
       await tx.$executeRaw`
-        UPDATE platform.chat_sessions SET status = 'handed_off', assigned_to = ${actor.id}, handed_off_at = now(), updated_at = now()
+        UPDATE platform.chat_sessions SET status = 'handed_off', assigned_to = ${actor.id}, handed_off_at = now(), handoff_reason = ${reason}, updated_at = now()
         WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode}
       `
-      await emitEvent(tx, { topic: 'chat.session.handed_off', htxCode, subject: sessionId, payload: { session_id: sessionId, assigned_to: actor.id, actor: actor.id } })
+      await emitEvent(tx, { topic: 'chat.session.handed_off', htxCode, subject: sessionId, payload: { session_id: sessionId, assigned_to: actor.id, actor: actor.id, reason } })
       return 'ok'
     })
   }
@@ -78,7 +80,7 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
       if (s.status !== 'handed_off') return 'conflict'
       if (s.assigned_to !== null && s.assigned_to !== actor.id && actor.role !== 'manager') return 'not_yours'
       const changed = await tx.$executeRaw`
-        UPDATE platform.chat_sessions s SET status = 'open', assigned_to = NULL, handed_off_at = NULL, updated_at = now()
+        UPDATE platform.chat_sessions s SET status = 'open', assigned_to = NULL, handed_off_at = NULL, handoff_reason = NULL, updated_at = now()
         WHERE s.id = ${sessionId}::uuid AND s.htx_code = ${htxCode} AND s.status = 'handed_off'
           AND NOT EXISTS (
             SELECT 1 FROM platform.chat_sessions o
@@ -124,11 +126,11 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
 }
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
-interface LockedSession { status: string; channel: string; external_user_id: string; turn_count: number; assigned_to: string | null; htx_name: string | null }
+interface LockedSession { status: string; channel: string; external_user_id: string; turn_count: number; assigned_to: string | null; handoff_reason: string | null; htx_name: string | null }
 
 async function lockSession(tx: Tx, htxCode: string, sessionId: string): Promise<LockedSession | undefined> {
   const locked = await tx.$queryRaw<LockedSession[]>`
-    SELECT status, channel, external_user_id, turn_count, assigned_to,
+    SELECT status, channel, external_user_id, turn_count, assigned_to, handoff_reason,
            (SELECT p.name FROM htx_profiles p WHERE p.htx_code = chat_sessions.htx_code) AS htx_name
     FROM platform.chat_sessions
     WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode} AND workflow_kind IN ('sales', 'cs')

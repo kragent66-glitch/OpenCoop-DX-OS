@@ -9,6 +9,7 @@ import {
   type ChatSession,
   type ChatSessionStatus,
   type ChatSessionChannel,
+  type HandoffReason,
   ChatWorkflowKind,
   SessionPromptContext,
   type SummaryParts,
@@ -159,15 +160,15 @@ export class ChatSessionService {
     return found
   }
 
-  /** A person takes the conversation over; the AI stops answering it. */
+  /** A person takes the conversation over; the AI stops answering it. The reason is `staff_takeover` only from `open` (the SQL keeps an earlier one). */
   async takeOver(htxCode: string, sessionId: string, staffId: string): Promise<ChatSession> {
     if (!staffId.trim()) throw new ValidationError('Thiếu người tiếp nhận.')
-    return this.transition(htxCode, sessionId, () => this.repo.handOff(htxCode, sessionId, staffId))
+    return this.transition(htxCode, sessionId, () => this.repo.handOff(htxCode, sessionId, staffId, 'staff_takeover'))
   }
 
   /** The system hands the conversation to people (failed guard, complaint, `needs_human`): no assignee yet. */
-  handOffAutomatically(htxCode: string, sessionId: string): Promise<ChatSession> {
-    return this.transition(htxCode, sessionId, () => this.repo.handOff(htxCode, sessionId, null))
+  handOffAutomatically(htxCode: string, sessionId: string, reason: HandoffReason): Promise<ChatSession> {
+    return this.transition(htxCode, sessionId, () => this.repo.handOff(htxCode, sessionId, null, reason))
   }
 
   release(htxCode: string, sessionId: string): Promise<ChatSession> {

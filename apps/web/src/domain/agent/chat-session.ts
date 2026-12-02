@@ -14,6 +14,10 @@ export interface SummaryParts {
   viec_can_lam: string
 }
 
+/** Why a care chat went to a person (`chat_sessions.handoff_reason`). */
+export const HANDOFF_REASONS = ['complaint', 'health', 'needs_human', 'timeout', 'guard_refused', 'send_failed', 'staff_takeover'] as const
+export type HandoffReason = (typeof HANDOFF_REASONS)[number]
+
 export interface ChatSession {
   id: string
   htxCode: string
@@ -34,6 +38,8 @@ export interface ChatSession {
   /** Customer care: the staff member who took the session over (null while the AI answers, or after an automatic handoff). */
   assignedTo: string | null
   handedOffAt: Date | null
+  /** Why the session is with a person; null while the AI answers. */
+  handoffReason: HandoffReason | null
   /** The four-part summary of a customer session, written by the summarizer. */
   summaryParts: Record<string, unknown> | null
   lastCustomerAt: Date | null

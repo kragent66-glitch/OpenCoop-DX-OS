@@ -12,6 +12,7 @@ import type {
   CareSessionFilter,
   CareSessionListItem,
   ChatSessionStatus,
+  HandoffReason,
   SummaryParts,
 } from '@/domain/agent/chat-session'
 
@@ -67,10 +68,10 @@ export interface ChatSessionRepository {
   getCareSession(htxCode: string, sessionId: string): Promise<CareSessionDetail | null>
   /**
    * A person takes the session over (`assignedTo` = their id), or the system hands it off (null). Allowed from `open`, and from an
-   * unassigned `handed_off` by a person. Emits `chat.session.handed_off` in the same transaction. Null when the transition is refused.
+   * unassigned `handed_off` by a person. Stores `reason` (a person taking over an already handed-off session keeps the old one). Emits `chat.session.handed_off` in the same transaction. Null when the transition is refused.
    */
-  handOff(htxCode: string, sessionId: string, assignedTo: string | null): Promise<ChatSession | null>
-  /** `handed_off` -> `open` (no assignee); refused while another open session of the same customer exists. Null when refused. */
+  handOff(htxCode: string, sessionId: string, assignedTo: string | null, reason: HandoffReason): Promise<ChatSession | null>
+  /** `handed_off` -> `open` (no assignee, no reason); refused while another open session of the same customer exists. Null when refused. */
   release(htxCode: string, sessionId: string): Promise<ChatSession | null>
   /** `open`/`handed_off` -> `closed`. Null when refused. */
   closeCareSession(htxCode: string, sessionId: string): Promise<ChatSession | null>
