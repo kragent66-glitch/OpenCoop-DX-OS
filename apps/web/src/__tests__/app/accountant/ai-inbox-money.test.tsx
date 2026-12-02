@@ -36,8 +36,8 @@ const settlement = (over: Record<string, string> = {}) =>
     payload: { household_id: 'h1', season_code: '2026-1', service_fee_vnd: 400000, as_of: '2026-11-30', _labels: { ...labels, ...over } },
     evidence: {
       rows: [
-        { table: 'ledger_postings', id: 'p1', values: { reference: 'PB-0001' } },
-        { table: 'documents', id: 'd1', values: { reference: 'CT-77' } },
+        { table: 'ledger_postings', id: 'p1', sha256: 'a', values: { reference: 'PB-0001' } },
+        { table: 'documents', id: 'd1', sha256: 'b', values: { reference: 'CT-77' } },
       ],
       sha256: 'x',
     },
