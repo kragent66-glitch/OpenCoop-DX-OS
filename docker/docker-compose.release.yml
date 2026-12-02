@@ -118,8 +118,18 @@ services:
         esac
         exec $$HGE_BINARY serve
 
-  # Port 8080 is public, so refuse the default admin password published in this repo.
+  # Port 8080 is public, so refuse the default admin password published in this repo. Production mode: `start` with the
+  # realm in ./keycloak/production (no demo users, secret and web URL read from the environment on first import).
+  # The demo overlay (docker-compose.demo.yml) puts the dev realm and start-dev back.
   keycloak:
+    environment:
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?Set KEYCLOAK_CLIENT_SECRET in docker/.env.local to a long random value}
+      AUTH_URL: ${AUTH_URL:?Set AUTH_URL in docker/.env.local to the public URL of the web app}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+    command: ["start", "--import-realm"]
+    volumes:
+      - ./keycloak/production:/opt/keycloak/data/import
     entrypoint:
       - /bin/sh
       - -c
@@ -127,6 +137,11 @@ services:
         case "$$KEYCLOAK_ADMIN_PASSWORD" in
           ""|[aA][dD][mM][iI][nN]|[cC][hH][aA][nN][gG][eE]_[mM][eE]*) echo "Refusing to start: set a strong KEYCLOAK_ADMIN_PASSWORD in docker/.env.local" >&2; exit 1;;
         esac
+        if [ -z "$$DXOS_DEMO_REALM" ]; then
+          case "$$KEYCLOAK_CLIENT_SECRET" in
+            ""|agrimarket-secret-key) echo "Refusing to start: set a long random KEYCLOAK_CLIENT_SECRET in docker/.env.local" >&2; exit 1;;
+          esac
+        fi
         exec /opt/keycloak/bin/kc.sh "$$@"
       - kc.sh
 

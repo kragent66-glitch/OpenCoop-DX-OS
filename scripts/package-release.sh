@@ -26,6 +26,7 @@ BUNDLE_PATHS=(
   docker/docker-compose.yml
   docker/docker-compose.release.yml
   docker/docker-compose.public.yml
+  docker/docker-compose.demo.yml
   docker/.env.local.example
   docker/postgres-init.sql
   docker/keycloak

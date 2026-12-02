@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+#
+# demo only: never on a pilot or production stack.
+# Puts the dev realm (ten demo accounts, a fixed web client secret) and `start-dev` back on the release Keycloak, which
+# otherwise imports the production realm without users. `make demo-up` adds this file after docker-compose.release.yml.
+services:
+  keycloak:
+    environment:
+      DXOS_DEMO_REALM: "1"
+    command: ["start-dev", "--import-realm"]
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import

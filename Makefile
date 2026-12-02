@@ -113,7 +113,7 @@ demo-data:
 # their source on this machine, like every app ./dxos installs).
 #   make demo-up OPENTEA_VERSION=1.45.0 [DEMO_PASSWORD=...]   (this checkout pulls dxos-outbox, so it needs 1.32.0 or later: an older release is started from its own checkout)
 # docker/.env.local must hold the production secrets first (README). Without DEMO_PASSWORD the accounts keep their passwords.
-RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml
+RELEASE_COMPOSE = OPENTEA_VERSION=$(OPENTEA_VERSION) docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml -f docker/docker-compose.demo.yml
 RELEASE_IMAGES := web disease-api postgres migrate dxos-scanner dxos-ingest dxos-lifecycle dxos-outbox dxos-agent dxos-telegram dxos-zalo
 demo-up: gateway-sync
 	@[ -n "$(OPENTEA_VERSION)" ] || { echo "Đặt OPENTEA_VERSION=X.Y.Z (một bản trên GitHub Releases), ví dụ: make demo-up OPENTEA_VERSION=1.45.0 (bản cũ hơn 1.32.0 phải chạy từ chính bản clone của nó: bản clone này kéo cả image dxos-outbox, không có ở bản cũ)" >&2; exit 1; }
@@ -260,6 +260,7 @@ lint:
 	actionlint
 	bash scripts/appkit-sync.sh --check
 	bash scripts/sdk-sync.sh --check
+	python3 scripts/realm-production.py --check
 
 # Runs every agent scenario suite with one provider and appends the table to docs/benchmark.md (how to run it is there).
 .PHONY: benchmark
