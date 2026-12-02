@@ -44,7 +44,26 @@ MM_PLAIN_KIND="notification.internal"
 MM_PLAIN_KEY="mm-$MM_RUN"
 MM_RUNTIME="docker/runtime/${COMPOSE_PROJECT_NAME:-docker}"
 MM_APP_GW="http://apisix:9081"  # app routes match only on this internal port; hasura's curl reaches it on the compose network
+MM_DIRECT_GRANT=0  # set to 1 once the smoke has switched directAccessGrantsEnabled of nextjs-web on
 MM_AGENT_WAS=$(psql_app "select count(*) from platform.agent_settings where htx_code='TC' and enabled" 2>/dev/null || echo 0)
+
+# mm_direct_grant <true|false>: sets directAccessGrantsEnabled on the confidential web client nextjs-web (kcadm, as `make mobile-client` does).
+mm_direct_grant() {
+  $COMPOSE exec -T keycloak sh -c '
+    set -e; K=/opt/keycloak/bin/kcadm.sh
+    $K config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN" --password "$KEYCLOAK_ADMIN_PASSWORD" >/dev/null
+    id=$($K get clients -r agrimarket -q clientId=nextjs-web --fields id --format csv --noquotes)
+    $K update "clients/$id" -r agrimarket -s directAccessGrantsEnabled='"$1"'' >/dev/null
+}
+# mm_web_token <user>: a token of that user from the client the web signs people in with (nextjs-web), which is what the core accepts
+# when a mini-app forwards a person's token (a user-mode call such as the audit of a confirmed delivery). The client secret is read
+# from the web container's environment and goes to curl on stdin; it is never printed.
+mm_web_token() {
+  local secret; secret="$($COMPOSE exec -T web printenv KEYCLOAK_CLIENT_SECRET | tr -d '\r\n')"
+  [ -n "$secret" ] || fail "the web container has no KEYCLOAK_CLIENT_SECRET (money smoke)"
+  curl -sf -K - -d grant_type=password -d client_id=nextjs-web -d "username=$1" -d "password=$SMOKE_PASSWORD" \
+    "$KC_REALM_URL/protocol/openid-connect/token" <<<"data-urlencode = \"client_secret=$secret\"" | jq -r .access_token
+}
 
 # Removes what this smoke made: the proposals it caused, the notifications, the officer membership, the agent runs, then the three apps
 # with their schemas (the audit history stays). The EXIT trap of smoke-care is replaced, so this one chains it after its own.
@@ -57,6 +76,7 @@ money_cleanup() {
   psql_app "delete from notifications where recipient_id='$MM_OFFICER_SUB'" >/dev/null 2>&1 || true
   psql_app "delete from platform.app_notifications where app_id in ('coop-finance', 'coop-ledger', 'dragon-fruit') and htx_code='TC' and created_at >= '$MM_T0'" >/dev/null 2>&1 || true
   psql_app "delete from htx_memberships where keycloak_user_id='$MM_OFFICER_SUB'" >/dev/null 2>&1 || true
+  [ "$MM_DIRECT_GRANT" != "1" ] || mm_direct_grant false >/dev/null 2>&1 || true
   for app in $MM_APPS; do ./dxos remove "$app" --purge >/dev/null 2>&1 || true; done
   [ "$MM_AGENT_WAS" != "0" ] || ./dxos agent disable TC >/dev/null 2>&1 || true
 }
@@ -69,7 +89,9 @@ mm_day() { psql_app "select ((now() at time zone 'Asia/Ho_Chi_Minh')::date + ($1
 # token goes to curl on stdin, never on a command line. Forms go as --data-urlencode "name=value".
 mm_app() {
   local user="$1" method="$2" path="$3" token; shift 3
-  token="$(user_token "$user")"
+  # MM_AS_WEB=1: the web client's token, for routes whose handler calls the core in user mode; otherwise the smoke client's.
+  if [ "${MM_AS_WEB:-0}" = "1" ]; then token="$(mm_web_token "$user")"; else token="$(user_token "$user")"; fi
+  [ -n "$token" ] && [ "$token" != null ] || fail "no token for $user (money smoke)"
   $COMPOSE exec -T hasura curl -s -o /dev/null -w '%{http_code}' -X "$method" -K - "$@" "$MM_APP_GW$path" <<<"header = \"Authorization: Bearer $token\""
 }
 mm_redirected() {  # <status> <message>: a form that was accepted answers with a redirect
@@ -109,6 +131,8 @@ assert_eq "$(psql_app "select count(*) from households where id='$MM_HH' and key
 psql_app "insert into htx_memberships (id, keycloak_user_id, htx_profile_id, roles, updated_at)
   values ('hm_mm_$MM_RUN', '$MM_OFFICER_SUB', (select id from htx_profiles where htx_code='TC'), '{officer}', now())" >/dev/null
 
+mm_direct_grant true || fail "could not switch on direct grants of nextjs-web (money smoke)"
+MM_DIRECT_GRANT=1
 ./dxos apps actor enable >/dev/null || fail "./dxos apps actor enable failed"
 for app in $MM_APPS; do
   ./dxos install "miniapps/$app" --htx TC >/dev/null || fail "./dxos install miniapps/$app --htx TC failed (money smoke)"
@@ -175,7 +199,7 @@ mm_redirected "$(mm_app smoke_manager_tc POST /apps/coop-finance/deliveries --da
 MM_DELIVERY=$(psql_app "select id from app_coop_finance.deliveries where htx_code='TC' and contract_id='$MM_CONTRACT'")
 [ -n "$MM_DELIVERY" ] || fail "(3) the delivery was not stored"
 assert_eq "$(psql_app "select count(*) from core.outbox where htx_code='TC' and topic='app.coop-finance.loan.disbursed' and subject='delivery:$MM_DELIVERY:confirmed'")" "0" "(3) a delivery nobody confirmed is not a disbursement: no event yet"
-mm_redirected "$(mm_app smoke_farmer_tc POST "/apps/coop-finance/deliveries/$MM_DELIVERY/confirm" --data "")" "(3) the member confirms the delivery"
+mm_redirected "$(MM_AS_WEB=1 mm_app smoke_farmer_tc POST "/apps/coop-finance/deliveries/$MM_DELIVERY/confirm" --data "")" "(3) the member confirms the delivery"
 wait_psql "select count(*) from app_coop_ledger.postings where htx_code='TC' and source_app='coop-finance' and source_ref='delivery:$MM_DELIVERY:confirmed' and kind='LOAN_DISBURSEMENT' and amount_vnd=10000000 and season_code='$MM_SEASON'" "1" 45 \
   || fail "(3) no LOAN_DISBURSEMENT posting of 10000000 for delivery $MM_DELIVERY within 90 s"
 pass "(3) the confirmed delivery is a LOAN_DISBURSEMENT posting of the contract's season"

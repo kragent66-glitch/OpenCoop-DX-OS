@@ -902,7 +902,7 @@ def test_money_smoke_defines_each_helper_before_its_first_use_and_chains_the_car
     raw = (TESTS / "smoke-money.sh").read_text(encoding="utf-8")
     text = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#"))
     names = re.findall(r"^(mm_\w+|money_cleanup)\(\) \{", text, re.M)
-    assert {"mm_app", "mm_deliver", "mm_read", "money_cleanup"} <= set(names)
+    assert {"mm_app", "mm_deliver", "mm_read", "mm_web_token", "mm_direct_grant", "money_cleanup"} <= set(names)
     for name in names:
         assert text.index(name) == text.index(f"{name}() {{"), name
     # The trap of smoke-care is replaced, so its cleanup must follow the smoke's own.
@@ -928,3 +928,13 @@ def test_ci_gives_the_platform_smoke_an_outbox_secret_and_the_go_tests_a_postgre
     assert "postgres:16-alpine" in units
     for name in ("DRAGON_TEST_DB_URL", "FINANCE_TEST_DB_URL", "LEDGER_TEST_DB_URL"):
         assert name in units, name
+
+
+def test_money_smoke_uses_the_web_client_token_for_user_mode_core_calls_and_restores_the_grant():
+    text = (TESTS / "smoke-money.sh").read_text(encoding="utf-8")
+    # The member's confirm audits through the core with the forwarded token, which must come from nextjs-web.
+    assert 'MM_AS_WEB=1 mm_app smoke_farmer_tc POST "/apps/coop-finance/deliveries/$MM_DELIVERY/confirm"' in text
+    assert "client_id=nextjs-web" in text and "KEYCLOAK_CLIENT_SECRET" in text
+    assert text.index("mm_direct_grant true") < text.index("MM_AS_WEB=1 mm_app")
+    cleanup = text.split("money_cleanup() {", 1)[1].split("\n}\n", 1)[0]
+    assert "mm_direct_grant false" in cleanup
