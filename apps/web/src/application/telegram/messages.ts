@@ -62,6 +62,7 @@ export const TELEGRAM_TEXT = {
   staleWith: (reasonVi: string) => capAlert(`Đề xuất không còn hiệu lực: ${reasonVi}`),
   expired: 'Đề xuất đã hết hạn.',
   policyBlocked: (reasons: string[]) => capAlert(`Chưa duyệt được: ${reasons.join(' ')}`),
+  moneySecondStep: (title: string) => `Xác nhận lần cuối: ${title}\nViệc này liên quan tiền và rủi ro cao, chỉ duyệt khi đã xem kỹ.`,
   selfApproval: 'Bạn không thể tự duyệt việc do chính bạn gửi.',
   checkUnavailable: 'Chưa kiểm tra được với ứng dụng. Vui lòng thử lại sau.',
   alreadyDecided: (by: string | null) => `Đề xuất đã được ${by ?? 'người khác'} xử lý.`,

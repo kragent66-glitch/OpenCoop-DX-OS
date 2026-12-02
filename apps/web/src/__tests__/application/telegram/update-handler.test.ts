@@ -10,7 +10,8 @@ import {
 import { TELEGRAM_TEXT } from '@/application/telegram/messages'
 import type { Campaign, CampaignItem, CampaignStatus } from '@/domain/agent/campaign'
 import type { Proposal } from '@/domain/agent/proposal'
-import { signCallbackData } from '@/domain/telegram/callback-data'
+import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
+import { signCallbackData, verifyCallbackData } from '@/domain/telegram/callback-data'
 import { hashLinkCode } from '@/domain/telegram/link-code'
 import type { LiveRoleReader, LiveUserState } from '@/domain/telegram/ports/LiveRoleReader'
 import type { LinkCodeRecord, TelegramLink, TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
@@ -584,6 +585,69 @@ describe('campaign messages (M7, contract C6)', () => {
     await linkManager(handler, repo)
     const res = await handler.handle(callback(signCallbackData(KEY, CAMPAIGN_ID, 'a')))
     expect(res.answer_callback).toEqual({ text: TELEGRAM_TEXT.otherCooperative, show_alert: true })
+    expect(decide).not.toHaveBeenCalled()
+  })
+})
+
+describe('money proposals on Telegram', () => {
+  const MONEY_KIND = 'app.ledger.settlement.issue'
+  const moneyDef = (risk: 'medium' | 'high') => ({ kind: MONEY_KIND, titleVi: 'Phát hành quyết toán', risk, money: true, approverRoles: ['accountant', 'manager'] })
+  const accountant = { [MANAGER]: { roles: ['accountant'], enabled: true, htxCode: 'TC' } }
+
+  beforeEach(() => {
+    updateId = 1000
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  function withMoney(risk: 'medium' | 'high', options: Parameters<typeof build>[0] = {}) {
+    jest.spyOn(appActionCatalog, 'ensure').mockResolvedValue(undefined)
+    jest.spyOn(appActionCatalog, 'find').mockReturnValue(moneyDef(risk) as never)
+    return build({ liveRoles: accountant, proposalState: proposal({ kind: MONEY_KIND, risk }), ...options })
+  }
+
+  async function linkAccountant(handler: TelegramUpdateHandler, repo: ReturnType<typeof fakeRepo>) {
+    const code = 'acc-LINK-code'
+    repo.createCode(hashLinkCode(code), { kind: 'user', userId: MANAGER, userName: 'Kế toán', role: 'accountant', htxCode: 'TC' }, new Date(NOW.getTime() + 600_000))
+    await handler.handle(text(`/start ${code}`))
+  }
+
+  test('a linked accountant approves a medium money action with one press, as the accountant', async () => {
+    const { handler, repo, decide } = withMoney('medium')
+    await linkAccountant(handler, repo)
+    await handler.handle(callback(approveData))
+    expect(decide).toHaveBeenCalledWith(expect.objectContaining({ tenant: expect.objectContaining({ role: 'accountant' }) }))
+  })
+
+  test('a high-risk money action needs two presses: the first only asks, the second decides', async () => {
+    const { handler, repo, decide } = withMoney('high')
+    await linkAccountant(handler, repo)
+    const first = await handler.handle(callback(approveData))
+    expect(decide).not.toHaveBeenCalled()
+    expect(first.replies).toHaveLength(1)
+    const confirm = (first.replies[0] as { buttons: { callback_data: string }[][] }).buttons[0][0]
+    expect(verifyCallbackData(KEY, confirm.callback_data)).toEqual({ proposalId: PROPOSAL_ID, op: 'c' })
+
+    await handler.handle(callback(confirm.callback_data))
+    expect(decide).toHaveBeenCalledTimes(1)
+  })
+
+  test('the accountant is refused at tap time when the role was removed', async () => {
+    const { handler, repo, decide } = withMoney('high', { liveRoles: { [MANAGER]: { roles: ['farmer'], enabled: true, htxCode: 'TC' } } })
+    await linkAccountant(handler, repo)
+    const res = await handler.handle(callback(approveData))
+    expect(res.answer_callback).toEqual({ text: TELEGRAM_TEXT.noLongerApprover, show_alert: true })
+    expect(decide).not.toHaveBeenCalled()
+  })
+
+  test('an accountant gets no campaign command and no approve-all', async () => {
+    const { handler, repo, campaigns, decide } = withMoney('medium')
+    await linkAccountant(handler, repo)
+    const campaignRes = await handler.handle(text('/chiendich'))
+    expect(campaignRes.replies).toEqual([{ op: 'send', chat_id: TG_MANAGER_CHAT, text: TELEGRAM_TEXT.noCampaignToday }])
+    expect(campaigns.message).not.toHaveBeenCalled()
+    const approveAll = await handler.handle(callback(signCallbackData(KEY, CAMPAIGN_ID, 'A')))
+    expect(approveAll.answer_callback).toEqual({ text: TELEGRAM_TEXT.campaignNotAllowed, show_alert: true })
+    expect(campaigns.approve.execute).not.toHaveBeenCalled()
     expect(decide).not.toHaveBeenCalled()
   })
 })

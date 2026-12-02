@@ -12,7 +12,7 @@ import type { CampaignRepository } from '@/domain/agent/ports/CampaignRepository
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import type { DecisionChannel, Proposal } from '@/domain/agent/proposal'
 import { DomainError } from '@/domain/errors'
-import { verifyCallbackData, verifyCallbackDataV2 } from '@/domain/telegram/callback-data'
+import { signCallbackData, verifyCallbackData, verifyCallbackDataV2 } from '@/domain/telegram/callback-data'
 import { hashLinkCode, LINK_CODE_TTL_MS } from '@/domain/telegram/link-code'
 import type { LiveRoleReader, LiveUserState } from '@/domain/telegram/ports/LiveRoleReader'
 import type { AssistantRequestRepository } from '@/domain/telegram/ports/AssistantRequestRepository'
@@ -28,7 +28,7 @@ import { commandOf } from './chat/router'
 import type { BulletinSpeech } from './chat/speech'
 import type { ChatAction, ChatTool, ChatUser, PhotoStore } from './chat/types'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
-import { autopilotStatusText, proposalResultText, TELEGRAM_TEXT, type AutopilotStatusFigures } from './messages'
+import { autopilotStatusText, proposalResultText, TELEGRAM_BUTTON, TELEGRAM_TEXT, type AutopilotStatusFigures } from './messages'
 
 export interface TelegramMessageInput {
   message_id?: number
@@ -463,6 +463,16 @@ export class TelegramUpdateHandler {
       }
     }
 
+    if (parsed.op === 'a') {
+      // A high-risk money proposal is approved in two presses: the first only asks, `c` decides.
+      const access = await this.approverAccess(link, parsed.proposalId)
+      if ('refusal' in access) return answer(access.refusal, true)
+      const definition = getAction(access.proposal.kind, link.htxCode)
+      if (access.proposal.status === 'proposed' && definition?.money && access.proposal.risk === 'high') {
+        return this.moneySecondStep(parsed.proposalId, definition.titleVi, callback.message.chat.id)
+      }
+    }
+
     const result = await this.decideAs(link, parsed.proposalId, 'approve')
     return this.withDecidedCard(answer(result.text, result.showAlert), link, parsed.proposalId, callback.message)
   }
@@ -520,6 +530,8 @@ export class TelegramUpdateHandler {
   ): Promise<UpdateResponse> {
     const access = await this.approverAccess(link, proposalId)
     if ('refusal' in access) return answer(access.refusal, true)
+    // The accountant has no part in the autonomous mode (money never runs on its own).
+    if (access.tenant.role === 'accountant') return answer(TELEGRAM_TEXT.autopilotNotAllowed, true)
 
     if (op === 'v') {
       if (access.proposal.status !== 'proposed') return answer(TELEGRAM_TEXT.alreadyDecided(access.proposal.decidedByName))
@@ -618,6 +630,16 @@ export class TelegramUpdateHandler {
     return {
       replies: [{ op: 'edit', chat_id: chatId, edit_message_id: messageId, text }],
       answer_callback: { text, show_alert: false },
+    }
+  }
+
+  private moneySecondStep(proposalId: string, title: string, chatId: number): UpdateResponse {
+    const key = this.deps.callbackKey
+    return {
+      replies: [
+        { op: 'send', chat_id: chatId, text: TELEGRAM_TEXT.moneySecondStep(title), buttons: [[{ text: TELEGRAM_BUTTON.finalConfirm, callback_data: signCallbackData(key, proposalId, 'c') }]] },
+      ],
+      answer_callback: { text: TELEGRAM_TEXT.secondCardTitle, show_alert: false },
     }
   }
 

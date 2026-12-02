@@ -66,6 +66,14 @@ describe('POST /api/agent/proposals/batch-decision', () => {
     expect(decideExecute).not.toHaveBeenCalled()
   })
 
+  it('answers not_found for an accountant on a proposal of a kind that does not list accountant', async () => {
+    ;(requireTenant as jest.Mock).mockResolvedValueOnce({ userId: 'a1', role: 'accountant', htxCode: 'TC', htxProfileId: 'h' })
+    findById.mockResolvedValueOnce(proposal(1, { kind: 'journal.approve' }))
+    const res = await post({ ids: [id(1)], decision: 'approve' })
+    expect((await res.json()).data.results).toEqual([{ id: id(1), outcome: 'not_found' }])
+    expect(decideExecute).not.toHaveBeenCalled()
+  })
+
   it('answers 401 without a session and 403 for a farmer', async () => {
     ;(auth as jest.Mock).mockResolvedValueOnce(null)
     expect((await post({ ids: [id(1)], decision: 'approve' })).status).toBe(401)

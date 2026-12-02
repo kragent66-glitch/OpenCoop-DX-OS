@@ -5,7 +5,7 @@
 import { auth } from '@/auth'
 import { GET as listProposals } from '@/app/api/agent/proposals/route'
 import { POST as decideProposal } from '@/app/api/agent/proposals/[id]/decision/route'
-import { ForbiddenError, ValidationError } from '@/domain/errors'
+import { ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import { requireTenant } from '@/lib/api/tenant'
 
 const listExecute = jest.fn()
@@ -56,12 +56,12 @@ describe('Agent proposals HTTP routes', () => {
     expect(listExecute).toHaveBeenCalledWith('TC', expect.objectContaining({ role: 'accountant' }))
   })
 
-  test('POST decision reaches the use case for an accountant (it answers 403 for kinds not listing accountant)', async () => {
+  test('POST decision reaches the use case for an accountant (it answers 404 for kinds not listing accountant)', async () => {
     ;(requireTenant as jest.Mock).mockResolvedValueOnce({ userId: 'a1', role: 'accountant', htxCode: 'TC', htxProfileId: 'htx-tc' })
-    decideExecute.mockRejectedValueOnce(new ForbiddenError('Bạn không có quyền duyệt loại đề xuất này'))
+    decideExecute.mockRejectedValueOnce(new NotFoundError('Không tìm thấy đề xuất'))
     const res = await decideProposal(new Request('http://web/x', { method: 'POST', body: JSON.stringify({ decision: 'approve' }) }), { params: { id: VALID_ID } })
     expect(decideExecute).toHaveBeenCalled()
-    expect(res.status).toBe(403)
+    expect(res.status).toBe(404)
   })
 
   test('GET /api/agent/proposals enriches titleVi, preview, canDecide and subjects', async () => {

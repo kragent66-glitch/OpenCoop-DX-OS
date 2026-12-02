@@ -5,7 +5,7 @@ import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository
 import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 import { logger } from '@/lib/logger'
-import { ensureAppActions, getAction } from './action-catalog'
+import { canSeeKind, ensureAppActions, getAction } from './action-catalog'
 import type { DecideProposalInput, DecideProposalOutcome } from './DecideProposalUseCase'
 import { isBatchEligible } from './policy'
 
@@ -69,7 +69,9 @@ export class BatchDecideProposalsUseCase {
       } else {
         const definition = getAction(proposal.kind, htxCode)
         results.push(
-          definition && !isBatchEligible(definition, proposal)
+          definition && !canSeeKind(definition, input.tenant.role)
+            ? { id, outcome: 'not_found' }
+            : definition && !isBatchEligible(definition, proposal)
             ? { id, outcome: 'not_eligible', message_vi: 'Việc này phải duyệt từng cái.' }
             : await this.decideOne(id, input, note)
         )

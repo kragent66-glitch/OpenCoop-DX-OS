@@ -7,7 +7,7 @@ import type { ImprovementRepository, ImprovementSettlement } from '@/domain/agen
 import type { DecisionChannel, Proposal, ProposalStatus } from '@/domain/agent/proposal'
 import { DomainError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
-import { ensureAppActions, getAction, type ActionDefinition, type ApproverRole, type ExecuteContext } from './action-catalog'
+import { canSeeKind, ensureAppActions, getAction, type ActionDefinition, type ApproverRole, type ExecuteContext } from './action-catalog'
 import type { EvidenceLoaders } from './actions/journal-evidence'
 import { appActorCheck } from './app-actions/default-app-actions'
 import type { ProposalReplyNotifier, ReplyOutcome } from './intake/ProposalReplyNotifier'
@@ -144,6 +144,8 @@ export class DecideProposalUseCase {
     }
 
     seen.titleVi = definition.titleVi
+    // An accountant never learns that a proposal of another kind exists (404, like the detail routes).
+    if (!canSeeKind(definition, input.tenant.role)) throw new NotFoundError('Không tìm thấy đề xuất')
     if (!definition.approverRoles.includes(input.tenant.role as ApproverRole)) {
       throw new ForbiddenError('Bạn không có quyền duyệt loại đề xuất này')
     }
@@ -255,6 +257,8 @@ export class DecideProposalUseCase {
     const policyAudit = {
       rules: Array.from(new Set(policy.verdicts.map((v) => v.rule))) as PolicyRule[],
       digest: policyDigest(policy.verdicts),
+      // Money keeps the full verdicts and reasons in the approval audit (G1).
+      ...(definition.money && { verdicts: policy.verdicts }),
     }
 
     const claimed = await this.repo.claim(input.tenant.htxCode, proposal.id, {

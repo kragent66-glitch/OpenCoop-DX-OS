@@ -6,7 +6,9 @@ import { journalEntryEvidence, journalEntryValues, type EvidenceJournalEntry } f
 import { DecideProposalUseCase } from '@/application/agent/DecideProposalUseCase'
 import { evidenceDigest } from '@/domain/agent/evidence'
 import type { Proposal } from '@/domain/agent/proposal'
-import { DomainError, ForbiddenError, ValidationError } from '@/domain/errors'
+import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
+import { z } from 'zod'
+import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 
 const officerTenant: Tenant = { userId: 'off-1', role: 'officer', htxCode: 'TC', htxProfileId: 'htx-tc' }
@@ -104,11 +106,11 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
     executeSpy = jest.fn(async () => ({ entry_id: entry.id, status: 'REQUEST_CHANGES' }))
   })
 
-  test('forbids an accountant on a kind that does not list accountant (review focus 1)', async () => {
+  test('hides a proposal of another kind from an accountant with a 404 (review focus 1)', async () => {
     const useCase = new DecideProposalUseCase(repo, loaders, executeSpy)
     await expect(
       useCase.execute({ proposalId: proposal.id, tenant: { ...officerTenant, role: 'accountant' }, userName: 'Kế toán', decision: 'approve', channel: 'web' })
-    ).rejects.toThrow(ForbiddenError)
+    ).rejects.toThrow(NotFoundError)
     expect(repo.claim).not.toHaveBeenCalled()
     expect(executeSpy).not.toHaveBeenCalled()
   })
@@ -267,5 +269,59 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
     expect(repo.markFailed).not.toHaveBeenCalled()
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('could not record execution'), proposal.id, expect.any(Error))
     errorSpy.mockRestore()
+  })
+})
+
+describe('DecideProposalUseCase money policy', () => {
+  const kind = 'app.ledger.settlement.issue'
+  const accountant: Tenant = { userId: 'acc-1', role: 'accountant', htxCode: 'TC', htxProfileId: 'htx-tc' }
+  const moneyDef = {
+    kind, titleVi: 'Phát hành quyết toán', risk: 'low', money: true, foodSafety: false, approverRoles: ['accountant', 'manager'], origins: ['agent', 'user'],
+    editableFields: ['fee_vnd'], payloadSchema: z.object({ fee_vnd: z.number().optional() }), isStale: async () => false, subjects: () => [],
+  }
+  const money = (over: Partial<Proposal> = {}): Proposal => makeProposal(makeEntry(), { kind, payload: { fee_vnd: 100 }, risk: 'low', ...over })
+  const repoFor = (p: Proposal) => ({
+    findById: jest.fn(async () => p), claim: jest.fn(async () => ({ ...p, status: 'approved' as const })), markRejected: jest.fn(), markStale: jest.fn(),
+    markExpired: jest.fn(), markExecuted: jest.fn(async () => undefined), markFailed: jest.fn(),
+  })
+  beforeEach(() => {
+    jest.spyOn(appActionCatalog, 'ensure').mockResolvedValue(undefined)
+    jest.spyOn(appActionCatalog, 'find').mockReturnValue(moneyDef as never)
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  test('the sender of a low-risk money draft may not approve it, and the proposal stays open', async () => {
+    const p = money({ origin: 'user', requestedBy: 'acc-1', requestedByName: 'Kế toán', requestedByRole: 'accountant' })
+    const repo = repoFor(p)
+    const outcome = await new DecideProposalUseCase(repo as never, undefined, jest.fn(), undefined, undefined, async () => ({ ok: true, reasonVi: '' })).execute({
+      proposalId: p.id, tenant: accountant, userName: 'Kế toán', decision: 'approve', channel: 'web', editedPayload: { fee_vnd: 200 },
+    })
+    expect(outcome).toEqual({ outcome: 'self_approval' })
+    expect(repo.claim).not.toHaveBeenCalled()
+  })
+
+  test('approving money records the full verdicts with their reasons for the audit', async () => {
+    const p = money()
+    const repo = repoFor(p)
+    const outcome = await new DecideProposalUseCase(repo as never, undefined, jest.fn(async () => ({})), undefined, undefined, async () => ({ ok: true, reasonVi: '' })).execute({
+      proposalId: p.id, tenant: accountant, userName: 'Kế toán', decision: 'approve', channel: 'web', editedPayload: { fee_vnd: 200 },
+    })
+    expect(outcome.outcome).toBe('executed')
+    const record = (repo.claim.mock.calls[0] as unknown[])[2] as { role: string; editedPayload: unknown; policy: { digest: string; verdicts: { rule: string; outcome: string; reason_vi: string }[] } }
+    expect(record.role).toBe('accountant')
+    expect(record.editedPayload).toEqual({ fee_vnd: 200 })
+    expect(record.policy.verdicts).toEqual(expect.arrayContaining([expect.objectContaining({ rule: 'money', outcome: 'require_human', reason_vi: expect.any(String) })]))
+    expect(record.policy.digest).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  test('a non-money approval keeps the short audit (rules and digest only)', async () => {
+    jest.spyOn(appActionCatalog, 'find').mockReturnValue({ ...moneyDef, money: false } as never)
+    const p = money()
+    const repo = repoFor(p)
+    await new DecideProposalUseCase(repo as never, undefined, jest.fn(async () => ({})), undefined, undefined, async () => ({ ok: true, reasonVi: '' })).execute({
+      proposalId: p.id, tenant: accountant, userName: 'Kế toán', decision: 'approve', channel: 'web',
+    })
+    const record = (repo.claim.mock.calls[0] as unknown[])[2] as { policy: Record<string, unknown> }
+    expect(record.policy).not.toHaveProperty('verdicts')
   })
 })

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
 import { TelegramNotifier } from '@/application/telegram/TelegramNotifier'
 import { verifyCallbackData } from '@/domain/telegram/callback-data'
 import type { OutboxRow, TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
@@ -92,6 +93,25 @@ describe('TelegramNotifier', () => {
       `https://dxos.example.org/telegram/open?to=/manager/ai?proposal=${PROPOSAL_ID}`
     )
     expect((await make(proposal).proposalMessage(proposal))!.buttons).toHaveLength(1)
+  })
+
+  test('a money card reaches a linked accountant, with an inbox button only for the accountant', async () => {
+    process.env.DXOS_WEB_PUBLIC_URL = 'https://dxos.example.org'
+    jest.spyOn(appActionCatalog, 'ensure').mockResolvedValue(undefined)
+    jest.spyOn(appActionCatalog, 'find').mockReturnValue({
+      kind: 'app.ledger.settlement.issue', titleVi: 'Phát hành quyết toán', risk: 'medium', money: true, approverRoles: ['accountant', 'manager'],
+      preview: () => ['Quyết toán vụ 2026'],
+    } as never)
+    const repo = fakeRepo({
+      userLinkRecipients: jest.fn(async () => [{ id: 'l1', kind: 'user', chatId: '42', role: 'accountant' }, { id: 'l2', kind: 'user', chatId: '43', role: 'manager' }]),
+    })
+    await notifierWith(repo).enqueueProposal({ ...proposal, kind: 'app.ledger.settlement.issue' })
+
+    expect(repo.userLinkRecipients).toHaveBeenCalledWith('TC', ['accountant', 'manager'])
+    const rows = repo.enqueue.mock.calls[0][0] as { chatId: string; buttons: { text: string }[][] }[]
+    expect(rows.find((r) => r.chatId === '42')!.buttons.map((b) => b[0].text)).toEqual(['Duyệt', 'Mở trên web'])
+    expect(rows.find((r) => r.chatId === '43')!.buttons).toHaveLength(1)
+    jest.restoreAllMocks()
   })
 
   test('nothing is queued without a callback key (the buttons could not be signed)', async () => {

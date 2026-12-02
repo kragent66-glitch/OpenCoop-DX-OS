@@ -132,6 +132,10 @@ describe('AppActionCatalog', () => {
     await catalog.ensure()
     expect(catalog.find('app.ledger.settlement.draft', 'TC')!.approverRoles).toEqual(['accountant', 'manager'])
     expect(catalog.find('app.ledger.note.add', 'TC')).toBeUndefined()
+    const only: AgentAppRecord = { ...teaShop, appId: 'solo', agent: { actions: [{ ...act('x.y', false), approver_roles: ['accountant' as const] }] } }
+    const solo = setup([only])
+    await solo.catalog.ensure()
+    expect(solo.catalog.listFor('TC')).toEqual([])
   })
 
   it('makes a food_safety action never autonomous, even at medium risk (G3)', async () => {

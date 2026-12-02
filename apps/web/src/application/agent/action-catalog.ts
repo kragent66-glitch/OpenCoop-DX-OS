@@ -29,6 +29,10 @@ export const isApproverRole = (role: string): role is ApproverRole => (APPROVER_
 /** An accountant sees and decides only the actions that list `accountant`; every other role keeps the whole inbox. */
 export const canSeeKind = (def: { approverRoles: readonly ApproverRole[] } | undefined, role: string): boolean =>
   role !== 'accountant' || Boolean(def?.approverRoles.includes('accountant'))
+/** The kinds an accountant may see in this cooperative: built-ins and installed app actions that list `accountant`. */
+export function accountantKinds(htxCode: string): string[] {
+  return [...Object.values(ACTION_CATALOG), ...appActionCatalog.listFor(htxCode)].filter((d) => canSeeKind(d, 'accountant')).map((d) => d.kind)
+}
 export type AutonomyMode = 'auto' | 'unlockable' | 'never'
 
 export type StarterRole = 'farmer' | 'officer' | 'manager' | 'accountant'
