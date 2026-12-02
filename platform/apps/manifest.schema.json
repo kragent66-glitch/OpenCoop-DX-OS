@@ -309,6 +309,31 @@
         }
       }
     },
+    "strategy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["figures_read", "goals"],
+      "properties": {
+        "figures_read": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
+        "goals": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "label_vi", "unit_vi", "direction", "cumulative"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,39}$" },
+              "label_vi": { "type": "string", "minLength": 1, "maxLength": 40 },
+              "unit_vi": { "type": "string", "minLength": 1, "maxLength": 12 },
+              "direction": { "enum": ["up", "down"] },
+              "cumulative": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
     "generated": { "type": "boolean" },
     "pack": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
     "agent": {
