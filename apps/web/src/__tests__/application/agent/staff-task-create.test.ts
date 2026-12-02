@@ -4,6 +4,8 @@
 
 import { ACTION_CATALOG } from '@/application/agent/action-catalog'
 import { staffTaskCreateAction, WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
+import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
+import { evidenceDigest } from '@/domain/agent/evidence'
 import { DomainError, PolicyCheckUnavailableError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 
@@ -58,7 +60,7 @@ describe('staff.task.create (C2)', () => {
       autonomy: 'auto',
       channels: ['web', 'telegram'],
       editableFields: ['assignee_ref', 'due_date', 'note_vi'],
-      humanOnlyFields: ['note_vi'],
+      humanOnlyFields: [],
     })
   })
 
@@ -166,5 +168,17 @@ describe('staff.task.create (C2)', () => {
     expect(staffTaskCreateAction.subjects(base as never)).toEqual(['p-1'])
     expect(staffTaskCreateAction.subjects({ ...base, source: { kind: 'x' } } as never)).toEqual([])
     expect(staffTaskCreateAction.subjects({ ...base, source: { kind: 'care.handoff', session_id: SESSION } } as never)).toEqual([`session:${SESSION}`])
+  })
+})
+
+describe('A8 care payload crosses the agent boundary', () => {
+  it('accepts the exact care payload with note_vi that staff_tasks.py care_task_proposals builds', async () => {
+    const repo = { create: jest.fn().mockResolvedValue({ id: 'prop-1' }), createdSince: jest.fn().mockResolvedValue(false) }
+    const useCase = new CreateProposalUseCase(repo as never, {})
+    // Same shape as platform/agent/dxos_agent/agents/staff_tasks.py: note_vi is the topic (<= 80 chars), no evidence rows.
+    const payload = { title_vi: 'Xử lý khiếu nại của khách (Zalo)', due_date: '2026-12-02', assignee_ref: 'user:u1', assignee_name: 'Cán bộ Lan', note_vi: 'Chè giao chậm'.repeat(6).slice(0, 80), source: { kind: 'care.complaint', session_id: SESSION } }
+    await expect(
+      useCase.execute({ htxCode: 'TC', agent: 'staff-tasks', kind: 'staff.task.create', payload, reasonVi: 'Khách đang cần được xử lý khiếu nại.', evidence: { rows: [], sha256: evidenceDigest([]) }, origin: 'agent' })
+    ).resolves.toEqual({ id: 'prop-1' })
   })
 })

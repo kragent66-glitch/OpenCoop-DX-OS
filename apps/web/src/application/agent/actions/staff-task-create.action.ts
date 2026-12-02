@@ -57,7 +57,7 @@ export const staffTaskCreateAction: ActionDefinition<StaffTaskCreatePayload> = {
   channels: ['web', 'telegram'],
   payloadSchema: staffTaskPayloadSchema,
   editableFields: ['assignee_ref', 'due_date', 'note_vi'],
-  humanOnlyFields: ['note_vi'],
+  humanOnlyFields: [],
   subjectTable: null,
   repeatAfterHours: 24,
   expiresAfterHours: 24,
