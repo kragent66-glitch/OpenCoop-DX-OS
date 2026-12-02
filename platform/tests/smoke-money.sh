@@ -221,7 +221,7 @@ assert_eq "$(psql_app "select risk from platform.agent_proposals where id='$MM_S
 
 # (6) A proposal only a manager or an officer decides is in the manager's list and not in the accountant's.
 psql_app "insert into platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, status, dedupe_key, expires_at)
-  values ('TC', 'field-watch', '$MM_PLAIN_KIND', '{\"template\":\"sensor_silent\",\"subjects\":[\"$MM_PLAIN_KEY\"]}', 'Kiểm thử tiền $MM_RUN', '{}', 'low', 'proposed', '$MM_PLAIN_KEY', now() + interval '1 day')" >/dev/null
+  values ('TC', 'field-watch', '$MM_PLAIN_KIND', '{\"template\":\"sensor_silent\",\"slots\":{\"parcel_code\":\"P-TC-002\",\"sensor\":\"soil_moisture\",\"hours\":8},\"subjects\":[\"$MM_PLAIN_KEY\"]}', 'Kiểm thử tiền $MM_RUN', '{}', 'low', 'proposed', '$MM_PLAIN_KEY', now() + interval '1 day')" >/dev/null
 MM_R="$(care_web smoke_manager_tc manager GET /api/agent/proposals)"
 assert_eq "$(care_body "$MM_R" | jq -r --arg k "$MM_PLAIN_KIND" '[.data[] | select(.kind == $k and .reasonVi == "Kiểm thử tiền '"$MM_RUN"'")] | length')" "1" "(6) the manager's list holds the manager-only proposal"
 MM_R="$(care_web smoke_accountant_tc accountant GET /api/agent/proposals)"
