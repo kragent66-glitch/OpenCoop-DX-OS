@@ -79,6 +79,8 @@ function toIntake(intake: NonNullable<AgentActionManifest['intake']>): IntakeHin
 }
 
 function toDefinition(appId: string, checksPath: string | null, action: AgentActionManifest, run: AppActionRunner): ActionDefinition<any> {
+  // G2: an accountant approves money only; the load skips (and logs) the action, so nobody can decide it.
+  if (action.approver_roles.includes('accountant') && action.money !== true) throw new Error('accountant may approve only money actions')
   const kind = `${APP_KIND_PREFIX}${appId}.${action.name}`
   const table = `app:${appId}`
   return {

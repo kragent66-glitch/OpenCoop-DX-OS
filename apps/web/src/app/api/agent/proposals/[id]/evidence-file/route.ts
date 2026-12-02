@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
+import { canSeeKind, ensureAppActions, getAction, isApproverRole } from '@/application/agent/action-catalog'
 import { touchManagerActivity } from '@/application/agent/autopilot/manager-activity'
 import { NotFoundError } from '@/domain/errors'
 import { MinioAppFileStore } from '@/infrastructure/apps/MinioAppFileStore'
@@ -25,7 +26,7 @@ async function getEvidenceFile(request: Request, context: unknown) {
   const session = await auth()
   if (!session?.user) return fail(401, 'UNAUTHORIZED', 'Unauthorized')
   const tenant = await requireTenant()
-  if (tenant.role !== 'manager' && tenant.role !== 'officer') return fail(403, 'FORBIDDEN', 'Forbidden')
+  if (!isApproverRole(tenant.role)) return fail(403, 'FORBIDDEN', 'Forbidden')
   await touchManagerActivity(tenant.htxCode, tenant.role)
 
   const { params } = context as { params: Promise<{ id: string }> | { id: string } }
@@ -34,6 +35,10 @@ async function getEvidenceFile(request: Request, context: unknown) {
   if (!idSchema.safeParse(id).success || !key) return fail(400, 'VALIDATION_ERROR', 'Thiếu mã đề xuất hoặc khoá tệp')
 
   const proposal = await new PrismaProposalRepository().findById(tenant.htxCode, id)
+  if (proposal && tenant.role === 'accountant') {
+    await ensureAppActions(proposal.kind)
+    if (!canSeeKind(getAction(proposal.kind, tenant.htxCode), tenant.role)) throw new NotFoundError('Không tìm thấy tệp')
+  }
   const cited = proposal?.evidence.rows.some((row) => row.table === 'file' && row.id === key)
   if (!cited || !isIntakeKeyOf(tenant.htxCode, key)) throw new NotFoundError('Không tìm thấy tệp')
 

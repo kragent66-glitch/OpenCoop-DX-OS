@@ -105,6 +105,11 @@ function truncateText(value: string, maxLen = 500): string {
 }
 
 /** Persistence adapter for `platform.agent_proposals` using parameterized raw queries and audit events. */
+function editedFields(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, { before: unknown; after: unknown }> {
+  const changed = Object.keys(after).filter((key) => JSON.stringify(before?.[key] ?? null) !== JSON.stringify(after[key]))
+  return Object.fromEntries(changed.map((key) => [key, { before: before?.[key] ?? null, after: after[key] }]))
+}
+
 export class PrismaProposalRepository implements ProposalRepository {
   async create(input: CreateProposalRecord): Promise<{ id: string } | null> {
     const actor = input.requestedBy ? `user:${input.requestedBy}` : `agent:${input.agent}`
@@ -215,6 +220,7 @@ export class PrismaProposalRepository implements ProposalRepository {
     const statuses = filter.statuses && filter.statuses.length > 0 ? filter.statuses : null
     const statusClause = statuses ? Prisma.sql`AND status = ANY(${statuses}::text[])` : Prisma.empty
     const kindClause = filter.kind ? Prisma.sql`AND kind = ${filter.kind}` : Prisma.empty
+    const kindsClause = filter.kinds ? Prisma.sql`AND kind = ANY(${filter.kinds}::text[])` : Prisma.empty
     const agentClause = filter.agent ? Prisma.sql`AND agent = ${filter.agent}` : Prisma.empty
 
     // A proposal past its expiry no longer waits for a decision, even before the create path marks it expired.
@@ -226,7 +232,7 @@ export class PrismaProposalRepository implements ProposalRepository {
              shadow_auto, run_at, blocked_by, blocked_at,
              policy, requested_by_name, requested_by_role, reply_channel, source_ref
       FROM platform.agent_proposals
-      WHERE htx_code = ${htxCode} ${statusClause} ${kindClause} ${agentClause}
+      WHERE htx_code = ${htxCode} ${statusClause} ${kindClause} ${kindsClause} ${agentClause}
         AND NOT (status = 'proposed' AND expires_at <= now())
       ORDER BY created_at DESC
       LIMIT ${filter.limit}
@@ -305,6 +311,8 @@ export class PrismaProposalRepository implements ProposalRepository {
         evidence_sha256: row.evidence?.sha256 ?? null,
         ...(decision.autopilot ? { enabled_by: decision.autopilot.enabledBy } : {}),
         ...(decision.policy ? { policy: decision.policy } : {}),
+        // A money approval keeps what the approver changed, before and after (verdicts mark a money action).
+        ...(decision.policy?.verdicts && decision.editedPayload ? { edited: editedFields(row.payload, decision.editedPayload) } : {}),
       }
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.approved', ${id}, ${JSON.stringify(details)}::jsonb)

@@ -18,6 +18,7 @@ function webApp(text: string, path: string): ReplyButton | null {
 export const OPEN_APP_LABEL = 'Mở ứng dụng'
 export const EDIT_LABEL = 'Sửa'
 export const DETAIL_LABEL = 'Mở chi tiết'
+export const OPEN_WEB_LABEL = 'Mở trên web'
 
 /** `/telegram/open` signs in, binds Telegram and then goes to `to`; the page keeps only paths of its allowed list. */
 function openPath(to?: string): string {
@@ -49,4 +50,9 @@ export function editButton(kind: string, payload: Record<string, unknown>, role:
 /** `Mở chi tiết` of a `high` proposal: the manager's inbox on that proposal. */
 export function detailButton(proposalId: string): ReplyButton | null {
   return webApp(DETAIL_LABEL, openPath(`/manager/ai?proposal=${proposalId}`))
+}
+
+/** `Mở trên web` of a card sent to an accountant: the accountant's inbox, where the evidence is in full. */
+export function accountantInboxButton(proposalId: string): ReplyButton | null {
+  return webApp(OPEN_WEB_LABEL, openPath(`/accountant/ai?proposal=${proposalId}`))
 }

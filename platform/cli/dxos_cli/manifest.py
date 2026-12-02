@@ -203,6 +203,8 @@ def _agent_errors(data: dict, routes: dict) -> list[str]:
             out.append(f"'agent.workers.{n}.path': đường dẫn '{worker.get('path')}' trùng với 'suggestions', một hành động hoặc một worker khác")
         taken.add(worker.get("path"))
     for n, action in enumerate(a for a in actions if isinstance(a, dict)):
+        if "accountant" in (action.get("approver_roles") if isinstance(action.get("approver_roles"), list) else []) and action.get("money") is not True:
+            out.append(f"'agent.actions.{n}.approver_roles': 'accountant' chỉ được duyệt hành động có 'money: true'")
         payload = action.get("payload")
         props = payload.get("properties") if isinstance(payload, dict) else None
         if not isinstance(props, dict):

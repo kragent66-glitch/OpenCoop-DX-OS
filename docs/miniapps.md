@@ -114,7 +114,7 @@ agent:
     - name: promotion.create               # ^[a-z][a-z0-9_.]{2,40}$, duy nhất trong app
       title_vi: Tạo khuyến mãi              # 1-80 ký tự
       risk: medium                         # low | medium | high
-      approver_roles: [manager]            # tập con của officer, manager
+      approver_roles: [manager]            # tập con của officer, manager, accountant; accountant chỉ khi money: true
       money: true                          # true: động tới tiền, không bao giờ tự chạy, không vào lô hay "Duyệt cả chiến dịch"
       path: /agent/actions/promotion-create   # POST, dưới routes.protected
       payload:                             # tập con của JSON Schema (bên dưới)
@@ -177,7 +177,7 @@ agent:
 | `intake` | `{examples_vi: [≤ 5 câu ≤ 120 ký tự], fields: {<trường>: {description_vi ≤ 120}}}` | gợi ý cho bộ trích ý định | 1.36.0 |
 | `photo` | `none` (mặc định), `optional`, `required` | bản nháp nhận ảnh làm bằng chứng không | 1.36.0 |
 
-Khoá cấp `agent`: `checks_path` (route, bắt buộc khi có `guardrails.checks`, sàn 1.34.0). `agent.workers[]` nhận thêm `on` (1–5 chủ đề; `every_minutes` thành tuỳ chọn khi có `on`, nhưng phải có một trong hai; sàn 1.35.0). `telemetry.asset_types[].sensors[]` nhận thêm `alert: {below?, above?}` (ít nhất một giá trị, nằm trong `[min, max]` của cảm biến; sàn 1.35.0). `money` và `approver_roles` không đổi.
+Khoá cấp `agent`: `checks_path` (route, bắt buộc khi có `guardrails.checks`, sàn 1.34.0). `agent.workers[]` nhận thêm `on` (1–5 chủ đề; `every_minutes` thành tuỳ chọn khi có `on`, nhưng phải có một trong hai; sàn 1.35.0). `telemetry.asset_types[].sensors[]` nhận thêm `alert: {below?, above?}` (ít nhất một giá trị, nằm trong `[min, max]` của cảm biến; sàn 1.35.0). `money` và `approver_roles` không đổi. Từ 1.44.0 `approver_roles` nhận thêm `accountant`, nhưng chỉ cho hành động có `money: true`: `./dxos validate` từ chối manifest khai `accountant` cho hành động không có tiền, và danh mục của lõi bỏ qua hành động đó. Kế toán chỉ thấy và quyết đề xuất của hành động có tên mình; hành động `money` vẫn duyệt từng việc một.
 
 `./dxos validate` còn từ chối: tên trong `editable`, `intake.fields`, `guardrails.bounds` không có trong `payload.properties`; trường của `bounds` không phải số; `starters` thiếu khi `origins` có `user` (hoặc có mà `origins` không có `user`); `food_safety: true` với `risk: low`; `checks_path` không nằm dưới `routes.protected`, nằm dưới tiền tố công khai hoặc trùng đường dẫn agent khác (gợi ý, worker, hành động); một mục của `on` không phải `telemetry.reading.threshold_crossed`, `app.<id của chính app>.*` hay `app.<id>.<một hoặc hai đoạn>`; `alert` ngoài `[min, max]`.
 

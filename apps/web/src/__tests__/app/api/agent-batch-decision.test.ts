@@ -12,6 +12,13 @@ const decideExecute = jest.fn()
 const findById = jest.fn()
 const notifyDecided = jest.fn()
 
+jest.mock('@/application/agent/action-catalog', () => ({
+  ...jest.requireActual('@/application/agent/action-catalog'),
+  getAction: (kind: string, htx?: string) =>
+    kind === 'app.ledger.settlement.draft'
+      ? { kind, money: true, approverRoles: ['accountant', 'manager'] }
+      : jest.requireActual('@/application/agent/action-catalog').getAction(kind, htx),
+}))
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
 jest.mock('@/application/agent/autopilot/manager-activity', () => ({ touchManagerActivity: jest.fn(async () => undefined) }))
@@ -51,6 +58,22 @@ beforeEach(() => {
 })
 
 describe('POST /api/agent/proposals/batch-decision', () => {
+  it('accepts an accountant, and a money action is still never decided in a batch', async () => {
+    ;(requireTenant as jest.Mock).mockResolvedValueOnce({ userId: 'a1', role: 'accountant', htxCode: 'TC', htxProfileId: 'h' })
+    findById.mockResolvedValueOnce(proposal(1, { kind: 'app.ledger.settlement.draft' }))
+    const res = await post({ ids: [id(1)], decision: 'approve' })
+    expect(res.status).toBe(200)
+    expect(decideExecute).not.toHaveBeenCalled()
+  })
+
+  it('answers not_found for an accountant on a proposal of a kind that does not list accountant', async () => {
+    ;(requireTenant as jest.Mock).mockResolvedValueOnce({ userId: 'a1', role: 'accountant', htxCode: 'TC', htxProfileId: 'h' })
+    findById.mockResolvedValueOnce(proposal(1, { kind: 'journal.approve' }))
+    const res = await post({ ids: [id(1)], decision: 'approve' })
+    expect((await res.json()).data.results).toEqual([{ id: id(1), outcome: 'not_found' }])
+    expect(decideExecute).not.toHaveBeenCalled()
+  })
+
   it('answers 401 without a session and 403 for a farmer', async () => {
     ;(auth as jest.Mock).mockResolvedValueOnce(null)
     expect((await post({ ids: [id(1)], decision: 'approve' })).status).toBe(401)

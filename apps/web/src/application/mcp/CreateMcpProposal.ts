@@ -22,7 +22,8 @@ export async function createMcpProposal(tenant: Tenant, input: McpProposalInput,
   const definition = getAction(input.kind)
   if (!definition) throw new ValidationError('UNKNOWN_KIND')
   if (!definition.origins.includes('user')) throw new ValidationError('INVALID_ORIGIN')
-  if (!(definition.approverRoles as readonly string[]).includes(tenant.role)) throw new ForbiddenError('NOT_AN_APPROVER')
+  // Creating through MCP stays with manager and officer; an accountant only decides.
+  if (tenant.role === 'accountant' || !(definition.approverRoles as readonly string[]).includes(tenant.role)) throw new ForbiddenError('NOT_AN_APPROVER')
 
   const evidence = await evidenceForSubjects(input.kind, input.payload, tenant.htxCode)
   return new CreateProposalUseCase(new PrismaProposalRepository()).execute({
