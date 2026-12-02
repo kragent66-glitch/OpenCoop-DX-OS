@@ -195,6 +195,8 @@ services:
       DXOS_AGENT_PROVIDER: ${DXOS_AGENT_PROVIDER:-ollama}
       # Frozen features (ADR 0005): app factory, autopilot, strategy agent, MCP, staff sync. Off unless "1" or "true".
       DXOS_LABS: ${DXOS_LABS:-}
+      # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.
+      DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}
     volumes:
       # Client credentials of dxos-web-roles (realm-management view-users), written by ./dxos telegram enable.
       - dxos-web-env:/run/dxos-web:ro
@@ -581,6 +583,8 @@ services:
       # Operator-only: the hosts a subscription may point at. The default is the spec's list; only the platform smoke widens it.
       DXOS_OUTBOX_ALLOWED_HOSTS: ${DXOS_OUTBOX_ALLOWED_HOSTS:-n8n,web}
       DXOS_OUTBOX_VERSION: ${OPENTEA_VERSION:-local}
+      # Sent as X-Dxos-Outbox-Secret on deliveries to the web only. Empty = nothing sent (plugin event delivery then refuses).
+      DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}
     healthcheck:
       test: ["CMD", "/dxos-outbox", "healthcheck"]
       interval: 10s
