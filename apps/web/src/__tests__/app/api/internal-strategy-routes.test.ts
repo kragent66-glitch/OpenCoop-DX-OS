@@ -36,6 +36,7 @@ jest.mock('@/infrastructure/db/agent/PrismaAgentRunRepository', () => ({
 }))
 const demand = { sessions: 0, complaints: 0, top_products: [], top_intents: [], requests_vi: [] }
 jest.mock('@/application/agent/strategy/goal-sources', () => ({
+  goalContext: jest.fn(async () => ({ tea: true, apps: [] })),
   seasonFigures: jest.fn(async () => ({ figures, warnings: [] })),
   goalDefs: jest.fn(async () => [
     { key: 'yield_kg', labelVi: 'Sản lượng', unitVi: 'kg', direction: 'up', cumulative: true },
@@ -81,7 +82,7 @@ describe('POST /api/internal/agent/strategy/plans', () => {
   it('answers 201 with the plan id and its proposal id, under data', async () => {
     const res = await postPlan(post(valid), {} as never)
     expect(res.status).toBe(201)
-    expect(await res.json()).toEqual({ data: { id: PLAN_ID, proposal_id: 'prop-1' } })
+    expect(await res.json()).toEqual({ data: { id: PLAN_ID, proposal_id: 'prop-1', dropped: [] } })
   })
 
   it('answers 200 existing when the season already has a draft', async () => {

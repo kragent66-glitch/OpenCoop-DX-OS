@@ -43,7 +43,8 @@ export const createStrategyPlanSchema = z.object({
 
 export type CreateStrategyPlanInput = z.infer<typeof createStrategyPlanSchema>
 
-export type CreateStrategyPlanResult = { existing: true } | { existing: false; id: string; proposalId: string }
+/** `dropped`: plugin goals left out of the plan because last year's figure could not be read. */
+export type CreateStrategyPlanResult = { existing: true } | { existing: false; id: string; proposalId: string; dropped: string[] }
 
 export interface CreateStrategyPlanDeps {
   plans: Pick<StrategyPlanRepository, 'insertDraftIfNone' | 'remove' | 'linkProposal' | 'findById'>
@@ -69,13 +70,22 @@ export class CreateStrategyPlanUseCase {
 
     const lastYear = await this.deps.figures(htxCode, sameQuarterLastYear(body.season))
     const defs = new Map((await this.deps.goals(htxCode)).map((def) => [def.key, def]))
-    const goals: PlanGoal[] = body.goals.map((goal) => {
+    const goals: PlanGoal[] = []
+    const dropped: string[] = []
+    for (const goal of body.goals) {
       const def = defs.get(goal.key)
       if (!def) throw new UnprocessableError('UNKNOWN_GOAL', `Chỉ tiêu ${goal.key} không có ở hợp tác xã này`)
       const baseline = lastYear[goal.key] ?? null
-      if (baseline === null) throw new ValidationError('INVALID_GOAL')
-      return { key: goal.key, label_vi: def.labelVi, unit_vi: def.unitVi, baseline, target: goal.target, direction: def.direction, cumulative: def.cumulative }
-    })
+      if (baseline === null) {
+        // A plugin (`<app_id>.<key>`) can be down or slow; that must not sink the plan. Core and tea goals keep the strict rule.
+        if (goal.key.includes('.')) {
+          dropped.push(goal.key)
+          continue
+        }
+        throw new ValidationError('INVALID_GOAL')
+      }
+      goals.push({ key: goal.key, label_vi: def.labelVi, unit_vi: def.unitVi, baseline, target: goal.target, direction: def.direction, cumulative: def.cumulative })
+    }
 
     const stored = await this.deps.plans.insertDraftIfNone({
       htxCode,
@@ -109,7 +119,7 @@ export class CreateStrategyPlanUseCase {
       })
       if (!created) throw new ValidationError('INVALID_PROPOSAL')
       await this.deps.plans.linkProposal(htxCode, plan.id, created.id)
-      return { existing: false, id: plan.id, proposalId: created.id }
+      return { existing: false, id: plan.id, proposalId: created.id, dropped }
     } catch (err) {
       await this.deps.plans.remove(htxCode, stored.id)
       throw err

@@ -28,7 +28,7 @@ async function postInternalStrategyPlan(request: Request) {
 
   if (result.existing) return NextResponse.json({ data: { existing: true } }, { status: 200 })
   await notifyProposalCreated(caller.htxCode, result.proposalId)
-  return NextResponse.json({ data: { id: result.id, proposal_id: result.proposalId } }, { status: 201 })
+  return NextResponse.json({ data: { id: result.id, proposal_id: result.proposalId, dropped: result.dropped } }, { status: 201 })
 }
 
 export const POST = withErrorHandler(labsOnly(postInternalStrategyPlan))

@@ -53,7 +53,7 @@ describe('CreateStrategyPlanUseCase (contract C6)', () => {
   it('stores a draft with the baseline from last year, proposes strategy.adopt and links it', async () => {
     const { uc, plans, proposals, figures } = build()
     const result = await uc.execute('TC', createStrategyPlanSchema.parse(body()))
-    expect(result).toEqual({ existing: false, id: PLAN_ID, proposalId: 'prop-1' })
+    expect(result).toEqual({ existing: false, id: PLAN_ID, proposalId: 'prop-1', dropped: [] })
     expect(figures).toHaveBeenCalledWith('TC', '2025-Q4')
     expect(plans.insertDraftIfNone).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -97,6 +97,20 @@ describe('CreateStrategyPlanUseCase (contract C6)', () => {
     }
     await expect(uc.execute('TC', createStrategyPlanSchema.parse(body({ goals: [{ key: 'profit', target: 1 }] })))).rejects.toThrow(UnprocessableError)
     expect(plans.insertDraftIfNone).not.toHaveBeenCalled()
+  })
+
+  it('a plugin goal whose baseline cannot be read is dropped and named, the other goals still plan', async () => {
+    const { uc, plans } = build()
+    const noPlugin = jest.fn(async () => ({ ...lastYear, 'shrimp-farm.harvest_kg': null }))
+    const flaky = new CreateStrategyPlanUseCase({ ...(uc as never as { deps: object }).deps, figures: noPlugin } as never)
+    const result = await flaky.execute(
+      'TC',
+      createStrategyPlanSchema.parse(body({ goals: [{ key: 'yield_kg', target: 1050 }, { key: 'shrimp-farm.harvest_kg', target: 600 }] }))
+    )
+    expect(result).toEqual({ existing: false, id: PLAN_ID, proposalId: 'prop-1', dropped: ['shrimp-farm.harvest_kg'] })
+    expect(plans.insertDraftIfNone).toHaveBeenCalledWith(
+      expect.objectContaining({ goals: [expect.objectContaining({ key: 'yield_kg', baseline: 1000, target: 1050 })] })
+    )
   })
 
   it('refuses a goal with no figure for last year: missing data is not a target', async () => {
