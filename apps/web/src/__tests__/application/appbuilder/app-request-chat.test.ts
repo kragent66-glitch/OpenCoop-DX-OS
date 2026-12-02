@@ -12,11 +12,8 @@ import type { TelegramConversation, TelegramLink } from '@/domain/telegram/ports
 const NOW = new Date('2026-11-26T03:00:00Z')
 const REQUEST_ID = '11111111-1111-4111-8111-111111111111'
 
-// The frozen feature under test runs only with the labs switch on (ADR 0005).
+// A12 is core since 1.45.0; the labs-off case below must not leak into the other tests.
 const previousLabs = process.env.DXOS_LABS
-beforeEach(() => {
-  process.env.DXOS_LABS = '1'
-})
 afterEach(() => {
   if (previousLabs === undefined) delete process.env.DXOS_LABS
   else process.env.DXOS_LABS = previousLabs
@@ -160,11 +157,11 @@ describe('the app_answer conversation in the update handler', () => {
     expect(res.replies[0].text).toBe(APP_REQUEST_TEXT.received)
   })
 
-  it('says the feature is not open, and creates nothing, when labs is off', async () => {
+  it('creates the request with labs off too: A12 left DXOS_LABS in 1.45.0', async () => {
     delete process.env.DXOS_LABS
     const { handler, submit } = build(jest.fn(), null)
     const res = await handler.handle(text('cần app theo dõi kho phân bón'))
-    expect(submit).not.toHaveBeenCalled()
-    expect(res.replies[0].text).toBe('Tính năng này chưa mở.')
+    expect(submit).toHaveBeenCalled()
+    expect(res.replies[0].text).toBe(APP_REQUEST_TEXT.received)
   })
 })
