@@ -1,3 +1,7 @@
+<!--
+SPDX-License-Identifier: MIT
+SPDX-FileCopyrightText: 2026 OpenTea Developers
+-->
 # Kho phân bón (gen-fertiliser-stock)
 
 Mini-app do AI xây từ đặc tả đã duyệt. Ghi nhập và xuất phân bón, xem tồn kho theo loại.

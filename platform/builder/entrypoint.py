@@ -12,6 +12,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -46,18 +48,26 @@ def enforce_manifest(work: Path, request: dict) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-def scaffold(work: Path, request: dict, hello: Path = Path("/opt/hello"), kit: Path = Path("/opt/hello-kit")) -> None:
-    """Round 1: the app starts as a copy of miniapps/hello with the kit beside it; files already in /work are kept."""
-    for source in sorted(hello.rglob("*")):
-        target = work / source.relative_to(hello)
-        if source.is_dir():
-            target.mkdir(parents=True, exist_ok=True)
-        elif not target.exists():
-            shutil.copy2(source, target)
-    for name in ("appkit.py", "kit.html"):
-        if (kit / name).is_file() and not (work / "_kit" / name).exists():
+def scaffold(work: Path, request: dict, kit: Path = Path("/opt/hello-kit")) -> None:
+    """Round 1: the app starts as the `dxos init` Python scaffold with the kit beside it; files already in /work are kept."""
+    for cli in (HERE / "cli", HERE.parent / "cli"):  # the image keeps dxos_cli next to this file, a checkout beside builder/
+        if cli.is_dir() and str(cli) not in sys.path:
+            sys.path.insert(0, str(cli))
+    from dxos_cli import scaffold as dxos_scaffold
+    title = re.sub(r'["\\\x00-\x1f]', "", str(request.get("name") or request["app_id"]))[:80].strip() or request["app_id"]
+    with tempfile.TemporaryDirectory() as tmp:  # `init` refuses a non-empty destination, and round 2 has files in /work
+        fresh = Path(tmp) / "app"
+        dxos_scaffold.init(request["app_id"], "python", fresh, title, "OpenTea Developers", date.today().year)
+        for source in sorted(fresh.rglob("*")):
+            target = work / source.relative_to(fresh)
+            if source.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif not target.exists():
+                shutil.copy2(source, target)
+    for kit_file in ("appkit.py", "kit.html"):
+        if (kit / kit_file).is_file() and not (work / "_kit" / kit_file).exists():
             (work / "_kit").mkdir(exist_ok=True)
-            shutil.copy2(kit / name, work / "_kit" / name)
+            shutil.copy2(kit / kit_file, work / "_kit" / kit_file)
     path = work / "app.yaml"
     if path.is_file() and not re.search(r"^generated:", path.read_text(encoding="utf-8"), re.M):
         text = path.read_text(encoding="utf-8")
@@ -124,8 +134,7 @@ def run_tool(tool: str, prompt: str, work: Path, timeout: int = TIMEOUT_SECONDS)
     return subprocess.run(tool_command(tool, prompt), cwd=work, capture_output=True, text=True, timeout=timeout, errors="replace")
 
 
-def build(tool: str, work: Path = WORK, hello: Path = Path("/opt/hello"), kit: Path = Path("/opt/hello-kit"),
-          replay: Path = Path("/opt/replay")) -> int:
+def build(tool: str, work: Path = WORK, kit: Path = Path("/opt/hello-kit"), replay: Path = Path("/opt/replay")) -> int:
     request = json.loads((work / ".dxos" / "request.json").read_text(encoding="utf-8"))
     error_file = work / ".dxos" / "tool-error.txt"
     error_file.unlink(missing_ok=True)
@@ -133,7 +142,7 @@ def build(tool: str, work: Path = WORK, hello: Path = Path("/opt/hello"), kit: P
         materialize_fixture(replay, tool.split(":", 1)[1], work)
         write_env_probe(work)
     elif tool in KEY_ENV:
-        scaffold(work, request, hello, kit)
+        scaffold(work, request, kit)
         if not os.environ.get(KEY_ENV[tool]):
             error_file.write_text(NO_KEY, encoding="utf-8")
             return 4

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 # The mini-app factory's build image (plan M13, C6). Build it with platform/builder/build-image.sh, which stages a small
-# context: this file is at builder/Dockerfile in it, next to cli/, repo/ and hello/.
+# context: this file is at builder/Dockerfile in it, next to cli/ and repo/.
 FROM mcr.microsoft.com/playwright/python:v1.62.0-noble
 # Which coding tools to bake in: any of codex-cli, claude-code. Claude Code is proprietary (Anthropic terms), so it is
 # installed only when asked for, at build time, and never committed.
@@ -25,7 +25,6 @@ RUN /opt/venv/bin/pip install --no-cache-dir playwright==1.62.0
 COPY cli/dxos_cli /opt/dxos-gates/cli/dxos_cli
 COPY repo /opt/dxos-gates/repo
 COPY builder/entrypoint.py builder/gates.py builder/dxos_report.py builder/prompt.md builder/review-prompt.md /opt/dxos-gates/
-COPY hello /opt/hello
 COPY repo/platform/appkit /opt/hello-kit
 COPY builder/replay /opt/replay
 RUN chmod -R a+rX /opt /wheels
