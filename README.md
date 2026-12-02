@@ -336,7 +336,7 @@ Các app `leaf-purchase`, `farm-supply`, `htx-dashboard` và `hub-mobile` đã �
 
 Trưởng HTX bật và tắt app cho HTX của mình tại **Kho ứng dụng** (`/manager/app-store`). Thao tác cài và gỡ cần `./dxos worker` đang chạy. Chi tiết và ràng buộc của từng app: [docs/miniapps.md](./docs/miniapps.md).
 
-Các tính năng thử nghiệm (mini-app factory, agent chiến lược, MCP, đồng bộ nhân sự) chỉ chạy khi bật `DXOS_LABS=1` (ADR 0005). Mặc định tắt. Chế độ tự vận hành không còn trong nhóm này từ 1.34.0: nó chạy cho mọi HTX khi trưởng HTX bật, và chỉ với việc rủi ro thấp (xem `docs/rules-and-limits.md`).
+Chỉ còn MCP và tạo lô từ thửa chạy sau `DXOS_LABS=1` (ADR 0005). Mặc định tắt. Từ 1.45.0 mini-app factory, agent chiến lược và việc của cán bộ (A12, A11, A8) chạy cho mọi HTX, cùng chế độ tự vận hành (từ 1.34.0, chỉ với việc rủi ro thấp; xem `docs/rules-and-limits.md`).
 
 ## 📦 Bản phát hành (Releases)
 

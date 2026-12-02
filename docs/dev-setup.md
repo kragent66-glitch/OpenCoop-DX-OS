@@ -60,7 +60,7 @@ docker exec -it opentea-n8n n8n import:workflow --input=/tmp/system-error-alert.
 
 ### Công tắc `DXOS_LABS`
 
-`DXOS_LABS` (trong `.env`, mẫu ở `.env.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để mở các tính năng đóng băng theo ADR 0005: xưởng mini-app, agent chiến lược, MCP và đồng bộ nhân sự (A8, A11, A12). Chế độ tự vận hành không cần công tắc này từ 1.34.0: nó chạy cho mọi HTX khi trưởng HTX bật, chỉ với việc rủi ro thấp. Compose truyền biến cho `web` và `dxos-agent`; web đọc giá trị lúc gọi nên không cần dựng lại ảnh, chỉ cần tạo lại container `web` và `dxos-agent` sau khi đổi `.env`. Khi tắt, các route đó trả 404 và agent không lên lịch job tương ứng. Workflow đã xoá ở GĐ0 (`vietnam_market_sync`, `worldbank_sync`, `faostat_sync`, `nasa_power_sync`, `wto_tariffs`) không còn trong danh sách import.
+`DXOS_LABS` (trong `.env`, mẫu ở `.env.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để mở các tính năng còn đóng băng theo ADR 0005: MCP (`/api/mcp/tools*`), tạo lô từ thửa (`POST /api/lots`, thao tác chat `lot-create`, xuất QR lô không có mẻ) và các app đã hợp nhất vào lõi trong Kho ứng dụng. Từ 1.45.0 xưởng mini-app, agent chiến lược và việc của cán bộ (A12, A11, A8) không còn sau công tắc này, và từ 1.34.0 chế độ tự vận hành cũng vậy: chúng chạy cho mọi HTX. Compose truyền biến cho `web` và `dxos-agent`; web đọc giá trị lúc gọi nên không cần dựng lại ảnh, chỉ cần tạo lại container `web` và `dxos-agent` sau khi đổi `.env`. Khi tắt, các route đóng băng trả 404. Workflow đã xoá ở GĐ0 (`vietnam_market_sync`, `worldbank_sync`, `faostat_sync`, `nasa_power_sync`, `wto_tariffs`) không còn trong danh sách import.
 
 ### Việc còn lại đã biết
 
