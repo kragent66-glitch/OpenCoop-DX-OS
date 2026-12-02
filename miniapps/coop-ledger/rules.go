@@ -73,7 +73,7 @@ var Rules = []Rule{
 			}
 			return parseDocument(read, "amount_vnd", "harvested_on", "")
 		}},
-	{Receiver: "dragon-fruit-lighting", Topic: "app.dragon-fruit.lighting.advanced", SourceApp: "dragon-fruit", Provider: "dragon-fruit", Read: "lighting-cost",
+	{Receiver: "df-lighting", Topic: "app.dragon-fruit.lighting.advanced", SourceApp: "dragon-fruit", Provider: "dragon-fruit", Read: "lighting-cost",
 		IDKey: "lighting_id", SubjectFmt: "lighting:%s:advanced", Kind: "ADVANCE", Sign: 1,
 		Parse: func(read, _ map[string]any) (Document, error) {
 			return parseDocument(read, "cost_vnd", "started_on", "")

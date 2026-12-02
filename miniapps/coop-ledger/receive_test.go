@@ -177,7 +177,7 @@ func TestOtherDocumentsPostWithTheirKinds(t *testing.T) {
 	core.reads[readKey("dragon-fruit", "lighting-cost", "lighting_id", "L1")] = map[string]any{"lighting_id": "L1", "household_id": "hh1", "started_on": "2026-05-02", "kwh_consumed": num(300), "cost_vnd": num(900_000), "advanced_by_htx": true}
 	core.reads[readKey("coop-finance", "disbursement", "delivery_id", "D1")] = map[string]any{"delivery_id": "D1", "contract_id": "c1", "household_id": "hh1", "season_code": "V1", "confirmed_at": "2026-03-01T20:00:00Z", "amount_vnd": num(12_000_000)}
 	core.reads[readKey("coop-finance", "repayment", "repayment_id", "R1")] = map[string]any{"repayment_id": "R1", "contract_id": "c1", "household_id": "hh1", "season_code": "V1", "paid_on": "2026-08-01", "amount_vnd": num(3_000_000), "kind": "PRINCIPAL"}
-	mustStatus(t, callEvent(server, "dragon-fruit-lighting", 21, "ST", eventBody(21, "ST", "app.dragon-fruit.lighting.advanced", "lighting:L1:advanced", map[string]any{"lighting_id": "L1"})), 200)
+	mustStatus(t, callEvent(server, "df-lighting", 21, "ST", eventBody(21, "ST", "app.dragon-fruit.lighting.advanced", "lighting:L1:advanced", map[string]any{"lighting_id": "L1"})), 200)
 	mustStatus(t, callEvent(server, "finance-loans", 22, "ST", eventBody(22, "ST", "app.coop-finance.loan.disbursed", "delivery:D1:confirmed", map[string]any{"delivery_id": "D1", "season_code": "V1"})), 200)
 	mustStatus(t, callEvent(server, "finance-loans", 23, "ST", eventBody(23, "ST", "app.coop-finance.loan.repaid", "repayment:R1", map[string]any{"repayment_id": "R1", "season_code": "V1"})), 200)
 	want := []struct {

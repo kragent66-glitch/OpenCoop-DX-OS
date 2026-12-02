@@ -36,7 +36,7 @@ Ba bên nhận sự kiện (`events.receive`), mỗi bên một đường `POST 
 | --- | --- | --- | --- | --- |
 | `dragon-fruit-intake` | `intake.confirmed` | `dragon-fruit/ticket-amount` | `SALE` +thành tiền, ngày `harvested_on` | `ticket:<id>:confirmed` |
 | `dragon-fruit-intake` | `intake.voided` | `dragon-fruit/ticket-amount` (phải là VOID) | đảo bút toán gốc, `reverses_posting_id` = gốc (một lần) | `ticket:<id>:voided` |
-| `dragon-fruit-lighting` | `lighting.advanced` | `dragon-fruit/lighting-cost` | `ADVANCE` +chi phí, ngày `started_on` | `lighting:<id>:advanced` |
+| `df-lighting` | `lighting.advanced` | `dragon-fruit/lighting-cost` | `ADVANCE` +chi phí, ngày `started_on` | `lighting:<id>:advanced` |
 | `finance-loans` | `loan.disbursed` | `coop-finance/disbursement` | `LOAN_DISBURSEMENT` +số tiền, ngày `confirmed_at` (giờ Việt Nam) | `delivery:<id>:confirmed` |
 | `finance-loans` | `loan.repaid` | `coop-finance/repayment` | `LOAN_REPAYMENT` +số tiền, ngày `paid_on` | `repayment:<id>` |
 

@@ -49,7 +49,7 @@ agent:
 events:
   receive:
     - { name: dragon-fruit-intake, on: [app.dragon-fruit.intake.confirmed, app.dragon-fruit.intake.voided], path: /events/dragon-fruit-intake }
-    - { name: dragon-fruit-lighting, on: [app.dragon-fruit.lighting.advanced], path: /events/dragon-fruit-lighting }
+    - { name: df-lighting, on: [app.dragon-fruit.lighting.advanced], path: /events/df-lighting }
     - { name: finance-loans, on: ["app.coop-finance.loan.*"], path: /events/finance-loans }
 reads:
   provide:

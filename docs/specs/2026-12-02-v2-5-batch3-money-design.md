@@ -137,7 +137,7 @@ reads:
   - `loan.disbursed`: chủ thể `delivery:<id>:confirmed`, payload `{delivery_id, contract_id, household_id, season_code, quantity}`, phát khi xã viên xác nhận nhận vật tư.
   - `loan.repaid`: chủ thể `repayment:<id>`, payload `{repayment_id, contract_id, household_id, season_code}`.
 - **`events.receive`:**
-  - `dragon-fruit-lighting` (`app.dragon-fruit.lighting.advanced`): đọc `lighting-cost`, ghi `advances` (khoản ứng của hộ) để tính dư nợ và rủi ro.
+  - `df-lighting` (`app.dragon-fruit.lighting.advanced`): đọc `lighting-cost`, ghi `advances` (khoản ứng của hộ) để tính dư nợ và rủi ro.
   - `ledger-settlement` (`app.coop-ledger.settlement.issued`): đọc `settlement-offset` của sổ cái, rồi ghi một khoản trả nợ loại `SETTLEMENT_OFFSET` cho hợp đồng của hộ trong vụ. Chống trùng qua `source_ref`. Đây là bước khép vòng: nợ đã trừ trong quyết toán không bị thu hai lần.
 - **`reads.provide`:**
   - `loan-balance?household_id=&season_code=&as_of=`: trả `{contract_id, principal_outstanding_vnd, interest_due_vnd, advances_outstanding_vnd, as_of}`. Lãi tính theo `interest_bp_per_year` và số ngày dư nợ thực, công thức ghi trong README.
@@ -158,7 +158,7 @@ reads:
 - **Lịch vụ:** bảng `seasons(htx_code, code, name, starts_on, ends_on)`, kế toán quản lý; khoảng ngày của các vụ không chồng nhau. `reads.provide` `seasons`. Bút toán từ sự kiện được gán vụ theo ngày chứng từ. Ngày không thuộc vụ nào thì bút toán vẫn ghi với `season_code = ''`, và trang sổ cái nhắc kế toán thêm vụ.
 - **`events.receive`:**
   - `dragon-fruit-intake`: `intake.confirmed` và `intake.voided`, cùng một bên nhận để giữ thứ tự;
-  - `dragon-fruit-lighting`: `lighting.advanced`;
+  - `df-lighting`: `lighting.advanced`;
   - `finance-loans`: `app.coop-finance.loan.*`.
 - **Khuôn ghi sổ tổng quát:** một bảng luật trong mã. Mỗi luật gồm chủ đề, route đọc, cách lấy số tiền, ngày, hộ và loại bút toán, dấu, và luật đảo của nó. Thêm một ngành mới chỉ cần thêm một luật và một dòng `reads.use`.
 
