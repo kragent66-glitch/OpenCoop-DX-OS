@@ -23,6 +23,23 @@ routes:
     /purchases: [manager, accountant, officer]
     /deliveries: [manager, accountant, officer, farmer]
     /mine: [farmer]
+    /agent: [manager, accountant]
+agent:
+  suggestions: /agent/suggestions
+  actions:
+    - name: loan.hold
+      title_vi: Tạm dừng giao vật tư trả chậm
+      risk: medium
+      money: true
+      approver_roles: [accountant, manager]
+      path: /agent/actions/loan-hold
+      payload:
+        type: object
+        required: [contract_id]
+        additionalProperties: false
+        properties:
+          contract_id: { type: string, minLength: 36, maxLength: 36 }
+      preview_vi: "Tạm dừng giao thêm vật tư chịu cho hộ {household_name} (vụ {season_code}): còn nợ {outstanding_vnd} đ, hạn trả {due_on}"
 menu:
   - { label: Quỹ cho vay, path: /pool, roles: [manager, accountant, officer] }
   - { label: Hợp đồng vay, path: /contracts, roles: [manager, accountant, officer] }

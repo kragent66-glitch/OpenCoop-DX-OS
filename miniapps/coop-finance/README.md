@@ -40,9 +40,19 @@ Chạy trong giao dịch có khoá hàng quỹ của HTX (`SELECT ... FOR UPDATE
 2. **Khoá khi nợ quá hạn cao:** nợ quá hạn (dư nợ của hợp đồng đã qua hạn trả) lớn hơn `trần nợ quá hạn × tổng dư nợ` thì từ chối mọi phiếu giao và mọi xác nhận mới trong HTX, kể cả hộ không nợ gì.
 3. **Phiếu chưa xác nhận không phải nợ:** chỉ phiếu `CONFIRMED` vào dư nợ; phiếu chờ chỉ tính vào phần cam kết của chốt 1.
 
-Ngoài ra: không giao thêm trên hợp đồng đã quá hạn; tổng đã giao và chờ nhận của hợp đồng không vượt hạn mức.
+Ngoài ra: không giao thêm trên hợp đồng đã quá hạn (hoặc đang tạm dừng, xem dưới); tổng đã giao và chờ nhận của hợp đồng không vượt hạn mức.
 
 **Căn cứ pháp lý chưa được xác nhận.** Các con số 5 % và cách hiểu "trần mỗi thành viên", "nợ quá hạn" là cách đặc tả đọc Luật Hợp tác xã 2023 (Điều 9.11, 83.2) và Nghị định 113/2024/NĐ-CP (Điều 19). Cần người am hiểu pháp luật HTX duyệt trước khi dùng thật. Thoả thuận dịch vụ bằng văn bản (Điều 4, Q0) thuộc lõi và lõi chưa có: app chưa kiểm hộ vay đã có thoả thuận chưa.
+
+## AI đề xuất tạm dừng giao vật tư (0.2.0)
+
+`GET /agent/suggestions` (token `agent` của HTX, mỗi 30 phút) trả tối đa 10 hợp đồng chưa tạm dừng, còn dư nợ (đã giải ngân trừ đã trả > 0) và đã quá hạn hoặc tới hạn trong 14 ngày (ngày thứ 15 chưa tính), quá hạn lâu nhất trước. Mỗi gợi ý là hành động `loan.hold` ("Tạm dừng giao vật tư trả chậm"): `money: true`, rủi ro `medium`, kế toán hoặc trưởng HTX duyệt từng việc.
+
+`POST /agent/actions/loan-hold` chỉ chạy sau khi có người duyệt (token `dxos-apps-actor`, vai kế toán hoặc trưởng HTX). Payload chỉ có `{contract_id}`; app không tin gì khác. Lúc chạy app kiểm lại dưới khoá quỹ: hợp đồng thuộc HTX của người duyệt, còn dư nợ và còn trong khung 14 ngày, nếu không thì trả 409 kèm lý do tiếng Việt (ví dụ hộ đã trả đủ giữa lúc gợi ý và lúc duyệt). Đặt `held_at`, `held_by` và ghi `LOAN_HELD` vào chuỗi kiểm toán trong cùng giao dịch; chạy lại lần hai không đổi gì.
+
+Hợp đồng đang tạm dừng: phiếu giao mới bị từ chối và phiếu đang chờ xã viên không xác nhận được (409). Khoản trả nợ vẫn ghi bình thường. Kế toán hoặc trưởng HTX bấm "Bỏ tạm dừng" ở trang Hợp đồng vay (`POST /contracts/<id>/release`, ghi `LOAN_RELEASED`).
+
+`approver_roles: [accountant, manager]` cần lõi từ 1.44.0 (chưa có thì `./dxos validate` từ chối); app lên bản 0.2.0 ở bước phát hành.
 
 ## Tiền và phần trăm
 
