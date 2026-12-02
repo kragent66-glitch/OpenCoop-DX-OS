@@ -62,7 +62,8 @@ export interface ProposalInboxItem {
 }
 
 interface ProposalInboxProps {
-  role: 'manager' | 'officer'
+  /** The accountant sees only per-item decisions on money proposals: no batch, campaign, autopilot or settings. */
+  role: 'manager' | 'officer' | 'accountant'
   /** The server's DXOS_LABS switch: shows the mini-app workshop tab. */
   labs?: boolean
   /** The proposal named by `?proposal=` (the deep link); it is shown in the approval lane. */
@@ -135,6 +136,7 @@ const FIELD_LABEL: Record<string, string> = {
   reason_vi: 'Nội dung lý do gửi nông hộ',
   note_vi: 'Lời nhắn thêm cho nông hộ',
   bulletin_vi: 'Nội dung bản tin',
+  principal_vnd: 'Số tiền gốc (VND)',
 }
 
 /** Labels that differ for one kind: `note_vi` is a note to households elsewhere and to staff here. */
@@ -177,7 +179,8 @@ const METRIC_LABEL: Record<string, string> = {
 const DECISION_ERROR = 'Không thể xử lý đề xuất'
 
 /** Where an evidence row can be checked by hand; rows without a page get no link. */
-function evidenceLink(role: 'manager' | 'officer', table: string): { href: string; label: string } | null {
+function evidenceLink(role: 'manager' | 'officer' | 'accountant', table: string): { href: string; label: string } | null {
+  if (role === 'accountant') return null
   if (table === 'journal_entries') {
     return { href: role === 'manager' ? '/manager/journal-approve' : '/officer/journal', label: 'Mở nhật ký' }
   }
@@ -188,7 +191,8 @@ function evidenceLink(role: 'manager' | 'officer', table: string): { href: strin
 }
 
 /** Where a person acts on a cross-check notice (A13); roles without that screen get no link. */
-function noticeLink(role: 'manager' | 'officer', payload: Record<string, unknown>): { href: string; label: string } | null {
+function noticeLink(role: 'manager' | 'officer' | 'accountant', payload: Record<string, unknown>): { href: string; label: string } | null {
+  if (role === 'accountant') return null
   const slots = (payload.slots ?? {}) as Record<string, unknown>
   if (payload.template === 'advance_without_spraying') {
     if (role === 'manager') return { href: '/manager/inputs', label: 'Mở vật tư ứng' }
@@ -405,6 +409,7 @@ function evidenceView(row: Evidence['rows'][number], subject?: JournalSubject, p
 }
 
 export function ProposalInbox({ role, labs = false, focusId, autoLane }: ProposalInboxProps) {
+  const isAccountant = role === 'accountant'
   const [view, setView] = useState<'open' | 'history'>('open')
   const [items, setItems] = useState<ProposalInboxItem[]>([])
   const [kindFilter, setKindFilter] = useState('all')
@@ -466,6 +471,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
   }, [view, loadFocus])
 
   const loadCampaignTags = useCallback(async () => {
+    if (isAccountant) return
     try {
       const json = await fetchJson<{ campaign: { status: string; items: { proposalId: string }[] } | null }>('/api/agent/campaigns/today')
       const campaign = json.campaign
@@ -473,7 +479,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
     } catch {
       setCampaignIds(new Set())
     }
-  }, [])
+  }, [isAccountant])
 
   useEffect(() => {
     load()
@@ -718,7 +724,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
     return (
       <Card key={item.id} id={`proposal-${item.id}`} className={`${styles.card} ${focusedId === item.id ? styles.focused : ''}`}>
         <div className={styles.cardHeader}>
-          {view === 'open' && (
+          {view === 'open' && !isAccountant && (
             <label className={styles.selectCell}>
               <input
                 type="checkbox"
@@ -864,8 +870,12 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
     <div className={styles.container}>
       <PageHeader
         icon={<Sparkles size={28} />}
-        title="Hộp duyệt đề xuất AI"
-        description="Xem lý do, bằng chứng đối chiếu và phê duyệt các hành động do AI đề xuất cho HTX."
+        title={isAccountant ? 'Đề xuất AI' : 'Hộp duyệt đề xuất AI'}
+        description={
+          isAccountant
+            ? 'Các việc có tiền do AI soạn sẵn. Mỗi việc cần anh/chị xem và duyệt riêng.'
+            : 'Xem lý do, bằng chứng đối chiếu và phê duyệt các hành động do AI đề xuất cho HTX.'
+        }
       />
 
       <div className={styles.toolbar}>
@@ -886,9 +896,11 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
           >
             Lịch sử
           </button>
-          <Link href={`/${role}/ai/settings`} className={styles.tab}>
-            Cài đặt
-          </Link>
+          {!isAccountant && (
+            <Link href={`/${role}/ai/settings`} className={styles.tab}>
+              Cài đặt
+            </Link>
+          )}
           {role === 'manager' && labs && (
             <Link href="/manager/ai/apps" className={styles.tab}>
               Xưởng mini-app
@@ -950,7 +962,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
         </Card>
       )}
 
-      {view === 'open' && (
+      {view === 'open' && !isAccountant && (
         <BatchBar
           selectedCount={selected.size}
           busy={batchBusy}
@@ -983,7 +995,7 @@ export function ProposalInbox({ role, labs = false, focusId, autoLane }: Proposa
       ) : shown.length === 0 ? (
         <Card className={styles.stateCard}>
           <Sparkles size={28} className={styles.emptyIcon} aria-hidden="true" />
-          <p className={styles.emptyText}>Chưa có đề xuất nào</p>
+          <p className={styles.emptyText}>{isAccountant ? 'Chưa có đề xuất nào cần duyệt' : 'Chưa có đề xuất nào'}</p>
         </Card>
       ) : visible.length === 0 ? (
         <Card className={styles.stateCard}>
