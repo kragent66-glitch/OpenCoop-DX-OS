@@ -125,7 +125,7 @@ def _care_assignee(pool: Sequence[dict[str, Any]], load: dict[str, int], assigne
     return _least_loaded([p for p in pool if p["kind"] == "roster"], load)
 
 
-def care_task_proposals(inputs: Mapping[str, Any], now: datetime) -> list[Proposal]:
+def care_task_proposals(inputs: Mapping[str, Any], now: datetime, limit: int | None = MAX_TASKS) -> list[Proposal]:
     """A handed-off chat becomes a task at once for a complaint, or after 30 minutes unanswered for any other reason."""
     today = vn_day(now).isoformat()
     pool = _pool(inputs)
@@ -143,7 +143,7 @@ def care_task_proposals(inputs: Mapping[str, Any], now: datetime) -> list[Propos
         items.append((item.get("reason") != "complaint", handed_off, item))
     items.sort(key=lambda entry: entry[:2])  # complaints first, then the longest wait, before the cap
     for _, handed_off, item in items:
-        if len(proposals) >= MAX_TASKS:
+        if limit is not None and len(proposals) >= limit:
             break
         complaint = item.get("reason") == "complaint"
         if not complaint:
@@ -172,4 +172,6 @@ def care_task_proposals(inputs: Mapping[str, Any], now: datetime) -> list[Propos
 
 
 def run_staff_care(gateway: CoreGatewayClient, now: datetime) -> RuleRun | None:
-    return submit_rule_run(gateway, AGENT_NAME, care_task_proposals(gateway.get_staff_inputs(), now))
+    # The cap counts proposals the web created, so answered chats do not use it up; one refused item (400/422) does not stop the rest.
+    proposals = care_task_proposals(gateway.get_staff_inputs(), now, limit=None)
+    return submit_rule_run(gateway, AGENT_NAME, proposals, skip_statuses=(400, 422), max_new=MAX_TASKS)

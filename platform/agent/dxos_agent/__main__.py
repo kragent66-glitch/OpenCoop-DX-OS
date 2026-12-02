@@ -363,6 +363,8 @@ def _run_m4_agents(
         if runtime.staff_tasks.is_due(now):
             staff_tasks.run_staff_tasks(gateway, now)
             runtime.staff_tasks.record(now)  # only after a run that did not fail, so a failed run is retried
+
+    def staff_care_cycle() -> None:
         if runtime.staff_tasks_care.is_due(now):
             staff_tasks.run_staff_care(gateway, now)
             runtime.staff_tasks_care.record(now)
@@ -438,6 +440,7 @@ def _run_m4_agents(
     if tea:
         _guarded("A13 cross-check", htx, cross_check_cycle)
     _guarded("A8 staff-tasks", htx, staff_tasks_cycle)
+    _guarded("A8 staff-care", htx, staff_care_cycle)  # separate, so a failing daily run does not skip the care beat
     _guarded("app suggestions", htx, app_suggestions_cycle)  # before A9, so the campaign sees them
     _guarded("A9 daily-campaign", htx, campaign_cycle)
     if tea:

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
 from dxos_agent.agents import staff_tasks
-from dxos_agent.client import CoreGatewayClient
+from dxos_agent.client import CoreGatewayClient, GatewayHTTPError
 
 NOW = datetime(2026, 11, 27, 22, 50, tzinfo=timezone.utc)  # 05:50 on 28 November in Vietnam
 TODAY = "2026-11-28"
@@ -273,3 +273,32 @@ def test_the_daily_payload_carries_the_assignee_name():
     src = [_source("p1", staff_tasks.HARVEST, ["P1"])]
     out = staff_tasks.staff_task_proposals({"proposals": src, "assignees": [_roster("r1")]}, NOW)[0].payload
     assert out["assignee_ref"] == "r1" and out["assignee_name"] == "R1"
+
+
+class _RefusingGateway(FakeGateway):
+    """Refuses (422) the proposals whose session id is in `refuse`; dedupes those in `dedupe`."""
+
+    def __init__(self, inputs, refuse=(), dedupe=()):
+        super().__init__(inputs)
+        self._refuse, self._dedupe = set(refuse), set(dedupe)
+
+    def submit_proposal(self, proposal):
+        sid = proposal["payload"]["source"]["session_id"]
+        if sid in self._refuse:
+            raise GatewayHTTPError("refused", 422)
+        self.proposals.append(dict(proposal))
+        return {"id": f"p-{len(self.proposals)}", "deduped": sid in self._dedupe}
+
+
+def test_one_refused_care_item_does_not_abort_the_rest():
+    gateway = _RefusingGateway({"care": [_care("s1"), _care("s2"), _care("s3")], "assignees": [_user("a", "officer")]}, refuse={"s2"})
+    run = staff_tasks.run_staff_care(gateway, NOW)
+    assert [p["payload"]["source"]["session_id"] for p in gateway.proposals] == ["s1", "s3"]
+    assert run.submitted == 2 and run.refused == 1 and gateway.runs[0] and "failed" not in str(gateway.runs)
+
+
+def test_only_proposals_the_web_created_count_toward_the_cap():
+    care = [_care(f"s{i}") for i in range(14)]
+    gateway = _RefusingGateway({"care": care, "assignees": [_user("a", "officer")]}, dedupe={f"s{i}" for i in range(4)})
+    run = staff_tasks.run_staff_care(gateway, NOW)
+    assert run.submitted == 10 and run.deduped == 4

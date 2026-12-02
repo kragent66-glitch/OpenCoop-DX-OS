@@ -84,10 +84,11 @@ def submit_rule_run(
     proposals: Sequence[Proposal],
     skip_statuses: Sequence[int] = (),
     trigger: str = "schedule",
+    max_new: int | None = None,
 ) -> RuleRun | None:
     """Submit proposals as one run; no proposals means no run row and no request, as A1 does for an empty queue.
 
-    `trigger` is "event" for a run an outbox event started. A proposal the web answers with one of `skip_statuses` is logged and counted as refused; the others go on.
+    `trigger` is "event" for a run an outbox event started. `max_new` stops the run once that many proposals were newly created (deduped and refused ones do not count). A proposal the web answers with one of `skip_statuses` is logged and counted as refused; the others go on.
     """
     if not proposals:
         return None
@@ -105,6 +106,8 @@ def submit_rule_run(
     refused = 0
     try:
         for item in proposals:
+            if max_new is not None and submitted >= max_new:
+                break
             try:
                 res = gateway.submit_proposal(
                     {
