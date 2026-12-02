@@ -74,6 +74,7 @@ def test_a_harvest_a_dry_soil_warning_and_an_inspection_each_make_a_task_due_tod
         "parcel_id": "pc-TC-01",
         "due_date": TODAY,
         "assignee_ref": "s1",
+        "assignee_name": "An",
         "source": {"kind": "harvest.approve", "proposal_id": "h1"},
     }
     assert harvest["evidence"]["rows"][0]["id"] == "h1"
@@ -253,3 +254,22 @@ def test_the_daily_tea_sources_pick_from_assignees_technical_department_then_ros
     assert pick([_roster("r1"), _roster("r2", "Kỹ thuật", 5), _user("a", "officer")]) == "r2"
     assert pick([_roster("r1", open_tasks=2), _roster("r0", open_tasks=3), _user("a", "officer")]) == "r1"
     assert pick([_user("a", "officer")]) == "user:a"
+
+
+def test_complaints_come_first_before_the_cap_of_ten():
+    care = [_care(f"s{i}", "timeout") for i in range(11)] + [_care("c1")]
+    out = _care_payloads(care, [_user("a", "officer")])
+    assert len(out) == 10 and out[0]["source"]["kind"] == "care.complaint"
+
+
+def test_a_malformed_care_item_is_skipped_with_a_warning_and_the_pass_goes_on(caplog):
+    bad = [{**_care("s1"), "handed_off_at": None}, {**_care("s2"), "handed_off_at": "nope"}, {"reason": "complaint"},
+           {**_care("s3"), "channel": None}]
+    out = _care_payloads(bad + [_care("s4")], [_user("a", "officer")])
+    assert [p["source"]["session_id"] for p in out] == ["s4"] and "malformed" in caplog.text
+
+
+def test_the_daily_payload_carries_the_assignee_name():
+    src = [_source("p1", staff_tasks.HARVEST, ["P1"])]
+    out = staff_tasks.staff_task_proposals({"proposals": src, "assignees": [_roster("r1")]}, NOW)[0].payload
+    assert out["assignee_ref"] == "r1" and out["assignee_name"] == "R1"

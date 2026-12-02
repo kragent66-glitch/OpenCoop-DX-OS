@@ -101,6 +101,8 @@ def staff_task_proposals(inputs: Mapping[str, Any], now: datetime) -> list[Propo
         ref = assignee["ref"]
         load[ref] = load.get(ref, 0) + 1
         payload["assignee_ref"] = ref
+        if assignee.get("name"):
+            payload["assignee_name"] = str(assignee["name"])[:80]
         reason = REASONS[kind] + f" Gợi ý giao cho {assignee.get('name') or ref}."
         row = source.get("evidence_row")
         proposals.append(Proposal(TASK_KIND, payload, reason, build_evidence([row] if row else [])))
@@ -129,14 +131,25 @@ def care_task_proposals(inputs: Mapping[str, Any], now: datetime) -> list[Propos
     pool = _pool(inputs)
     load: dict[str, int] = {}
     proposals: list[Proposal] = []
+    items = []
     for item in inputs.get("care") or []:
+        try:
+            handed_off = parse_utc(item["handed_off_at"])
+            if not item["session_id"] or not item["channel"]:
+                raise ValueError("empty id or channel")
+        except (KeyError, TypeError, ValueError, AttributeError):
+            log.warning("A8 care skipped a malformed item: %r", item)
+            continue
+        items.append((item.get("reason") != "complaint", handed_off, item))
+    items.sort(key=lambda entry: entry[:2])  # complaints first, then the longest wait, before the cap
+    for _, handed_off, item in items:
         if len(proposals) >= MAX_TASKS:
             break
         complaint = item.get("reason") == "complaint"
         if not complaint:
             if item.get("assigned_to") or item.get("staff_replied") or item.get("reason") == "staff_takeover":
                 continue
-            if now - parse_utc(item["handed_off_at"]) < CARE_WAIT:
+            if now - handed_off < CARE_WAIT:
                 continue
         assignee = _care_assignee(pool, load, item.get("assigned_to"))
         if assignee is None:
