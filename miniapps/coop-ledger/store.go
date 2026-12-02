@@ -21,6 +21,8 @@ type Posting struct {
 	Kind            string
 	HouseholdID     string // "" for an external posting without a member
 	HouseholdName   string
+	SeasonCode      string // "" when the posting belongs to no season
+	ReversesID      string // the posting a reversing posting cancels; "" for every other
 	AmountVND       int64
 	ServiceUsageVND int64
 	SourceApp       string
@@ -45,6 +47,62 @@ type Settlement struct {
 	DueOn         *time.Time
 	PaidOn        *time.Time
 	CreatedByName string
+	AdvancesVND   int64      // the part of PrincipalVND that is electricity the cooperative advanced
+	ChangedAfter  bool       // a document changed after the settlement was issued: the accountant looks at it
+	BasisAsOf     *time.Time // the day the loan balance of the AI's basis was read; nil for a settlement written by hand
+}
+
+// SeasonPair is a member and a season that ended, with postings and no settlement yet.
+type SeasonPair struct {
+	HouseholdID   string
+	HouseholdName string
+	SeasonCode    string
+}
+
+// Season is a season of the calendar the accountant keeps.
+type Season struct {
+	Code     string
+	Name     string
+	StartsOn time.Time
+	EndsOn   time.Time
+}
+
+// Unassigned is a document of another plugin that has no member yet, so it is not a posting.
+type Unassigned struct {
+	ID         string
+	SourceApp  string
+	SourceRef  string
+	Topic      string
+	Kind       string
+	AmountVND  int64
+	PostedOn   time.Time
+	SeasonCode string
+}
+
+// Void says a reversing posting is wanted: the posting of (SourceApp, OriginalRef) cancelled under the source_ref Ref.
+type Void struct{ SourceApp, OriginalRef, Ref string }
+
+// Effect is what an event does to the ledger: at most one field is set; none (a void without its original, an amount of
+// zero) writes nothing, and the event is still recorded.
+type Effect struct {
+	Posting *Posting    // a document with a member
+	Park    *Unassigned // a document without one
+	Void    *Void       // a voided document
+}
+
+// OutEvent is an event waiting to be sent, or sent.
+type OutEvent struct {
+	ID       string
+	Topic    string
+	Subject  string
+	Payload  map[string]any
+	Attempts int
+}
+
+// IssueExtras are what an issued settlement writes with it: its offset postings and its event.
+type IssueExtras struct {
+	Offsets []Posting
+	Event   OutEvent
 }
 
 // Supervisor is a member of the supervisory board, named in the app.
@@ -92,6 +150,10 @@ type Usage struct {
 
 var (
 	errDuplicate = errors.New("already there")
+	errOverlap   = errors.New("the season shares days with another")
+	errInUse     = errors.New("postings or settlements use the season")
+	// errBasisChanged: the postings of the member's season are not the ones the approver saw.
+	errBasisChanged = errors.New("the postings of the season changed since the basis was computed")
 )
 
 // Store is the plugin's own database. The cooperative always comes from the verified token.
@@ -100,6 +162,21 @@ type Store interface {
 	ListPostings(ctx context.Context, htx string, year int, limit int) ([]Posting, error)
 	YearResults(ctx context.Context, htx string, year int) (internal, external int64, err error)
 	YearUsage(ctx context.Context, htx string, year int) ([]Usage, error)
+
+	// SeasonCandidates are the (member, season) pairs of seasons that ended before the day, with internal postings and
+	// no settlement row, at most limit.
+	SeasonCandidates(ctx context.Context, htx string, before time.Time, limit int) ([]SeasonPair, error)
+	// SeasonPostings are all the internal postings of a member in a season, those with no season whose day falls in it included:
+	// the basis of a settlement. A settlement sums SALE and SERVICE_FEE; the rest only pins the debt in the digest.
+	SeasonPostings(ctx context.Context, htx, household, season string) ([]Posting, error)
+	FindSettlement(ctx context.Context, htx, household, season string) (Settlement, bool, error) // any status
+	FindSettlementByID(ctx context.Context, htx, id string) (Settlement, bool, error)
+	// CreateIssuedSettlement writes the settlement as ISSUED (due seven days after on) in one transaction with what
+	// build returns: the offset postings and the settlement.issued event. created is false, and nothing is written, when
+	// the member already has a settlement for the season (in any status). An error of record rolls everything back.
+	// It first takes the member's lock and refuses with errBasisChanged when the season's postings are not exactly basisIDs;
+	// record (the audit event) runs last, before the commit.
+	CreateIssuedSettlement(ctx context.Context, htx string, st Settlement, on time.Time, basisIDs []string, build func(id string) IssueExtras, record func(id string) error) (Settlement, bool, error)
 
 	CreateSettlement(ctx context.Context, htx string, s Settlement) (string, error) // errDuplicate: one per household and season
 	ListSettlements(ctx context.Context, htx string, limit int) ([]Settlement, error)
@@ -124,23 +201,56 @@ type Store interface {
 	DiscardDistribution(ctx context.Context, htx, id string) (bool, error) // a DRAFT only
 	// ApprovedLines are the lines of approved distributions for the given households: a member's benefit slips.
 	ApprovedLines(ctx context.Context, htx string, households []string) ([]Line, error)
+
+	// Documents of other plugins (receive.go).
+	EventReceived(ctx context.Context, htx string, eventID int64) (bool, error)
+	// ApplyEvent writes the effect of an event and the fact that it was received in one transaction; false when the event was
+	// already received, and then nothing changes.
+	ApplyEvent(ctx context.Context, htx string, eventID int64, topic string, effect Effect) (bool, error)
+	SeasonOn(ctx context.Context, htx string, day time.Time) (string, error) // "" when no season holds the day
+	ListSeasons(ctx context.Context, htx string) ([]Season, error)
+	AddSeason(ctx context.Context, htx string, s Season) error // errDuplicate for a code in use, errOverlap for shared days
+	DeleteSeason(ctx context.Context, htx, code string) error  // errInUse when a posting or a settlement names the season
+	ListUnassigned(ctx context.Context, htx string) ([]Unassigned, error)
+	// AssignDocument posts a waiting document to the member; false when it was already assigned or voided.
+	AssignDocument(ctx context.Context, htx, id, household, name, by string) (bool, error)
+
+	// The events this plugin sends.
+	UnsentEvents(ctx context.Context, htx string, limit int) ([]OutEvent, error)
+	MarkEventSent(ctx context.Context, htx, id string, eventID int64) error
+	MarkEventFailed(ctx context.Context, htx, id, reason string) error
 }
+
+// debtKinds are internal debt: neither income nor cost, so the results, the distribution and the use of services leave them out.
+const debtKinds = `('ADVANCE', 'LOAN_DISBURSEMENT', 'LOAN_REPAYMENT', 'SETTLEMENT_OFFSET')`
 
 // The SQL. Every statement is parameterised and $1 is always the cooperative.
 const (
-	sqlAddPosting = `INSERT INTO postings (htx_code, posted_on, scope, kind, household_id, household_name, amount_vnd, service_usage_vnd, source_app, source_ref, note, created_by_name)
-VALUES ($1, $2::date, $3, $4, NULLIF($5, ''), $6, $7, $8, $9, $10, $11, $12)`
-	sqlListPostings = `SELECT id::text, posted_on, scope, kind, COALESCE(household_id, ''), household_name, amount_vnd, service_usage_vnd, source_app, source_ref, note, created_by_name
+	sqlAddPosting = `INSERT INTO postings (htx_code, posted_on, scope, kind, household_id, household_name, amount_vnd, service_usage_vnd, source_app, source_ref, note, created_by_name, season_code)
+VALUES ($1, $2::date, $3, $4, NULLIF($5, ''), $6, $7, $8, $9, $10, $11, $12, $13)`
+	sqlListPostings = `SELECT id::text, posted_on, scope, kind, COALESCE(household_id, ''), household_name, amount_vnd, service_usage_vnd, source_app, source_ref, note, created_by_name, season_code, COALESCE(reverses_posting_id::text, '')
 FROM postings WHERE htx_code = $1 AND extract(year FROM posted_on) = $2 ORDER BY posted_on DESC, created_at DESC LIMIT $3`
 	sqlYearResults = `SELECT COALESCE(sum(amount_vnd) FILTER (WHERE scope = 'INTERNAL'), 0)::bigint, COALESCE(sum(amount_vnd) FILTER (WHERE scope = 'EXTERNAL'), 0)::bigint
-FROM postings WHERE htx_code = $1 AND extract(year FROM posted_on) = $2`
+FROM postings WHERE htx_code = $1 AND extract(year FROM posted_on) = $2 AND kind NOT IN ` + debtKinds + `
+`
 	sqlYearUsage = `SELECT household_id, max(household_name), sum(service_usage_vnd)::bigint FROM postings
-WHERE htx_code = $1 AND extract(year FROM posted_on) = $2 AND scope = 'INTERNAL' AND household_id IS NOT NULL
+WHERE htx_code = $1 AND extract(year FROM posted_on) = $2 AND scope = 'INTERNAL' AND household_id IS NOT NULL AND kind NOT IN ` + debtKinds + `
 GROUP BY household_id HAVING sum(service_usage_vnd) > 0 ORDER BY household_id`
 
 	settlementColumns = `id::text, household_id, household_name, season_code, sales_vnd, principal_vnd, interest_vnd, service_fee_vnd, net_vnd, status,
-issued_on, due_on, paid_on, created_by_name`
-	sqlCreateSettlement = `INSERT INTO settlements (htx_code, household_id, household_name, season_code, sales_vnd, principal_vnd, interest_vnd, service_fee_vnd, net_vnd, created_by_name)
+issued_on, due_on, paid_on, created_by_name, advances_vnd, changed_after_issue, basis_as_of`
+	sqlSeasonCandidates = `SELECT p.household_id, max(p.household_name), se.code FROM seasons se
+JOIN postings p ON p.htx_code = se.htx_code AND p.scope = 'INTERNAL' AND p.household_id IS NOT NULL
+ AND (p.season_code = se.code OR (p.season_code = '' AND p.source_app <> 'manual' AND p.posted_on BETWEEN se.starts_on AND se.ends_on))
+WHERE se.htx_code = $1 AND se.ends_on < $2::date
+AND NOT EXISTS (SELECT 1 FROM settlements s WHERE s.htx_code = se.htx_code AND s.household_id = p.household_id AND s.season_code = se.code)
+GROUP BY p.household_id, se.code ORDER BY md5(concat(p.household_id, se.code, ($2::date)::text)) LIMIT $3`
+	sqlSeasonPostings = `SELECT p.id::text, p.posted_on, p.kind, p.household_name, p.amount_vnd, p.source_ref, p.season_code FROM postings p
+WHERE p.htx_code = $1 AND p.scope = 'INTERNAL' AND p.household_id = $2 AND (p.season_code = $3 OR (p.season_code = ''
+ AND p.source_app <> 'manual' AND EXISTS (SELECT 1 FROM seasons se WHERE se.htx_code = p.htx_code AND se.code = $3 AND p.posted_on BETWEEN se.starts_on AND se.ends_on))) ORDER BY p.id`
+	sqlFindSettlement     = `SELECT ` + settlementColumns + ` FROM settlements WHERE htx_code = $1 AND household_id = $2 AND season_code = $3`
+	sqlFindSettlementByID = `SELECT ` + settlementColumns + ` FROM settlements WHERE htx_code = $1 AND id = $2::uuid`
+	sqlCreateSettlement   = `INSERT INTO settlements (htx_code, household_id, household_name, season_code, sales_vnd, principal_vnd, interest_vnd, service_fee_vnd, net_vnd, created_by_name)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id::text`
 	sqlListSettlements = `SELECT ` + settlementColumns + ` FROM settlements WHERE htx_code = $1 ORDER BY created_at DESC LIMIT $2`
 	sqlIssueSettlement = `UPDATE settlements SET status = 'ISSUED', issued_on = $3::date, due_on = $3::date + 7 WHERE htx_code = $1 AND id = $2::uuid AND status = 'DRAFT'`
@@ -171,7 +281,7 @@ WHERE l.htx_code = $1 AND d.status = 'APPROVED' AND l.household_id = ANY($2) ORD
 )
 
 var allSQL = []string{
-	sqlAddPosting, sqlListPostings, sqlYearResults, sqlYearUsage, sqlCreateSettlement, sqlListSettlements, sqlIssueSettlement,
+	sqlAddPosting, sqlSeasonCandidates, sqlSeasonPostings, sqlFindSettlement, sqlFindSettlementByID, sqlListPostings, sqlYearResults, sqlYearUsage, sqlCreateSettlement, sqlListSettlements, sqlIssueSettlement,
 	sqlPaySettlement, sqlVoidSettlement, sqlListSupervisors, sqlAddSupervisor, sqlRemoveSupervisor, sqlCreateDistribution, sqlAddLine,
 	sqlListDistributions, sqlGetDistribution, sqlDistributionLines, sqlCheckDistribution, sqlApproveDistribution, sqlDiscardDistribution,
 	sqlApprovedLines,
@@ -205,12 +315,29 @@ func NewPgStore(ctx context.Context, url, schema string) (*PgStore, error) {
 func (s *PgStore) Close() { s.pool.Close() }
 
 func (s *PgStore) AddPosting(ctx context.Context, htx string, p Posting) error {
-	_, err := s.pool.Exec(ctx, sqlAddPosting, htx, p.PostedOn.Format(dateLayout), p.Scope, p.Kind, p.HouseholdID, p.HouseholdName, p.AmountVND,
-		p.ServiceUsageVND, p.SourceApp, p.SourceRef, p.Note, p.CreatedByName)
-	if isUniqueViolation(err) {
-		return errDuplicate
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	return err
+	defer func() { _ = tx.Rollback(ctx) }()
+	if p.HouseholdID != "" { // the member's lock, as for an event posting and the issue of a settlement
+		if _, err := tx.Exec(ctx, sqlMemberLock, htx, p.HouseholdID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, sqlAddPosting, htx, p.PostedOn.Format(dateLayout), p.Scope, p.Kind, p.HouseholdID, p.HouseholdName, p.AmountVND,
+		p.ServiceUsageVND, p.SourceApp, p.SourceRef, p.Note, p.CreatedByName, p.SeasonCode); err != nil {
+		if isUniqueViolation(err) {
+			return errDuplicate
+		}
+		return err
+	}
+	if p.HouseholdID != "" && p.SeasonCode != "" { // a document after the settlement was issued: the accountant is told
+		if _, err := tx.Exec(ctx, sqlMarkChanged, htx, p.HouseholdID, p.SeasonCode); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *PgStore) ListPostings(ctx context.Context, htx string, year, limit int) ([]Posting, error) {
@@ -221,7 +348,7 @@ func (s *PgStore) ListPostings(ctx context.Context, htx string, year, limit int)
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Posting, error) {
 		var p Posting
 		err := row.Scan(&p.ID, &p.PostedOn, &p.Scope, &p.Kind, &p.HouseholdID, &p.HouseholdName, &p.AmountVND, &p.ServiceUsageVND,
-			&p.SourceApp, &p.SourceRef, &p.Note, &p.CreatedByName)
+			&p.SourceApp, &p.SourceRef, &p.Note, &p.CreatedByName, &p.SeasonCode, &p.ReversesID)
 		return p, err
 	})
 }
@@ -244,6 +371,58 @@ func (s *PgStore) YearUsage(ctx context.Context, htx string, year int) ([]Usage,
 	})
 }
 
+func (s *PgStore) SeasonCandidates(ctx context.Context, htx string, before time.Time, limit int) ([]SeasonPair, error) {
+	rows, err := s.pool.Query(ctx, sqlSeasonCandidates, htx, before.Format(dateLayout), limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SeasonPair, error) {
+		var p SeasonPair
+		err := row.Scan(&p.HouseholdID, &p.HouseholdName, &p.SeasonCode)
+		return p, err
+	})
+}
+
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+func seasonPostings(ctx context.Context, q querier, htx, household, season string) ([]Posting, error) {
+	rows, err := q.Query(ctx, sqlSeasonPostings, htx, household, season)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Posting, error) {
+		p := Posting{Scope: "INTERNAL", HouseholdID: household}
+		err := row.Scan(&p.ID, &p.PostedOn, &p.Kind, &p.HouseholdName, &p.AmountVND, &p.SourceRef, &p.SeasonCode)
+		return p, err
+	})
+}
+
+func (s *PgStore) SeasonPostings(ctx context.Context, htx, household, season string) ([]Posting, error) {
+	return seasonPostings(ctx, s.pool, htx, household, season)
+}
+
+func (s *PgStore) FindSettlement(ctx context.Context, htx, household, season string) (Settlement, bool, error) {
+	return s.findSettlement(ctx, sqlFindSettlement, htx, household, season)
+}
+
+func (s *PgStore) FindSettlementByID(ctx context.Context, htx, id string) (Settlement, bool, error) {
+	return s.findSettlement(ctx, sqlFindSettlementByID, htx, id)
+}
+
+func (s *PgStore) findSettlement(ctx context.Context, sql string, args ...any) (Settlement, bool, error) {
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return Settlement{}, false, err
+	}
+	list, err := pgx.CollectRows(rows, scanSettlement)
+	if err != nil || len(list) == 0 {
+		return Settlement{}, false, err
+	}
+	return list[0], true, nil
+}
+
 func (s *PgStore) CreateSettlement(ctx context.Context, htx string, st Settlement) (string, error) {
 	var id string
 	err := s.pool.QueryRow(ctx, sqlCreateSettlement, htx, st.HouseholdID, st.HouseholdName, st.SeasonCode, st.SalesVND, st.PrincipalVND,
@@ -259,12 +438,14 @@ func (s *PgStore) ListSettlements(ctx context.Context, htx string, limit int) ([
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Settlement, error) {
-		var st Settlement
-		err := row.Scan(&st.ID, &st.HouseholdID, &st.HouseholdName, &st.SeasonCode, &st.SalesVND, &st.PrincipalVND, &st.InterestVND,
-			&st.ServiceFeeVND, &st.NetVND, &st.Status, &st.IssuedOn, &st.DueOn, &st.PaidOn, &st.CreatedByName)
-		return st, err
-	})
+	return pgx.CollectRows(rows, scanSettlement)
+}
+
+func scanSettlement(row pgx.CollectableRow) (Settlement, error) {
+	var st Settlement
+	err := row.Scan(&st.ID, &st.HouseholdID, &st.HouseholdName, &st.SeasonCode, &st.SalesVND, &st.PrincipalVND, &st.InterestVND,
+		&st.ServiceFeeVND, &st.NetVND, &st.Status, &st.IssuedOn, &st.DueOn, &st.PaidOn, &st.CreatedByName, &st.AdvancesVND, &st.ChangedAfter, &st.BasisAsOf)
+	return st, err
 }
 
 func (s *PgStore) exec(ctx context.Context, sql string, args ...any) (bool, error) {

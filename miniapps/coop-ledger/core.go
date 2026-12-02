@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -45,6 +46,10 @@ type Core interface {
 	RecordAudit(ctx context.Context, who Caller, op, subject string, details map[string]any) error
 	// Households reads the households the signed-in user may see, through Hasura with the user's own token and role.
 	Households(ctx context.Context, authorization, role string) ([]Household, error)
+	// Read asks another plugin's declared read (reads.use) through the core, in app mode for the cooperative, and answers its JSON object.
+	Read(ctx context.Context, htx, provider, name string, query url.Values) (map[string]any, error)
+	// Emit sends one event to the core's event box and answers its id.
+	Emit(ctx context.Context, who Caller, topic, subject string, payload map[string]any) (int64, error)
 }
 
 // Household is one household of the cooperative, as the core keeps it (core.households).
@@ -191,4 +196,34 @@ func (c *CoreClient) Households(ctx context.Context, authorization, role string)
 		return nil, errors.New("the data route refused the households query") // Hasura answers 200 with "errors"
 	}
 	return answer.Data.Households, nil
+}
+
+// Read calls GET /core/reads/<provider>/<name> on the app-core route (C5); the web checks both plugins declared it and are on
+// for the cooperative, and passes the provider's status through. Numbers stay exact (json.Number).
+func (c *CoreClient) Read(ctx context.Context, htx, provider, name string, query url.Values) (map[string]any, error) {
+	var raw json.RawMessage
+	path := "/reads/" + url.PathEscape(provider) + "/" + url.PathEscape(name)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	if err := c.do(ctx, Caller{Htx: htx}, http.MethodGet, path, nil, &raw); err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&out); err != nil || out == nil {
+		return nil, errors.New("the read answer is not a JSON object")
+	}
+	return out, nil
+}
+
+// Emit sends one event to the core's event box (POST /events, core >= 1.32.0); the core stores it as
+// app.coop-ledger.<topic> for the cooperative of the call and answers its id.
+func (c *CoreClient) Emit(ctx context.Context, who Caller, topic, subject string, payload map[string]any) (int64, error) {
+	var answer struct {
+		ID int64 `json:"id"`
+	}
+	err := c.do(ctx, who, http.MethodPost, "/events", map[string]any{"topic": topic, "subject": subject, "payload": payload}, &answer)
+	return answer.ID, err
 }

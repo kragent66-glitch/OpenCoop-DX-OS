@@ -13,7 +13,7 @@
 <td data-label="Lãi">{{money .Settlement.InterestVND}}</td>
 <td data-label="Phí">{{money .Settlement.ServiceFeeVND}}</td>
 <td data-label="Thực lĩnh">{{money .Settlement.NetVND}}{{if lt .Settlement.NetVND 0}} (thành viên còn nợ){{end}}</td>
-<td data-label="Trạng thái"><span class="pill">{{.State}}</span>{{if .Late}} <span class="pill">Quá 7 ngày</span>{{end}}</td>
+<td data-label="Trạng thái"><span class="pill">{{.State}}</span>{{if .Late}} <span class="pill">Quá 7 ngày</span>{{end}}{{if .Settlement.ChangedAfter}} <span class="pill">Có chứng từ thay đổi sau phát hành</span>{{end}}</td>
 <td data-label="Hạn trả">{{if .Settlement.DueOn}}{{dayp .Settlement.DueOn}}{{end}}</td>
 <td data-label="">{{$id := .Settlement.ID}}<div class="actions">{{if eq .Settlement.Status "DRAFT"}}<form method="post" action="{{$.Action (printf "/settlements/%s/issue" $id)}}"><button type="submit">Phát hành</button></form><form method="post" action="{{$.Action (printf "/settlements/%s/void" $id)}}"><button type="submit" class="secondary">Huỷ nháp</button></form>{{else if and (eq .Settlement.Status "ISSUED") (ge .Settlement.NetVND 0)}}<form method="post" action="{{$.Action (printf "/settlements/%s/pay" $id)}}"><button type="submit" class="secondary">Đã trả</button></form>{{end}}</div></td>
 </tr>
