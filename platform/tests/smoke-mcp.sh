@@ -151,7 +151,7 @@ assert_eq "$(psql_app "select status || ':' || decision_channel from platform.ag
 # POST /api/lots is officer-only and reads a browser session (requireTenant), which a bash smoke cannot hold, so the lot row
 # and its parcel link are inserted as the two-htx fixture does.
 psql_app "insert into lots (id, lot_code, commodity, harvest_date, htx_profile_id, status, updated_at) values
-  ('lot_smoke_m14_tc', '$M14_LOT', 'Chè', now(), (select id from htx_profiles where htx_code = 'TC'), 'READY', now())" >/dev/null
+  ('lot_smoke_m14_tc', '$M14_LOT', 'Chè', now(), (select id from htx_profiles where htx_code = 'TC'), 'QR_EXPORTED', now())" >/dev/null
 psql_app "insert into lot_parcels (id, lot_id, parcel_id) values ('lp_smoke_m14_tc', 'lot_smoke_m14_tc', 'pc_tc_2')" >/dev/null
 M14_PAGE="$($COMPOSE exec -T web node -e '
 fetch(process.argv[1]).then(async (res) => {
