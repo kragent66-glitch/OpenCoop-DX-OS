@@ -3,7 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { CreateStrategyPlanUseCase, createStrategyPlanSchema } from '@/application/agent/strategy/CreateStrategyPlanUseCase'
-import { seasonFigures } from '@/application/agent/strategy/season-figures'
+import { goalDefs, seasonFigures } from '@/application/agent/strategy/goal-sources'
 import { notifyProposalCreated } from '@/application/telegram/telegram-services'
 import { PrismaAgentRunRepository } from '@/infrastructure/db/agent/PrismaAgentRunRepository'
 import { PrismaAutopilotRepository } from '@/infrastructure/db/agent/PrismaAutopilotRepository'
@@ -21,13 +21,14 @@ async function postInternalStrategyPlan(request: Request) {
     plans: new PrismaStrategyPlanRepository(),
     proposals: new PrismaProposalRepository(),
     autopilot: new PrismaAutopilotRepository(),
-    figures: (htxCode, season) => seasonFigures(htxCode, season),
+    goals: (htxCode) => goalDefs(htxCode),
+    figures: async (htxCode, season) => (await seasonFigures(htxCode, season)).figures,
     runOwned: (htxCode, runId) => new PrismaAgentRunRepository().existsForHtx(htxCode, runId),
   }).execute(caller.htxCode, body)
 
   if (result.existing) return NextResponse.json({ data: { existing: true } }, { status: 200 })
   await notifyProposalCreated(caller.htxCode, result.proposalId)
-  return NextResponse.json({ data: { id: result.id, proposal_id: result.proposalId } }, { status: 201 })
+  return NextResponse.json({ data: { id: result.id, proposal_id: result.proposalId, dropped: result.dropped } }, { status: 201 })
 }
 
 export const POST = withErrorHandler(labsOnly(postInternalStrategyPlan))

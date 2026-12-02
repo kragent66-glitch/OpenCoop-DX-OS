@@ -26,7 +26,7 @@ import { PrismaCampaignRepository } from '@/infrastructure/db/agent/PrismaCampai
 import { PrismaImprovementRepository } from '@/infrastructure/db/agent/PrismaImprovementRepository'
 import { PrismaStrategyPlanRepository } from '@/infrastructure/db/agent/PrismaStrategyPlanRepository'
 import { vnDayOf } from '@/application/agent/campaign/vn-day'
-import { seasonFigures } from '@/application/agent/strategy/season-figures'
+import { seasonFigures } from '@/application/agent/strategy/goal-sources'
 import { seasonReportLines } from '@/application/agent/strategy/season-progress'
 import { seasonOfDay } from '@/domain/agent/strategy'
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
@@ -65,7 +65,7 @@ export function telegramNotifier(): TelegramNotifier {
     seasonLines: async (htxCode, now) => {
       const season = seasonOfDay(vnDayOf(now))
       const plan = await new PrismaStrategyPlanRepository().adoptedFor(htxCode, season)
-      return plan ? seasonReportLines(plan, await seasonFigures(htxCode, season)) : []
+      return plan ? seasonReportLines(plan, (await seasonFigures(htxCode, season)).figures) : []
     },
   })
 }

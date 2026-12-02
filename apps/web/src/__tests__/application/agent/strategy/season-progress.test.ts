@@ -142,3 +142,20 @@ describe('A10 inputs carry the season progress (contract C6)', () => {
     expect(none.figures).not.toHaveBeenCalled()
   })
 })
+
+describe('seasonProgress with plugin goals', () => {
+  it('pro-rates a goal by its own cumulative flag, and a plan without the flag keeps the tea definition', () => {
+    const mixed: StrategyPlan = {
+      ...plan,
+      goals: [
+        { key: 'yield_kg', label_vi: 'Sản lượng', unit_vi: 'kg', baseline: 1000, target: 1050, direction: 'up' },
+        { key: 'shrimp-farm.harvest_kg', label_vi: 'Tôm', unit_vi: 'kg', baseline: 500, target: 600, direction: 'up', cumulative: true },
+        { key: 'shrimp-farm.rate', label_vi: 'Tỷ lệ', unit_vi: '%', baseline: 50, target: 60, direction: 'up', cumulative: false },
+      ],
+    }
+    const progress = seasonProgress(mixed, { yield_kg: 200, 'shrimp-farm.harvest_kg': 100 }, NOW)
+    expect(progress[0].pro_rated_target).toBeCloseTo(1050 * (38.5 / 92), 0)
+    expect(progress[1].pro_rated_target).toBeCloseTo(600 * (38.5 / 92), 0)
+    expect(progress[2]).toMatchObject({ pro_rated_target: 60, current: null })
+  })
+})

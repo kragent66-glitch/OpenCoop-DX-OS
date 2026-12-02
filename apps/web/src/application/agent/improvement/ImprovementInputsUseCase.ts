@@ -60,7 +60,7 @@ export interface ImprovementInputsDeps {
 function seasonGoalMetrics(metricKeys: string[], figures: Figures | null): Record<string, number> {
   const out: Record<string, number> = {}
   for (const metricKey of metricKeys) {
-    const value = metricKey.startsWith('season_goal:') && figures ? figures[metricKey.slice(12) as keyof Figures] : null
+    const value = metricKey.startsWith('season_goal:') && figures ? figures[metricKey.slice(12)] : null
     if (typeof value === 'number') out[metricKey] = value
   }
   return out

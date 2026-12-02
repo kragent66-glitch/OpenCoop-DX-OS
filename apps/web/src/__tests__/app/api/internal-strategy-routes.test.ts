@@ -34,7 +34,16 @@ jest.mock('@/infrastructure/db/agent/PrismaAutopilotRepository', () => ({
 jest.mock('@/infrastructure/db/agent/PrismaAgentRunRepository', () => ({
   PrismaAgentRunRepository: jest.fn().mockImplementation(() => ({ existsForHtx: jest.fn(async () => true) })),
 }))
-jest.mock('@/application/agent/strategy/season-figures', () => ({ seasonFigures: jest.fn(async () => figures) }))
+const demand = { sessions: 0, complaints: 0, top_products: [], top_intents: [], requests_vi: [] }
+jest.mock('@/application/agent/strategy/goal-sources', () => ({
+  goalContext: jest.fn(async () => ({ tea: true, apps: [] })),
+  seasonFigures: jest.fn(async () => ({ figures, warnings: [] })),
+  goalDefs: jest.fn(async () => [
+    { key: 'yield_kg', labelVi: 'Sản lượng', unitVi: 'kg', direction: 'up', cumulative: true },
+    { key: 'journal_on_time_rate', labelVi: 'Nhật ký đúng hạn', unitVi: '%', direction: 'up', cumulative: false },
+  ]),
+}))
+jest.mock('@/infrastructure/db/workflow-core/demand-signals', () => ({ demandSignals: jest.fn(async () => demand) }))
 jest.mock('@/application/telegram/telegram-services', () => ({ notifyProposalCreated: jest.fn(async () => undefined) }))
 jest.mock('@/application/agent/actions/journal-evidence', () => ({
   EVIDENCE_LOADERS: { strategy_plans: jest.fn(async () => ({ id: 'x' })) },
@@ -73,7 +82,7 @@ describe('POST /api/internal/agent/strategy/plans', () => {
   it('answers 201 with the plan id and its proposal id, under data', async () => {
     const res = await postPlan(post(valid), {} as never)
     expect(res.status).toBe(201)
-    expect(await res.json()).toEqual({ data: { id: PLAN_ID, proposal_id: 'prop-1' } })
+    expect(await res.json()).toEqual({ data: { id: PLAN_ID, proposal_id: 'prop-1', dropped: [] } })
   })
 
   it('answers 200 existing when the season already has a draft', async () => {
@@ -81,6 +90,13 @@ describe('POST /api/internal/agent/strategy/plans', () => {
     const res = await postPlan(post(valid), {} as never)
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ data: { existing: true } })
+  })
+
+  it('answers 422 UNKNOWN_GOAL for a key the cooperative does not have, and stores nothing', async () => {
+    const res = await postPlan(post({ ...valid, goals: [{ key: 'shrimp-farm.harvest_kg', target: 5 }] }), {} as never)
+    expect(res.status).toBe(422)
+    expect((await res.json()).error.code).toBe('UNKNOWN_GOAL')
+    expect(plans.insertDraftIfNone).not.toHaveBeenCalled()
   })
 
   it('answers 400 for a season that is not a quarter and stores nothing', async () => {
@@ -97,7 +113,12 @@ describe('GET /api/internal/agent/strategy/inputs', () => {
     const res = await getInputs(new Request('http://localhost/api/internal/agent/strategy/inputs?season=2026-Q4'), {} as never)
     expect(res.status).toBe(200)
     expect((await res.json()).data).toEqual({
-      season: '2026-Q4', current: figures, last_year: figures, previous: figures, adopted: null, draft_exists: false,
+      season: '2026-Q4',
+      goals: [
+        { key: 'yield_kg', label_vi: 'Sản lượng', unit_vi: 'kg', direction: 'up', cumulative: true },
+        { key: 'journal_on_time_rate', label_vi: 'Nhật ký đúng hạn', unit_vi: '%', direction: 'up', cumulative: false },
+      ],
+      current: figures, last_year: figures, previous: figures, demand, warnings: [], adopted: null, draft_exists: false,
     })
   })
 

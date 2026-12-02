@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { quarterRange, type Figures, type GoalDirection, type GoalKey, type StrategyPlan } from '@/domain/agent/strategy'
+import { quarterRange, TEA_GOAL_DEFS, type Figures, type GoalDirection, type GoalKey, type PlanGoal, type StrategyPlan } from '@/domain/agent/strategy'
 
 const DAY_MS = 86_400_000
 const REPORT_LINES = 3
 
-/** Goals whose figure adds up over the quarter, so the target is pro-rated; a rate is compared as it stands. */
-const CUMULATIVE: readonly GoalKey[] = ['yield_kg', 'shop_revenue_vnd']
+/** Whether the goal's figure adds up over the quarter, so the target is pro-rated; plans stored before the flag take the tea definition. */
+const isCumulative = (goal: PlanGoal) => goal.cumulative ?? TEA_GOAL_DEFS.find((def) => def.key === goal.key)?.cumulative ?? false
 
 export interface SeasonProgressEntry {
   key: GoalKey
@@ -33,8 +33,8 @@ export function seasonProgress(plan: StrategyPlan | null, current: Figures, now:
     direction: goal.direction,
     baseline: goal.baseline,
     target: goal.target,
-    current: current[goal.key],
-    pro_rated_target: CUMULATIVE.includes(goal.key) ? Math.round(goal.target * fraction * 10) / 10 : goal.target,
+    current: current[goal.key] ?? null,
+    pro_rated_target: isCumulative(goal) ? Math.round(goal.target * fraction * 10) / 10 : goal.target,
     weeks_elapsed: Math.floor(elapsedMs / DAY_MS / 7),
   }))
 }
@@ -43,7 +43,7 @@ export function seasonProgress(plan: StrategyPlan | null, current: Figures, now:
 export function seasonReportLines(plan: StrategyPlan | null, current: Figures): string[] {
   if (!plan) return []
   return plan.goals
-    .filter((goal) => current[goal.key] !== null)
+    .filter((goal) => current[goal.key] != null)
     .slice(0, REPORT_LINES)
     .map((goal) => `${goal.label_vi}: ${current[goal.key]} (cùng kỳ năm trước: ${goal.baseline})`)
 }
