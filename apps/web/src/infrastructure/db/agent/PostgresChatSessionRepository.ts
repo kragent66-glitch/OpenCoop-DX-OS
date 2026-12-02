@@ -228,7 +228,14 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
              left(COALESCE(s.summary_parts->>'chu_de', ''), 80) AS topic
       FROM platform.chat_sessions s
       WHERE s.htx_code = ${htxCode} AND s.status = 'handed_off' AND s.workflow_kind IN (${CARE_KINDS_SQL}) AND s.handed_off_at IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM platform.staff_tasks t WHERE t.htx_code = s.htx_code AND t.source_session_id = s.id AND t.status <> 'done')
+        -- the rules the agent applies to a chat that is not a complaint, so the LIMIT is spent on real candidates
+        AND (s.handoff_reason = 'complaint' OR (
+              s.assigned_to IS NULL AND s.handoff_reason IS DISTINCT FROM 'staff_takeover'
+              AND NOT EXISTS (SELECT 1 FROM platform.chat_messages m WHERE m.session_id = s.id AND m.role = 'staff' AND m.created_at > s.handed_off_at)))
+        -- an open task blocks the chat, but a dead roster task (proposal expired, never acknowledged) does not (same as openCountByAssignee)
+        AND NOT EXISTS (SELECT 1 FROM platform.staff_tasks t WHERE t.htx_code = s.htx_code AND t.source_session_id = s.id AND t.status <> 'done'
+                        AND (t.assignee_kind = 'user' OR t.external_ref IS NOT NULL
+                             OR EXISTS (SELECT 1 FROM platform.agent_proposals tp WHERE tp.id = t.proposal_id AND tp.status = 'sent_to_staff_app' AND tp.expires_at > now())))
         AND NOT EXISTS (SELECT 1 FROM platform.agent_proposals p
                         WHERE p.htx_code = s.htx_code AND p.kind = 'staff.task.create' AND p.status IN ('proposed', 'approved') AND p.expires_at > now()
                           AND p.subject_ids @> ARRAY['session:' || s.id::text])
