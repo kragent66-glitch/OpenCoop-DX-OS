@@ -10,7 +10,6 @@ import { PrismaStrategyPlanRepository } from '@/infrastructure/db/agent/PrismaSt
 import { demandSignals } from '@/infrastructure/db/workflow-core/demand-signals'
 import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
-import { labsOnly } from '@/lib/labs'
 
 /** The figures A11 reads before it drafts a season (contract C6). */
 async function getInternalStrategyInputs(request: Request) {
@@ -28,7 +27,6 @@ async function getInternalStrategyInputs(request: Request) {
   return NextResponse.json({ data: inputs })
 }
 
-export const GET = withErrorHandler(labsOnly(getInternalStrategyInputs))
+export const GET = withErrorHandler(getInternalStrategyInputs)
 
-// DXOS_LABS is read per request; a prerendered answer would freeze the switch into the build.
 export const dynamic = 'force-dynamic'

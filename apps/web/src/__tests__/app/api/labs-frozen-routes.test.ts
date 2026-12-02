@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-// Every frozen route must answer before the repository, the database or the caller's auth is touched.
+// MCP stays frozen and answers before the repository, the database or the caller's auth is touched.
+// A8, A11 and A12 left DXOS_LABS in 1.45.0: their routes must no longer answer the labs 404.
 const prismaTouched = jest.fn()
 jest.mock('@/infrastructure/db/prisma.client', () => ({
   prisma: new Proxy({}, { get: () => { prismaTouched(); throw new Error('database touched') } }),
@@ -30,7 +31,12 @@ import * as staffAck from '@/app/api/internal/staff/tasks/[proposal_id]/ack/rout
 type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>
 
 // Route contexts differ per route, so the table keeps them opaque and the test passes one context with every parameter.
-const routes: [string, unknown][] = [
+const frozenRoutes: [string, unknown][] = [
+  ['GET /api/mcp/tools', mcpTools.GET],
+  ['POST /api/mcp/tools/[name]', mcpTool.POST],
+]
+
+const openRoutes: [string, unknown][] = [
   ['POST /api/agent/app-requests', appRequests.POST],
   ['POST /api/agent/app-requests/[id]/answer', appRequestAnswer.POST],
   ['POST /api/agent/app-requests/[id]/cancel', appRequestCancel.POST],
@@ -42,8 +48,6 @@ const routes: [string, unknown][] = [
   ['POST /api/internal/agent/app-builder/requests/[id]/spec', builderSpec.POST],
   ['GET /api/internal/agent/strategy/inputs', strategyInputs.GET],
   ['POST /api/internal/agent/strategy/plans', strategyPlans.POST],
-  ['GET /api/mcp/tools', mcpTools.GET],
-  ['POST /api/mcp/tools/[name]', mcpTool.POST],
   ['PUT /api/internal/staff/attendance', staffAttendance.PUT],
   ['PUT /api/internal/staff/roster', staffRoster.PUT],
   ['GET /api/internal/staff/tasks', staffTasks.GET],
@@ -59,12 +63,22 @@ afterEach(() => {
   else process.env.DXOS_LABS = previous
 })
 
+const context = { params: Promise.resolve({ id: 'x', name: 'x', proposal_id: 'x' }) }
+const post = () => new Request('http://localhost/x', { method: 'POST', body: '{}' })
+
 describe('frozen routes without DXOS_LABS', () => {
-  test.each(routes)('%s answers 404 NOT_FOUND and does not touch the database', async (_name, handler) => {
-    const request = new Request('http://localhost/x', { method: 'POST', body: '{}' })
-    const response = await (handler as Handler)(request, { params: Promise.resolve({ id: 'x', name: 'x', proposal_id: 'x' }) })
+  test.each(frozenRoutes)('%s answers 404 NOT_FOUND and does not touch the database', async (_name, handler) => {
+    const response = await (handler as Handler)(post(), context)
     expect(response.status).toBe(404)
     expect((await response.json()).error.code).toBe('NOT_FOUND')
     expect(prismaTouched).not.toHaveBeenCalled()
+  })
+})
+
+describe('A8, A11 and A12 routes without DXOS_LABS', () => {
+  test.each(openRoutes)('%s is open: it does not answer the labs 404', async (_name, handler) => {
+    const response = await (handler as Handler)(post(), context)
+    const text = await response.text()
+    expect(text).not.toContain('chưa mở')
   })
 })

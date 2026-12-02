@@ -50,15 +50,14 @@ afterEach(() => jest.useRealTimers())
 const view = (over: Partial<StoreAppDetail> = {}, workerAlive = true) => render(<AppStoreDetail initial={detail(over)} workerAlive={workerAlive} />)
 
 describe('AppStoreDetail', () => {
-  it('shows the AI-built label and report link only when labs is on', () => {
-    const app = detail({ generated: true, buildRequestId: 'req-1' })
-    const off = render(<AppStoreDetail initial={app} workerAlive />)
-    expect(screen.queryByText(/App do AI xây/)).not.toBeInTheDocument()
-    expect(off.container.querySelector('a[href="/manager/ai/apps/req-1"]')).toBeNull()
-    off.unmount()
-    const on = render(<AppStoreDetail initial={app} workerAlive labs />)
+  it('shows the AI-built label and report link for a generated app, and not for a hand-made one', () => {
+    const generated = render(<AppStoreDetail initial={detail({ generated: true, buildRequestId: 'req-1' })} workerAlive />)
     expect(screen.getByText(/App do AI xây/)).toBeInTheDocument()
-    expect(on.container.querySelector('a[href="/manager/ai/apps/req-1"]')).not.toBeNull()
+    expect(generated.container.querySelector('a[href="/manager/ai/apps/req-1"]')).not.toBeNull()
+    generated.unmount()
+    const plain = render(<AppStoreDetail initial={detail({ generated: false })} workerAlive />)
+    expect(screen.queryByText(/App do AI xây/)).not.toBeInTheDocument()
+    expect(plain.container.querySelector('a[href="/manager/ai/apps/req-1"]')).toBeNull()
   })
 
   test('a newer catalogue version shows the pill, the running version and the upgrade command', () => {
