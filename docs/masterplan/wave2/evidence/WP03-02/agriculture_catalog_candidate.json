@@ -1,0 +1,288 @@
+{
+ "_note": "Candidate extract of QD 1567 appendix I section IV.16 (Q7.2) and appendix III section 16. Names and dependency_ref are copied from the two PDFs (Appendix III numbering). proposed_axis is a WP03-02 STRAW mapping, NOT approved; null = no axis proposed (needs methodology owner). depends_on is a list (empty = independent) so a parent may later be a group (see WP03-02 section 4); all Agriculture rows have at most one parent.",
+ "sector": "16. Nông nghiệp và Chế biến nông sản",
+ "source": {
+  "appendix_I": "d2.pdf sha256 in source-evidence.txt",
+  "appendix_III": "d4.pdf sha256 in source-evidence.txt"
+ },
+ "items": [
+  {
+   "id": "AGRI-7.2-01",
+   "appendix_iii_no": 1,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Hệ thống tưới nước tự động / điều khiển từ xa",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-02",
+   "appendix_iii_no": 2,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Giám sát nhiệt độ, độ ẩm bằng IoT",
+   "depends_on": [],
+   "proposed_axis": "D",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-03",
+   "appendix_iii_no": 3,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Dự báo sâu bệnh, thời tiết bằng AI",
+   "depends_on": [
+    "AGRI-7.2-02"
+   ],
+   "proposed_axis": "I",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-04",
+   "appendix_iii_no": 4,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Phần mềm quản lý trang trại / vùng trồng / vật nuôi",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-05",
+   "appendix_iii_no": 5,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Hệ thống quản lý truy xuất nguồn gốc",
+   "depends_on": [
+    "AGRI-7.2-04"
+   ],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-06",
+   "appendix_iii_no": 6,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Ứng dụng máy bay không người lái (drone) trong canh tác",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-07",
+   "appendix_iii_no": 7,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Phần mềm giám sát, quản lý sơ chế / đóng gói / chế biến nông sản",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-08",
+   "appendix_iii_no": 8,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Quản lý tồn kho, sản phẩm, khách hàng",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-09",
+   "appendix_iii_no": 9,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Kết nối máy in hóa đơn, mã vạch",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-10",
+   "appendix_iii_no": 10,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Xử lý đơn hàng, giao vận tự động",
+   "depends_on": [
+    "AGRI-7.2-08"
+   ],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-11",
+   "appendix_iii_no": 11,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Hệ thống cảnh báo dịch bệnh cây trồng vật nuôi theo vùng địa lý",
+   "depends_on": [],
+   "proposed_axis": "D",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-12",
+   "appendix_iii_no": 12,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Điều phối logistics lạnh cho hàng nông sản sau thu hoạch",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-13",
+   "appendix_iii_no": 13,
+   "group_vi": "Quản lý vận hành",
+   "name_vi": "Phần mềm truy xuất theo tiêu chuẩn quốc tế (GlobalGAP, HACCP...)",
+   "depends_on": [
+    "AGRI-7.2-05"
+   ],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-14",
+   "appendix_iii_no": 14,
+   "group_vi": "Quản trị điều hành",
+   "name_vi": "Quản lý công việc / quy trình / KPI nhân sự",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-15",
+   "appendix_iii_no": 15,
+   "group_vi": "Quản trị điều hành",
+   "name_vi": "Họp không giấy, chia sẻ tài liệu qua nền tảng số",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-16",
+   "appendix_iii_no": 16,
+   "group_vi": "Quản trị điều hành",
+   "name_vi": "Quản lý cửa hàng hoặc đại lý từ xa",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-17",
+   "appendix_iii_no": 17,
+   "group_vi": "Quản trị điều hành",
+   "name_vi": "Ứng dụng công nghệ chuỗi khối / blockchain để bảo mật dữ liệu",
+   "depends_on": [],
+   "proposed_axis": null,
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-18",
+   "appendix_iii_no": 18,
+   "group_vi": "Quản trị điều hành",
+   "name_vi": "Tự động tổng hợp báo cáo vùng trồng, sản lượng, hiệu quả theo vùng/giống cây",
+   "depends_on": [
+    "AGRI-7.2-19"
+   ],
+   "proposed_axis": "D",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-19",
+   "appendix_iii_no": 19,
+   "group_vi": "Quản trị điều hành",
+   "name_vi": "Tích hợp dữ liệu từ thiết bị nông nghiệp vào hệ thống quản trị tập trung",
+   "depends_on": [],
+   "proposed_axis": "D",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-20",
+   "appendix_iii_no": 20,
+   "group_vi": "Marketing / Bán hàng / Phân tích",
+   "name_vi": "Phần mềm quản lý bán hàng",
+   "depends_on": [
+    "AGRI-7.2-10"
+   ],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-21",
+   "appendix_iii_no": 21,
+   "group_vi": "Marketing / Bán hàng / Phân tích",
+   "name_vi": "Thanh toán không dùng tiền mặt",
+   "depends_on": [
+    "AGRI-7.2-20"
+   ],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-22",
+   "appendix_iii_no": 22,
+   "group_vi": "Marketing / Bán hàng / Phân tích",
+   "name_vi": "Đặt hàng online qua website/app",
+   "depends_on": [],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-23",
+   "appendix_iii_no": 23,
+   "group_vi": "Marketing / Bán hàng / Phân tích",
+   "name_vi": "Tích hợp kênh bán hàng đa nền tảng",
+   "depends_on": [
+    "AGRI-7.2-22"
+   ],
+   "proposed_axis": "P",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-24",
+   "appendix_iii_no": 24,
+   "group_vi": "Marketing / Bán hàng / Phân tích",
+   "name_vi": "Hệ thống phân tích dữ liệu AI (dự báo mùa vụ, thị trường, giá)",
+   "depends_on": [
+    "AGRI-7.2-20"
+   ],
+   "proposed_axis": "I",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-25",
+   "appendix_iii_no": 25,
+   "group_vi": "Marketing / Bán hàng / Phân tích",
+   "name_vi": "Quản lý khách hàng tự động (CRM automation)",
+   "depends_on": [
+    "AGRI-7.2-20"
+   ],
+   "proposed_axis": "I",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-26",
+   "appendix_iii_no": 26,
+   "group_vi": "Marketing / Bán hàng / Phân tích",
+   "name_vi": "Loyalty đa kênh (tích điểm, chăm sóc khách hàng nông sản)",
+   "depends_on": [
+    "AGRI-7.2-25"
+   ],
+   "proposed_axis": "I",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-27",
+   "appendix_iii_no": 27,
+   "group_vi": "Marketing / Bán hàng / Phân tích",
+   "name_vi": "Công cụ phân tích xu hướng tiêu dùng theo khu vực & mùa vụ",
+   "depends_on": [
+    "AGRI-7.2-20"
+   ],
+   "proposed_axis": "I",
+   "mapping_status": "proposed_unapproved"
+  },
+  {
+   "id": "AGRI-7.2-28",
+   "appendix_iii_no": 28,
+   "group_vi": "Marketing / Bán hàng / Phân tích",
+   "name_vi": "Giải pháp truy cập thị trường quốc tế (e-export platform)",
+   "depends_on": [
+    "AGRI-7.2-24"
+   ],
+   "proposed_axis": "I",
+   "mapping_status": "proposed_unapproved"
+  }
+ ]
+}

@@ -1,0 +1,8 @@
+Public documents read by WP03-02 on 2026-12-03 (read-only GET; nothing about the project was sent).
+Landing page: https://mst.gov.vn/van-ban-phap-luat/25121.htm (HTTP 200, 112932 bytes)
+Linked PDFs (mic.mediacdn.vn, links taken from the landing page):
+ d1 QD ban hanh (2 pages)            sha256 05a2f840a910639792cd0de4da8eae3e9f6510d00b9581297141b3079679997d
+ d2 Phu luc I  SME criteria (39 pp) sha256 a8e4bc7b9f03c3437ca7dedf7935a67ece23966f27979ede300fc63075f13c1a
+ d3 Phu luc II DNL indicators (59 pp) sha256 234c628b4ff16441c9aa4335e0d2039268cdef354a14a6894681fbe0bdb17642
+ d4 Phu luc III dependencies (50 pp) sha256 e14f285d3060451f325aa141cd67a1c7bf3910740e05c4a96b82a1c1f5757dcd
+Text extracted with pdftotext -layout. PDF files are NOT stored in the repo (size, third-party document); re-download from the landing page and compare sha256.
