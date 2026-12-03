@@ -108,7 +108,7 @@ async function openUpload() {
   fireEvent.click(screen.getByRole('button', { name: 'Tải tài liệu lên' }))
   const file = new File(['x'], 'a b.pdf', { type: 'application/pdf' })
   fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } })
-  fireEvent.submit(document.querySelector('input[type=file]')!.closest('form')!)
+  await act(async () => { fireEvent.submit(document.querySelector('input[type=file]')!.closest('form')!) })
 }
 
 async function createFolder() {
@@ -116,7 +116,7 @@ async function createFolder() {
   await screen.findByText('Không có tài liệu nào')
   fireEvent.click(screen.getByRole('button', { name: 'Thư mục mới' }))
   fireEvent.change(screen.getByPlaceholderText('VD: Tai lieu 2026'), { target: { value: 'Docs' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Tạo mới' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tạo mới' })) })
 }
 
 test('upload PUTs the file to the uploadUrl the route answers', async () => {
