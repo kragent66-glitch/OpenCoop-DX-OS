@@ -110,6 +110,8 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
         
         // Skip the prefix itself if it comes up as a folder
         if (!name) return
+        // The empty object the "new folder" button writes so the folder exists; the folder shows from its parent.
+        if (!isDir && name === '.folder') return
 
         documents.push({
           name,
