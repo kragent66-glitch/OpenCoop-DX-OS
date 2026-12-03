@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **An unpriced external model cannot run past a budget limit.** `choose_providers` (`platform/agent/dxos_agent/settings.py`): when the cooperative has a monthly AI limit and the model has no row in `PRICES_PER_MTOK` (`platform/agent/dxos_agent/providers/pricing.py`), its cost would count as 0 and the limit would never fill, so the agent uses the internal model and logs a warning. A cooperative with no monthly limit still runs the model. `docker/.env.local.example` says so.
   - **Angle brackets are escaped inside prompt data fences.** `platform/agent/dxos_agent/fence.py` writes `<` and `>` of the fenced JSON as the JSON escapes `\u003c` and `\u003e`, so user text cannot close a fence such as `<<END_DEMAND_JSON>>`; the session summarizer and the strategy agent use it. The JSON the model reads decodes to the same values. Closes #210.
 
+### Fixed
+
+- **A11 plans again after a goal-less skip.** `platform/agent/dxos_agent/__main__.py`: a quarter in which A11 skipped for lack of goals (the run row with status `skipped`) is no longer marked as done, so a goal or a `strategy:` plugin added later that quarter gets its plan. The agent asks again at most once an hour; a drafted plan, an existing plan and a refused quarter still count once, and a raised failure is retried as before (#209).
+
 ### Upgrade notes
 
 - **Do these steps before the upgrade blocks of the README** (set `KEYCLOAK_CLIENT_SECRET` and `AUTH_URL`, rotate the `nextjs-web` secret; see the points below). If Keycloak already refuses to start with `Refusing to start: set a long random KEYCLOAK_CLIENT_SECRET`, put any long random value in `KEYCLOAK_CLIENT_SECRET` in `docker/.env.local`, recreate `keycloak`, sign in to the admin console, then regenerate the `nextjs-web` secret there and put that value in `docker/.env.local` (and recreate `web`).

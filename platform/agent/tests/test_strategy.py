@@ -353,3 +353,22 @@ def test_demand_fence_cannot_be_closed_by_customer_text() -> None:
     run_strategy(StrategyGateway(_plugin_inputs(demand=demand)), NOW, [provider])
 
     assert seen[0].count("<<END_DEMAND_JSON>>") == 1
+
+
+def test_a11_goalless_skip_is_run_again_in_the_same_quarter(monkeypatch) -> None:
+    runtime = _runtime()
+    goalless = StrategyOutcome(status="skipped", run_id="run-1", plan_id=None)  # the run row says "chưa có chỉ tiêu"
+
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 20, 9), result=goalless) == ["A11"]
+    assert runtime.strategy.last_season is None
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 20, 9, 30)) == []  # the skip wrote a run row: asked again once an hour, not every cycle
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 20, 10)) == ["A11"]  # a goal was added meanwhile: this one drafts
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 20, 11)) == []  # a completed run still counts once
+
+
+def test_a11_skip_for_an_existing_plan_counts_as_the_quarters_run(monkeypatch) -> None:
+    runtime = _runtime()
+
+    _run_cycle(monkeypatch, runtime, _vn(11, 20, 9), result=StrategyOutcome(status="skipped", run_id="", plan_id=None))
+
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 20, 9, 5)) == []

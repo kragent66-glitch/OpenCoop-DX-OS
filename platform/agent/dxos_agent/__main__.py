@@ -42,6 +42,7 @@ from .settings import AgentSettings, OLLAMA, choose_providers, fetch_settings
 
 HEARTBEAT_INTERVAL = timedelta(minutes=5)
 FIELD_WATCH_INTERVAL = timedelta(minutes=30)
+STRATEGY_RETRY_INTERVAL = timedelta(hours=1)  # a goal-less A11 skip writes a run row, so it is asked again once an hour, not every cycle
 APP_SUGGESTIONS_INTERVAL = timedelta(minutes=30)  # the web repeats no app proposal within 24 h, so asking often costs little
 HARVEST_READY_AT = time(5, 30)  # Vietnam time; early, so A9 at 06:00 reads its warnings
 DISEASE_WATCH_AT = time(5, 40)  # Vietnam time
@@ -134,6 +135,7 @@ class _CooperativeRuntime:
     care_idle_scan: IntervalSchedule = field(default_factory=lambda: IntervalSchedule(CARE_IDLE_SCAN_INTERVAL))
     summary_backoff: dict[str, tuple[int, datetime]] = field(default_factory=dict)
     strategy: SeasonSchedule = field(default_factory=lambda: SeasonSchedule(STRATEGY_AT))
+    strategy_retry: IntervalSchedule = field(default_factory=lambda: IntervalSchedule(STRATEGY_RETRY_INTERVAL))
     # The bulletin's LLM call can take minutes on a CPU server, so it runs on its own thread (one at a time).
     bulletin_thread: threading.Thread | None = None
     # A13 runs at most once per cycle, whether an event or the daily time asked for it: the event dispatch sets this, the daily run reads it.
@@ -425,13 +427,16 @@ def _run_m4_agents(
         app_builder.run_app_builder(gateway, now, [provider] if fallback is None else [provider, fallback], runtime.app_builder_backoff)
 
     def strategy_cycle() -> None:
-        if not runtime.strategy.is_due(now):
+        if not runtime.strategy.is_due(now) or not runtime.strategy_retry.is_due(now):
             return
         provider, fallback = choose_providers(settings, strategy.AGENT_NAME, runtime.providers, default_provider=default_provider)
         provider, fallback = _local_unless_busy(provider), _local_unless_busy(fallback)
         chain = [provider] if fallback is None else [provider, fallback]
-        strategy.run_strategy(gateway, now, chain)
-        runtime.strategy.record(now)  # a drafted, skipped or refused quarter is done; a raised failure is retried next cycle
+        outcome = strategy.run_strategy(gateway, now, chain)
+        if outcome.status == "skipped" and outcome.run_id:
+            runtime.strategy_retry.record(now)
+            return  # no goal yet (the run row says so): a goal or a plugin added later this quarter must still get a plan
+        runtime.strategy.record(now)  # a drafted, existing-plan or refused quarter is done; a raised failure is retried next cycle
 
     if tea:
         _guarded("A2 field-watch", htx, field_watch_cycle)
