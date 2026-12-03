@@ -579,7 +579,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 
 > Đã mở từ 1.45.0 (ADR 0005): A11 chạy cho mọi HTX, không cần `DXOS_LABS`. HTX không có chỉ tiêu nào thì không có kế hoạch.
 
-- **Lịch:** A11 soạn kế hoạch quý vào ngày đầu quý lúc 06:15 (giờ Việt Nam), và ở lần chạy đầu tiên khi quý hiện tại chưa có kế hoạch đang áp dụng hay bản nháp. Một quý đã soạn, đã có kế hoạch hoặc bị web từ chối thì không chạy lại; lỗi mạng được thử lại ở chu kỳ sau.
+- **Lịch:** A11 soạn kế hoạch quý vào ngày đầu quý lúc 06:15 (giờ Việt Nam), và ở lần chạy đầu tiên khi quý hiện tại chưa có kế hoạch đang áp dụng hay bản nháp. Một quý đã soạn, đã có kế hoạch hoặc bị web từ chối thì không chạy lại; lỗi mạng được thử lại ở chu kỳ sau. HTX chưa có chỉ tiêu nào để lập kế hoạch (kể cả chỉ tiêu của plugin có `strategy:`) thì lần chạy ghi một dòng `skipped` và quý chưa tính là đã xong: agent hỏi lại mỗi ngày từ 06:15, nên chỉ tiêu hay plugin thêm giữa quý vẫn có kế hoạch.
 - **Luật đặt mục tiêu, LLM chỉ viết lời:** web tính số liệu (sản lượng, nhật ký đúng hạn, thửa có bệnh, doanh thu cửa hàng khi đã cài `tea-shop`) cho quý này, cùng kỳ năm trước và quý trước. Mục tiêu là số cùng kỳ năm trước cộng bước cố định:
   - mục tiêu tăng: làm tròn (số × 1,05);
   - mục tiêu giảm: làm tròn một chữ số thập phân (số × 0,9);
