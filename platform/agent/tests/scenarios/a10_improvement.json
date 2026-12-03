@@ -246,5 +246,25 @@
     "name": "season goal without a current figure or of an unknown key is skipped",
     "inputs": {"season_progress": [{"key": "yield_kg", "target": 1000, "baseline": 900, "current": null, "pro_rated_target": 600}, {"key": "moon_kg", "target": 1000, "baseline": 900, "current": 1, "pro_rated_target": 100}]},
     "expect": {"metric_keys": []}
+  },
+  {
+    "name": "a plugin goal (app.key) behind by 20% fires like a core goal, with its own label and unit",
+    "inputs": {"season_progress": [{"key": "coop_shop.orders", "label_vi": "Đơn hàng", "unit_vi": " đơn", "direction": "up", "target": 1000, "baseline": 900, "current": 480, "pro_rated_target": 600}]},
+    "expect": {"metric_keys": ["season_goal:coop_shop.orders"], "first": {"kind": "process", "title_vi": "Mục tiêu vụ \"Đơn hàng\" đang chậm so với kế hoạch", "baseline": 480, "rationale_vi": "Tiến độ mục tiêu vụ Đơn hàng: 480 đơn trong 28 ngày gần đây (ngưỡng 600 đơn). Đề xuất: Mục tiêu vụ \"Đơn hàng\" đang chậm so với kế hoạch."}}
+  },
+  {
+    "name": "a plugin down goal fires at 20% above the pro-rated target and not below it",
+    "inputs": {"season_progress": [{"key": "coop_shop.returns", "label_vi": "Đơn trả lại", "unit_vi": "%", "direction": "down", "target": 5, "baseline": 6, "current": 12, "pro_rated_target": 10}, {"key": "coop_shop.late", "label_vi": "Giao trễ", "unit_vi": "%", "direction": "down", "target": 5, "baseline": 6, "current": 11, "pro_rated_target": 10}]},
+    "expect": {"metric_keys": ["season_goal:coop_shop.returns"]}
+  },
+  {
+    "name": "a plugin goal whose figure could not be read (app removed, figure missing, read error) is not drift and does not stop the other goals",
+    "inputs": {"season_progress": [{"key": "coop_shop.orders", "label_vi": "Đơn hàng", "unit_vi": " đơn", "direction": "up", "target": 1000, "baseline": 900, "current": null, "pro_rated_target": 600}, {"key": "gone_app.visits", "label_vi": "Lượt", "unit_vi": "", "direction": "up", "target": 10, "baseline": 9, "pro_rated_target": 6}, {"key": "yield_kg", "target": 1000, "baseline": 900, "current": 480, "pro_rated_target": 600}]},
+    "expect": {"metric_keys": ["season_goal:yield_kg"]}
+  },
+  {
+    "name": "a plugin goal with a malformed entry (no direction, or a non-numeric figure) is skipped and the rest still run",
+    "inputs": {"season_progress": [{"key": "coop_shop.orders", "label_vi": "Đơn hàng", "target": 1000, "baseline": 900, "current": 1, "pro_rated_target": 600}, {"key": "coop_shop.late", "label_vi": "Giao trễ", "direction": "up", "current": "n/a", "pro_rated_target": 10}, {"key": "yield_kg", "target": 1000, "baseline": 900, "current": 480, "pro_rated_target": 600}]},
+    "expect": {"metric_keys": ["season_goal:yield_kg"]}
   }
 ]

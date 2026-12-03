@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A11 plans again after a goal-less skip.** `platform/agent/dxos_agent/__main__.py`: a quarter in which A11 skipped for lack of goals (the run row with status `skipped`) is no longer marked as done, so a goal or a `strategy:` plugin added later that quarter gets its plan. The agent asks again at most once an hour; a drafted plan, an existing plan and a refused quarter still count once, and a raised failure is retried as before (#209).
+- **A10 flags plugin goals that fall behind.** The season-goal rule (`platform/agent/dxos_agent/agents/improvement.py`) now also judges plugin goals (`<app_id>.<key>`, worded by their own label and unit; `season_progress` carries `unit_vi`) with the same 20% margin as core goals. A goal whose figure cannot be read (app removed, figure missing, read error) is skipped, never reported as drift (#208).
 
 ### Upgrade notes
 
