@@ -1,0 +1,103 @@
+== A. FULL arithmetic (same inputs as oracle; cross-check) ==
+PASS GC01 HP01 P max supp .33 -> [Decimal('90.1'), Decimal('9.9'), Decimal('0.0'), Decimal('0.0')] 
+PASS    oracle agrees -> [Decimal('90.1'), Decimal('9.9'), Decimal('0.0'), Decimal('0.0')] 
+PASS GC02 HP02 all max -> [Decimal('10.0'), Decimal('30.0'), Decimal('30.0'), Decimal('30.0')] 
+PASS    oracle agrees -> [Decimal('10.0'), Decimal('30.0'), Decimal('30.0'), Decimal('30.0')] 
+PASS GC03 HP06 rounding -> [Decimal('90.2'), Decimal('6.6'), Decimal('2.1'), Decimal('1.1')] 
+PASS    oracle agrees -> [Decimal('90.2'), Decimal('6.6'), Decimal('2.1'), Decimal('1.1')] 
+PASS GC04 all achieved 0 (P supp null: no technology) -> [Decimal('100.0'), Decimal('0.0'), Decimal('0.0'), Decimal('0.0')] 
+PASS GC05 tie 0.25 half-up -> [Decimal('99.7'), Decimal('0.0'), Decimal('0.3'), Decimal('0.0')] 
+PASS    oracle agrees -> [Decimal('99.7'), Decimal('0.0'), Decimal('0.3'), Decimal('0.0')] 
+PASS GC06 tie 1.25 half-up -> [Decimal('98.7'), Decimal('0.0'), Decimal('1.3'), Decimal('0.0')] 
+PASS    oracle agrees -> [Decimal('98.7'), Decimal('0.0'), Decimal('1.3'), Decimal('0.0')] 
+PASS GC08 exact tie 0.55 (1/18*.33*30): oracle-order Decimal gives 0.5 -> [Decimal('99.4'), Decimal('0.6'), Decimal('0.0'), Decimal('0.0')] 
+   oracle DISAGREES (known defect, a/m*supp*30 order): ['99.5', '0.5', '0.0', '0.0']
+PASS GC09 exact tie 1.35 (3/22*.33*30): float Math.round gives 1.3 -> [Decimal('98.6'), Decimal('1.4'), Decimal('0.0'), Decimal('0.0')] 
+PASS    oracle agrees -> [Decimal('98.6'), Decimal('1.4'), Decimal('0.0'), Decimal('0.0')] 
+PASS GC16 H from rounded axes: P raw 1.65 -> 1.7, H 98.3 (round of raw H would be 98.4) -> [Decimal('98.3'), Decimal('1.7'), Decimal('0.0'), Decimal('0.0')] 
+PASS    oracle agrees -> [Decimal('98.3'), Decimal('1.7'), Decimal('0.0'), Decimal('0.0')] 
+PASS GC07 D supp .5 achieved max -> [Decimal('85.0'), Decimal('0.0'), Decimal('15.0'), Decimal('0.0')] 
+PASS    oracle agrees -> [Decimal('85.0'), Decimal('0.0'), Decimal('15.0'), Decimal('0.0')] 
+half-even on GC05 would give D = 0.2 (half-up gives 0.3)
+half-even on GC06 would give D = 1.2 (half-up gives 1.3)
+== B. Not official / invalid ==
+PASS GC10 D error -> no total -> None 
+PASS GC11 D missing -> no total -> None 
+PASS GC12 D stale -> no total -> None 
+PASS GC13 D N/A axis -> no total -> None 
+PASS GC14 formula method not approved -> None 
+PASS GC17 formula approved + catalog draft -> no total -> None 
+PASS GC15 axis missing from input -> None 
+PASS GC20 max = 0 -> rejected
+PASS GC21 achieved > max -> rejected
+PASS GC22 achieved < 0 -> rejected
+PASS GC23 P supp .5 -> rejected
+PASS GC24 D supp .33 -> rejected
+PASS GC25 I supp .5 -> rejected
+PASS GC26 P supp 0 with achieved>0 -> rejected
+PASS GC27 NaN -> rejected
+PASS GC28 Infinity max -> rejected
+PASS GC29 P supp null with achieved>0 -> rejected
+== C. Radar radius = value / own ceiling (H 100, P/D/I 30) ==
+PASS GC30 diamond radii H,P,D,I -> [Decimal('0.1'), Decimal('1.0'), Decimal('1.0'), Decimal('1.0')] 
+PASS GC31 HP01 radii -> ['0.901', '0.33', '0.0', '0.0'] 
+== D. Mini-DTI ==
+PASS GC40 mini (20, 10, 10) -> (60, 2) 
+PASS GC40 mini (0, 0, 0) -> (100, 1) 
+PASS GC40 mini (30, 30, 30) -> (10, 5) 
+PASS GC40 mini (20, 0, 0) -> (80, 1) 
+PASS GC40 mini (30, 0, 0) -> (70, 2) 
+PASS GC40 mini (30, 10, 0) -> (60, 2) 
+PASS GC40 mini (30, 20, 0) -> (50, 3) 
+PASS GC40 mini (30, 30, 0) -> (40, 3) 
+PASS GC40 mini (30, 30, 10) -> (30, 4) 
+PASS GC40 mini (30, 30, 20) -> (20, 4) 
+PASS GC41 mini invalid (20, 10) -> rejected
+PASS GC41 mini invalid () -> rejected
+PASS GC41 mini invalid (15, 10, 10) -> rejected
+PASS GC41 mini invalid (True, 10, 10) -> rejected
+PASS GC41 mini invalid (None, 10, 10) -> rejected
+PASS GC41 mini invalid (10.0, 10, 10) -> rejected
+PASS GC41 mini invalid (-10, 0, 0) -> rejected
+PASS GC41 mini invalid (40, 0, 0) -> rejected
+mini: 64 combinations; reachable H by level: {1: [80, 90, 100], 2: [60, 70], 3: [40, 50], 4: [20, 30], 5: [10]}
+PASS GC42 min H over 64 combos -> 10 
+PASS GC43 book 5-level mean H (90,70,50,30,10) fall in mini levels 1..5 -> [1, 2, 3, 4, 5] 
+== E. Coverage / N/A ==
+PASS GC50 4 verified + 1 missing -> (4, 5, False) 
+PASS GC51 4 verified + 1 N/A (approved rule) -> (4, 4, True) 
+PASS GC52 3 verified + 1 error + 1 N/A -> (3, 4, False) 
+PASS GC53 all N/A -> not computable -> (0, 0, False) 
+PASS GC54 1 stale -> (1, 2, False) 
+PASS GC55 observed zero counts as verified (num and den) -> (1, 1, True) 
+== F. Float versus Decimal (why Decimal) ==
+grid points 7560 | float Math.round(x*10)/10 on a/m*supp*30 differs from exact half-up: 4 | shipped hpdi_reference.compute differs from exact: 23
+  first float divergences (a,m,supp,exact,float,oracle): [(3, 22, '0.33', '1.4', 1.3, '1.4'), (6, 44, '0.33', '1.4', 1.3, '1.4'), (23, 36, '0.66', '12.7', 12.6, '12.7')]
+  first oracle divergences: [(1, 18, '0.33', '0.6', 0.6, '0.5'), (7, 18, '0.33', '3.9', 3.9, '3.8'), (13, 18, '0.33', '7.2', 7.2, '7.1')]
+  float multiply-first a*supp*30/m differs from exact: 10 of 7560
+  oracle.compute P(1,18,.33) -> ['99.5', '0.5', '0.0', '0.0'] | exact compute -> ['99.4', '0.6', '0.0', '0.0']
+product axis order oneDecimal(30*part/whole) vs exact half-up: points 2003000 divergences 0
+product H = oneDecimal(100-p-d-i) vs exact residual: combinations 2174424 divergences 0
+H derived from rounded P/D/I differs from round(100 - sum raw) in 347 sampled cases; example: ((1, 6, '0.33'), (1, 3, '0'), (1, 3, '0'), {'P': 1.65, 'D': 0.0, 'I': 0.0}, '98.3', '98.4')
+== G. Agriculture candidate catalog (Appendix I 7.2 + Appendix III dependencies) ==
+items 28 | with dependency 13 | literal max (1 or 1/2 by catalog) 21.5
+  axis P items 17 max 14.0
+  axis D items 4 max 3.5
+  axis I items 6 max 3.0
+  axis None items 1 max 1
+  selection only #28 e-export | A_static 0.5 | B_zero_if_prereq_absent 0
+  selection chain 8,10,20,24,28 | A_static 3.0 | B_zero_if_prereq_absent 3.0
+  selection all 28 | A_static 21.5 | B_zero_if_prereq_absent 21.5
+  longest dependency chain length 5
+== H. Catalog answers -> axis achieved/max -> share (profile 16, equal-weight sum) ==
+PASS GC60 axis max profile 16 (P 14.0+13 = 27, D 3.5+3 = 6.5, I 3.0+1 = 4) -> {'P': '27', 'D': '13/2', 'I': '4'} 
+PASS GC60 everything answered at max, Supp 1 -> diamond (item #17 unscored) -> [Decimal('10.0'), Decimal('30.0'), Decimal('30.0'), Decimal('30.0')] 
+PASS GC60 achieved equals max -> {'P': '27', 'D': '13/2', 'I': '4'} 
+PASS GC61 nothing answered -> [Decimal('100.0'), Decimal('0.0'), Decimal('0.0'), Decimal('0.0')] 
+PASS GC62 chain answers, reading A: achieved P 11, D 4, I 2 -> P 8.1, D 9.2, I 5.0 (4.95 tie up) -> ({'P': '11', 'D': '4', 'I': '2'}, [Decimal('77.7'), Decimal('8.1'), Decimal('9.2'), Decimal('5.0')]) 
+PASS GC62 chain answers, reading B0: achieved P 11, D 4, I 2 -> P 8.1, D 9.2, I 5.0 (4.95 tie up) -> ({'P': '11', 'D': '4', 'I': '2'}, [Decimal('77.7'), Decimal('8.1'), Decimal('9.2'), Decimal('5.0')]) 
+PASS GC63 only #28 selected, reading A: I achieved 1/2 of 4 -> I 1.2 -> ('1/2', [Decimal('98.8'), Decimal('0.0'), Decimal('0.0'), Decimal('1.2')]) 
+PASS GC63 only #28 selected, reading B0 (parent #24 absent): I achieved 0 -> ('0', [Decimal('100.0'), Decimal('0.0'), Decimal('0.0'), Decimal('0.0')]) 
+PASS GC64 N/A item #28 leaves max: I max 4 - 1/2 = 7/2, achieved 1 + 1/2 = 3/2 -> I 4.2 -> ('7/2', '3/2', [Decimal('95.8'), Decimal('0.0'), Decimal('0.0'), Decimal('4.2')]) 
+PASS GC64 same answers without the N/A: I max stays 4 -> 4 
+RESULT ALL PASS
