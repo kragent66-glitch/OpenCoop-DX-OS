@@ -123,3 +123,14 @@ export function isBelowLastYear(goal: Pick<PlanGoal, 'baseline' | 'target' | 'di
 export function goalWarnings(goals: readonly PlanGoal[]): string[] {
   return goals.filter(isBelowLastYear).map((goal) => `Mục tiêu ${goal.label_vi} thấp hơn cùng kỳ năm trước`)
 }
+
+/**
+ * A figure and its goal unit as one string: `60%` for a rate, `60 kg` for everything else. Mirrors A10's
+ * `_spaced` (platform/agent/dxos_agent/agents/improvement.py), so a goal reads the same in the web and in the
+ * agent's rationale.
+ */
+export function formatWithUnit(value: string | number, unitVi: string): string {
+  const unit = unitVi.trim()
+  if (!unit) return String(value)
+  return unit === '%' ? `${value}%` : `${value} ${unit}`
+}

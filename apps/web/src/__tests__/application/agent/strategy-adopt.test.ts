@@ -73,7 +73,7 @@ describe('strategy.adopt', () => {
     expect(strategyAdoptAction.preview({ plan_id: PLAN_ID }, undefined, evidenceOf(plan()))).toEqual([
       'Mùa vụ 2026-Q4',
       'Sản lượng: 1050 kg (cùng kỳ: 1000)',
-      'Thửa có bệnh: 9 % (cùng kỳ: 10)',
+      'Thửa có bệnh: 9% (cùng kỳ: 10)',
       'Tăng Sản lượng',
       'Giảm Thửa có bệnh',
       'Tập huấn',

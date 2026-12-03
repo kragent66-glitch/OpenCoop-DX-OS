@@ -3,6 +3,7 @@
 
 import { z } from 'zod'
 import type { Evidence } from '@/domain/agent/proposal'
+import { formatWithUnit } from '@/domain/agent/strategy'
 import { NotFoundError, ValidationError } from '@/domain/errors'
 import { PrismaStrategyPlanRepository } from '@/infrastructure/db/agent/PrismaStrategyPlanRepository'
 import type { ActionDefinition } from '../action-catalog'
@@ -42,7 +43,7 @@ export const strategyAdoptAction: ActionDefinition<StrategyAdoptPayload> = {
     const warnings = (values.warnings ?? []) as string[]
     return [
       `Mùa vụ ${String(values.season)}`,
-      ...goals.map((goal) => `${goal.label_vi}: ${goal.target} ${goal.unit_vi} (cùng kỳ: ${goal.baseline})`),
+      ...goals.map((goal) => `${goal.label_vi}: ${formatWithUnit(goal.target, goal.unit_vi)} (cùng kỳ: ${goal.baseline})`),
       ...priorities.slice(0, PREVIEW_PRIORITIES),
       ...(warnings.length > 0 ? ['Cảnh báo: mục tiêu thấp hơn cùng kỳ năm trước'] : []),
     ]

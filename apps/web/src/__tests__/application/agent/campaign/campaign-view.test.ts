@@ -29,4 +29,15 @@ describe('campaignView', () => {
       ],
     })
   })
+
+  it('writes a rate goal line without a space, like A10', () => {
+    const rateCampaign: Campaign = {
+      ...campaign,
+      goals: [{ goalKey: 'rate', labelVi: 'Tỷ lệ', unitVi: '%', target: 60 }],
+    }
+    const items: CampaignItem[] = [
+      { campaignId: 'c1', proposalId: 'p3', position: 1, goalKey: 'rate', target: 60, kind: 'harvest.approve', risk: 'low', proposalStatus: 'proposed' },
+    ]
+    expect(campaignView(rateCampaign, items).items[0].goalLine).toBe('60%')
+  })
 })

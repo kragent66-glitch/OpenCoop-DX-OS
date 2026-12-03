@@ -3,6 +3,7 @@
 
 import type { Campaign, CampaignItem, CampaignStatus } from '@/domain/agent/campaign'
 import type { ProposalStatus, Risk } from '@/domain/agent/proposal'
+import { formatWithUnit } from '@/domain/agent/strategy'
 import { getAction } from '../action-catalog'
 
 export interface CampaignViewItem {
@@ -41,7 +42,7 @@ export function campaignView(campaign: Campaign, items: CampaignItem[]): Campaig
         titleVi: getAction(item.kind)?.titleVi ?? item.kind,
         status: item.proposalStatus,
         risk: item.risk,
-        goalLine: `${item.target} ${campaign.goals.find((g) => g.goalKey === item.goalKey)?.unitVi ?? 'việc'}`,
+        goalLine: formatWithUnit(item.target, campaign.goals.find((g) => g.goalKey === item.goalKey)?.unitVi ?? 'việc'),
       })),
   }
 }

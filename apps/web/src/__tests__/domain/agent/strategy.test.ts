@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { goalWarnings, previousSeason, quarterRange, sameQuarterLastYear, seasonOfDay, type PlanGoal } from '@/domain/agent/strategy'
+import { formatWithUnit, goalWarnings, previousSeason, quarterRange, sameQuarterLastYear, seasonOfDay, type PlanGoal } from '@/domain/agent/strategy'
 
 const goal = (key: PlanGoal['key'], direction: PlanGoal['direction'], baseline: number, target: number): PlanGoal => ({
   key,
@@ -45,5 +45,14 @@ describe('goalWarnings', () => {
 
   it('does not flag a target equal to or better than last year', () => {
     expect(goalWarnings([goal('yield_kg', 'up', 1000, 1000), goal('diseased_parcel_rate', 'down', 10, 9)])).toEqual([])
+  })
+})
+
+describe('formatWithUnit', () => {
+  it('writes a rate without a space and every other unit with one, like A10', () => {
+    expect(formatWithUnit(60, '%')).toBe('60%')
+    expect(formatWithUnit(60, 'kg')).toBe('60 kg')
+    expect(formatWithUnit('9', ' đồng ')).toBe('9 đồng')
+    expect(formatWithUnit(60, '')).toBe('60')
   })
 })
