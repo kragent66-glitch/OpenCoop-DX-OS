@@ -12,6 +12,7 @@ const isCumulative = (goal: PlanGoal) => goal.cumulative ?? TEA_GOAL_DEFS.find((
 export interface SeasonProgressEntry {
   key: GoalKey
   label_vi: string
+  unit_vi: string
   direction: GoalDirection
   baseline: number
   target: number
@@ -30,6 +31,7 @@ export function seasonProgress(plan: StrategyPlan | null, current: Figures, now:
   return plan.goals.map((goal) => ({
     key: goal.key,
     label_vi: goal.label_vi,
+    unit_vi: goal.unit_vi,
     direction: goal.direction,
     baseline: goal.baseline,
     target: goal.target,

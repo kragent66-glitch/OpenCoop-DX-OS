@@ -926,7 +926,7 @@ Các route nội bộ dùng token agent, không có phiên trình duyệt. Mọi
   - `campaign_goals`: số ngày và số ngày trượt mục tiêu trong 14 ngày gần nhất (`actual < target`).
   - `improvements`: cải tiến của 8 tuần gần nhất.
   - `metrics`: giá trị hiện tại của từng `metric_key` trong `improvements`; khóa không có số liệu không có giá trị. Khóa `season_goal:<key>` (M11) có giá trị là số liệu hiện tại của mục tiêu vụ đó.
-  - `season_progress` (M11): mỗi mục tiêu của kế hoạch mùa vụ đã áp dụng cho quý hiện tại: `{ key, label_vi, direction, baseline, target, current, pro_rated_target, weeks_elapsed }`. `pro_rated_target` là mục tiêu nhân tỉ lệ quý đã qua với sản lượng và doanh thu (cộng dồn), và là chính mục tiêu với tỉ lệ. Rỗng khi không có kế hoạch.
+  - `season_progress` (M11): mỗi mục tiêu của kế hoạch mùa vụ đã áp dụng cho quý hiện tại: `{ key, label_vi, unit_vi, direction, baseline, target, current, pro_rated_target, weeks_elapsed }`. Từ 1.46.0 `key` có thể là mục tiêu của plugin (`<app_id>.<key>`) và `current` là số liệu từ cùng lần đọc theo quý mà A11 dùng; `null` khi không đọc được. `pro_rated_target` là mục tiêu nhân tỉ lệ quý đã qua với sản lượng và doanh thu (cộng dồn), và là chính mục tiêu với tỉ lệ. Rỗng khi không có kế hoạch.
 - **`POST /api/internal/agent/improvements`**: `{ week, kind, metric_key, title_vi, rationale_vi, baseline, evidence, settings_change?, template?, run_id? }`.
   - `kind` là `setting` (cần `settings_change`), `process` hoặc `template` (cần `template`).
   - `week` phải là thứ Hai; `title_vi` tối đa 120 ký tự, `rationale_vi` tối đa 600.

@@ -61,7 +61,8 @@ SYSTEM_PROMPT = (
 
 @dataclass(frozen=True)
 class StrategyOutcome:
-    # posted, existing (the web already had a draft), skipped (an adopted plan or a draft exists), empty (nothing to plan),
+    # posted, existing (the web already had a draft), skipped (an adopted plan or a draft exists: no run row, run_id empty; or no plannable goal: a `skipped` run row, run_id set, and
+    # the scheduler asks again the next day because the manager may add a goal or a plugin),
     # or refused (the web answered 4xx, so this quarter's run is over and nothing is retried)
     status: str
     run_id: str

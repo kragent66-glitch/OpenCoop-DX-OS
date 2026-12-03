@@ -36,7 +36,7 @@ describe('seasonProgress (contract C6)', () => {
     const progress = seasonProgress(plan, current, NOW)
     expect(progress).toHaveLength(4)
     const yieldKg = progress.find((p) => p.key === 'yield_kg')!
-    expect(yieldKg).toMatchObject({ target: 1050, baseline: 1000, current: 200, weeks_elapsed: 5, label_vi: 'Sản lượng', direction: 'up' })
+    expect(yieldKg).toMatchObject({ target: 1050, baseline: 1000, current: 200, weeks_elapsed: 5, label_vi: 'Sản lượng', unit_vi: 'kg', direction: 'up' })
     expect(yieldKg.pro_rated_target).toBeCloseTo(1050 * (38.5 / 92), 0)
     expect(progress.find((p) => p.key === 'journal_on_time_rate')).toMatchObject({ target: 84, pro_rated_target: 84, current: 70 })
     expect(progress.find((p) => p.key === 'diseased_parcel_rate')).toMatchObject({ current: null, pro_rated_target: 9 })

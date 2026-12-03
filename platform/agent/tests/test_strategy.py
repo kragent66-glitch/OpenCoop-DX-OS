@@ -169,6 +169,7 @@ def test_no_goals_is_skipped_with_a_skipped_run_row_and_no_llm_call() -> None:
     outcome = run_strategy(gateway, NOW, [provider])
 
     assert outcome.status == "skipped" and provider.calls == 0
+    assert outcome.run_id == "run-1"  # the scheduler tells this skip from the existing-plan one by the run row
     assert len(gateway.runs_started) == 1 and gateway.runs_started[0]["provider"] == "rules"
     assert gateway.runs_finished == [{"id": "run-1", "status": "skipped", "error": "chưa có chỉ tiêu"}]
 
@@ -353,3 +354,44 @@ def test_demand_fence_cannot_be_closed_by_customer_text() -> None:
     run_strategy(StrategyGateway(_plugin_inputs(demand=demand)), NOW, [provider])
 
     assert seen[0].count("<<END_DEMAND_JSON>>") == 1
+
+
+def test_a11_goalless_skip_is_run_again_the_next_day_at_the_strategy_time(monkeypatch) -> None:
+    runtime = _runtime()
+    goalless = StrategyOutcome(status="skipped", run_id="run-1", plan_id=None)  # the run row says "chưa có chỉ tiêu"
+
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 20, 9), result=goalless) == ["A11"]
+    assert runtime.strategy.last_season is None
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 20, 14)) == []  # same day: no second skipped row
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 21, 6, 14)) == []  # the next day, before the strategy time
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 21, 6, 15)) == ["A11"]  # a goal was added meanwhile: this one drafts
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 22, 9)) == []  # a completed run still counts once
+
+
+def test_a11_goalless_cooperative_is_not_planned_before_the_strategy_time_on_a_quarters_first_day(monkeypatch) -> None:
+    runtime = _runtime()
+    goalless = StrategyOutcome(status="skipped", run_id="run-1", plan_id=None)
+
+    _run_cycle(monkeypatch, runtime, _vn(12, 31, 22), result=goalless)
+
+    assert _run_cycle(monkeypatch, runtime, _vn(12, 31, 23, 30)) == []
+    assert _run_cycle(monkeypatch, runtime, datetime(2027, 1, 1, 0, 30, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))) == []  # before A9's 06:00 campaign
+    assert _run_cycle(monkeypatch, runtime, datetime(2027, 1, 1, 6, 15, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))) == ["A11"]
+
+
+def test_a11_skip_for_an_existing_plan_counts_as_the_quarters_run(monkeypatch) -> None:
+    runtime = _runtime()
+
+    _run_cycle(monkeypatch, runtime, _vn(11, 20, 9), result=StrategyOutcome(status="skipped", run_id="", plan_id=None))
+
+    assert _run_cycle(monkeypatch, runtime, _vn(11, 20, 9, 5)) == []
+
+
+@pytest.mark.parametrize("extra", [{"draft_exists": True}, {"adopted": {"id": "plan-0", "season": "2026-Q4"}}], ids=["draft", "adopted"])
+def test_an_existing_plan_skip_writes_no_run_row(extra) -> None:
+    gateway = StrategyGateway(_plugin_inputs(**extra))
+
+    outcome = run_strategy(gateway, NOW, [])
+
+    assert outcome.status == "skipped" and outcome.run_id == ""
+    assert gateway.runs_started == []
