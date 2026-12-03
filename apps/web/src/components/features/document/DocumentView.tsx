@@ -61,6 +61,7 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
   
   // New folder state
   const [newFolderName, setNewFolderName] = useState('')
+  const [folderError, setFolderError] = useState<string | null>(null)
 
 
   const fetchDocuments = useCallback(async (path: string) => {
@@ -170,7 +171,7 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
       }
       
       const json = await res.json()
-      const uploadUrl = json.data?.url
+      const uploadUrl = json.data?.uploadUrl
       if (!uploadUrl) throw new Error('Không nhận được URL tải lên')
       
       // Step 2: Upload file directly to MinIO via pre-signed URL
@@ -201,6 +202,7 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
     e.preventDefault()
     if (!newFolderName.trim()) return
     
+    setFolderError(null)
     try {
       // Create a folder by uploading a placeholder object with trailing slash
       const folderKey = `${currentPath}${newFolderName.trim()}/`
@@ -212,20 +214,17 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
           pathPrefix: folderKey,
         }),
       })
-      
-      if (res.ok) {
-        const json = await res.json()
-        const uploadUrl = json.data?.url
-        if (uploadUrl) {
-          await fetch(uploadUrl, {
-            method: 'PUT',
-            body: '',
-            headers: { 'Content-Type': 'application/x-directory' },
-          })
-        }
-      }
+      const uploadUrl = res.ok ? (await res.json()).data?.uploadUrl : null
+      if (!uploadUrl) throw new Error('no upload URL')
+      const putRes = await fetch(uploadUrl, {
+        method: 'PUT',
+        body: '',
+        headers: { 'Content-Type': 'application/x-directory' },
+      })
+      if (!putRes.ok) throw new Error('PUT failed')
     } catch {
-      // Folder creation failed silently, still refresh
+      setFolderError('Không thể tạo thư mục. Vui lòng thử lại.')
+      return
     }
     
     setNewFolderName('')
@@ -249,7 +248,7 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
         description="Tài liệu của HTX theo cấu trúc Projects, Areas, Resources, Archives"
         actions={!isReadOnly ? (
           <>
-            <Button onClick={() => setIsNewFolderModalOpen(true)} variant="secondary">
+            <Button onClick={() => { setFolderError(null); setIsNewFolderModalOpen(true) }} variant="secondary">
               <Plus size={18} aria-hidden="true" />
               Thư mục mới
             </Button>
@@ -470,6 +469,11 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
               required
             />
           </div>
+          {folderError && (
+            <div className={styles.errorAlert}>
+              {folderError}
+            </div>
+          )}
           <div className="flex justify-end gap-3 mt-6">
             <Button variant="secondary" onClick={() => setIsNewFolderModalOpen(false)} type="button">
               Hủy
