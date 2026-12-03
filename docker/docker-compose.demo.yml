@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 #
 # demo only: never on a pilot or production stack.
-# Puts the dev realm (ten demo accounts, a fixed web client secret) and `start-dev` back on the release Keycloak, which
+# Puts the dev realm (the demo accounts, a fixed web client secret) and `start-dev` back on the release Keycloak, which
 # otherwise imports the production realm without users. `make demo-up` adds this file after docker-compose.release.yml.
 # The dev realm file fixes the nextjs-web secret (it is not a placeholder): a fresh demo stack needs KEYCLOAK_CLIENT_SECRET left at
 # the example value of docker/.env.local.example; to use another value, rotate it in the Keycloak console too.
